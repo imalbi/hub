@@ -1,6 +1,6 @@
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { backup, type DatabaseSync } from 'node:sqlite';
-import { dirname, join } from 'node:path';
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { backup, DatabaseSync } from 'node:sqlite';
+import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { agentOrLoopbackProcedure, router } from './trpc.ts';
 
@@ -39,95 +39,256 @@ type BackupOptions = {
   dir?: string;
   keep?: number;
   now?: () => Date;
+  /** Fixture-local failures at the copy/publication boundaries. */
+  operations?: Partial<{ backup: typeof backup; rename: typeof rename; rm: typeof rm }>;
 };
 
-/** Modules hand their open database over by name (`add`), so no file is ever opened a second time. */
-export function createBackup({ dbPath, core, enabled = true, dir, keep = 14, now = () => new Date() }: BackupOptions) {
+/** Modules hand their open source database over by name; validation opens only backup files. */
+export function createBackup({
+  dbPath,
+  core,
+  enabled = true,
+  dir,
+  keep = 14,
+  now = () => new Date(),
+  operations,
+}: BackupOptions) {
   const off = !enabled || dbPath === ':memory:';
-  const folder = dir ?? join(dirname(dbPath), 'backups');
+  const folder = resolve(dir ?? join(dirname(dbPath), 'backups'));
+  const io = { backup, rename, rm, ...operations };
   const modules = new Map<string, DatabaseSync>();
   let running: Promise<BackupState> | undefined;
-  let checking: Promise<void> | undefined;
+  let pending = Promise.resolve();
   let failed = false;
 
+  // State reads and recovery share the copy's queue, so a reader cannot inspect a publication gap.
+  function serial<T>(task: () => Promise<T>) {
+    const result = pending.then(task);
+    pending = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  async function info(path: string) {
+    try {
+      return await lstat(path);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+
+  async function directory(path: string, missing = false) {
+    const entry = await info(path);
+    if ((!entry && !missing) || (entry && !entry.isDirectory())) throw new Error(FAILED);
+    return entry;
+  }
+
+  // Check existing ancestors before mkdir, reading, or cleanup: even the configured root may be a link.
+  async function root() {
+    const ancestors = [folder];
+    while (dirname(ancestors[0]) !== ancestors[0]) ancestors.unshift(dirname(ancestors[0]));
+    for (const path of ancestors) await directory(path, true);
+  }
+
   async function dates() {
-    const names = await readdir(folder).catch(() => []);
-    return names.filter((name) => DATE_FOLDER.test(name)).toSorted();
+    await root();
+    if (!(await info(folder))) return [];
+    const result: string[] = [];
+    for (const name of await readdir(folder)) {
+      if (!DATE_FOLDER.test(name)) continue;
+      await directory(join(folder, name));
+      result.push(name);
+    }
+    return result.toSorted();
   }
 
   async function bytesOf(path: string): Promise<number> {
+    await directory(path);
     let total = 0;
-    for (const entry of await readdir(path, { withFileTypes: true })) {
-      const full = join(path, entry.name);
-      total += entry.isDirectory() ? await bytesOf(full) : (await stat(full)).size;
+    for (const name of await readdir(path)) {
+      const full = join(path, name);
+      const entry = await lstat(full);
+      if (entry.isDirectory()) total += await bytesOf(full);
+      else if (entry.isFile()) total += entry.size;
+      else throw new Error(FAILED);
     }
     return total;
   }
 
-  async function state(): Promise<BackupState> {
-    if (off) return { status: 'off' };
-    if (failed) return { status: 'failed', error: FAILED };
-    const all = await dates();
-    const newest = all.at(-1);
-    if (!newest) return { status: 'never' };
-    const path = join(folder, newest);
-    return {
-      status: 'ok',
-      at: (await stat(path)).mtimeMs,
-      date: newest,
-      copies: all.length,
-      bytes: await bytesOf(path),
-    };
+  function expected(registered: ReadonlyMap<string, DatabaseSync>) {
+    return [...(core ? ['hub.db'] : []), ...Array.from(registered.keys(), (name) => join('modules', `${name}.db`))];
   }
 
-  async function copy() {
+  async function verify(path: string, files = expected(modules)) {
+    const bytes = await bytesOf(path);
+    if (!files.length) throw new Error(FAILED);
+    for (const file of files) {
+      const target = join(path, file);
+      const entry = await lstat(target);
+      if (!entry.isFile() || entry.size === 0) throw new Error(FAILED);
+      const db = new DatabaseSync(target, { readOnly: true });
+      try {
+        const rows = db.prepare('PRAGMA integrity_check').all();
+        if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok') throw new Error(FAILED);
+      } finally {
+        db.close();
+      }
+    }
+    return bytes;
+  }
+
+  async function valid(path: string) {
+    try {
+      await verify(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function recover() {
+    await root();
+    if (!(await info(folder))) return;
+    for (const name of (await readdir(folder)).toSorted()) {
+      if (!/^\d{4}-\d{2}-\d{2}\.previous$/.test(name)) continue;
+      const previous = join(folder, name);
+      const published = join(folder, name.slice(0, 10));
+      await directory(previous);
+      if (await valid(published)) {
+        await bytesOf(previous);
+        await io.rm(previous, { recursive: true, force: true });
+      } else if (await valid(previous)) {
+        if (await info(published)) {
+          // Validate the tree before deleting an incomplete publication.
+          await bytesOf(published);
+          await io.rm(published, { recursive: true, force: true });
+        }
+        await io.rename(previous, published);
+      } else {
+        // Keep both candidates when current coverage cannot certify either one.
+        throw new Error(FAILED);
+      }
+    }
+  }
+
+  async function inspect(): Promise<BackupState> {
+    if (off) return { status: 'off' };
+    try {
+      await recover();
+      if (failed) return { status: 'failed', error: FAILED };
+      const all = await dates();
+      const newest = all.at(-1);
+      if (!newest) return { status: 'never' };
+      const path = join(folder, newest);
+      const bytes = await verify(path);
+      return { status: 'ok', at: (await lstat(path)).mtimeMs, date: newest, copies: all.length, bytes };
+    } catch {
+      return { status: 'failed', error: FAILED };
+    }
+  }
+
+  async function copy(): Promise<BackupState> {
     const date = localDate(now());
     const partial = join(folder, `${date}.partial`);
+    const published = join(folder, date);
+    const previous = join(folder, `${date}.previous`);
+    const registered = new Map(modules);
+    const files = expected(registered);
+    let moved = false;
+    let publishedNew = false;
+    let verifiedNew = false;
     try {
+      await recover();
       await mkdir(folder, { recursive: true, mode: 0o700 });
-      await rm(partial, { recursive: true, force: true });
+      if (await info(partial)) await bytesOf(partial);
+      await io.rm(partial, { recursive: true, force: true });
       await mkdir(join(partial, 'modules'), { recursive: true, mode: 0o700 });
-      if (core) await backup(core, join(partial, 'hub.db'));
-      for (const [name, db] of modules) await backup(db, join(partial, 'modules', `${name}.db`));
-      await rm(join(folder, date), { recursive: true, force: true });
-      await rename(partial, join(folder, date));
-      // Pruning comes after the new copy is in place: a failed run never costs an older one.
-      for (const old of planPrune(await dates(), keep)) await rm(join(folder, old), { recursive: true, force: true });
+      if (core) await io.backup(core, join(partial, 'hub.db'));
+      for (const [name, db] of registered) await io.backup(db, join(partial, 'modules', `${name}.db`));
+      await verify(partial, files);
+      if (await info(published)) {
+        await bytesOf(published);
+        await io.rename(published, previous);
+        moved = true;
+      }
+      await io.rename(partial, published);
+      publishedNew = true;
+      await verify(published, files);
+      verifiedNew = true;
+      await io.rm(previous, { recursive: true, force: true });
+      // Prune only after the replacement is verified and published.
+      for (const old of planPrune(await dates(), keep)) {
+        await bytesOf(join(folder, old));
+        await io.rm(join(folder, old), { recursive: true, force: true });
+      }
       failed = false;
     } catch {
       failed = true;
-      await rm(partial, { recursive: true, force: true }).catch(() => undefined);
+      if (moved && !verifiedNew) {
+        try {
+          if (publishedNew) {
+            await bytesOf(published);
+            await io.rm(published, { recursive: true, force: true });
+          }
+          await io.rename(previous, published);
+        } catch {
+          return { status: 'failed', error: FAILED };
+        }
+      }
+      // An unsafe scratch tree is retained rather than traversed during cleanup.
+      try {
+        await root();
+        if (await info(partial)) {
+          await bytesOf(partial);
+          await io.rm(partial, { recursive: true, force: true });
+        }
+      } catch {
+        return { status: 'failed', error: FAILED };
+      }
+      return { status: 'failed', error: FAILED };
     }
-    return state();
+    return inspect();
   }
 
-  /** A run while another is going answers with the one going. */
-  function run() {
+  function state() {
+    return serial(inspect);
+  }
+
+  /** A request while a copy or eligibility check is going shares that operation. */
+  function start(task: () => Promise<BackupState>) {
     if (off) return state();
-    running ??= copy().finally(() => {
+    running ??= serial(task).finally(() => {
       running = undefined;
     });
     return running;
   }
 
-  async function checkToday() {
-    if (off || (await dates()).includes(localDate(now()))) return;
-    await run();
-  }
-
   return {
-    add: (name: string, db: DatabaseSync) => void modules.set(name, db),
-    state,
-    run,
-    /** Makes today's copy when there is none. */
-    ensureToday() {
-      checking = checkToday();
-      return checking;
+    add(this: void, name: string, db: DatabaseSync) {
+      if (!/^[a-z][a-z\d-]{0,39}$/.test(name)) throw new Error('Invalid module name');
+      modules.set(name, db);
     },
-    /** Waits for a check that may not have started its copy yet, then for the copy. */
+    state,
+    run: () => start(copy),
+    /** Makes today's copy unless it verifies against the current registered database set. */
+    async ensureToday() {
+      await start(async () => {
+        try {
+          await recover();
+          if (!failed && (await valid(join(folder, localDate(now()))))) return inspect();
+          return copy();
+        } catch {
+          failed = true;
+          return { status: 'failed', error: FAILED };
+        }
+      });
+    },
+    /** State validation and publication finish before source handles are closed. */
     async close() {
-      await checking;
-      await running;
+      await pending;
     },
   };
 }
