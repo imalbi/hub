@@ -5,6 +5,7 @@ import type { StreamSpawn } from './exec.ts';
 
 export type JobLine = { id: number; at: number; stream: 'stdout' | 'stderr'; message: string };
 type Status = 'queued' | 'running' | 'completed' | 'failed' | 'timeout' | 'cancelled';
+export type JobEndReason = 'user_cancel' | 'server_shutdown' | 'process_interrupted';
 type Job = {
   id: string;
   action: string;
@@ -12,6 +13,7 @@ type Job = {
   startedAt: number;
   endedAt: number | null;
   exitCode: number | null;
+  endReason: JobEndReason | null;
   output: JobLine[];
 };
 export type TrackedJob = {
@@ -25,6 +27,8 @@ type Running = {
   job: Job;
   process?: { kill: () => void };
   timer?: NodeJS.Timeout;
+  checkpoint?: NodeJS.Timeout;
+  checkpointFailed?: boolean;
   nextLine: number;
   onCancel?: () => void;
 };
@@ -37,21 +41,22 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
   const tracked = new Map<string, Running>();
   const output = new Map<string, JobLine[]>();
   let closing = false;
+  let shutdownFailed = false;
   const insert = db.$client.prepare(
     'INSERT INTO jobs (id, action, status, started_at, ended_at, exit_code, output) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const update = db.$client.prepare(
-    'UPDATE jobs SET status = ?, started_at = ?, ended_at = ?, exit_code = ?, output = ? WHERE id = ?',
+    'UPDATE jobs SET status = ?, started_at = ?, ended_at = ?, exit_code = ?, end_reason = ?, output = ? WHERE id = ?',
   );
   db.$client.exec(
-    "UPDATE jobs SET status = 'cancelled', ended_at = unixepoch() * 1000 WHERE status IN ('running', 'queued')",
+    "UPDATE jobs SET status = 'cancelled', end_reason = 'process_interrupted', ended_at = unixepoch() * 1000 WHERE status IN ('running', 'queued')",
   );
 
   // The list goes to every desk and deck on each status change, so output stays out of it: read it per job.
   function list(): Omit<Job, 'output'>[] {
     const rows = db.$client
       .prepare(
-        'SELECT id, action, status, started_at AS startedAt, ended_at AS endedAt, exit_code AS exitCode FROM jobs ORDER BY rowid DESC LIMIT 100',
+        'SELECT id, action, status, started_at AS startedAt, ended_at AS endedAt, exit_code AS exitCode, end_reason AS endReason FROM jobs ORDER BY rowid DESC LIMIT 100',
       )
       .all();
     return rows.map((row) => ({
@@ -61,25 +66,74 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
       startedAt: Number(row.startedAt),
       endedAt: row.endedAt === null ? null : Number(row.endedAt),
       exitCode: row.exitCode === null ? null : Number(row.exitCode),
+      endReason: parseEndReason(row.endReason),
     }));
   }
   const storedOutput = db.$client.prepare('SELECT output FROM jobs WHERE id = ?');
-  function save(job: Job) {
-    update.run(job.status, job.startedAt, job.endedAt, job.exitCode, JSON.stringify(job.output.slice(-50)), job.id);
-    events.emit('update');
+  function save(job: Job, notify = true) {
+    update.run(
+      job.status,
+      job.startedAt,
+      job.endedAt,
+      job.exitCode,
+      job.endReason,
+      persistedOutput(job.output),
+      job.id,
+    );
+    if (notify) events.emit('update');
   }
-  function finish(item: Running, status: Status, code: number | null, kill = false) {
+  function checkpoint(item: Running) {
+    if (item.checkpoint || item.job.endedAt !== null) return;
+    item.checkpoint = setTimeout(() => {
+      item.checkpoint = undefined;
+      try {
+        save(item.job, false);
+        item.checkpointFailed = false;
+      } catch {
+        if (!item.checkpointFailed) {
+          item.checkpointFailed = true;
+          append(item, 'Job output checkpoint failed; retrying.', 'stderr');
+        }
+        checkpoint(item);
+      }
+    }, 1000);
+    item.checkpoint.unref();
+  }
+  function finish(
+    item: Running,
+    status: Status,
+    code: number | null,
+    kill = false,
+    reason: JobEndReason | null = null,
+  ) {
     if (item.job.endedAt !== null) return;
     clearTimeout(item.timer);
+    clearTimeout(item.checkpoint);
+    item.checkpoint = undefined;
     item.job.status = status;
     item.job.endedAt = Date.now();
     item.job.exitCode = code;
-    save(item.job);
-    if (kill && item.process) item.process.kill();
-    else {
-      active.delete(item.job.id);
-      tracked.delete(item.job.id);
-      drain();
+    item.job.endReason = reason;
+    try {
+      save(item.job);
+    } catch {
+      recordLine(item, 'Job final state could not be saved.', 'stderr');
+      throw new Error('Job final state could not be saved');
+    } finally {
+      if (kill && item.process) item.process.kill();
+      else {
+        active.delete(item.job.id);
+        tracked.delete(item.job.id);
+        drain();
+      }
+    }
+  }
+  function finishProcess(item: Running, status: Status, code: number | null, kill = false) {
+    try {
+      finish(item, status, code, kill);
+    } catch {
+      // Process callbacks have no caller to receive the persistence failure.
+      console.error('Job final state could not be saved');
     }
   }
   function drain() {
@@ -91,7 +145,7 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
       item.job.status = 'running';
       item.job.startedAt = Date.now();
       save(item.job);
-      item.timer = setTimeout(() => finish(item, 'timeout', null, true), item.timeoutMs);
+      item.timer = setTimeout(() => finishProcess(item, 'timeout', null, true), item.timeoutMs);
       try {
         item.process = spawn(
           item.bin,
@@ -100,7 +154,7 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
             append(item, message, stream);
           },
           (code) => {
-            if (item.job.endedAt === null) finish(item, code === 0 ? 'completed' : 'failed', code);
+            if (item.job.endedAt === null) finishProcess(item, code === 0 ? 'completed' : 'failed', code);
             else {
               active.delete(item.job.id);
               drain();
@@ -108,7 +162,7 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
           },
         );
       } catch {
-        finish(item, 'failed', null);
+        finishProcess(item, 'failed', null);
       }
     }
   }
@@ -121,6 +175,7 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
       startedAt: Date.now(),
       endedAt: null,
       exitCode: null,
+      endReason: null,
       output: [],
     };
     insert.run(job.id, action, job.status, job.startedAt, null, null, '[]');
@@ -136,6 +191,10 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
   }
   function append(item: Running, message: string, stream: JobLine['stream']) {
     if (item.job.endedAt !== null) return;
+    recordLine(item, message, stream);
+    checkpoint(item);
+  }
+  function recordLine(item: Running, message: string, stream: JobLine['stream']) {
     const line = { id: item.nextLine++, at: Date.now(), stream, message };
     item.job.output.push(line);
     if (item.job.output.length > 500) item.job.output.shift();
@@ -159,17 +218,30 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
     drain();
     return job.id;
   }
-  function cancel(id: string) {
+  function cancelWithReason(id: string, reason: JobEndReason) {
     const index = queue.findIndex((item) => item.job.id === id);
     const item = index >= 0 ? queue.splice(index, 1)[0] : (active.get(id) ?? tracked.get(id));
-    if (!item) return false;
-    finish(item, 'cancelled', null, true);
-    item.onCancel?.();
+    if (!item || item.job.endedAt !== null) return false;
+    try {
+      finish(item, 'cancelled', null, true, reason);
+    } finally {
+      item.onCancel?.();
+    }
     return true;
+  }
+  function cancel(id: string) {
+    return cancelWithReason(id, 'user_cancel');
   }
   function close() {
     closing = true;
-    for (const item of [...queue, ...active.values(), ...tracked.values()]) cancel(item.job.id);
+    for (const item of [...queue, ...active.values(), ...tracked.values()]) {
+      try {
+        cancelWithReason(item.job.id, 'server_shutdown');
+      } catch {
+        shutdownFailed = true;
+      }
+    }
+    if (shutdownFailed) throw new Error('Job shutdown state could not be saved');
   }
   function readOutput(id: string, limit = 500) {
     return (output.get(id) ?? parseOutput(storedOutput.get(id)?.output)).slice(-Math.min(limit, 500));
@@ -190,6 +262,48 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
     events.emit('update');
   }
   return { start, track, list, output: readOutput, cancel, close, updates, lines, clearHistory };
+}
+
+const MAX_OUTPUT_BYTES = 64 * 1024;
+const TRUNCATED = '[truncated] ';
+
+function persistedOutput(lines: JobLine[]) {
+  const tail = lines.slice(-50);
+  let removed = false;
+  while (
+    tail.length > 1 &&
+    Buffer.byteLength(JSON.stringify(tail)) + (removed ? TRUNCATED.length : 0) > MAX_OUTPUT_BYTES
+  ) {
+    tail.shift();
+    removed = true;
+  }
+  const first = tail[0];
+  if (!first) return '[]';
+  if (removed || Buffer.byteLength(JSON.stringify(tail)) > MAX_OUTPUT_BYTES) {
+    let low = 0;
+    let high = first.message.length;
+    while (low < high) {
+      const length = Math.ceil((low + high) / 2);
+      tail[0] = { ...first, message: TRUNCATED + messageSuffix(first.message, length) };
+      if (Buffer.byteLength(JSON.stringify(tail)) <= MAX_OUTPUT_BYTES) low = length;
+      else high = length - 1;
+    }
+    tail[0] = { ...first, message: TRUNCATED + messageSuffix(first.message, low) };
+  }
+  return JSON.stringify(tail);
+}
+
+function messageSuffix(message: string, length: number) {
+  let start = message.length - length;
+  const code = message.charCodeAt(start);
+  if (code >= 0xdc00 && code <= 0xdfff) start++;
+  return message.slice(start);
+}
+
+function parseEndReason(value: unknown): JobEndReason | null {
+  if (value === null || value === 'user_cancel' || value === 'server_shutdown' || value === 'process_interrupted')
+    return value;
+  throw new Error('Invalid job end reason');
 }
 
 function parseStatus(value: unknown): Status {
