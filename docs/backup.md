@@ -4,7 +4,7 @@ Hub copies its own databases once per local day. The service is `apps/server/src
 
 ## What is copied
 
-The core database (`hub.db`) and every module database that is open: public modules with `migrations` and discovered private ones. Each file is copied with `backup()` of `node:sqlite`, which is consistent on a live WAL database. The config file is not copied: it holds secrets, and a settings save already keeps its own `.bak`.
+The core database (`hub.db`) and every module database that is open: public modules with `migrations` and discovered private ones. Each file is copied with `backup()` of `node:sqlite`, which is consistent on a live WAL database. Before publication, every expected file must be regular, nonempty and pass `PRAGMA integrity_check` through a read-only handle; validation handles always close. The expected set is the supplied core handle plus the module handles registered at copy start. A module named `hub` stays separate from the core file. The config file is not copied: it holds secrets, and a settings save already keeps its own `.bak`.
 
 ## Where
 
@@ -14,21 +14,25 @@ The default folder sits on the same disk as the data. It protects from a bad mig
 
 ## When and how many
 
-The server checks at start and then every hour; if today's folder does not exist, it makes it. No cron, no timer unit. A copy goes to `<date>.partial` and is renamed when every file is done, so a half copy is never taken for a good one. A second run on the same day replaces that day's folder.
+The server checks at start and then every hour. It skips today's copy only when it verifies against the currently registered database set. An empty, corrupt or incomplete directory does not suppress the daily copy. Enabling another module database requires a new copy; an older copy missing that module is incomplete for current coverage, not evidence that its original operation failed. Legacy copies need no manifest or migration and use the same verification.
 
-The newest `backup.keep` dated folders stay (default 14, 1 to 365). Older ones are removed after a successful copy, never before; folders not named as a date are never touched.
+A copy goes to `<date>.partial`. After verifying all expected files, a same-day replacement renames the dated directory to `<date>.previous`, publishes the partial directory, and verifies the published files before removing the previous directory. Publication failure restores the previous directory where possible. Failed rollback retains the recovery candidates and reports failure. State reads, eligibility checks and copies are serialized; simultaneous requests share an active copy/check. The service waits for pending work before source database handles close.
+
+After an interruption, the next state read or copy recovers `<date>.previous` first: prefer a verified published directory when both are valid; otherwise restore a verified previous directory. If neither covers the current set, retain both and report failure for manual inspection. Never remove recovery candidates by hand until their contents have been checked. An abandoned safe partial directory can be replaced on the next copy. Unsafe roots, ancestor links, symlinks inside copies and non-directory dated entries are refused; no recursive size accounting traverses a link. Correct the unsafe structure before retrying. Real filesystem errors are failures; only a missing backup root is an empty initial state.
+
+The newest `backup.keep` dated folders stay (default 14, 1 to 365). Older ones are removed only after verified publication. The `copies` state field counts retained dated directories; it does not certify every historical copy. Only the newest dated directory is checked for `ok`; there is no periodic all-history scrub. Other names are ignored except the service-owned `.partial` and `.previous` recovery directories.
 
 Settings: Impostazioni > Sistema e agenti > Backup (`enabled`, `dir`, `keep`). With an in-memory core database (tests, the e2e fake) the service does nothing.
 
 ## Run it now
 
-The Sistema page has a "Backup" row with an "Esegui" button, and the palette has "Esegui backup" (`backup.run`; the PC or an agent, not a paired device). A failure shows as "Ultima copia non riuscita": no path or driver message is stored or logged. A missed day raises no alarm.
+The Sistema page has a "Backup" row with an "Esegui" button, and the palette has "Esegui backup" (`backup.run`; the PC or an agent, not a paired device). A failure shows as "Ultima copia non riuscita": no path or driver message is stored or logged. A failed run stays visible, and the next hourly check can retry without a busy loop. A missed day raises no alarm. Verification checks SQLite integrity and expected file coverage, not the meaning of every record, a transaction across databases, or immunity to power loss. Filesystem checks assume another local process does not replace backup paths during an operation.
 
 ## Restore by hand
 
 Restore is rare and destructive, so there is no action for it.
 
-1. Stop the service (`systemctl --user stop hub`).
+1. Select a verified dated copy covering the databases to restore, then stop the service (`systemctl --user stop hub`).
 2. Keep the current files aside (`~/.local/state/hub/hub.db`, `-wal`, `-shm`, and `modules/`).
 3. Copy the dated `hub.db` and `modules/*.db` over the live ones, and delete the old `-wal` and `-shm` files next to them.
 4. Start the service.
