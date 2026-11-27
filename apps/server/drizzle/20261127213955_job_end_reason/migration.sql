@@ -1,0 +1,1 @@
+ALTER TABLE `jobs` ADD `end_reason` text;

@@ -25,6 +25,7 @@ export const jobs = sqliteTable('jobs', {
   startedAt: integer('started_at').notNull(),
   endedAt: integer('ended_at'),
   exitCode: integer('exit_code'),
+  endReason: text('end_reason', { enum: ['user_cancel', 'server_shutdown', 'process_interrupted'] }),
   output: text('output').notNull().default('[]'),
 });
 
