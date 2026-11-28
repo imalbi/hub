@@ -187,3 +187,11 @@ export const briefState = sqliteTable('brief_state', {
   summary: text('summary'),
   itemsJson: text('items_json').notNull(),
 });
+
+// Durable claims survive retries/restarts. An interrupted execution requires manual reconciliation.
+export const extractionReviews = sqliteTable('extraction_reviews', {
+  id: text('id').primaryKey(),
+  reviewJson: text('review_json').notNull(),
+  state: text('state', { enum: ['ready', 'executing', 'done', 'failed'] }).notNull(),
+  outcomeJson: text('outcome_json'),
+});
