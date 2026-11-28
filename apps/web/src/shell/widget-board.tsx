@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftIcon, ArrowRightIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
 import { useRef, useState, useSyncExternalStore } from 'react';
-import ReactGridLayout, { useContainerWidth, type Layout } from 'react-grid-layout';
+import ReactGridLayout, { bottom, useContainerWidth, verticalCompactor, type Layout } from 'react-grid-layout';
 import { ContentBoundary } from './content-boundary.tsx';
 import { WidgetContext } from './widget-context.ts';
 import { DayLine } from './day-line.tsx';
@@ -227,10 +227,19 @@ export function WidgetBoard() {
                 key={widget.id}
                 type="button"
                 aria-label={m.widget_add_item({ name: widget.label() })}
-                // Vertical compaction pulls the added widget into the first gap.
-                onClick={() =>
-                  commit([...items, { widget: widget.id, size: smallestWidgetSize(widget.sizes), x: 0, y: 200 }])
-                }
+                onClick={() => {
+                  // Compact legacy bottom-row positions before appending within the server's row limit.
+                  const compacted = verticalCompactor.compact(layout, 12);
+                  commit([
+                    ...fromLayout(compacted),
+                    {
+                      widget: widget.id,
+                      size: smallestWidgetSize(widget.sizes),
+                      x: 0,
+                      y: bottom(compacted),
+                    },
+                  ]);
+                }}
                 className="flex min-h-touch items-center gap-xs rounded-full border border-dashed border-border px-md text-label hover:bg-muted focus-visible:outline focus-visible:outline-accent"
               >
                 <PlusIcon className="size-icon-sm" aria-hidden />
