@@ -50,6 +50,35 @@ export function listActions(app: AnyRouter) {
   });
 }
 
+function droppedFields(raw: unknown, parsed: unknown): boolean {
+  if (Array.isArray(raw))
+    return !Array.isArray(parsed) || raw.some((item, index) => droppedFields(item, parsed[index]));
+  if (raw === null || typeof raw !== 'object') return false;
+  if (parsed === null || typeof parsed !== 'object') return true;
+  return Object.entries(raw).some(
+    ([key, value]) => !Object.hasOwn(parsed, key) || droppedFields(value, Reflect.get(parsed, key)),
+  );
+}
+
+// Preflight uses the real parsers, including refinements, without entering middleware or a resolver.
+export async function validateActionInput(app: AnyRouter, path: string, input: Record<string, unknown>) {
+  const procedure: unknown = app._def.procedures[path];
+  if (!isProcedure(procedure)) throw new Error('Unknown action');
+  const inputs = procedure._def.inputs;
+  if (inputSchema(inputs)?.not) throw new Error('Unsupported parser');
+  if (!inputs.length && Object.keys(input).length) throw new Error('Unexpected input');
+  let parsed: Record<string, unknown> = {};
+  for (const parser of inputs) {
+    if (!(parser instanceof z.ZodType)) throw new Error('Unsupported parser');
+    const result: unknown = await parser.parseAsync(input);
+    if (result === null || typeof result !== 'object' || Array.isArray(result))
+      throw new Error('Unsupported action input');
+    parsed = { ...parsed, ...result };
+  }
+  // Zod objects may strip unknown fields. A model's invented field must instead invalidate the plan.
+  if (droppedFields(input, parsed)) throw new Error('Unexpected input fields');
+}
+
 export function createRegistryRouter(app: () => AnyRouter) {
   return router({ list: protectedProcedure.query(() => listActions(app()).filter((action) => !action.pageOnly)) });
 }

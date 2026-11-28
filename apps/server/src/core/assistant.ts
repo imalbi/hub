@@ -6,7 +6,7 @@ import { assistantPrompt } from './assistant-prompt.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { llmGate } from './llm-gate.ts';
 import { ollamaChat, ollamaSystemOne } from './ollama.ts';
-import { listActions } from './registry.ts';
+import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router } from './trpc.ts';
 
 // These actions change access or setup, which a sentence must never change.
@@ -14,12 +14,36 @@ export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'conf
 export function assistantActions(app: AnyRouter) {
   return listActions(app).filter(
     (action) =>
-      action.kind === 'mutation' && !action.pageOnly && !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
+      action.kind === 'mutation' &&
+      !action.pageOnly &&
+      action.path.replaceAll('.', '_') !== clarifyName &&
+      !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
   );
 }
 
 // Ollama unloads after 5 minutes by default; the palette is opened less often than that.
 const keepAlive = '30m';
+const clarifyName = 'hub_askClarification';
+const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
+const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
+type AssistantStep = {
+  path: string;
+  label: string;
+  status: 'done' | 'awaiting confirmation' | 'refused' | 'failed' | 'skipped';
+  result?: string;
+  confirmationId?: string;
+};
+
+type AssistantAnswer = { steps: AssistantStep[]; text?: string; clarification?: string };
+
+function boundedResult(value: unknown) {
+  try {
+    const text = JSON.stringify(value) ?? 'null';
+    return text.length > 4000 ? `${text.slice(0, 4000)} …` : text;
+  } catch {
+    return 'Risultato non rappresentabile.';
+  }
+}
 
 export function createAssistantRouter(
   app: () => AnyRouter,
@@ -55,8 +79,18 @@ export function createAssistantRouter(
       }),
     ask: loopbackProcedure
       .meta({ label: 'Chiedi a Hub', description: 'Ask the local assistant', pageOnly: true })
-      .input(z.object({ text: z.string().trim().min(1).max(300) }))
-      .mutation(async ({ ctx, input }) => {
+      .input(
+        z.strictObject({
+          text: z.string().trim().min(1).max(300),
+          clarification: z
+            .strictObject({
+              question: z.string().trim().min(1).max(300),
+              reply: z.string().trim().min(1).max(300),
+            })
+            .optional(),
+        }),
+      )
+      .mutation(async ({ ctx, input, signal: requestSignal }): Promise<AssistantAnswer> => {
         const config = ctx.config.assistant;
         if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
         const actions = assistantActions(app());
@@ -68,22 +102,61 @@ export function createAssistantRouter(
             parameters: action.schema ?? { type: 'object' },
           },
         }));
+        tools.push({
+          type: 'function',
+          function: {
+            name: clarifyName,
+            description: 'Ask one concise question before acting when the request or a target is ambiguous.',
+            parameters: z.toJSONSchema(questionSchema),
+          },
+        });
+        const steps: AssistantStep[] = [];
+        const clarify = (question: string) => ({
+          steps,
+          ...(input.clarification ? { text: `Nessuna azione eseguita. ${question}` } : { clarification: question }),
+        });
+        const messages: Parameters<typeof ollamaChat>[1]['messages'] = [
+          { role: 'system', content: assistantPrompt(new Date()) },
+          { role: 'user', content: input.text },
+        ];
+        if (input.clarification) {
+          messages.push(
+            { role: 'assistant', content: input.clarification.question },
+            { role: 'user', content: input.clarification.reply },
+          );
+        }
         let answer;
         try {
           answer = await gate(
             0,
-            (signal) =>
-              ollamaChat(fetcher, {
+            async (signal) => {
+              const proposal = await ollamaChat(fetcher, {
                 model: config.model,
                 numCtx: config.numCtx,
-                signal,
-                messages: [
-                  { role: 'system', content: assistantPrompt(new Date()) },
-                  { role: 'user', content: input.text },
-                ],
+                signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+                messages,
                 tools,
                 keepAlive,
-              }),
+              });
+              const prepared = proposal.calls.map((call) => {
+                const matching = actions.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
+                const args = { ...call.function.arguments };
+                delete args.confirmed;
+                return { args, action: matching.length === 1 ? matching[0] : undefined };
+              });
+              let valid = proposal.calls.length <= 3;
+              if (valid && !proposal.calls.some((call) => call.function.name === clarifyName)) {
+                try {
+                  for (const { action, args } of prepared) {
+                    if (!action) throw new Error('Unavailable action');
+                    await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
+                  }
+                } catch {
+                  valid = false;
+                }
+              }
+              return { ...proposal, prepared, valid };
+            },
             { counted: false, front: true },
           );
         } catch {
@@ -91,10 +164,20 @@ export function createAssistantRouter(
         }
         if (answer.promptEvalCount === undefined || answer.promptEvalCount >= config.numCtx - 512)
           return { steps: [], text: 'Troppe azioni per il modello: alza il contesto in Impostazioni' };
-        const calls = answer.calls.map((call, index) => {
-          const matching = actions.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
-          return { call, action: index < 3 && matching.length === 1 ? matching[0] : undefined };
-        });
+        if (requestSignal?.aborted) return { steps, text: 'Richiesta interrotta.' };
+        const clarificationCalls = answer.calls.filter((call) => call.function.name === clarifyName);
+        if (clarificationCalls.length) {
+          const question = questionSchema.safeParse(clarificationCalls[0]?.function.arguments);
+          return clarify(
+            answer.calls.length === 1 && question.success
+              ? question.data.question
+              : 'Quale singola operazione vuoi eseguire?',
+          );
+        }
+        if (answer.calls.length > 3) return clarify('Puoi limitare la richiesta a tre azioni?');
+        if (!answer.valid)
+          return clarify('Puoi precisare le azioni e i valori da usare? Nessuna azione è stata eseguita.');
+        const calls = answer.prepared;
         const matched = calls.flatMap(({ action }) => (action ? [{ path: action.path, label: action.label }] : []));
         let forceConfirm = false;
         if (config.decisionModel && matched.length > 0) {
@@ -104,8 +187,8 @@ export function createAssistantRouter(
               (signal) =>
                 ollamaSystemOne(fetcher, {
                   model: config.decisionModel,
-                  signal,
-                  state: { request: input.text, actions: matched },
+                  signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+                  state: { request: input.text, clarification: input.clarification, actions: matched },
                   questions: {
                     risk: {
                       type: 'choice',
@@ -130,16 +213,11 @@ export function createAssistantRouter(
             );
           }
         }
-        const steps: {
-          path: string;
-          label: string;
-          status: 'done' | 'awaiting confirmation' | 'refused' | 'failed';
-        }[] = [];
-        for (const { call, action } of calls) {
-          const args = { ...call.function.arguments };
-          delete args.confirmed;
-          if (!action) {
-            steps.push({ path: call.function.name, label: call.function.name, status: 'refused' });
+        let stopped = false;
+        for (const { action, args } of calls) {
+          if (!action) continue;
+          if (stopped || requestSignal?.aborted) {
+            steps.push({ path: action.path, label: action.label, status: 'skipped' });
             continue;
           }
           const result = await callAgentAction(
@@ -151,18 +229,21 @@ export function createAssistantRouter(
             args,
             { forceConfirm },
           );
-          const pending =
-            typeof result.result === 'object' &&
-            result.result !== null &&
-            'status' in result.result &&
-            result.result.status === 'awaiting confirmation';
+          const pending = pendingSchema.safeParse(result.result);
           steps.push({
             path: action.path,
             label: action.label,
-            status: result.isError ? 'failed' : pending ? 'awaiting confirmation' : 'done',
+            status: result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done',
+            result: boundedResult(result.result),
+            ...(pending.success ? { confirmationId: pending.data.id } : {}),
           });
+          stopped = result.isError || pending.success;
         }
-        return { steps, ...(steps.length === 0 && answer.text ? { text: answer.text } : {}) };
+        return {
+          steps,
+          ...(steps.length === 0 ? { text: 'Nessuna azione eseguita.' } : {}),
+          ...(requestSignal?.aborted ? { text: 'Richiesta interrotta. Le azioni già concluse restano eseguite.' } : {}),
+        };
       }),
   });
 }

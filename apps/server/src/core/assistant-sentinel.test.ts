@@ -96,7 +96,7 @@ void test('Sentinel can tighten confirmations and never relax danger metadata', 
   }
 });
 
-void test('Sentinel only sees offered actions within the three-call limit and high risk covers every match', async () => {
+void test('Sentinel sees the validated plan and high risk stops at its first confirmation', async () => {
   let decisions = 0;
   let state: unknown;
   const commands: string[][] = [];
@@ -114,14 +114,7 @@ void test('Sentinel only sees offered actions within the three-call limit and hi
         confirmations = value;
       },
       fetch: async (url, init) => {
-        if (url === ollamaUrl)
-          return chatResponse([
-            'settings_save',
-            'audio_toggleMicMute',
-            'audio_toggleMicMute',
-            'system_powerOff',
-            'assistant_warm',
-          ]);
+        if (url === ollamaUrl) return chatResponse(['audio_toggleMicMute', 'audio_toggleMicMute', 'system_powerOff']);
         decisions++;
         state = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').state;
         return decisionResponse('high');
@@ -137,16 +130,16 @@ void test('Sentinel only sees offered actions within the three-call limit and hi
     const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'test' } });
     assert.deepEqual(
       res.json().result.data.steps.map((step: { status: string }) => step.status),
-      ['refused', 'awaiting confirmation', 'awaiting confirmation', 'refused', 'refused'],
+      ['awaiting confirmation', 'skipped', 'skipped'],
     );
     assert.equal(decisions, 1);
     assert.equal(JSON.stringify(state).includes('settings'), false);
-    assert.equal(JSON.stringify(state).includes('system.powerOff'), false);
+    assert.equal(JSON.stringify(state).includes('system.powerOff'), true);
     assert.equal(JSON.stringify(state).includes('assistant.warm'), false);
     assert.equal(commands.filter((call) => call[1] === 'set-mute' || call[1] === 'poweroff').length, 0);
-    assert.equal(pending.length, 2);
+    assert.equal(pending.length, 1);
     for (const item of pending) await confirmations.confirm(item.id, { kind: 'loopback' });
-    assert.equal(commands.filter((call) => call[1] === 'set-mute').length, 2);
+    assert.equal(commands.filter((call) => call[1] === 'set-mute').length, 1);
   } finally {
     unsubscribe();
     await app.close();
@@ -281,7 +274,7 @@ void test('Sentinel runs through the shared queue with front priority and withou
                 { counted: false },
               ),
             );
-          return chatResponse(['settings_save', 'assistant_warm', 'audio_toggleMicMute']);
+          return chatResponse(['audio_toggleMicMute']);
         }
         order.push('sentinel');
         const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
@@ -298,7 +291,7 @@ void test('Sentinel runs through the shared queue with front priority and withou
     assert.equal(response.statusCode, 200);
     assert.deepEqual(
       response.json().result.data.steps.map((step: { status: string }) => step.status),
-      ['refused', 'refused', 'done'],
+      ['done'],
     );
     await Promise.all(waiting);
     assert.deepEqual(order, ['chat', 'sentinel', 'background-one', 'background-two']);
