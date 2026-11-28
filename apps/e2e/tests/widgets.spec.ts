@@ -185,6 +185,31 @@ test('a widget is removed, offered in Aggiungi widget, and added back', async ({
   await expect(page.getByRole('button', { name: 'Aggiungi Server' })).toHaveCount(0);
 });
 
+test('adding a widget compacts legacy bottom-row positions before saving a free row', async ({ page, pc }) => {
+  await pc.post('/trpc/layout.save', {
+    data: { zone: 'overview', items: [{ widget: 'pomodoro', size: 'small', x: 0, y: 200 }] },
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Modifica' }).click();
+  const saved = page.waitForResponse((response) => response.url().includes('/trpc/layout.save'));
+  await page.getByRole('button', { name: 'Aggiungi Server', exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  const input = encodeURIComponent(JSON.stringify({ zone: 'overview' }));
+  expect(await (await pc.get(`/trpc/layout.get?input=${input}`)).json()).toMatchObject({
+    result: {
+      data: [
+        { widget: 'pomodoro', size: 'small', x: 0, y: 0 },
+        { widget: 'server', size: 'small', x: 0, y: 1 },
+      ],
+    },
+  });
+  await page.reload();
+  await expect(page.locator('[data-widget]')).toHaveCount(2);
+  await expect(cell(page, 'server')).toBeVisible();
+  const [pomodoro, server] = await Promise.all(['pomodoro', 'server'].map((widget) => box(page, widget)));
+  expect(server.y).toBeGreaterThanOrEqual(pomodoro.y + pomodoro.height);
+});
+
 test('Sposta dopo moves a widget without dragging, for the keyboard', async ({ page }) => {
   await page.getByRole('button', { name: 'Modifica' }).click();
   await page.getByRole('button', { name: 'Sposta dopo Pomodoro' }).focus();
