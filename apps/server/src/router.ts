@@ -1,4 +1,4 @@
-import { createExtraction } from './core/extraction.ts';
+import { createExtraction, startAutoMailExtraction } from './core/extraction.ts';
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
@@ -123,6 +123,30 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   });
   const extractionAdapter = createExtractionAdapter(deps.capabilities);
   const assistantConfig = coreConfigSchema.parse(config).assistant;
+  const extractionService = createExtraction(
+    () => registered,
+    confirmations,
+    extractionAdapter,
+    deps.fetch,
+    {
+      ...assistantConfig,
+      numCtx: Math.min(assistantConfig.numCtx, 8192),
+    },
+    gate,
+  );
+  if (assistantConfig.enabled) {
+    const mail = deps.capabilities.get('mail');
+    if (mail) {
+      onClose(
+        startAutoMailExtraction(
+          mail,
+          (previewCtx, selection) => extractionService.preview(previewCtx, selection),
+          deps.db,
+          deps.log,
+        ),
+      );
+    }
+  }
   return router({
     ...app._def.record,
     assistant: createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate),
@@ -135,21 +159,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     modules: createEnabledRouter(states),
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
     catalog: createCatalogRouter(effectiveCatalog),
-    extraction: createExtractionRouter(
-      createExtraction(
-        () => registered,
-        confirmations,
-        extractionAdapter,
-        deps.fetch,
-        {
-          ...assistantConfig,
-          numCtx: Math.min(assistantConfig.numCtx, 8192),
-        },
-        gate,
-      ),
-      deps.capabilities,
-      extractionAdapter,
-    ),
+    extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
   });
 }
 

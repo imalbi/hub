@@ -18,9 +18,7 @@ export function createFakeExtraction() {
   };
   const mail: MailCapability = {
     accounts: () => [{ account: 'fixture', label: 'Fixture' }],
-    onNewMail: () => {
-      throw new Error('Extraction must never subscribe');
-    },
+    onNewMail: () => () => {},
     listThreadEntries: async () => ({ entries: missing ? [] : [entry], truncated: false }),
     readMessageText: async () =>
       missing
