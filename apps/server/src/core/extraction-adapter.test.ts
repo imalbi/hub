@@ -53,13 +53,17 @@ void test('mail identities and revisions come from capability snapshots, never h
   ];
   let subscriptions = 0;
   const links: unknown[] = [];
+  let seenAfter = '';
   caps.register('mail', {
     accounts: () => [{ account: 'fixture', label: 'Fixture' }],
     onNewMail: () => {
       subscriptions++;
       return () => {};
     },
-    listThreadEntries: async () => ({ entries, truncated }),
+    listThreadEntries: async (_account, after) => {
+      seenAfter = after;
+      return { entries, truncated };
+    },
     readMessageText: async (account, mailbox, id) => {
       assert.deepEqual([account, mailbox, id], ['fixture', 'INBOX', '1']);
       return body;
@@ -77,6 +81,10 @@ void test('mail identities and revisions come from capability snapshots, never h
   const selection = { kind: 'mail', source: 'mail-messages', id: 'fixture:1' } as const;
   const first = await adapter.read(selection);
   assert.equal(first?.id, 'fixture:1');
+  assert.match(seenAfter, /^\d{4}-\d{2}-\d{2}$/);
+  assert.notEqual(seenAfter, '1970-01-01');
+  const ageDays = (Date.now() - Date.parse(`${seenAfter}T00:00:00Z`)) / 86_400_000;
+  assert.ok(ageDays >= 13 && ageDays <= 19);
   assert.deepEqual(first?.targets, []);
   assert.notEqual(first?.revision, 'trusted');
   assert.deepEqual(links[0], ['fixture', ['<one@example.test>']]);

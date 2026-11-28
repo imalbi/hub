@@ -9,6 +9,11 @@ function target(record: ExtractionRecord) {
   return { source: record.source, id: record.id, title: record.title, revision: revision(record.snapshot) };
 }
 
+/** Return an ISO date boundary offset enough days back that mail listing covers `days` days. */
+export function mailWindowStart(days = 14, now = new Date()): string {
+  return new Date(now.getTime() - (days + 1) * 86_400_000).toISOString().slice(0, 10);
+}
+
 // Selection is explicit. This adapter never subscribes to inbox events or trusts identities in message text.
 export function createExtractionAdapter(
   capabilities: CapabilityRegistry,
@@ -42,7 +47,7 @@ export function createExtractionAdapter(
     const account = accounts[0]?.account;
     if (!account) return null;
     const id = selection.id.slice(account.length + 1);
-    const listing = await mail.listThreadEntries(account, '1970-01-01');
+    const listing = await mail.listThreadEntries(account, mailWindowStart());
     // A bounded capability window cannot prove uniqueness after truncation.
     if (listing.truncated) throw new Error('Incomplete mail window; select a note instead');
     const matches = listing.entries.filter((entry) => entry.mailbox === 'inbox' && entry.id === id);

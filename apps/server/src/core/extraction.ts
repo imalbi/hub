@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { TRPCError, type AnyRouter } from '@trpc/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { extractionReviews } from '../db/schema.ts';
 import { callAgentAction } from './agent-action.ts';
+import type { MailCapability } from './capabilities.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { llmGate } from './llm-gate.ts';
 import { ollamaChat, ollamaSystemOne } from './ollama.ts';
@@ -58,7 +59,7 @@ function hash(value: unknown): string {
 function sameRef(a: Ref, b: Ref): boolean {
   return a.source === b.source && a.id === b.id;
 }
-function owner(ctx: Context) {
+function owner(ctx: Pick<Context, 'client' | 'agentRequest'>) {
   if (ctx.client.kind !== 'loopback' || ctx.agentRequest)
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can extract records' });
 }
@@ -169,7 +170,7 @@ export function createExtraction(
     await validateActionInput(app(), proposal.action, proposal.input);
     return targets[0]?.revision ?? null;
   }
-  function saved(ctx: Context, id: string) {
+  function saved(ctx: Pick<Context, 'db'>, id: string) {
     const row = ctx.db.select().from(extractionReviews).where(eq(extractionReviews.id, id)).get();
     if (!row) throw new Error('Unknown review');
     return { ...row, review: reviewSchema.parse(JSON.parse(row.reviewJson)) };
@@ -182,6 +183,22 @@ export function createExtraction(
     return source;
   }
   return {
+    pending(ctx: Pick<Context, 'db' | 'client' | 'agentRequest'>) {
+      owner(ctx);
+      return ctx.db
+        .select()
+        .from(extractionReviews)
+        .where(eq(extractionReviews.state, 'ready'))
+        .orderBy(sql`rowid DESC`)
+        .limit(20)
+        .all()
+        .map((row) => ({
+          review: reviewSchema.parse(JSON.parse(row.reviewJson)),
+          state: row.state,
+          stale: false,
+          outcome: row.outcomeJson === null ? null : z.unknown().parse(JSON.parse(row.outcomeJson)),
+        }));
+    },
     async reviews(ctx: Context, ids: string[]) {
       owner(ctx);
       return Promise.all(
@@ -234,7 +251,7 @@ export function createExtraction(
       if (claimed.length !== 1) throw new Error('Review is no longer rejectable');
       return { state: 'rejected' };
     },
-    async preview(ctx: Context, rawSelection: unknown) {
+    async preview(ctx: Pick<Context, 'db' | 'client' | 'agentRequest'>, rawSelection: unknown) {
       owner(ctx);
       const selection = extractionSelectionSchema.parse(rawSelection);
       return gate(
@@ -393,5 +410,44 @@ export function createExtraction(
         },
       );
     },
+  };
+}
+
+/** Subscribes to newly arrived unread mail and runs bounded owner previews without triggering writes. */
+export function startAutoMailExtraction(
+  mail: MailCapability,
+  preview: (
+    ctx: Pick<Context, 'db' | 'client' | 'agentRequest'>,
+    selection: { kind: 'mail'; source: 'mail-messages'; id: string },
+  ) => Promise<unknown>,
+  db: Context['db'],
+  log?: { warn: (obj: Record<string, unknown>, msg: string) => void },
+): () => void {
+  let stopped = false;
+  const seen = new Set<string>();
+  let chain = Promise.resolve();
+  const stop = mail.onNewMail(({ account, messageIds }) => {
+    if (stopped) return;
+    if (seen.size > 500) seen.clear();
+    for (const id of messageIds.slice(0, 5)) {
+      const key = `${account}:${id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      chain = chain.then(async () => {
+        if (stopped) return;
+        try {
+          await preview({ db, client: { kind: 'loopback' } }, { kind: 'mail', source: 'mail-messages', id: key });
+        } catch (error) {
+          log?.warn(
+            { account, error: error instanceof Error ? error.message : 'failed' },
+            'Automatic mail extraction failed',
+          );
+        }
+      });
+    }
+  });
+  return () => {
+    stopped = true;
+    stop();
   };
 }

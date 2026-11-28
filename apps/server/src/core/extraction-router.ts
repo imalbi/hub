@@ -2,6 +2,7 @@ import type { CapabilityRegistry } from './capabilities.ts';
 import type { ExtractionAdapter } from './extraction.ts';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import { mailWindowStart } from './extraction-adapter.ts';
 import { extractionSelectionSchema, type createExtraction } from './extraction.ts';
 import { loopbackProcedure, router } from './trpc.ts';
 
@@ -32,7 +33,7 @@ export function createExtractionRouter(
         if (!mail) return [];
         const lists = await Promise.all(
           mail.accounts().map(async ({ account }) => {
-            const listed = await mail.listThreadEntries(account, '1970-01-01');
+            const listed = await mail.listThreadEntries(account, mailWindowStart());
             if (listed.truncated) throw new Error('Incomplete mail window');
             return listed.entries
               .filter((entry) => entry.mailbox === 'inbox' && entry.subject.toLocaleLowerCase().includes(query))
@@ -50,6 +51,7 @@ export function createExtractionRouter(
       .meta({ label: 'Anteprima estrazione', description: 'Preview proposals for an explicitly selected source' })
       .input(extractionSelectionSchema)
       .mutation(({ ctx, input }) => service.preview(ctx, input)),
+    pending: owner.query(({ ctx }) => service.pending(ctx)),
     reviews: owner
       .input(z.object({ ids: z.array(id).max(3) }))
       .query(({ ctx, input }) => service.reviews(ctx, input.ids)),

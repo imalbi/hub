@@ -7,8 +7,8 @@ import { createFakeExtraction } from '../testing/fake-extraction.ts';
 import { configSchema } from './config.ts';
 import { createExtractionRouter } from './extraction-router.ts';
 import { createExtractionAdapter } from './extraction-adapter.ts';
-import { createCapabilityRegistry } from './capabilities.ts';
-import { createExtraction } from './extraction.ts';
+import { createCapabilityRegistry, type NewMailEvent } from './capabilities.ts';
+import { createExtraction, startAutoMailExtraction } from './extraction.ts';
 import { createConfirmations } from './confirmations.ts';
 import type { Context } from './trpc.ts';
 import { openDb } from '../db/index.ts';
@@ -196,6 +196,7 @@ void test('all extraction router procedures reject device, agent and loopback ag
       () => caller.source({ kind: 'mail', source: 'mail-messages', id: 'fixture:1' }),
       () => caller.sources({ kind: 'mail', query: 'Fixture' }),
       () => caller.preview({ kind: 'mail', source: 'mail-messages', id: 'fixture:1' }),
+      () => caller.pending(),
       () => caller.reviews({ ids: [] }),
       () => caller.edit({ id: 'a'.repeat(64), input: {} }),
       () => caller.reject({ id: 'a'.repeat(64) }),
@@ -207,4 +208,86 @@ void test('all extraction router procedures reject device, agent and loopback ag
           error instanceof Error && 'code' in error && (error.code === 'FORBIDDEN' || error.code === 'UNAUTHORIZED'),
       );
   }
+});
+
+void test('extraction.pending lists ready reviews and startAutoMailExtraction previews new mail once', async (t) => {
+  const fixture = createFakeExtraction();
+  let previews = 0;
+  let listener: ((event: NewMailEvent) => void) | undefined;
+  let unsubscribed = false;
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 1);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  const caps = createCapabilityRegistry();
+  caps.register('mail', {
+    ...fixture.mail,
+    onNewMail(fn) {
+      listener = fn;
+      return () => {
+        unsubscribed = true;
+      };
+    },
+  });
+  const adapter = createExtractionAdapter(caps);
+  const service = createExtraction(
+    () => router({}),
+    createConfirmations(),
+    adapter,
+    async (url, init) => {
+      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+      return fixture.fetch(address, init) ?? Response.error();
+    },
+    { model: 'fixture', decisionModel: 'fixture', numCtx: 8192 },
+  );
+  const routes = createExtractionRouter(service, caps, adapter);
+  const ctx: Context = {
+    db,
+    files,
+    jobs,
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    run: createFakeDesktop(),
+    client: { kind: 'loopback' },
+    sockets: createDeviceSockets(),
+    remoteAddress: '',
+    restart: () => false,
+  };
+  const ownerCaller = routes.createCaller(ctx);
+  assert.deepEqual(await ownerCaller.pending(), []);
+
+  let shouldFail = false;
+  const mailCap = caps.get('mail');
+  assert.ok(mailCap);
+  const stop = startAutoMailExtraction(
+    mailCap,
+    async (_previewCtx, selection) => {
+      previews++;
+      if (shouldFail) throw new Error('preview failed');
+      return service.preview(ctx, selection);
+    },
+    db,
+  );
+  assert.ok(listener);
+  listener({ account: 'fixture', messageIds: ['1', '1'] });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(previews, 1);
+
+  const pending = await ownerCaller.pending();
+  assert.ok(pending.length >= 1);
+  assert.equal(pending[0]?.state, 'ready');
+
+  shouldFail = true;
+  listener({ account: 'fixture', messageIds: ['2'] });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(previews, 2);
+
+  stop();
+  assert.equal(unsubscribed, true);
+  listener({ account: 'fixture', messageIds: ['3'] });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(previews, 2);
 });
