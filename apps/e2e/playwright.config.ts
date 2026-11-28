@@ -55,7 +55,7 @@ export default defineConfig({
     {
       name: 'deck',
       dependencies: ['setup'],
-      testMatch: privateFolder ? [] : ['deck.spec.ts', 'pairing.spec.ts', 'deck.visual.spec.ts'],
+      testMatch: privateFolder ? [] : ['deck.spec.ts', 'pairing.spec.ts', 'deck.visual.spec.ts', 'audio-error.spec.ts'],
       use: { baseURL: PHONE_URL, storageState: DECK_STATE, ...deckViewport },
     },
     {
@@ -83,6 +83,7 @@ export default defineConfig({
               'extraction.spec.ts',
               'zone-pages.spec.ts',
               'system.spec.ts',
+              'audio-error.spec.ts',
               'music.spec.ts',
               'settings.spec.ts',
               'catalog.spec.ts',
@@ -122,6 +123,7 @@ export default defineConfig({
               'today.spec.ts',
               'jobs.spec.ts',
               'system.spec.ts',
+              'audio-error.spec.ts',
               'music.spec.ts',
               'settings.spec.ts',
               'catalog.spec.ts',

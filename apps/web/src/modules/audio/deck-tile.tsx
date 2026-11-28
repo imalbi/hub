@@ -18,16 +18,23 @@ export function AudioControlTile() {
   const mute = useMutation(trpc.audio.toggleMute.mutationOptions());
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<number | null>(null);
-  const shown = draft ?? Math.round((audio.data?.volume ?? 0) * 100);
+  // Cancel an interrupted gesture so recovery shows the fresh reading, not an uncommitted draft.
+  if ((audio.data?.volume === undefined || audio.data.volume === null) && draft !== null) setDraft(null);
+  const shown =
+    audio.data?.volume === undefined || audio.data.volume === null
+      ? null
+      : (draft ?? Math.round(audio.data.volume * 100));
   const disabled = !audio.data || stale;
   const output = audio.data?.current?.label ?? m.audio_output_none();
   const state = stale
     ? m.tile_unavailable()
     : !audio.data
       ? m.tile_loading()
-      : audio.data.muted
-        ? m.audio_output_off()
-        : `${output} · ${Math.round(audio.data.volume * 100)}%`;
+      : audio.data.volume === null || audio.data.muted === null
+        ? m.tile_unavailable()
+        : audio.data.muted
+          ? m.audio_output_off()
+          : `${output} · ${Math.round(audio.data.volume * 100)}%`;
 
   return (
     <>
@@ -50,19 +57,20 @@ export function AudioControlTile() {
           <OutputSwitch />
           <div className="flex items-center justify-between gap-md">
             <span>{m.audio_volume()}</span>
-            <span className="tabular-nums">{shown}%</span>
+            <span className="tabular-nums">{shown === null ? m.tile_unavailable() : `${shown}%`}</span>
           </div>
           <Slider
             label={m.audio_volume()}
             min={0}
             max={100}
             step={1}
-            value={shown}
-            format={(value) => `${value}%`}
-            disabled={disabled}
+            value={shown ?? 0}
+            format={(value) => (shown === null ? m.tile_unavailable() : `${value}%`)}
+            disabled={disabled || shown === null}
             onValueChange={([value]) => setDraft(value)}
             onValueCommit={([value]) => {
-              if (value !== undefined) volume.mutate({ value: value / 100 }, { onSettled: () => setDraft(null) });
+              if (value !== undefined && shown !== null && !disabled)
+                volume.mutate({ value: value / 100 }, { onSettled: () => setDraft(null) });
             }}
           />
           {volume.isError && (
@@ -74,8 +82,8 @@ export function AudioControlTile() {
             secondary
             label={m.audio_mute_action()}
             name={m.audio_mute()}
-            pressed={audio.data?.muted}
-            disabled={disabled}
+            pressed={audio.data?.muted ?? undefined}
+            disabled={disabled || audio.data?.muted === undefined || audio.data.muted === null}
             action={() => mute.mutateAsync()}
           />
         </div>
@@ -93,10 +101,18 @@ export function MicMuteTile() {
     <Tile
       icon={audio.data?.micMuted ? MicrophoneSlashIcon : MicrophoneIcon}
       label={m.audio_microphone()}
-      state={audio.data ? (audio.data.micMuted ? m.audio_muted() : m.audio_unmuted()) : m.tile_loading()}
+      state={
+        audio.data?.micMuted === null
+          ? m.tile_unavailable()
+          : audio.data
+            ? audio.data.micMuted
+              ? m.audio_muted()
+              : m.audio_unmuted()
+            : m.tile_loading()
+      }
       pending={mute.isPending}
       error={mute.isError}
-      disabled={!audio.data || stale}
+      disabled={!audio.data || stale || audio.data.micMuted === null}
       stale={stale}
       onPress={() => mute.mutate()}
     />
