@@ -1,3 +1,4 @@
+import { Extraction } from './extraction.tsx';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -66,6 +67,7 @@ export function DeskShell() {
           <DeskRail pathname={location.pathname} />
           <ActivityBall />
           <main className="flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
+            <Extraction />
             <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
             {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. The right padding sits inside it so the scrollbar is flush with the window edge. */}
             <div className="relative min-h-0 flex-1 overflow-y-auto pr-xl [&:has([data-fill])]:overflow-hidden">

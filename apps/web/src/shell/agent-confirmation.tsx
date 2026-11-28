@@ -40,7 +40,7 @@ export function AgentConfirmation({ deck = false }: { deck?: boolean }) {
       </pre>
     </div>
   );
-  if (deck)
+  if (deck && item.name !== 'extractor')
     return (
       <aside
         aria-label={m.confirmation_title()}

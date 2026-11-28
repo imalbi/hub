@@ -5,7 +5,9 @@ import { createNotesRouter } from './router.ts';
 export const notesModule = defineModule({
   name: 'notes',
   coreDb: true,
-  create({ db }) {
-    return { router: createNotesRouter(createNotes(db)) };
+  create({ db, capabilities }) {
+    const notes = createNotes(db);
+    capabilities.register('extractionNotes', { read: (id) => notes.extraction(id), list: () => notes.open() });
+    return { router: createNotesRouter(notes) };
   },
 });

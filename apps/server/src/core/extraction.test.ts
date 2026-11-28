@@ -566,3 +566,47 @@ void test('calendar timezone validation rejects DST folds, gaps, impossible date
     assert.throws(() => extractionInstant(day ?? '', time ?? '', 'Europe/Rome'));
   assert.equal(extractionInstant('2026-12-02', '10:00', 'Europe/Rome'), Date.parse('2026-12-02T09:00:00Z'));
 });
+
+void test('editing creates an immutable version and invalidates an already pending confirmation', async (t) => {
+  const f = await fixture(t);
+  const original = (await f.preview()).reviews[0];
+  assert.ok(original);
+  const pending = await f.pending(original.id);
+  const edited = await f.service.edit(f.ctx, original.id, { ...original.input, title: 'Reviewed interview' });
+  assert.notEqual(edited.id, original.id);
+  await f.confirmations.confirm(pending, { kind: 'loopback' });
+  assert.equal(f.confirmations.status(pending, 0).state, 'failed');
+  assert.equal(f.count().events, 0);
+  const next = await f.pending(edited.id);
+  await f.confirmations.confirm(next, { kind: 'loopback' });
+  assert.equal(f.count().events, 1);
+  await assert.rejects(f.service.edit(f.ctx, edited.id, edited.input), /no longer editable/);
+  assert.throws(() => f.service.reject(f.ctx, edited.id), /no longer rejectable/);
+  assert.equal((await f.service.reviews(f.ctx, [original.id, edited.id]))[0]?.state, 'superseded');
+  assert.equal((await f.preview()).reviews[0]?.id, edited.id);
+});
+
+void test('rejection invalidates pending confirmations and re-preview never resets a terminal claim', async (t) => {
+  const f = await fixture(t);
+  const review = (await f.preview()).reviews[0];
+  assert.ok(review);
+  const pending = await f.pending(review.id);
+  f.service.reject(f.ctx, review.id);
+  await f.confirmations.confirm(pending, { kind: 'loopback' });
+  assert.equal(f.count().events, 0);
+  await f.preview();
+  assert.equal((await f.service.reviews(f.ctx, [review.id]))[0]?.state, 'rejected');
+  await assert.rejects(f.service.edit(f.ctx, review.id, review.input), /no longer editable/);
+});
+
+void test('approved agents cannot read, edit, reject or request owner extraction', async (t) => {
+  const f = await fixture(t);
+  const review = (await f.preview()).reviews[0];
+  assert.ok(review);
+  const ctx = { ...f.ctx, agentRequest: true };
+  await assert.rejects(f.service.preview(ctx, selection), /Only the PC/);
+  await assert.rejects(f.service.reviews(ctx, [review.id]), /Only the PC/);
+  await assert.rejects(f.service.edit(ctx, review.id, review.input), /Only the PC/);
+  assert.throws(() => f.service.reject(ctx, review.id), /Only the PC/);
+  await assert.rejects(f.service.request(ctx, review.id), /Only the PC/);
+});

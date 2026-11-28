@@ -10,7 +10,7 @@ const notices = z.array(
 
 export function createConfirmationsRouter(confirmations: ReturnType<typeof createConfirmations>) {
   const humanProcedure = protectedProcedure.use(({ ctx, next }) => {
-    if (ctx.client.kind !== 'loopback' && ctx.client.kind !== 'device')
+    if (ctx.agentRequest || (ctx.client.kind !== 'loopback' && ctx.client.kind !== 'device'))
       throw new TRPCError({ code: 'FORBIDDEN', message: 'Only a human client can confirm' });
     return next();
   });
@@ -22,10 +22,10 @@ export function createConfirmationsRouter(confirmations: ReturnType<typeof creat
         if (ctx.client.kind !== 'agent') throw new TRPCError({ code: 'FORBIDDEN' });
         return confirmations.status(input.id, ctx.client.agentId);
       }),
-    onPending: humanProcedure.subscription(async function* ({ signal }) {
+    onPending: humanProcedure.subscription(async function* ({ ctx, signal }) {
       const events = new EventEmitter();
       const changes = on(events, 'update', { signal });
-      const unsubscribe = confirmations.subscribe((items) => events.emit('update', items));
+      const unsubscribe = confirmations.subscribe((items) => events.emit('update', items), ctx.client);
       try {
         for await (const [items] of changes) yield notices.parse(items);
       } finally {
@@ -42,8 +42,8 @@ export function createConfirmationsRouter(confirmations: ReturnType<typeof creat
     deny: humanProcedure
       .meta({ label: 'Rifiuta richiesta', description: 'Deny a pending request on a human client' })
       .input(z.object({ id: z.string().uuid() }))
-      .mutation(({ input }) => {
-        confirmations.deny(input.id);
+      .mutation(({ ctx, input }) => {
+        confirmations.deny(input.id, ctx.client);
         return { ok: true };
       }),
   });

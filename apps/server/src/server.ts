@@ -1,7 +1,7 @@
 import { createLlmGate } from './core/llm-gate.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
 import type { ModuleDefinition, ModuleInstance } from './core/module.ts';
-import { createCapabilityRegistry } from './core/capabilities.ts';
+import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { createFiles } from './core/files.ts';
 import { registerMcp } from './core/mcp.ts';
@@ -89,6 +89,7 @@ export function buildServer({
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
     testRouters?: Record<string, AnyRouter>;
     testModules?: readonly ModuleDefinition[];
+    configureCapabilities?: (capabilities: CapabilityRegistry) => void;
   };
   config?: Config;
   isLoopback?: IsLoopback;
@@ -229,6 +230,7 @@ export function buildServer({
       'backup',
       'assistant',
       'brief',
+      'extraction',
       'jobs',
       'catalog',
     ];
@@ -291,6 +293,7 @@ export function buildServer({
       onRestart: catalog?.onRestart ?? settings?.onRestart,
     });
     onClose(() => catalogService.close());
+    deps.configureCapabilities?.(discoveredDeps.capabilities);
     const appRouter = createAppRouter(
       [...publicModules, ...(deps.testModules ?? [])],
       moduleDeps,

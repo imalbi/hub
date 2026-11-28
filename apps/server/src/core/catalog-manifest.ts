@@ -14,6 +14,7 @@ export const RESERVED_CORE_NAMES: ReadonlySet<string> = new Set([
   'backup',
   'assistant',
   'brief',
+  'extraction',
   'jobs',
   'catalog',
 ]);

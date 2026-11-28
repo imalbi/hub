@@ -10,6 +10,7 @@ import { createFakeDesktop, fakeMonitors, fakeStreamSpawn } from './fake-desktop
 import type { createJobRunner } from '../core/jobs.ts';
 import { buildServer } from '../server.ts';
 import type { Run } from '../core/exec.ts';
+import { createFakeExtraction } from './fake-extraction.ts';
 import { createFakeCatalog } from './fake-catalog.ts';
 
 // Fixtures live in the run's own folder (`apps/e2e/tests/hosts.ts` makes one per run), so two runs never share a file.
@@ -98,11 +99,14 @@ const player = { gone: false };
 const monitors = fakeMonitors();
 const monitorTransforms: Record<string, number> = {};
 const catalog = createFakeCatalog();
+const extraction = createFakeExtraction();
 mkdirSync(join(runDir, 'catalog-local', 'catalog-local'), { recursive: true });
 
 /** YouTube artwork answer from fixtures; anything else goes to the real network as before. */
 async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const extracted = extraction.fetch(url, init);
+  if (extracted) return extracted;
   if (url.endsWith('/api/chat')) {
     const body = z
       .object({ messages: z.array(z.object({ content: z.string() })) })
@@ -141,6 +145,9 @@ function build() {
     deps: {
       run,
       fetch: fakeFetch,
+      configureCapabilities: (capabilities) => {
+        if (!capabilities.has('mail')) capabilities.register('mail', extraction.mail);
+      },
       spawn: (bin, args, line, end) =>
         bin === 'fake-catalog-build' ? catalog.spawn(bin, args, line, end) : fakeStreamSpawn(bin, args, line, end),
       onJobs: (runner) => {
@@ -164,6 +171,19 @@ function build() {
     mcpClient: effectiveConfig.mcp.client,
     jobs: effectiveConfig.jobs.maxConcurrent,
   }));
+  app.post('/__fake/extraction', (request, reply) => {
+    const parsed = z
+      .object({
+        changed: z.boolean().optional(),
+        missing: z.boolean().optional(),
+        failNote: z.boolean().optional(),
+        version: z.string().max(40).optional(),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    extraction.set(parsed.data);
+    return { ok: true };
+  });
   app.post('/__fake/assistant', (request, reply) => {
     const parsed = z.object({ enabled: z.boolean() }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send();
