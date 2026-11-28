@@ -1,9 +1,16 @@
 import { globSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
-export type TokenViolation = { file: string; line: number; rule: 'arbitrary-value' | 'font-mono'; text: string };
+export type TokenViolation = {
+  file: string;
+  line: number;
+  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width';
+  text: string;
+};
 
 const ARBITRARY_UTILITY = /(^|[" :])(-?[a-z]+(-[a-z]+)*)-\[/u;
+// The spacing scale is reset: numeric widths other than zero have no generated CSS.
+const NUMERIC_WIDTH = /(?:^|[\s"'`:])(w-\d+(?:\.\d+)?)(?=$|[\s"'`}])/gu;
 const FONT_MONO = /\bfont-mono\b/u;
 
 export function lintTokens(rootDir: string): TokenViolation[] {
@@ -13,10 +20,24 @@ export function lintTokens(rootDir: string): TokenViolation[] {
 
   for (const rawRel of files) {
     const posix = rawRel.replaceAll('\\', '/');
-    if (/(?:^|\/)paraglide\//.test(posix) || /(?:^|\/)components\/ui\//.test(posix)) continue;
+    if (
+      posix.split('/').includes('node_modules') ||
+      /(?:^|\/)paraglide\//.test(posix) ||
+      /(?:^|\/)components\/ui\//.test(posix)
+    )
+      continue;
     const full = resolve(base, rawRel);
     const lines = readFileSync(full, 'utf8').split(/\r?\n/);
     for (const [index, line] of lines.entries()) {
+      for (const match of line.matchAll(NUMERIC_WIDTH)) {
+        if (match[1] === 'w-0') continue;
+        violations.push({
+          file: relative(process.cwd(), full).replaceAll('\\', '/') || posix,
+          line: index + 1,
+          rule: 'numeric-width',
+          text: match[1] ?? '',
+        });
+      }
       const arb = ARBITRARY_UTILITY.exec(line);
       if (arb) {
         violations.push({

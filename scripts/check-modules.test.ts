@@ -61,6 +61,20 @@ void test('gitignored catalog modules are linted and lint failures still block t
   assert.match(bad.err, /eqeqeq/);
 });
 
+void test('gitignored installed modules reject numeric widths and accept named tokens', async (t) => {
+  const root = await scratch(t);
+  assert.equal(spawnSync('git', ['init', '--quiet', root]).status, 0);
+  await writeFile(join(root, '.gitignore'), 'catalog/\n');
+  const catalog = join(root, 'catalog');
+  await addModule(catalog, 'widths', { 'ui.tsx': "export const width = 'md:w-64';\n" });
+  const bad = check(catalog);
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.err, /ui\.tsx:1: numeric-width/);
+  await writeFile(join(catalog, 'widths', 'ui.tsx'), "export const width = 'w-library-col min-[60rem]:flex';\n");
+  const good = check(catalog);
+  assert.equal(good.code, 0, good.err);
+});
+
 void test('a failing private test fails the script and shows the failure', async (t) => {
   const root = await scratch(t);
   await addModule(root, 'bad', { 'a.test.ts': failing });
@@ -178,7 +192,7 @@ void test('default-root module checks reuse passes while write, custom roots, fa
   await mkdir(join(dir, 'node_modules/.bin'), { recursive: true });
   await writeFile(join(dir, 'package.json'), '{"type":"module"}');
   await writeFile(join(dir, '.gitignore'), 'fixtures/\nnode_modules/\ncommands\n');
-  for (const name of ['check-modules.ts', 'verify-stamp.ts'])
+  for (const name of ['check-modules.ts', 'verify-stamp.ts', 'lint-tokens.ts'])
     await copyFile(new URL(name, import.meta.url), join(dir, 'scripts', name));
   await writeFile(join(dir, 'apps/server/src/core/discovery.ts'), "export const defaultModuleRoots = ['fixtures'];\n");
   for (const name of ['prettier', 'tsc', 'oxlint']) {

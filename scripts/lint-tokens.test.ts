@@ -48,3 +48,21 @@ void test('G6: lint-tokens detects arbitrary Tailwind values and font-mono witho
   });
   assert.equal(clean.status, 0, clean.stderr);
 });
+
+void test('numeric widths require named tokens, while zero and fractions remain valid', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-tokens-width-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'Widths.tsx');
+  writeFileSync(file, '<div className="w-0 w-1/2 w-full w-auto w-library-col w-agenda-tag min-w-0" />;\n');
+  mkdirSync(join(dir, 'node_modules/vendor'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/vendor/UI.tsx'), '<div className="w-64" />;\n');
+  assert.deepEqual(lintTokens(dir), []);
+  for (const width of ['w-64', 'md:w-20', 'w-0.5']) {
+    writeFileSync(file, `<div className="${width}" />;\n`);
+    assert.deepEqual(
+      lintTokens(dir).map((v) => v.rule),
+      ['numeric-width'],
+      width,
+    );
+  }
+});
