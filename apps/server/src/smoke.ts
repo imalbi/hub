@@ -79,6 +79,8 @@ function judgeMetadata(result: RunResult): Verdict {
   // No player running is a normal state for Hub (the media tile shows "nothing playing").
   if (result.code !== 0 && /no players found/i.test(result.stderr))
     return { status: 'ok', detail: 'no player running' };
+  if (result.code === 1 && result.stderr.trim() === 'No player could handle this command')
+    return { status: 'ok', detail: 'player has no metadata' };
   const state = parseMediaState(result);
   if (state) return { status: 'ok', detail: `status ${state.status}` };
   return { status: 'unparseable', detail: result.code === 0 ? 'unknown status or format' : exitDetail(result) };

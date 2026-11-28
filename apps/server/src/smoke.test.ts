@@ -114,6 +114,24 @@ void test('no player running is a normal state, not a failure', async () => {
   assert.equal(results.find((r) => r.name === 'playerctl metadata')?.status, 'ok');
 });
 
+void test('idle mpv metadata is empty while unrelated command failures still fail smoke', async () => {
+  for (const [code, stderr, expected] of [
+    [1, 'No player could handle this command\n', 'ok'],
+    [1, 'No player could handle this command\nD-Bus connection failed', 'unparseable'],
+    [1, 'D-Bus connection failed', 'unparseable'],
+    [2, 'No player could handle this command', 'unparseable'],
+  ] as const) {
+    const results = await runSmoke(
+      healthy((bin, args) =>
+        bin === 'playerctl' && args[0] === 'metadata'
+          ? { stdout: 'Playing\tArtist\tTitle\n', stderr, code }
+          : undefined,
+      ),
+    );
+    assert.equal(results.find((result) => result.name === 'playerctl metadata')?.status, expected, stderr);
+  }
+});
+
 void test('pw-dump output the parser no longer understands is reported as unparseable', async () => {
   for (const stdout of ['not json', '[]', '[{"type":"PipeWire:Interface:Metadata","metadata":[]}]']) {
     const results = await runSmoke(healthy((bin) => (bin === 'pw-dump' ? ok(stdout) : undefined)));
