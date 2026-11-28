@@ -18,7 +18,7 @@
 - `PageSurface` wraps the plain-page `data-page-scroller` in a rounded clipping frame (`clip-path: inset(0 round var(--radius-xl))`: `overflow: hidden` plus a radius does not cut a child's scrollbar in Chromium, it stayed square over the corners, step 75); the inner scroller reserves the gutter and has a default-width native scrollbar with a transparent track (`thin` was tried; the owner chose the default width, 2026-11-17). Its opaque sticky band includes `TabBarRow` and uses `ResizeObserver` for focus-safe scroll padding. Multi-pane `fill` and `float` pages keep their own scrollers.
 - `ZoneTabs` restores tab focus after selection: switching between a plain and a multi-pane tab replaces the band subtree, which would otherwise drop keyboard focus.
 
-- `shell/command-palette.tsx` queries `assistant.state` once on open and appends the assistant for two-word queries when enabled. Its result page lists the action outcomes; the existing agent hold dialog handles danger actions.
+- `shell/command-palette.tsx` queries `assistant.state` once on open and appends the assistant for two-word queries when enabled. Its result page lists action outcomes and permits one clarification reply through `palette-assistant.tsx`; closing aborts pending requests, without undoing completed actions. The existing agent hold dialog handles danger actions.
 
 - `PageSurface` accepts `dayLine`. `DayLine` on Studio Oggi and Panoramica reads calendar events and enabled modules' `calendarItems`, as well as completed focus; the Panoramica heading also calls each `daySummary` once. Widget context gives `Panel` titles and actions the mono label role; figures use `Readout` and discrete counts use `Ticks`.
 

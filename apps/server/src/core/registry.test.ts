@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { listActions } from './registry.ts';
+import { listActions, validateActionInput } from './registry.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
 void test('only queries with metadata join mutations in the registry', () => {
@@ -22,7 +22,7 @@ void test('only queries with metadata join mutations in the registry', () => {
   );
 });
 
-void test('unrepresentable parsers stay discoverable with a non-runnable schema', () => {
+void test('unrepresentable parsers stay discoverable but fail preflight', async () => {
   const app = router({
     opaque: protectedProcedure
       .meta({ label: 'Azione opaca', description: 'Accept an opaque input' })
@@ -30,6 +30,7 @@ void test('unrepresentable parsers stay discoverable with a non-runnable schema'
       .mutation(() => null),
   });
   assert.deepEqual(listActions(app)[0]?.schema, { type: 'object', not: {} });
+  await assert.rejects(validateActionInput(app, 'opaque', {}));
 });
 
 void test('composed inputs retain every constraint rather than claiming to be a flat form', () => {
@@ -57,4 +58,33 @@ void test('an action without valid metadata is skipped and the others are still 
     listActions(app).map((action) => action.path),
     ['good'],
   );
+});
+
+void test('preflight enforces refinements and nested fields without invoking resolvers', async () => {
+  let effects = 0;
+  const app = router({
+    action: protectedProcedure
+      .input(z.object({ nested: z.object({ value: z.number().refine((value) => value % 2 === 0) }) }))
+      .mutation(() => {
+        effects++;
+      }),
+    empty: protectedProcedure.mutation(() => {
+      effects++;
+    }),
+    combined: protectedProcedure
+      .input(z.object({ first: z.string() }))
+      .input(z.object({ second: z.number() }))
+      .mutation(() => {
+        effects++;
+      }),
+  });
+  await validateActionInput(app, 'action', { nested: { value: 2 } });
+  await validateActionInput(app, 'empty', {});
+  await validateActionInput(app, 'combined', { first: 'a', second: 2 });
+  await assert.rejects(validateActionInput(app, 'action', { nested: { value: 3 } }));
+  await assert.rejects(validateActionInput(app, 'action', { nested: { value: 2, invented: true } }));
+  await assert.rejects(validateActionInput(app, 'action', { nested: { value: 2 }, toString: 'invented' }));
+  await assert.rejects(validateActionInput(app, 'empty', { invented: true }));
+  await assert.rejects(validateActionInput(app, 'missing', {}));
+  assert.equal(effects, 0);
 });

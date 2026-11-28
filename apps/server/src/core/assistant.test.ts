@@ -7,7 +7,7 @@ import { deniedPrefixes } from './assistant.ts';
 
 process.env.NODE_ENV = 'test';
 
-void test('assistant refuses unknown and setup tools, limits calls and continues after invalid input', async () => {
+void test('assistant rejects an oversized plan before executing any offered action', async () => {
   let sent: unknown;
   const fetcher: typeof fetch = async (_url, init) => {
     const requestBody = init?.body;
@@ -37,13 +37,11 @@ void test('assistant refuses unknown and setup tools, limits calls and continues
     const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'do things' } });
     assert.equal(res.statusCode, 200);
     const data = res.json().result.data;
-    assert.deepEqual(
-      data.steps.map((step: { status: string }) => step.status),
-      ['refused', 'failed', 'done', 'refused', 'refused'],
-    );
+    assert.deepEqual(data.steps, []);
+    assert.equal(typeof data.clarification, 'string');
     for (const prefix of deniedPrefixes) assert.equal(JSON.stringify(sent).includes(`"name":"${prefix}_`), false);
     const audit = await app.inject({ method: 'GET', url: '/trpc/agents.localCalls' });
-    assert.equal(audit.json().result.data[0].name, 'assistente');
+    assert.deepEqual(audit.json().result.data, []);
   } finally {
     await app.close();
   }

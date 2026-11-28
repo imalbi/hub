@@ -9,6 +9,7 @@ import { useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
 import { useZones, zoneAt, zones as allZones } from './zones.ts';
 import { m } from '../paraglide/messages.js';
+import { PaletteAssistant } from './palette-assistant.tsx';
 import { PaletteForm } from './palette-form.tsx';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
 
@@ -109,6 +110,11 @@ export function DeskCommandPalette() {
   useEffect(() => {
     if (open && assistant.data?.enabled) client.assistant.warm.mutate().catch(() => undefined);
   }, [open, assistant.data?.enabled, client]);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!open) request.current?.abort();
+    return () => request.current?.abort();
+  }, [open]);
   const answer = useRef<Awaited<ReturnType<typeof client.assistant.ask.mutate>> | null>(null);
   const [recent, setRecent] = useState(recentPaths);
   const zones = useZones();
@@ -176,27 +182,16 @@ export function DeskCommandPalette() {
             group: m.assistant_group(),
             always: true,
             onSelect: async () => {
-              answer.current = await client.assistant.ask.mutate({ text: query.trim() });
+              request.current?.abort();
+              request.current = new AbortController();
+              answer.current = await client.assistant.ask.mutate(
+                { text: query.trim() },
+                { signal: request.current.signal },
+              );
               await queryClient.invalidateQueries();
             },
             // oxlint-disable-next-line react/no-unstable-nested-components -- `view` is called as a function by the palette, never mounted as a component.
-            view: () => (
-              <div className="flex flex-col gap-sm">
-                {answer.current?.steps.map((step, index) => (
-                  <p key={`${step.path}-${index}`} className="text-body">
-                    {step.label} ·{' '}
-                    {step.status === 'done'
-                      ? m.assistant_done()
-                      : step.status === 'awaiting confirmation'
-                        ? m.assistant_confirm()
-                        : step.status === 'refused'
-                          ? m.assistant_refused()
-                          : m.assistant_failed()}
-                  </p>
-                ))}
-                {answer.current?.text && <p className="text-body">{answer.current.text}</p>}
-              </div>
-            ),
+            view: () => answer.current && <PaletteAssistant initial={answer.current} text={query.trim()} />,
           } satisfies CommandItem,
         ]
       : []),

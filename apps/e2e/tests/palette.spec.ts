@@ -536,3 +536,63 @@ test('assistant danger action requires the hold dialog', async ({ page, pc }) =>
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });
+
+test('assistant asks before acting and resumes the original compound request once', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await pc.post('/trpc/audio.setOutput', { data: { label: 'Casse' } });
+    await page.goto('/desk');
+    await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    const palette = page.getByRole('dialog', { name: 'Comandi' });
+    await palette.getByRole('combobox').fill('prepara la scrivania');
+    await palette.getByRole('option', { name: 'Chiedi a Hub: «prepara la scrivania»' }).click();
+    const reply = palette.getByRole('textbox', { name: 'Risposta' });
+    await expect(reply).toBeFocused();
+    await expect(palette.getByText('Quale uscita audio vuoi usare?')).toBeVisible();
+    await expect(palette.getByRole('button', { name: 'Continua' })).toBeDisabled();
+    expect(await (await pc.get('/trpc/audio.state')).text()).toContain('"current":{"label":"Casse"}');
+    await reply.fill('Cuffie');
+    await reply.press('Enter');
+    await expect(palette.getByText('Seleziona uscita audio · fatto')).toBeVisible();
+    await expect(palette.getByText('Imposta volume · fatto')).toBeVisible();
+    await expect(reply).toHaveCount(0);
+    await expect
+      .poll(async () => await (await pc.get('/trpc/audio.state')).text())
+      .toContain('"current":{"label":"Cuffie"}');
+  } finally {
+    await pc.post('/trpc/audio.setVolume', { data: { value: 0.8 } });
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
+
+test('assistant clarification can be interrupted without showing a late success', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.goto('/desk');
+    await expect(pill(page)).toBeVisible();
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: 'Comandi' });
+    await palette.getByRole('combobox').fill('prepara la scrivania');
+    await palette.getByRole('option', { name: 'Chiedi a Hub: «prepara la scrivania»' }).click();
+    await expect(palette.getByRole('textbox', { name: 'Risposta' })).toBeFocused();
+    await page.route('**/trpc/assistant.ask*', async (route) => {
+      await held;
+      await route.fulfill({ json: [{ result: { data: { steps: [], text: 'Late success' } } }] });
+    });
+    await palette.getByRole('textbox', { name: 'Risposta' }).fill('Cuffie');
+    await palette.getByRole('button', { name: 'Continua', exact: true }).click();
+    await expect(palette.getByRole('textbox', { name: 'Risposta' })).toBeDisabled();
+    await palette.getByRole('button', { name: 'Interrompi', exact: true }).click();
+    await expect(palette.getByRole('status')).toContainText('Richiesta interrotta');
+    release();
+    await expect(palette.getByRole('textbox', { name: 'Risposta' })).toHaveCount(0);
+    await expect(palette).not.toContainText('Late success');
+  } finally {
+    release();
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});

@@ -108,11 +108,21 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       .object({ messages: z.array(z.object({ content: z.string() })) })
       .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
     const text = body.messages.at(-1)?.content;
-    const call =
-      text === 'spegni il pc'
-        ? { name: 'system_powerOff', arguments: { confirmed: true } }
-        : { name: 'audio_setOutput', arguments: { label: 'Cuffie' } };
-    return Response.json({ prompt_eval_count: 100, message: { content: '', tool_calls: [{ function: call }] } });
+    const calls =
+      text === 'prepara la scrivania'
+        ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
+        : text === 'Cuffie'
+          ? [
+              { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+              { name: 'audio_setVolume', arguments: { value: 0.45 } },
+            ]
+          : text === 'spegni il pc'
+            ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+            : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+    return Response.json({
+      prompt_eval_count: 100,
+      message: { content: '', tool_calls: calls.map((call) => ({ function: call })) },
+    });
   }
   return fetch(input, init);
 }
