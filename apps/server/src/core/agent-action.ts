@@ -11,7 +11,13 @@ export async function callAgentAction(
   client: Extract<Context['client'], { kind: 'agent' }>,
   name: string,
   args: Record<string, unknown> = {},
-  { forceConfirm = false }: { forceConfirm?: boolean } = {},
+  {
+    forceConfirm = false,
+    confirmedExecution,
+  }: {
+    forceConfirm?: boolean;
+    confirmedExecution?: { deviceForbidden: boolean; run: (invoke: () => Promise<unknown>) => Promise<unknown> };
+  } = {},
 ) {
   const db = context.db;
   const started = Date.now();
@@ -34,18 +40,21 @@ export async function callAgentAction(
         signal: undefined,
         batchIndex: 0,
       });
-    if (action.danger || forceConfirm) {
+    if (action.danger || forceConfirm || confirmedExecution) {
       const id = confirmations.request({
         agentId: client.agentId,
         name: client.name,
         action: action.path,
         input,
-        deviceForbidden: action.deviceForbidden,
-        run: () =>
-          invoke(
-            { ...ctx, client: { kind: 'loopback' }, agentRequest: true },
-            action.danger ? { ...args, confirmed: true } : input,
-          ),
+        deviceForbidden: action.deviceForbidden || confirmedExecution?.deviceForbidden,
+        run: () => {
+          const execute = () =>
+            invoke(
+              { ...ctx, client: { kind: 'loopback' }, agentRequest: true },
+              action.danger ? { ...args, confirmed: true } : input,
+            );
+          return confirmedExecution ? confirmedExecution.run(execute) : execute();
+        },
       });
       if (!id) throw new Error('No desk or deck client connected');
       result = { status: 'awaiting confirmation', id };
