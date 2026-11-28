@@ -1,3 +1,6 @@
+import { createExtraction } from './core/extraction.ts';
+import { createExtractionAdapter } from './core/extraction-adapter.ts';
+import { createExtractionRouter } from './core/extraction-router.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
 import { coreConfigSchema } from './core/config-schema.ts';
 import { llmGate } from './core/llm-gate.ts';
@@ -118,6 +121,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     backup: backupRouter,
     brief: briefRouter,
   });
+  const extractionAdapter = createExtractionAdapter(deps.capabilities);
+  const assistantConfig = coreConfigSchema.parse(config).assistant;
   return router({
     ...app._def.record,
     assistant: createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate),
@@ -130,6 +135,21 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     modules: createEnabledRouter(states),
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
     catalog: createCatalogRouter(effectiveCatalog),
+    extraction: createExtractionRouter(
+      createExtraction(
+        () => registered,
+        confirmations,
+        extractionAdapter,
+        deps.fetch,
+        {
+          ...assistantConfig,
+          numCtx: Math.min(assistantConfig.numCtx, 8192),
+        },
+        gate,
+      ),
+      deps.capabilities,
+      extractionAdapter,
+    ),
   });
 }
 

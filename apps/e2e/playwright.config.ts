@@ -80,6 +80,7 @@ export default defineConfig({
               'widgets-align.spec.ts',
               'palette.spec.ts',
               'assistant.visual.spec.ts',
+              'extraction.spec.ts',
               'zone-pages.spec.ts',
               'system.spec.ts',
               'music.spec.ts',
@@ -93,6 +94,7 @@ export default defineConfig({
           : [
               'palette.spec.ts',
               'assistant.visual.spec.ts',
+              'extraction.spec.ts',
               'palette-regressions.spec.ts',
               'palette.visual.spec.ts',
               'zone-pages.spec.ts',

@@ -21,7 +21,7 @@ type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'>;
 
 export function createConfirmations(now: () => number = Date.now) {
   const entries = new Map<string, Entry>();
-  const listeners = new Set<(items: Notice[]) => void>();
+  const listeners = new Map<(items: Notice[]) => void, Client>();
   // Entries hold their `run` closure, so finished ones go after a grace period; `status` answers a gone id as expired.
   const updateExpiry = () => {
     for (const [id, entry] of entries) {
@@ -30,15 +30,14 @@ export function createConfirmations(now: () => number = Date.now) {
       if (now() >= (entry.finishedAt ?? entry.expiresAt) + KEEP_FINISHED_MS) entries.delete(id);
     }
   };
-  const list = () => {
+  const list = (client: Client) => {
     updateExpiry();
     return [...entries.values()]
-      .filter((entry) => entry.status.state === 'pending')
+      .filter((entry) => entry.status.state === 'pending' && (!entry.deviceForbidden || client.kind === 'loopback'))
       .map(({ id, name, action, input, expiresAt }) => ({ id, name, action, input, expiresAt }));
   };
   const emit = () => {
-    const items = list();
-    for (const listener of listeners) listener(items);
+    for (const [listener, client] of listeners) listener(list(client));
   };
   const requirePending = (id: string) => {
     updateExpiry();
@@ -48,15 +47,16 @@ export function createConfirmations(now: () => number = Date.now) {
     return entry;
   };
   return {
-    subscribe(listener: (items: Notice[]) => void) {
-      listeners.add(listener);
-      listener(list());
+    subscribe(listener: (items: Notice[]) => void, client: Client = { kind: 'loopback' }) {
+      listeners.set(listener, client);
+      listener(list(client));
       return () => {
         listeners.delete(listener);
       };
     },
     request(request: Request) {
-      if (listeners.size === 0) return null;
+      if (![...listeners.values()].some((client) => !request.deviceForbidden || client.kind === 'loopback'))
+        return null;
       const id = randomUUID();
       entries.set(id, { ...request, id, expiresAt: now() + 120_000, status: { state: 'pending' } });
       for (const delay of [120_000, 120_000 + KEEP_FINISHED_MS]) setTimeout(emit, delay).unref();
@@ -77,8 +77,9 @@ export function createConfirmations(now: () => number = Date.now) {
       entry.finishedAt = now();
       emit();
     },
-    deny(id: string) {
+    deny(id: string, client: Client = { kind: 'loopback' }) {
       const entry = requirePending(id);
+      if (entry.deviceForbidden && client.kind !== 'loopback') throw new TRPCError({ code: 'FORBIDDEN' });
       entry.status = { state: 'denied' };
       entry.finishedAt = now();
       emit();

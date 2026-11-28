@@ -1,3 +1,4 @@
+import { Extraction } from './extraction.tsx';
 import { ContentBoundary } from './content-boundary.tsx';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { Badge } from '../components/ui/badge.tsx';
@@ -97,6 +98,7 @@ export function DeckPages() {
         )
       }
     >
+      <Extraction />
       <AgentConfirmation deck />
       <div className="flex min-h-0 flex-1 flex-col gap-md">
         <nav aria-label={m.deck_pages()} className="flex justify-center gap-3xs">

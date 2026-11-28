@@ -192,6 +192,6 @@ export const briefState = sqliteTable('brief_state', {
 export const extractionReviews = sqliteTable('extraction_reviews', {
   id: text('id').primaryKey(),
   reviewJson: text('review_json').notNull(),
-  state: text('state', { enum: ['ready', 'executing', 'done', 'failed'] }).notNull(),
+  state: text('state', { enum: ['ready', 'executing', 'done', 'failed', 'superseded', 'rejected'] }).notNull(),
   outcomeJson: text('outcome_json'),
 });

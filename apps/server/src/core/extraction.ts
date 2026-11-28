@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -12,7 +12,7 @@ import type { Context } from './trpc.ts';
 
 const refSchema = z.strictObject({ source: z.string().min(1).max(80), id: z.string().min(1).max(300) });
 const recordSchema = refSchema.extend({ title: z.string().min(1).max(200), revision: z.string().min(1).max(200) });
-const selectionSchema = refSchema.extend({ kind: z.enum(['mail', 'note']) });
+export const extractionSelectionSchema = refSchema.extend({ kind: z.enum(['mail', 'note']) });
 export const extractionSourceSchema = recordSchema.extend({
   kind: z.enum(['mail', 'note']),
   text: z.string().min(1).max(12000),
@@ -20,7 +20,7 @@ export const extractionSourceSchema = recordSchema.extend({
   targets: z.array(recordSchema).max(10),
 });
 type Ref = z.infer<typeof refSchema>;
-type Selection = z.infer<typeof selectionSchema>;
+type Selection = z.infer<typeof extractionSelectionSchema>;
 export type ExtractionSource = z.infer<typeof extractionSourceSchema>;
 export type ExtractionAdapter = {
   read: (selection: Selection) => Promise<ExtractionSource | null>;
@@ -59,7 +59,7 @@ function sameRef(a: Ref, b: Ref): boolean {
   return a.source === b.source && a.id === b.id;
 }
 function owner(ctx: Context) {
-  if (ctx.client.kind !== 'loopback')
+  if (ctx.client.kind !== 'loopback' || ctx.agentRequest)
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can extract records' });
 }
 
@@ -174,10 +174,69 @@ export function createExtraction(
     if (!row) throw new Error('Unknown review');
     return { ...row, review: reviewSchema.parse(JSON.parse(row.reviewJson)) };
   }
+  async function unchanged(review: Review) {
+    const source = await sourceFor(review.source);
+    if (hash(source) !== review.sourceHash) throw new Error('Source changed; re-review required');
+    if (review.target && (await adapter.revision(review.target)) !== review.targetRevision)
+      throw new Error('Target changed or missing; re-review required');
+    return source;
+  }
   return {
+    async reviews(ctx: Context, ids: string[]) {
+      owner(ctx);
+      return Promise.all(
+        ids.map(async (id) => {
+          const row = saved(ctx, id);
+          let stale = false;
+          try {
+            await unchanged(row.review);
+          } catch {
+            stale = true;
+          }
+          return {
+            review: row.review,
+            state: row.state,
+            stale,
+            outcome: row.outcomeJson === null ? null : z.unknown().parse(JSON.parse(row.outcomeJson)),
+          };
+        }),
+      );
+    },
+    async edit(ctx: Context, id: string, input: Record<string, unknown>) {
+      owner(ctx);
+      const row = saved(ctx, id);
+      const source = await unchanged(row.review);
+      const proposal = { ...row.review, input };
+      await validate(proposal, source);
+      const review = { ...proposal, id: hash([id, randomUUID()]), blocked: null };
+      ctx.db.transaction((tx) => {
+        const claimed = tx
+          .update(extractionReviews)
+          .set({ state: 'superseded', outcomeJson: JSON.stringify({ replacementId: review.id }) })
+          .where(and(eq(extractionReviews.id, id), eq(extractionReviews.state, 'ready')))
+          .returning()
+          .all();
+        if (claimed.length !== 1) throw new Error('Review is no longer editable');
+        tx.insert(extractionReviews)
+          .values({ id: review.id, reviewJson: JSON.stringify(review), state: 'ready' })
+          .run();
+      });
+      return review;
+    },
+    reject(ctx: Context, id: string) {
+      owner(ctx);
+      const claimed = ctx.db
+        .update(extractionReviews)
+        .set({ state: 'rejected' })
+        .where(and(eq(extractionReviews.id, id), eq(extractionReviews.state, 'ready')))
+        .returning()
+        .all();
+      if (claimed.length !== 1) throw new Error('Review is no longer rejectable');
+      return { state: 'rejected' };
+    },
     async preview(ctx: Context, rawSelection: unknown) {
       owner(ctx);
-      const selection = selectionSchema.parse(rawSelection);
+      const selection = extractionSelectionSchema.parse(rawSelection);
       return gate(
         0,
         async (signal) => {
@@ -242,7 +301,7 @@ export function createExtraction(
             } catch (error) {
               blocked = error instanceof Error ? error.message : 'Invalid proposal';
             }
-            const id = hash([selection, source.revision, proposal.kind]);
+            const id = hash([selection, source.revision, source.targets, proposal.kind]);
             const review: Review = {
               ...proposal,
               id,
@@ -264,7 +323,14 @@ export function createExtraction(
               .values({ id, reviewJson: JSON.stringify(review), state: 'ready' })
               .onConflictDoNothing()
               .run();
-            reviews.push(saved(ctx, id).review);
+            let current = saved(ctx, id);
+            while (current.state === 'superseded') {
+              const replacement = z
+                .object({ replacementId: z.string() })
+                .parse(JSON.parse(current.outcomeJson ?? '{}'));
+              current = saved(ctx, replacement.replacementId);
+            }
+            reviews.push(current.review);
           }
           return {
             source: { source: source.source, id: source.id, title: source.title, revision: source.revision },
@@ -293,14 +359,7 @@ export function createExtraction(
           confirmedExecution: {
             deviceForbidden: true,
             run: async (invoke) => {
-              const source = await sourceFor({
-                source: review.source.source,
-                id: review.source.id,
-                kind: review.source.kind,
-              });
-              if (hash(source) !== review.sourceHash) throw new Error('Source changed; re-review required');
-              if (review.target && (await adapter.revision(review.target)) !== review.targetRevision)
-                throw new Error('Target changed or missing; re-review required');
+              const source = await unchanged(review);
               await validate(review, source);
               const claim = ctx.db
                 .update(extractionReviews)

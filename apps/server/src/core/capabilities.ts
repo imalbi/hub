@@ -51,10 +51,24 @@ export interface MailCapability {
   threadOf(entries: readonly MailThreadEntry[], messageId: string): MailThreadView | null;
 }
 
+export type ExtractionRecord = { source: string; id: string; title: string; snapshot: unknown };
+export interface ExtractionNotesCapability {
+  list(): { id: string; text: string }[];
+  read(
+    id: string,
+  ): { text: string; about: { source: string; id: string; title: string } | null; snapshot: unknown } | null;
+}
+export interface ExtractionJobsCapability {
+  read(id: string): ExtractionRecord | null;
+  linked(account: string, messageIds: readonly string[]): ExtractionRecord[];
+}
+
 /** Extend this interface with the shared contracts that modules actually consume. */
 export interface CapabilityMap {
   [name: string]: unknown;
   mail: MailCapability;
+  extractionNotes: ExtractionNotesCapability;
+  extractionJobs: ExtractionJobsCapability;
 }
 
 export type CapabilityRegistry<Contracts extends object = CapabilityMap> = {

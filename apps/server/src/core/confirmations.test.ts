@@ -2,6 +2,34 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createConfirmations } from './confirmations.ts';
 
+void test('PC-only requests stay hidden from devices and require a PC subscriber', async (t) => {
+  const pending = createConfirmations();
+  const device = { kind: 'device', deviceId: 1, expiresAt: Date.now() + 10000 } as const;
+  let deviceIds: string[] = [];
+  let ownerIds: string[] = [];
+  let calls = 0;
+  t.after(pending.subscribe((items) => (deviceIds = items.map((item) => item.id)), device));
+  const request = {
+    agentId: 0,
+    name: 'Extractor',
+    action: 'notes.add',
+    input: { text: 'Private fixture' },
+    deviceForbidden: true,
+    run: async () => ++calls,
+  };
+  assert.equal(pending.request(request), null);
+  t.after(pending.subscribe((items) => (ownerIds = items.map((item) => item.id))));
+  const id = pending.request(request);
+  assert.ok(id);
+  assert.deepEqual(ownerIds, [id]);
+  assert.deepEqual(deviceIds, []);
+  await assert.rejects(pending.confirm(id, device), { code: 'FORBIDDEN' });
+  assert.throws(() => pending.deny(id, device), { code: 'FORBIDDEN' });
+  assert.equal(calls, 0);
+  await pending.confirm(id, { kind: 'loopback' });
+  assert.equal(calls, 1);
+});
+
 void test('confirmation runs once; denial and expiry do not run it', async () => {
   let now = 0;
   let calls = 0;

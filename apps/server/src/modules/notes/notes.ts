@@ -54,6 +54,11 @@ export function createNotes(db: Db, now: () => Date = () => new Date()) {
 
   return {
     open: read,
+    extraction(id: string) {
+      const row = db.select().from(notes).where(eq(notes.id, id)).get();
+      const note = read().find((item) => item.id === id);
+      return row && note ? { text: note.text, about: note.about, snapshot: row } : null;
+    },
     about: (ref: { source: string; id: string }) =>
       read().filter((note) => note.about?.source === ref.source && note.about.id === ref.id),
     subscribe: live.subscribe,
