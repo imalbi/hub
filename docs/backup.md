@@ -24,6 +24,16 @@ The newest `backup.keep` dated folders stay (default 14, 1 to 365). Older ones a
 
 Settings: Impostazioni > Sistema e agenti > Backup (`enabled`, `dir`, `keep`). With an in-memory core database (tests, the e2e fake) the service does nothing.
 
+## Before migrations
+
+Before migrating an existing nonempty core or module database, `openDatabase` checks the installed migration names against its journal. Pending migrations, a missing journal or a legacy journal needing an upgrade require a snapshot before schema or journal-mode writes. New, empty, in-memory and current-schema databases need no copy. This protection also runs when daily backups are disabled.
+
+The snapshot is `<database path>.pre-migrate-<unique suffix>/snapshot.db`, next to that database. Each directory is private (`0700`), each snapshot file is `0600`. Synchronous SQLite `VACUUM INTO` includes committed WAL contents; a read-only `PRAGMA integrity_check` must pass before migrations start. Copy or verification failure stops opening that database; a module stays unavailable and a core failure prevents startup. The original data is left unmigrated. Failed incomplete copies are removed when possible; a valid snapshot survives a migration failure, and a retry creates a separate copy without replacing it.
+
+These are standalone SQLite recovery copies, separate from daily retention and the Backup settings row. They are retained until the owner checks and removes them manually, so allow disk space for a full copy per upgrade or failed retry. Startup waits synchronously for copying and verification. They protect each database separately, on the same disk; they do not provide cross-database atomicity or a power-loss guarantee. `VACUUM INTO` preserves explicit primary keys and logical data, but may renumber implicit SQLite rowids; never use an implicit rowid as a durable record reference.
+
+To restore a snapshot, stop Hub first and follow the file-preservation and WAL-removal steps below for that specific database, using its `snapshot.db` as the source. Keep the matching older code/migration set when recovering from a bad upgrade, otherwise restarting applies the pending migration again. No restore or cleanup runs automatically.
+
 ## Run it now
 
 The Sistema page has a "Backup" row with an "Esegui" button, and the palette has "Esegui backup" (`backup.run`; the PC or an agent, not a paired device). A failure shows as "Ultima copia non riuscita": no path or driver message is stored or logged. A failed run stays visible, and the next hourly check can retry without a busy loop. A missed day raises no alarm. Verification checks SQLite integrity and expected file coverage, not the meaning of every record, a transaction across databases, or immunity to power loss. Filesystem checks assume another local process does not replace backup paths during an operation.
