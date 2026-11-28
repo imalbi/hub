@@ -25,9 +25,9 @@ export async function readAudioState(run: Run, config: { audio: z.output<typeof 
   return {
     current: current && { label: current.label },
     outputs: resolved.map((o) => ({ label: o.label, available: o.sink !== null })),
-    volume: sinkVolume?.volume ?? 1,
-    muted: sinkVolume?.muted ?? false,
-    micMuted: sourceVolume?.muted ?? false,
+    volume: sinkVolume?.volume ?? null,
+    muted: sinkVolume?.muted ?? null,
+    micMuted: sourceVolume?.muted ?? null,
   };
 }
 

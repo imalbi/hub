@@ -41,7 +41,11 @@ export function AudioPanel({ compact = false, className = '' }: { compact?: bool
       )}
       {audio.data && (
         <Readout>
-          <NumberRoll value={Math.round(audio.data.volume * 100)} suffix="%" />
+          {audio.data.volume === null ? (
+            m.tile_unavailable()
+          ) : (
+            <NumberRoll value={Math.round(audio.data.volume * 100)} suffix="%" />
+          )}
         </Readout>
       )}
       {!compact && <OutputSwitch />}

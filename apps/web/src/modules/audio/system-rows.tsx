@@ -19,9 +19,15 @@ export function AudioRows() {
   // The value under the thumb while dragging; one write on release, as the Luci slider does, so parallel wpctl calls
   // cannot land out of order and leave a value the user did not pick.
   const [draft, setDraft] = useState<number | null>(null);
-  const shown = draft ?? Math.round((audio.data?.volume ?? 0) * 100);
+  // Cancel an interrupted gesture so recovery shows the fresh reading, not an uncommitted draft.
+  if ((audio.data?.volume === undefined || audio.data.volume === null) && draft !== null) setDraft(null);
+  const shown =
+    audio.data?.volume === undefined || audio.data.volume === null
+      ? null
+      : (draft ?? Math.round(audio.data.volume * 100));
   const commit = () => {
-    if (draft !== null) volume.mutate({ value: draft / 100 }, { onSettled: () => setDraft(null) });
+    if (draft !== null && shown !== null && !stale)
+      volume.mutate({ value: draft / 100 }, { onSettled: () => setDraft(null) });
   };
   const loading = stale ? m.tile_unavailable() : m.tile_loading();
   return (
@@ -38,19 +44,29 @@ export function AudioRows() {
           min={0}
           max={100}
           step={1}
-          value={shown}
-          format={(v) => `${v}%`}
-          disabled={!audio.data || stale}
+          value={shown ?? 0}
+          format={(v) => (shown === null ? m.tile_unavailable() : `${v}%`)}
+          disabled={!audio.data || stale || shown === null}
           onValueChange={([val]) => setDraft(val)}
           onValueCommit={commit}
           // The bubble's headroom floats over the row above, so the track lines up with the label and the value.
           className="-mt-xl -mb-xs flex-1"
         />
-        <span className="w-2xl text-right text-label tabular-nums">{shown}%</span>
+        <span className={`${shown === null ? 'shrink-0' : 'w-2xl'} text-right text-label tabular-nums`}>
+          {shown === null ? m.tile_unavailable() : `${shown}%`}
+        </span>
       </div>
       <DeviceRow
         label={m.tile_audio_output()}
-        state={audio.data ? (audio.data.muted ? m.audio_output_off() : m.audio_output_on()) : loading}
+        state={
+          audio.data?.muted === null
+            ? m.tile_unavailable()
+            : audio.data
+              ? audio.data.muted
+                ? m.audio_output_off()
+                : m.audio_output_on()
+              : loading
+        }
         stale={stale}
         pending={!audio.data && !stale}
       >
@@ -58,14 +74,22 @@ export function AudioRows() {
           secondary
           label={m.audio_mute_action()}
           name={m.audio_mute()}
-          pressed={audio.data?.muted}
-          disabled={!audio.data || stale}
+          pressed={audio.data?.muted ?? undefined}
+          disabled={!audio.data || stale || audio.data.muted === null}
           action={() => mute.mutateAsync()}
         />
       </DeviceRow>
       <DeviceRow
         label={m.audio_microphone()}
-        state={audio.data ? (audio.data.micMuted ? m.audio_muted() : m.audio_unmuted()) : loading}
+        state={
+          audio.data?.micMuted === null
+            ? m.tile_unavailable()
+            : audio.data
+              ? audio.data.micMuted
+                ? m.audio_muted()
+                : m.audio_unmuted()
+              : loading
+        }
         stale={stale}
         pending={!audio.data && !stale}
       >
@@ -73,8 +97,8 @@ export function AudioRows() {
           secondary
           label={m.audio_mute_action()}
           name={m.audio_mic_mute()}
-          pressed={audio.data?.micMuted}
-          disabled={!audio.data || stale}
+          pressed={audio.data?.micMuted ?? undefined}
+          disabled={!audio.data || stale || audio.data.micMuted === null}
           action={() => micMute.mutateAsync()}
         />
       </DeviceRow>

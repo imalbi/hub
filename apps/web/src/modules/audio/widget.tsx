@@ -26,7 +26,11 @@ function SmallAudio() {
       action={
         audio.data ? (
           <span data-readout="" className="text-figure text-muted-foreground">
-            <NumberRoll value={Math.round(audio.data.volume * 100)} suffix="%" />
+            {audio.data.volume === null ? (
+              m.tile_unavailable()
+            ) : (
+              <NumberRoll value={Math.round(audio.data.volume * 100)} suffix="%" />
+            )}
           </span>
         ) : undefined
       }

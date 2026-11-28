@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { emptyConfig, type Config } from '../../core/config.ts';
-import type { Run } from '../../core/exec.ts';
+import type { Run, RunResult } from '../../core/exec.ts';
 import { buildServer } from '../../server.ts';
 
 process.env.NODE_ENV = 'test';
@@ -25,6 +25,8 @@ function fakeRun(
     sinkVolume?: string;
     sourceVolume?: string;
     missingSource?: boolean;
+    failure?: RunResult;
+    failedTarget?: string;
   } = {},
 ) {
   const calls: Array<[string, string[]]> = [];
@@ -34,6 +36,7 @@ function fakeRun(
     calls.push([bin, args]);
     if (bin === 'pw-dump') return Promise.resolve({ stdout: dump, stderr: '', code: 0 });
     if (bin === 'wpctl' && args[0] === 'get-volume') {
+      if (options.failure && args[1] === options.failedTarget) return Promise.resolve(options.failure);
       if (args[1] === '@DEFAULT_AUDIO_SINK@') return Promise.resolve({ stdout: sinkVol, stderr: '', code: 0 });
       if (args[1] === '@DEFAULT_AUDIO_SOURCE@') {
         if (options.missingSource) return Promise.resolve({ stdout: '', stderr: 'Device not found', code: 1 });
@@ -68,13 +71,13 @@ void test('audio.state reports the current output, available outputs, volume, mu
   });
 });
 
-void test('audio.state reports micMuted: false when audio source is missing or fails', async () => {
+void test('audio.state reports micMuted: null when audio source is missing or fails', async () => {
   const { run } = fakeRun({ missingSource: true });
   const res = await buildServer({ dbPath: ':memory:', deps: { run }, config }).inject({
     method: 'GET',
     url: '/trpc/audio.state',
   });
-  assert.equal(res.json().result.data.micMuted, false);
+  assert.equal(res.json().result.data.micMuted, null);
 });
 
 void test('audio.setVolume sets sink volume clamped between 0 and 1, and rejects invalid inputs', async () => {
@@ -234,3 +237,32 @@ void test('audio.setOutput switches to the output with that label, and refuses u
   assert.equal((await set('')).statusCode, 400);
   assert.ok(calls.slice(before).every(([bin]) => bin !== 'wpctl'));
 });
+
+for (const failure of [
+  { stdout: '', stderr: 'Command unavailable', code: -1 },
+  { stdout: 'Volume: 0.80', stderr: 'Read failed', code: 1 },
+  { stdout: 'unparseable', stderr: '', code: 0 },
+]) {
+  for (const target of ['@DEFAULT_AUDIO_SINK@', '@DEFAULT_AUDIO_SOURCE@']) {
+    void test(`audio.state preserves unknown state for ${target}, code ${failure.code}`, async () => {
+      const { run } = fakeRun({ failure, failedTarget: target });
+      const app = buildServer({ dbPath: ':memory:', deps: { run }, config });
+      const res = await app.inject({ method: 'GET', url: '/trpc/audio.state' });
+      assert.equal(res.statusCode, 200);
+      const state = res.json().result.data;
+      assert.equal(state.volume, target === '@DEFAULT_AUDIO_SINK@' ? null : 0.8);
+      assert.equal(state.muted, target === '@DEFAULT_AUDIO_SINK@' ? null : false);
+      assert.equal(state.micMuted, target === '@DEFAULT_AUDIO_SOURCE@' ? null : false);
+      assert.equal(state.current.label, 'Cuffie');
+      await app.close();
+    });
+  }
+  void test(`audio.stepVolume refuses failed reads with code ${failure.code}`, async () => {
+    const { run, calls } = fakeRun({ failure, failedTarget: '@DEFAULT_AUDIO_SINK@' });
+    const app = buildServer({ dbPath: ':memory:', deps: { run }, config });
+    const res = await app.inject({ method: 'POST', url: '/trpc/audio.stepVolume', payload: { direction: 'up' } });
+    assert.equal(res.statusCode, 500);
+    assert.ok(!calls.some(([, args]) => args[0] === 'set-volume'));
+    await app.close();
+  });
+}
