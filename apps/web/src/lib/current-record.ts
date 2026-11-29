@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-export type CurrentRecord = { source: string; id: string; title: string };
+export type { RecordAbout as CurrentRecord } from '../../../server/src/core/record-ref.ts';
+import type { RecordAbout as CurrentRecord } from '../../../server/src/core/record-ref.ts';
 let current: CurrentRecord | null = null;
 const listeners = new Set<() => void>();
 

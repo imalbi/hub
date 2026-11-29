@@ -50,12 +50,12 @@ function CaptureForm() {
   const add = useMutation(trpc.notes.add.mutationOptions());
   const [today] = useState(() => localDay(new Date()));
   const [text, setText] = useState('');
-  const { day: preset, about: initialAbout } = useNotesUi();
+  const { day: preset, about: initialAbout, forDay } = useNotesUi();
   const [about, setAbout] = useState(initialAbout);
-  const [when, setWhen] = useState<When>(
-    () => preset ?? (new Date().getHours() >= EVENING_HOUR ? 'tomorrow' : 'today'),
+  const [when, setWhen] = useState<When>(() =>
+    forDay ? 'other' : (preset ?? (new Date().getHours() >= EVENING_HOUR ? 'tomorrow' : 'today')),
   );
-  const [picked, setPicked] = useState(() => addDays(today, 2));
+  const [picked, setPicked] = useState(() => forDay ?? addDays(today, 2));
   const [choosing, setChoosing] = useState(false);
   const [typedDay, setTypedDay] = useState('');
   const [unknownDay, setUnknownDay] = useState(false);

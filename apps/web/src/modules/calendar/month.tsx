@@ -1,3 +1,4 @@
+import { DayNotes } from './day-notes.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { useEffect, useRef, useState } from 'react';
@@ -74,7 +75,7 @@ export function MonthView({
 
   const chosen = byDay.get(selected) ?? [];
   return (
-    <div className="flex min-h-0 flex-1 gap-lg">
+    <div className="flex min-h-0 min-w-0 flex-1 gap-lg">
       {sources}
       <section aria-label={monthTitle(month)} className="flex min-h-0 min-w-0 flex-1 flex-col gap-sm">
         <NavHeader
@@ -160,35 +161,39 @@ export function MonthView({
         className="flex min-h-0 w-day-panel shrink-0 flex-col gap-sm rounded-lg bg-muted p-md"
       >
         <h3 className="text-title">{dayTitle(selected)}</h3>
-        <ul className="flex min-h-0 flex-col gap-xs overflow-y-auto">
-          {chosen.map((entry) => {
-            const lines = (
-              <>
-                <span className="text-caption text-muted-foreground">{metaLine(entry)}</span>
-                <span className="text-body">{entry.title}</span>
-                {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
-              </>
-            );
-            const card = 'flex w-full flex-col gap-3xs rounded-md bg-foreground/10 px-md py-sm text-left';
-            return (
-              <li key={entry.id}>
-                {entry.own || entry.href ? (
-                  <button type="button" onClick={() => open(entry)} className={`${card} cursor-pointer`}>
-                    {lines}
-                  </button>
-                ) : (
-                  <div className={card}>{lines}</div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        {events.isPending ? (
-          <LoadingSkeleton label={m.tile_loading()} />
-        ) : chosen.length === 0 ? (
-          <EmptyState scene="calendar" title={m.calendar_empty()} />
-        ) : null}
-        <div className="flex-1" />
+        <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto">
+          <ul className="flex flex-col gap-xs">
+            {chosen
+              .filter((entry) => entry.kind !== 'note')
+              .map((entry) => {
+                const lines = (
+                  <>
+                    <span className="text-caption text-muted-foreground">{metaLine(entry)}</span>
+                    <span className="text-body">{entry.title}</span>
+                    {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
+                  </>
+                );
+                const card = 'flex w-full flex-col gap-3xs rounded-md bg-foreground/10 px-md py-sm text-left';
+                return (
+                  <li key={entry.id}>
+                    {entry.own || entry.href ? (
+                      <button type="button" onClick={() => open(entry)} className={`${card} cursor-pointer`}>
+                        {lines}
+                      </button>
+                    ) : (
+                      <div className={card}>{lines}</div>
+                    )}
+                  </li>
+                );
+              })}
+          </ul>
+          {events.isPending ? (
+            <LoadingSkeleton label={m.tile_loading()} />
+          ) : chosen.length === 0 ? (
+            <EmptyState scene="calendar" title={m.calendar_empty()} />
+          ) : null}
+          <DayNotes key={selected} day={selected} />
+        </div>
         <p className="text-caption text-muted-foreground">{m.calendar_note()}</p>
       </aside>
     </div>

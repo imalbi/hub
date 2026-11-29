@@ -13,7 +13,9 @@ export function AboutLink({ about }: { about: NonNullable<Note['about']> }) {
     enabled: !!source?.get,
     retry: false,
   });
-  const href = source?.get ? record.data?.href : undefined;
+  const resolved = source?.get ? record.data?.href : undefined;
+  const href = resolved?.startsWith('/desk/') || resolved === '/desk' ? resolved : undefined;
+  const title = record.data?.title ?? about.title;
   return href ? (
     <a
       href={href}
@@ -23,9 +25,9 @@ export function AboutLink({ about }: { about: NonNullable<Note['about']> }) {
       }}
       className="text-caption text-muted-foreground underline"
     >
-      {about.title}
+      {title}
     </a>
   ) : (
-    <span className="text-caption text-muted-foreground">{about.title}</span>
+    <span className="text-caption text-muted-foreground">{title}</span>
   );
 }

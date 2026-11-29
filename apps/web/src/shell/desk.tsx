@@ -13,7 +13,7 @@ import { ActivityBall } from './activity.tsx';
 import { RestartScreen } from '../settings/restart-screen.tsx';
 import { AgentConfirmation } from './agent-confirmation.tsx';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
-import { RecordSourcesContext } from '../lib/record-sources.ts';
+import { RecordSourcesContext, useBriefRecordSource } from '../lib/record-sources.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
@@ -30,7 +30,8 @@ export function DeskShell() {
   const liveModules = useLiveModuleUIs();
   const trpc = useTRPC();
   const enabled = useQuery(trpc.modules.enabled.queryOptions()).data;
-  const recordSources = enabled ? liveModules.flatMap((ui) => [ui.records ?? []].flat()) : [];
+  const briefRecord = useBriefRecordSource();
+  const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)

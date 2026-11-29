@@ -192,7 +192,7 @@ test('all calendar views align their controls and the week aside navigates and f
 
 test('shared scrolling reserves the agenda gutter but not month and week cells', async ({ page }) => {
   await page.goto('/desk/calendar');
-  const monthCells = page.locator('ul.overflow-y-auto');
+  const monthCells = page.locator('aside .overflow-y-auto');
   await expect(monthCells).toHaveCount(1);
   for (const cell of await monthCells.all()) await expect(cell).toHaveCSS('scrollbar-gutter', 'auto');
   await view(page, 'Settimana').click();

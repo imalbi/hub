@@ -224,6 +224,10 @@ void test('paired device receives about: null on open/onOpen and empty results o
   assert.equal(firstDevice?.[0]?.about, null);
   assert.deepEqual(firstLoopback?.[0]?.about, ref);
 
+  for (let index = 0; index < 8; index++) await store.add({ text: `Bound ${index}`, about: ref }, 'desk');
+  assert.equal((await deviceCaller.open()).length, 4);
+  assert.equal((await loopbackCaller.open()).length, 9);
+
   const nextDevice = deviceSub.next();
   const nextLoopback = loopbackSub.next();
   await store.add({ text: 'Seconda nota', about: ref }, 'desk');

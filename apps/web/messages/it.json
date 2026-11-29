@@ -433,5 +433,10 @@
   "extraction_withdrawn": "Ritirata",
   "extraction_person": "Persona",
   "extraction_kind": "Tipo di sorgente",
-  "extraction_expired": "Scaduta"
+  "extraction_expired": "Scaduta",
+  "calendar_day_brief": "Brief",
+  "calendar_brief_note": "Aggiungi post-it al Brief",
+  "mail_order_bound": "Ordine per data entro le prime 200 email per account.",
+  "mail_ref_bound": "Collegamenti disponibili entro 60 giorni e 200 email per cartella.",
+  "mail_ref_missing": "Email non disponibile entro i limiti di ricerca o riferimento ambiguo."
 }

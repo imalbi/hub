@@ -4,6 +4,7 @@ import { getCurrentRecord, type CurrentRecord } from '../../lib/current-record.t
 type State = {
   capturing: boolean;
   day?: 'today' | 'tomorrow';
+  forDay?: string;
   about?: CurrentRecord | null;
   removed: { id: string; text: string } | null;
 };
@@ -20,8 +21,8 @@ function set(next: State) {
 }
 
 /** `day` preselects the day (Oggi's Aggiungi under Domani); without it the capture picks by the hour. */
-export const openCapture = (day?: 'today' | 'tomorrow', about = getCurrentRecord()) =>
-  set({ ...state, capturing: true, day, about });
+export const openCapture = (day?: 'today' | 'tomorrow', about = getCurrentRecord(), forDay?: string) =>
+  set({ ...state, capturing: true, day, about, forDay });
 export const closeCapture = () => set({ ...state, capturing: false });
 
 /** Remember the post-it just removed so Annulla can bring it back for a few seconds. */
