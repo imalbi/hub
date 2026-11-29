@@ -144,9 +144,8 @@ const distDir = (name: string) => join(root, 'apps/web/node_modules/.e2e-dist', 
 const playwright = ['--filter', '@hub/e2e', 'e2e'];
 
 // Specs that stay on a Vite dev server, in one job of their own. palette.visual: zero-tolerance baselines made on the dev
-// server, and the 4K palette opens 1 px higher on a production build, deterministically. pomodoro: on a build the digits
-// of a remounted timer stayed at 00:00 in about 1 run of 4 (never on dev), possibly a product bug: see plan 49 Progress.
-const devServerSpecs = ['palette.visual.spec.ts', 'pomodoro.spec.ts'];
+// server, and the 4K palette opens 1 px higher on a production build, deterministically.
+const devServerSpecs = ['palette.visual.spec.ts'];
 
 function variants(): Variant[] {
   const override = process.env.HUB_MODULES_ROOT;
