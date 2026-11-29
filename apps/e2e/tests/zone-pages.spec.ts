@@ -522,3 +522,73 @@ for (const viewport of [
     await page.screenshot({ path: testInfo.outputPath(`rail-${viewport.width}.png`), animations: 'disabled' });
   });
 }
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`core fill panes clip corners and separate content from tracks at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const path of ['/desk/settings/appearance', '/desk/devices', '/desk/calendar']) {
+      await page.goto(path);
+      const surface = page.locator('[data-page-surface]');
+      await expect(surface).toBeVisible();
+      if (path === '/desk/settings/appearance')
+        await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
+      if (path === '/desk/devices') await expect(page.getByRole('region', { name: 'Chi ha accesso' })).toBeVisible();
+      if (path === '/desk/calendar')
+        await page.getByRole('toolbar', { name: 'Vista' }).getByRole('button', { name: 'Agenda', exact: true }).click();
+      const panes = surface.locator('.overflow-y-auto');
+      await expect(panes).toHaveCount(
+        path === '/desk/settings/appearance' || (path === '/desk/devices' && examples) ? 2 : 1,
+      );
+      for (const pane of await panes.all()) {
+        const geometry = await pane.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            radius: parseFloat(style.borderTopRightRadius),
+            clip: style.clipPath,
+            left: parseFloat(style.paddingLeft),
+            right: parseFloat(style.paddingRight),
+            gutter: style.scrollbarGutter,
+            width: element.clientWidth,
+            scrollWidth: element.scrollWidth,
+          };
+        });
+
+        expect.soft(geometry.gutter).toBe('stable');
+        expect.soft(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
+        expect.soft(geometry.radius).toBe(path === '/desk/calendar' ? 0 : 30);
+        expect.soft(geometry.clip).toBe(path === '/desk/calendar' ? 'none' : 'inset(0px round 30px)');
+        expect.soft(geometry.right).toBe(path === '/desk/devices' ? 36 : 12);
+        const widths = await pane.evaluate((element) => {
+          const probe = document.createElement('div');
+          probe.style.cssText = 'height:1px;flex-shrink:0';
+          element.replaceChildren(probe);
+          const short = element.clientWidth;
+          probe.style.height = '5000px';
+          const tall = element.clientWidth;
+          element.scrollTop = element.scrollHeight;
+          const rect = element.getBoundingClientRect();
+          return {
+            short,
+            tall,
+            gutter: Math.round(element.getBoundingClientRect().width) - element.clientWidth,
+            overflows: element.scrollHeight > element.clientHeight,
+            topCornerOutside: !element.contains(document.elementFromPoint(rect.right - 1, rect.top + 1)),
+            bottomCornerOutside: !element.contains(document.elementFromPoint(rect.right - 1, rect.bottom - 1)),
+          };
+        });
+        expect(widths.short).toBe(widths.tall);
+        expect(widths.gutter).toBe(15);
+        expect(widths.overflows).toBe(true);
+        expect(widths.topCornerOutside).toBe(path !== '/desk/calendar');
+        expect(widths.bottomCornerOutside).toBe(path !== '/desk/calendar');
+      }
+    }
+  });
+}
