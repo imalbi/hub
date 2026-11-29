@@ -55,7 +55,7 @@ export function NavHeader({
   controls: Controls;
 }) {
   return (
-    <div className="flex items-center gap-sm">
+    <div className="flex flex-wrap items-center gap-sm">
       <h2 className="text-title whitespace-nowrap">{title}</h2>
       <button type="button" aria-label={previousLabel} onClick={onPrevious} className={roundButton}>
         <CaretLeftIcon className="size-icon-sm" aria-hidden />

@@ -411,9 +411,14 @@ test('Vai a lists the rail zones above the actions and navigates', async ({ page
   if (examples) names.push('Esempio');
   names.push('Impostazioni');
   await expect(goto.getByRole('option')).toHaveText(names);
-  const first = await goto.getByRole('option').first().boundingBox();
-  const action = await palette.getByRole('group', { name: 'Azioni' }).getByRole('option').first().boundingBox();
-  expect(first?.y).toBeLessThan(action?.y ?? 0);
+  const firstAction = palette.getByRole('group', { name: 'Azioni' }).getByRole('option').first();
+  await expect
+    .poll(async () => {
+      const first = await goto.getByRole('option').first().boundingBox();
+      const action = await firstAction.boundingBox();
+      return first !== null && action !== null && first.y < action.y;
+    })
+    .toBe(true);
   await palette.getByRole('combobox').fill('Impostazioni');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/desk\/settings\/appearance$/);

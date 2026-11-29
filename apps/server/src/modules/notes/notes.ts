@@ -16,7 +16,8 @@ export function isDay(value: string) {
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
 }
 
-export type About = { source: string; id: string; title: string };
+export type { RecordAbout as About } from '../../core/record-ref.ts';
+import type { RecordAbout as About } from '../../core/record-ref.ts';
 export type Note = { id: string; text: string; forDay: string; source: string; createdAt: number; about: About | null };
 
 export function createNotes(db: Db, now: () => Date = () => new Date()) {

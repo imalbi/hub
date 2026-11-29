@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recordRefSchema as ref, recordAboutSchema as about } from '../../core/record-ref.ts';
 import { protectedProcedure, router } from '../../core/trpc.ts';
 import { isDay, type Note, type NotesStore } from './notes.ts';
 
@@ -8,10 +9,7 @@ const forDay = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isDay, 'Not a calendar day');
 const id = z.string().min(1).max(64);
-// A record id is the module's own key: Lavoro's is `company|title`, often past 64 characters.
-const ref = z.object({ source: z.string().trim().min(1).max(80), id: z.string().trim().min(1).max(300) });
-const about = ref.extend({ title: z.string().trim().min(1).max(200) });
-const stripAbout = (list: Note[]): Note[] => list.map((note) => ({ ...note, about: null }));
+const stripAbout = (list: Note[]): Note[] => list.slice(0, 4).map((note) => ({ ...note, about: null }));
 
 export function createNotesRouter(store: NotesStore) {
   return router({

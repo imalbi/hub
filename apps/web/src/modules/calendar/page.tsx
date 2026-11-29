@@ -1,3 +1,5 @@
+import { useSearch } from '../../lib/zone-search.ts';
+import { z } from '../../lib/zod-csp.ts';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { localDay } from '../../lib/day.ts';
@@ -12,19 +14,31 @@ import { useViewState } from './view-state.ts';
 import { WeekView } from './week.tsx';
 
 const UNDO_MS = 8000;
+const daySearch = z.object({ day: z.iso.date().optional().catch(undefined) });
 
 /** Calendario: Mese, Settimana or Agenda (the choice is remembered), the event card and the Annulla toast. */
 export function CalendarPage() {
   const router = useRouter();
   const today = localDay(new Date(useNow('clock')));
+  const requestedDay = daySearch.parse(useSearch({ strict: false })).day;
+  const initialDay = requestedDay ?? today;
   const { view, setView, show, setShow } = useViewState();
-  const [month, setMonth] = useState(() => monthOf(today));
-  const [selected, setSelected] = useState(today);
-  const [anchor, setAnchor] = useState(today);
+  const [month, setMonth] = useState(() => monthOf(initialDay));
+  const [selected, setSelected] = useState(initialDay);
+  const [anchor, setAnchor] = useState(initialDay);
   const [draft, setDraft] = useState<EventDraft>(null);
   const [removed, setRemoved] = useState<RemovedEvent | null>(null);
   const actions = useEventActions();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const appliedDay = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!requestedDay || appliedDay.current === requestedDay) return;
+    appliedDay.current = requestedDay;
+    setMonth(monthOf(requestedDay));
+    setSelected(requestedDay);
+    setView('month');
+  }, [requestedDay, setView]);
 
   function select(day: string) {
     setSelected(day);
