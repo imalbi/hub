@@ -12,7 +12,8 @@ import { streamSpawn } from '../../core/exec.ts';
 import { openDb } from '../../db/index.ts';
 import { buildServer } from '../../server.ts';
 import { createFakeDesktop } from '../../testing/fake-desktop.ts';
-import { createNotes, isDay, localDay } from './notes.ts';
+import { createNotes, isDay } from './notes.ts';
+import { localDay } from '../../core/day.ts';
 import { createNotesRouter } from './router.ts';
 
 process.env.NODE_ENV = 'test';

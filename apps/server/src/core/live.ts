@@ -72,5 +72,3 @@ export function createLiveHub<T>(read: () => Promise<T>, intervalMs: number | nu
 
   return { subscribe, notify };
 }
-
-export type LiveHub<T> = ReturnType<typeof createLiveHub<T>>;

@@ -126,3 +126,5 @@ export function moduleConfigShape<const T extends readonly ModuleDefinition[]>(m
 export { TRPCError } from '@trpc/server';
 export { PinnedHttpError, pinnedRequest, type PinnedResponse, type PinnedTarget } from './pinned-http.ts';
 export { z };
+
+export { localDay } from './day.ts';

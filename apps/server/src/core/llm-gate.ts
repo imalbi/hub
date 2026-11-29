@@ -1,4 +1,4 @@
-import { localDay } from '../modules/notes/notes.ts';
+import { localDay } from './day.ts';
 
 export type LlmUsageStore = {
   read(day: string): number;

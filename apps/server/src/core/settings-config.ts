@@ -133,12 +133,4 @@ export function redact(value: unknown, paths: readonly (readonly string[])[]): u
   return result;
 }
 
-/** A secret the client returned as `{ set: true }` takes the stored value (or none); anything else is a replacement. */
-export function restoreSecrets(incoming: unknown, stored: unknown, paths: readonly (readonly string[])[]): unknown {
-  let result = incoming;
-  for (const path of paths)
-    if (isObject(result) && isKept(getAt(result, path))) result = setAt(result, path, getAt(stored, path));
-  return result;
-}
-
 export { isObject };

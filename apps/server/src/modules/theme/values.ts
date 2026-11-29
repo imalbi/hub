@@ -36,5 +36,4 @@ export const themeValuesSchema = z.object({
   manual: z.array(themeColorsSchema.keyof()).max(12).optional(),
 });
 
-export type ThemeSeed = z.infer<typeof themeSeedSchema>;
 export type ThemeValues = z.infer<typeof themeValuesSchema>;
