@@ -2,7 +2,7 @@ import { answerQueries } from './desktop.ts';
 import { expect, test } from '@playwright/test';
 import { freezePomodoro } from './pomodoro-visual.ts';
 
-// The palette grows out of the pill at the top center of the title row (step 20).
+// The rail trigger opens the palette at a viewport-relative position.
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await freezePomodoro(page);
@@ -10,6 +10,9 @@ test.beforeEach(async ({ page }) => {
   await answerQueries(page, {
     health: { ok: true, uptime: 42 },
     'pomodoro.today': [],
+    // Other specs issue local agent actions in this same fake process.
+    'agents.localCalls': [],
+    'agents.localCallsToday': 0,
     // The access widget is visible behind the palette at 4K; pairing dates must not follow the test run's day.
     'devices.list': [
       {
@@ -74,4 +77,42 @@ test('the danger confirmation matches the baseline', async ({ page }) => {
   await expect(palette.getByRole('button', { name: 'Tieni premuto per Spegni PC' })).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(palette).toHaveScreenshot('palette-danger.png', { animations: 'disabled' });
+});
+
+test('settled palette bounds are identical when opened immediately and after the desk settles', async ({ page }) => {
+  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const panel = palette.locator(':scope > div').nth(1);
+  const bounds = [];
+  for (const delay of [0, 1500]) {
+    await page.keyboard.press('Escape');
+    await expect(palette).not.toBeVisible();
+    await page.goto('/desk');
+    await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+    // Different opening times are the stimulus, never a substitute for waiting for the actual transition.
+    if (delay) await page.waitForTimeout(delay);
+    await page.keyboard.press('Control+k');
+    await expect(palette.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+    await palette.getByRole('combobox').fill('Pomodoro');
+    // The opening transition starts after two animation frames, so an initial empty animation list is not settled.
+    await expect(panel.locator(':scope > div').first()).toHaveCSS('opacity', '1');
+    await expect
+      .poll(() =>
+        panel.evaluate(
+          (element) =>
+            element
+              .getAnimations({ subtree: true })
+              .filter(
+                (animation) =>
+                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
+              ).length,
+        ),
+      )
+      .toBe(0);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    bounds.push(await panel.boundingBox());
+  }
+  expect(bounds[0]).not.toBeNull();
+  expect(bounds[1]).toEqual(bounds[0]);
 });

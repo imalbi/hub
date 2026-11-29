@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -42,3 +42,8 @@ export const PHONE_URL = `http://127.0.0.1:${WEB_PORT}`;
 
 /** The browser state of the deck paired by `pair.setup.ts`: its token in localStorage. It belongs to this run's server. */
 export const DECK_STATE = join(RUN_TMP, 'deck.json');
+
+/** Persistent fixture paths are chosen by the fake server, and survive its intentional in-process restart. */
+export function fakeStoragePath(...parts: string[]) {
+  return join(readFileSync(join(RUN_TMP, 'hub-e2e-storage'), 'utf8'), ...parts);
+}

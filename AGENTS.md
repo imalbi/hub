@@ -41,6 +41,8 @@ Node >= 24, pnpm workspaces, TypeScript 7. Linting is oxlint, not ESLint: typesc
 
 A module is one folder with `server.ts` (`defineModule`, required) and `ui.tsx` (`ModuleUI`, optional): public ones in `apps/server/src/modules/<name>/` listed in `apps/server/src/modules.ts`, local and catalog-installed ones in the gitignored `modules.local/` and `modules.installed/` (`defaultModuleRoots`, with `modules.local/` winning on collision; cloned Git catalogs live in `modules.repos/`), discovered at startup. Shared server packages come through the re-exports in `apps/server/src/core/` (`module.ts`, `module-db.ts`, `module-html.ts`); a module may own additional npm dependencies through its own `package.json` and `pnpm-lock.yaml` (see `docs/modules.md`). `modules.example/hello/` is the working reference. <!-- guard-private: allow Repository-local module directory -->
 
+**Catalog edits belong in `modules.repos/<catalog>/<module>/`.** Sync edited modules into `modules.installed/<module>/` before check, verify or guard, excluding `node_modules`, `.git`, `*.db*`, `*.local.*` and `paths.local.json`; checks discover installed copies, not catalog source.
+
 **Before writing or changing a module, read `docs/modules.md`**: config, storage and migrations, files, HTML, web zones and sections, discovery points, checks and private e2e.
 
 ## Hard rules

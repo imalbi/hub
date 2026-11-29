@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,11 @@ import { buildServer } from '../server.ts';
 import type { Run } from '../core/exec.ts';
 import { createFakeExtraction } from './fake-extraction.ts';
 import { createFakeCatalog } from './fake-catalog.ts';
+import { createFakeStorage } from './fake-storage.ts';
 
 // Fixtures live in the run's own folder (`apps/e2e/tests/hosts.ts` makes one per run), so two runs never share a file.
-const runDir = process.env.HUB_E2E_TMP ?? tmpdir();
+const runDir = process.env.HUB_E2E_TMP ?? mkdtempSync(join(tmpdir(), 'hub-e2e-'));
+const storageDir = createFakeStorage(runDir);
 const webPort = process.env.HUB_E2E_WEB_PORT ?? '5190';
 const serverPort = process.env.HUB_PORT ?? '4190';
 const defaultDist = fileURLToPath(new URL('../../../web/dist', import.meta.url));
@@ -87,10 +89,10 @@ const isLoopback: IsLoopback = ({ headers }) => headers.host?.split(':')[0] === 
 
 // Impostazioni writes this file, never the real config. A restart builds the server again from the fixture config plus
 // whatever the file holds (top-level keys replace the fixture's), the way the real one reloads `config.local.json`.
-const configPath = join(runDir, 'hub-e2e-config.json');
+const configPath = join(storageDir, 'hub-e2e-config.json');
 writeFileSync(configPath, '{}\n');
 // A file, not memory: the restart keeps paired devices and module data, as the real service does.
-const dbPath = join(runDir, 'hub-e2e.db');
+const dbPath = join(storageDir, 'hub-e2e.db');
 // How long the server stays down on a restart, long enough for the page to show it.
 const restartDelayMs = Number(process.env.HUB_E2E_RESTART_MS ?? 1500);
 let jobs: ReturnType<typeof createJobRunner> | undefined;
@@ -100,7 +102,7 @@ const monitors = fakeMonitors();
 const monitorTransforms: Record<string, number> = {};
 const catalog = createFakeCatalog();
 const extraction = createFakeExtraction();
-mkdirSync(join(runDir, 'catalog-local', 'catalog-local'), { recursive: true });
+mkdirSync(join(storageDir, 'catalog-local', 'catalog-local'), { recursive: true });
 
 /** YouTube artwork answer from fixtures; anything else goes to the real network as before. */
 async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
@@ -159,9 +161,9 @@ function build() {
     webRoot,
     settings: { configPath, onRestart: catalog.control.manualRestart ? undefined : () => void restart() },
     catalog: {
-      reposDir: join(runDir, 'catalog-repos'),
-      installedDir: join(runDir, 'catalog-installed'),
-      localDir: join(runDir, 'catalog-local'),
+      reposDir: join(storageDir, 'catalog-repos'),
+      installedDir: join(storageDir, 'catalog-installed'),
+      localDir: join(storageDir, 'catalog-local'),
       buildCommand: { bin: 'fake-catalog-build', args: [] },
       onRestart: catalog.control.manualRestart ? undefined : () => void restart(),
     },
