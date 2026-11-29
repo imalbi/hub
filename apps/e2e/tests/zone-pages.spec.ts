@@ -336,3 +336,128 @@ for (const width of [1920, 3840]) {
     await expect(phones).toHaveScreenshot(`device-token-metadata-${width}.png`);
   });
 }
+
+for (const viewport of [
+  { width: 3840, height: 2160 },
+  { width: 1920, height: 1080 },
+  { width: 1440, height: 900 },
+]) {
+  test(`shared scrolling keeps Desk frames bounded at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const { path, landmark } of [
+      ...surfacePages,
+      { path: '/desk/calendar', landmark: { role: 'toolbar', name: 'Vista' } },
+      { path: '/desk/settings/core', landmark: { role: 'navigation', name: 'Sezioni' } },
+    ] as const) {
+      await page.goto(path);
+      await expect(page.getByRole(landmark.role, { name: landmark.name, exact: true })).toBeVisible();
+      const surface = page.locator('[data-page-surface]');
+      await expect(surface).toBeVisible();
+      const geometry = await surface.evaluate((element) => {
+        const fill = element.closest('[data-fill]');
+        const grid = fill?.parentElement;
+        const shell = grid?.parentElement;
+        const frame = element.getBoundingClientRect();
+        return {
+          fills: document.querySelectorAll('main [data-fill]').length,
+          shellOverflow: shell && getComputedStyle(shell).overflowY,
+          conditionalClasses: `${shell?.className} ${grid?.className}`.includes(':has('),
+          scrollX: window.scrollX,
+          scrollY: window.scrollY,
+          documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          frameFits: frame.x >= 0 && frame.right <= innerWidth && frame.y >= 0 && frame.bottom <= innerHeight,
+        };
+      });
+      expect(geometry).toEqual({
+        fills: 1,
+        shellOverflow: 'hidden',
+        conditionalClasses: false,
+        scrollX: 0,
+        scrollY: 0,
+        documentOverflow: 0,
+        frameFits: true,
+      });
+      await page.screenshot({
+        path: testInfo.outputPath(`${path.replaceAll('/', '-')}-${viewport.width}.png`),
+        animations: 'disabled',
+      });
+    }
+  });
+}
+
+test('shared scrolling has one horizontal padding owner and a stationary band', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1920, height: 500 });
+  await page.goto('/desk/system');
+  const scroller = page.locator('[data-page-scroller]');
+  const band = page.locator('[data-surface-band]');
+  await expect(page.getByRole('region', { name: 'Server' })).toBeVisible();
+  await expect(scroller).toHaveCSS('scrollbar-gutter', 'stable');
+  await expect(band).toHaveCSS('padding-left', '0px');
+  await expect(band).toHaveCSS('padding-right', '0px');
+  await expect(band).toHaveCSS('margin-left', '0px');
+  await expect(band).toHaveCSS('margin-right', '0px');
+  const before = await band.boundingBox();
+  const alignment = await scroller.evaluate((element) => {
+    const header = element.querySelector('[data-surface-band]');
+    const body = element.lastElementChild;
+    return {
+      padding: parseFloat(getComputedStyle(element).paddingLeft),
+      delta: (header?.getBoundingClientRect().left ?? 0) - (body?.getBoundingClientRect().left ?? 0),
+    };
+  });
+  expect(alignment.padding).toBeGreaterThan(0);
+  expect(alignment.delta).toBe(0);
+  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect((await band.boundingBox())?.y).toBe(before?.y);
+  await expect(page.getByRole('region', { name: 'Server' })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('system-scrolled.png'), animations: 'disabled' });
+});
+
+test('shared scrolling reserves gutters only on large settings and devices panes', async ({ page }) => {
+  for (const path of ['/desk/settings/core', '/desk/devices']) {
+    await page.goto(path);
+    const surface = page.locator('[data-page-surface]');
+    await expect(surface).toBeVisible();
+    const panes = surface.locator('.overflow-y-auto');
+    // The services column exists only when a module contributes device rows.
+    await expect(panes).toHaveCount(path === '/desk/devices' && !examples ? 1 : 2);
+    for (const pane of await panes.all()) {
+      await expect(pane).toHaveCSS('scrollbar-gutter', 'stable');
+      // Synthetic content exercises both scrollbar states without personal fixture data.
+      const widths = await pane.evaluate((element) => {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'height:1px;flex-shrink:0;width:100%';
+        element.replaceChildren(probe);
+        const before = probe.getBoundingClientRect().width;
+        probe.style.height = '5000px';
+        const after = probe.getBoundingClientRect().width;
+        return { before, after, overflows: element.scrollHeight > element.clientHeight };
+      });
+      expect(widths.overflows).toBe(true);
+      expect(widths.after).toBe(widths.before);
+    }
+  }
+  await page.goto('/desk');
+  await expect(page.getByRole('region', { name: 'Widget', exact: true })).toBeVisible();
+  const smallGutters = await page
+    .locator('[data-widget]')
+    .evaluateAll((widgets) =>
+      widgets.flatMap((widget) =>
+        [...widget.querySelectorAll('*')]
+          .filter((element) => getComputedStyle(element).overflowY === 'auto')
+          .map((element) => getComputedStyle(element).scrollbarGutter),
+      ),
+    );
+  expect(smallGutters.length).toBeGreaterThan(0);
+  expect(smallGutters.every((gutter) => gutter === 'auto')).toBe(true);
+
+  await page.goto('/desk/settings/appearance');
+  await page.getByRole('button', { name: 'Crea un tema' }).click();
+  const form = page.getByRole('form', { name: 'Nuovo tema' });
+  await expect(form.locator('.overflow-y-auto')).toHaveCSS('scrollbar-gutter', 'auto');
+  await page.keyboard.press('Escape');
+});

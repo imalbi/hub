@@ -69,9 +69,9 @@ export function DeskShell() {
           <Extraction floating />
           <main className="flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
             <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
-            {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. The right padding sits inside it so the scrollbar is flush with the window edge. */}
-            <div className="relative min-h-0 flex-1 overflow-y-auto pr-xl [&:has([data-fill])]:overflow-hidden">
-              <div className="grid min-h-full grid-cols-12 items-start gap-lg pb-xl [&:has([data-fill])]:h-full [&:has([data-fill])]:pb-0">
+            {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
+            <div className="relative min-h-0 flex-1 overflow-hidden pr-xl">
+              <div className="grid h-full grid-cols-12 items-start gap-lg">
                 <Outlet />
               </div>
             </div>

@@ -123,7 +123,8 @@ export function DeckPages() {
               inert={index !== active}
               // Spelled out too: Playwright's role queries (and some screen readers) do not treat inert as hidden.
               aria-hidden={index !== active || undefined}
-              className="flex w-full shrink-0 flex-col gap-xl"
+              // Contain absolutely placed sr-only labels within each offscreen page.
+              className="relative flex w-full shrink-0 flex-col gap-xl"
             >
               <div className="deck-tile-grid grid grid-cols-3 gap-xs">
                 {page.tiles.map((Tile, tile) => (

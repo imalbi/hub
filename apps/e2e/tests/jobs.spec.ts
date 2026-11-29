@@ -41,3 +41,15 @@ test('a running job streams output and stops after a hold', async ({ page, reque
   });
   await expect(log).toHaveScreenshot('jobs-log-4k.png', { animations: 'disabled' });
 });
+
+test('shared scrolling reserves the large jobs list gutter', async ({ page, request }) => {
+  const response = await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
+  const { jobId } = await response.json();
+  try {
+    await page.goto('/desk/system?tab=jobs');
+    await expect(page.getByRole('region', { name: 'Job', exact: true })).toHaveCSS('scrollbar-gutter', 'stable');
+  } finally {
+    expect((await request.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } })).ok()).toBe(true);
+    await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+  }
+});

@@ -33,7 +33,7 @@ export function SettingsLayout() {
         <nav
           aria-label={m.zone_tabs()}
           data-panel=""
-          className="flex w-library-col shrink-0 flex-col gap-3xs overflow-y-auto rounded-lg bg-muted p-xs"
+          className="flex w-library-col shrink-0 [scrollbar-gutter:stable] flex-col gap-3xs overflow-y-auto rounded-lg bg-muted p-xs"
         >
           <p className="px-md pt-xs text-label text-muted-foreground">{m.settings_general()}</p>
           <Link to="/desk/settings/appearance" className={rowClass} activeProps={rowActive}>
@@ -79,7 +79,7 @@ export function SettingsLayout() {
             })}
         </nav>
         {/* `relative`: the containing block of the sr-only live regions of the page, or they stretch the surface (step 33). */}
-        <section className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        <section className="relative min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto overscroll-contain">
           <Outlet />
         </section>
       </PageSurface>
