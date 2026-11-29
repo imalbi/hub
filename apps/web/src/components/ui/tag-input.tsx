@@ -354,7 +354,7 @@ function GhostChip({ ghost, onDone }: { ghost: Ghost; onDone: (ghost: Ghost) => 
     <span
       ref={ref}
       aria-hidden="true"
-      className={`pointer-events-none absolute flex items-center whitespace-nowrap will-change-transform ${carry ? 'text-[13.5px]' : 'rounded-full px-[0.625rem] text-[13px]'} ${
+      className={`pointer-events-none absolute flex items-center text-body whitespace-nowrap will-change-transform sm:text-label ${carry ? '' : 'rounded-full px-[0.625rem]'} ${
         ghost.error ? 'text-danger' : 'text-foreground'
       }`}
       style={{
@@ -1103,7 +1103,7 @@ export function TagInput({
       <span
         ref={mirrorRef}
         aria-hidden="true"
-        className="pointer-events-none invisible absolute top-0 left-0 text-[14px] whitespace-pre [@media(pointer:coarse)]:text-[16px]"
+        className="pointer-events-none invisible absolute top-0 left-0 text-body whitespace-pre sm:text-label"
       />
       <div className="relative">
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the wrapper only forwards a press to the field it holds; the field itself is focusable */}
@@ -1114,11 +1114,11 @@ export function TagInput({
             e.preventDefault();
             inputRef.current?.focus();
           }}
-          className={`cursor-text rounded-[19px] border bg-background transition-[border-color,opacity] duration-200 ${disabled ? 'cursor-default opacity-60' : ''}`}
+          className={`flex min-h-touch cursor-text items-center rounded-[19px] border bg-background transition-[border-color,opacity] duration-200 ${disabled ? 'cursor-default opacity-60' : ''}`}
           style={{ borderColor: inputFocus ? 'color-mix(in oklab, var(--ring) 55%, var(--border))' : 'var(--border)' }}
         >
           {/* clip, not hidden: a hidden box can still be scrolled, and focusing the input would scroll the chips away. */}
-          <div ref={wrapRef} className="overflow-clip">
+          <div ref={wrapRef} className="w-full overflow-clip">
             <div
               ref={listRef}
               className="relative flex flex-wrap items-center gap-x-[0.375rem]"
@@ -1152,7 +1152,7 @@ export function TagInput({
                       onClick={(e) => {
                         if (wasSelected.current && !(e.target as HTMLElement).closest('button')) edit(t.id);
                       }}
-                      className={`relative inline-flex h-[1.75rem] max-w-full shrink-0 cursor-default items-center rounded-full text-[13px] will-change-transform outline-none select-none ${
+                      className={`relative inline-flex h-[1.75rem] max-w-full shrink-0 cursor-default items-center rounded-full text-body will-change-transform outline-none select-none sm:text-label ${
                         t.error ? 'text-danger' : 'text-foreground'
                       }`}
                       style={{
@@ -1267,7 +1267,7 @@ export function TagInput({
                     );
                   }}
                   onKeyDown={onInputKey}
-                  className="h-[1.75rem] w-full min-w-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground disabled:cursor-default [@media(pointer:coarse)]:text-[16px]"
+                  className="h-[1.75rem] w-full min-w-0 bg-transparent text-body outline-none placeholder:text-muted-foreground disabled:cursor-default sm:text-label"
                 />
               </span>
               {/* What folded away, counted at the end of the last line that shows. */}
@@ -1278,7 +1278,7 @@ export function TagInput({
                   e.preventDefault();
                   inputRef.current?.focus();
                 }}
-                className="absolute top-0 left-0 inline-flex h-[1.75rem] cursor-pointer items-center rounded-full px-[0.625rem] text-[12.5px] text-muted-foreground tabular-nums shadow-[inset_0_0_0_1px_var(--border)]"
+                className="absolute top-0 left-0 inline-flex h-[1.75rem] cursor-pointer items-center rounded-full px-[0.625rem] text-label text-muted-foreground tabular-nums shadow-[inset_0_0_0_1px_var(--border)]"
                 style={{
                   transform: `translate(${cut?.x ?? PAD}px, ${cut?.y ?? PAD}px)`,
                   opacity: cut ? 1 : 0,

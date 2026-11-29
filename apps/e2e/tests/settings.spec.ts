@@ -448,6 +448,45 @@ if (example) {
     await expect(save).toBeEnabled();
   });
 
+  for (const width of [1440, 1920, 3840]) {
+    test(`word-map chips share control typography and row height at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1920 ? 1080 : 900 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('/desk/settings/hello');
+      await page.getByRole('button', { name: 'Aggiungi: Categorie' }).click();
+      const key = page.getByRole('textbox', { name: 'Categorie: chiave, riga 1' });
+      await key.fill('alfa');
+      const tags = page.getByRole('combobox', { name: 'Categorie: valore, riga 1' });
+      const keyHeight = await key.locator('xpath=..').evaluate((el) => el.getBoundingClientRect().height);
+      const emptyHeight = await tags.evaluate((el) => el.closest('.cursor-text')?.getBoundingClientRect().height);
+      expect.soft(emptyHeight).toBeCloseTo(keyHeight, 0);
+      await tags.fill('primo');
+      await tags.press('Enter');
+      const chip = page.getByRole('listitem', { name: 'primo', exact: true });
+      await expect(chip).toBeVisible();
+      const font = await page
+        .getByRole('textbox', { name: 'Saluto', exact: true })
+        .evaluate((el) => getComputedStyle(el).fontSize);
+      await expect.soft(chip).toHaveCSS('font-size', font);
+      await expect.soft(tags).toHaveCSS('font-size', font);
+      const heights = await tags.evaluate((el) => {
+        const box = el.closest('.cursor-text');
+        if (!box) throw new Error('Missing tag box');
+        return box.getBoundingClientRect().height;
+      });
+      expect.soft(heights).toBeGreaterThanOrEqual(keyHeight);
+      if (width === 3840) expect(heights).toBeCloseTo(keyHeight, 0);
+      expect(await contrastRatio(chip)).toBeGreaterThanOrEqual(4.5);
+      await tags.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expect(tags).toBeFocused();
+      await expect(page.getByText('1 aggiunto', { exact: true })).toBeVisible();
+      await tags.press('Backspace');
+      await page.keyboard.press('Delete');
+      await expect(chip).toHaveCount(0);
+    });
+  }
+
   test('a stepper, a select, a multi-select and a text input share height and text size', async ({ page }) => {
     await page.goto('/desk/settings/hello');
     const controls = [
@@ -736,3 +775,29 @@ for (const viewport of [
     }
   });
 }
+
+test('Desk scrollbar tokens keep transparent tracks and contrast across palettes', async ({ page }) => {
+  await page.goto('/desk/settings/appearance');
+  await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
+  const radio = page.getByRole('radio', { name: 'Scuro', exact: true });
+  await radio.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(radio).toBeFocused();
+  await expect(radio.locator('..')).toHaveCSS('outline-style', 'solid');
+  const section = page.locator('main section.overflow-y-auto');
+  for (const theme of ['ink', 'paper', 'moss', 'stone', 'night', 'ember', 'lagoon']) {
+    await page.evaluate((id) => document.documentElement.setAttribute('data-theme', id), theme);
+    const colors = await section.evaluate((pane) => {
+      const probe = document.createElement('span');
+      probe.dataset.scrollbarProbe = '';
+      probe.style.cssText = 'color:var(--muted-foreground);scrollbar-color:var(--muted-foreground) transparent';
+      pane.append(probe);
+      return { actual: getComputedStyle(pane).scrollbarColor, expected: getComputedStyle(probe).scrollbarColor };
+    });
+    expect(colors.actual, theme).toBe(colors.expected);
+    expect(colors.actual, theme).toMatch(/rgba\(0, 0, 0, 0\)$/);
+    expect(await contrastRatio(section.locator('[data-scrollbar-probe]')), theme).toBeGreaterThanOrEqual(3);
+    await section.locator('[data-scrollbar-probe]').evaluate((probe) => probe.remove());
+  }
+});

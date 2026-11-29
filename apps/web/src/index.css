@@ -453,6 +453,7 @@ html[data-layout='desk'] ::selection {
   background: var(--accent);
   color: var(--background);
 }
+/* A transparent track keeps inset gutters on the pane surface, including nested scrollers. */
 html[data-layout='desk'] * {
   scrollbar-color: var(--muted-foreground) transparent;
 }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { contrastRatio } from './contrast.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
 
 // The settings list and two module pages at 4K, the size the desk is made for. The header's Pomodoro badge is the only
@@ -21,14 +22,24 @@ test.beforeEach(async ({ page }) => {
     if (Array.isArray(body))
       for (const [index, entry] of body.entries())
         if (paths[index] === 'health' && entry?.result) entry.result.data = { ok: true, uptime: 42 };
-        else if (paths[index] === 'settings.config' && entry?.result?.data) entry.result.data.hasBackup = false;
+        else if (paths[index] === 'settings.config' && entry?.result?.data) {
+          entry.result.data.hasBackup = false;
+          if (new URL(route.request().url()).search.includes('audio'))
+            entry.result.data.value = {
+              outputs: [
+                { label: 'Altoparlanti', match: 'Desktop Speakers' },
+                { label: 'Cuffie', match: 'USB Headphones' },
+                { label: 'Schermo', match: 'HDMI Output' },
+              ],
+            };
+        }
     return route.fulfill({ response, json: body });
   });
 });
 
 const pages = [
   { path: '/desk/settings/pomodoro', ready: 'Durata del focus', file: 'desk-settings-module-4k.png' },
-  // Audio's outputs are a list of flat objects: the rows editor, shown here empty with its Aggiungi button.
+  // Populated rows guard column widths, labels and remove controls.
   { path: '/desk/settings/audio', ready: 'Uscite audio', file: 'desk-settings-rows-4k.png' },
   { path: '/desk/settings/appearance', ready: 'Vale per questo schermo', file: 'desk-settings-appearance-4k.png' },
   // The core config page: MCP and job limits, never `server`.
@@ -39,6 +50,23 @@ for (const { path, ready, file } of pages) {
   test(`${path} at 4K matches the baseline`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByText(ready).first()).toBeVisible();
+    if (path === '/desk/settings/audio') {
+      for (const [index, value] of ['Altoparlanti', 'Cuffie', 'Schermo'].entries()) {
+        const field = page.getByRole('textbox', { name: `Nome riga ${index + 1}`, exact: true });
+        await expect(field).toHaveValue(value);
+        expect(await contrastRatio(field)).toBeGreaterThanOrEqual(4.5);
+      }
+      const last = page.getByRole('textbox', { name: 'Testo da cercare riga 3', exact: true });
+      await expect(last).toHaveValue('HDMI Output');
+      await last.focus();
+      await page.keyboard.press('Tab');
+      const remove = page.getByRole('button', { name: 'Rimuovi riga 3', exact: true });
+      await expect(remove).toBeFocused();
+      await expect(remove).toHaveCSS('outline-style', 'solid');
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Aggiungi: Uscite audio' })).toBeFocused();
+      await page.getByRole('heading', { name: 'Audio', exact: true }).click();
+    }
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
