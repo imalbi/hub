@@ -461,3 +461,64 @@ test('shared scrolling reserves gutters only on large settings and devices panes
   await expect(form.locator('.overflow-y-auto')).toHaveCSS('scrollbar-gutter', 'auto');
   await page.keyboard.press('Escape');
 });
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`nine-zone rail fits and keeps reachable targets at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/desk/devices');
+    const rail = page.getByRole('navigation', { name: 'Zone', exact: true });
+    const status = rail.getByRole('status', { name: 'Connesso', exact: true });
+    await expect(status).toBeVisible();
+    // Exercise the observed nine-zone layout without loading personal modules.
+    await rail.evaluate((nav) => {
+      const group = nav.querySelector('[data-rail-indicator]')?.parentElement;
+      const link = group?.querySelector('a');
+      if (!group || !link) throw new Error('Missing rail links');
+      while (group.querySelectorAll('a').length < 9) {
+        const copy = link.cloneNode(true);
+        if (!(copy instanceof HTMLAnchorElement)) throw new Error('Missing rail anchor');
+        copy.removeAttribute('aria-current');
+        copy.setAttribute('aria-label', `Fixture zone ${group.querySelectorAll('a').length + 1}`);
+        group.append(copy);
+      }
+    });
+    const geometry = await rail.evaluate((nav) => {
+      const rect = nav.getBoundingClientRect();
+      const output = nav.querySelector('output')?.getBoundingClientRect();
+      const group = nav.querySelector('[data-rail-indicator]')?.parentElement;
+      return {
+        top: rect.top,
+        bottom: rect.bottom,
+        statusBottom: output?.bottom ?? Infinity,
+        root: getComputedStyle(document.documentElement).fontSize,
+        targets: [...nav.querySelectorAll('a, button, output')].map((el) => el.getBoundingClientRect().height),
+        gap: group ? getComputedStyle(group).rowGap : '',
+      };
+    });
+    expect(geometry.root).toBe('24px');
+    expect.soft(geometry.top).toBeGreaterThanOrEqual(126);
+    expect.soft(geometry.bottom).toBeLessThanOrEqual(viewport.height);
+    expect.soft(geometry.statusBottom).toBeLessThanOrEqual(viewport.height);
+    for (const height of geometry.targets) expect(height).toBeGreaterThanOrEqual(44);
+    if (viewport.height >= 1080) {
+      expect(geometry.targets.every((height) => height === 66)).toBe(true);
+      expect(geometry.gap).toBe('12px');
+      expect(geometry.top - 126).toBeCloseTo(viewport.height - geometry.bottom, 0);
+    }
+    await rail.getByRole('button').focus();
+    for (const link of await rail.getByRole('link').all()) {
+      await page.keyboard.press('Tab');
+      await expect(link).toBeFocused();
+      await expect(link).toBeInViewport({ ratio: 1 });
+    }
+    await page.mouse.move(viewport.width / 2, 0);
+    await page.screenshot({ path: testInfo.outputPath(`rail-${viewport.width}.png`), animations: 'disabled' });
+  });
+}

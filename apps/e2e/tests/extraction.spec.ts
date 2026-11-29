@@ -172,3 +172,57 @@ test('paired LAN deck cannot select, read, preview or confirm extraction', async
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`floating extraction clears fill surfaces at ${viewport.width}x${viewport.height}`, async ({
+    page,
+    pc,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await fixture(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+    try {
+      for (const path of ['/desk/devices', '/desk/settings/core']) {
+        await page.goto(path);
+        const surface = page.locator('[data-page-surface]');
+        const orb = page.getByRole('button', { name: 'Estrai record', exact: true });
+        await expect(surface).toBeVisible();
+        await expect(orb).toBeVisible();
+        const frame = await surface.boundingBox();
+        const button = await orb.boundingBox();
+        expect(frame).not.toBeNull();
+        expect(button).not.toBeNull();
+        if (!frame || !button) throw new Error('Missing extraction geometry');
+        expect(button.width).toBe(66);
+        expect(button.height).toBe(66);
+        expect(button.x + button.width).toBeLessThanOrEqual(viewport.width);
+        expect(button.y + button.height).toBeLessThanOrEqual(viewport.height);
+        expect.soft(button.x - (frame.x + frame.width)).toBeGreaterThanOrEqual(24);
+        await orb.focus();
+        await expect(orb).toBeFocused();
+        await orb.evaluate((button) => button.blur());
+        await page.mouse.move(0, 0);
+        await page.screenshot({
+          path: testInfo.outputPath(`${path.replaceAll('/', '-')}-${viewport.width}.png`),
+          animations: 'disabled',
+        });
+        await orb.click();
+        const dialog = page.getByRole('dialog', { name: 'Estrai record', exact: true });
+        await expect(dialog).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(dialog).not.toBeVisible();
+      }
+    } finally {
+      await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+    }
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Estrai record', exact: true })).toHaveCount(0);
+    const right = await page.locator('[data-page-surface]').evaluate((node) => node.getBoundingClientRect().right);
+    expect(viewport.width - right).toBe(48);
+  });
+}

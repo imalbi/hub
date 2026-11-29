@@ -66,8 +66,8 @@ export function DeskShell() {
           <DeskBackdrop media={location.pathname === '/desk/media'} />
           <DeskRail pathname={location.pathname} />
           <ActivityBall />
-          <Extraction floating />
-          <main className="flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
+          <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
+            <Extraction floating />
             <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
             {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
             <div className="relative min-h-0 flex-1 overflow-hidden pr-xl">
