@@ -9,8 +9,7 @@ import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
 
 // Each e2e process owns a fake desktop, two free ports and a temp folder (`apps/e2e/tests/hosts.ts`), so running the
 // suite as N shards in parallel is N independent runs: no worker shares audio, media, pairing or a scheme file.
-// Four processes at once is the owner's OK of 2026-11-13 (12 cores) and the hard cap. Three is what runs: the private pass (3 min, the
-// critical path) bounds the wall time anyway, and with a fourth process the timing-sensitive Pomodoro specs failed under load.
+// Four processes at once is the owner's approved hard cap; each process still runs one Playwright worker.
 export const WORKERS = 4;
 
 /** Caps concurrent e2e processes via `HUB_E2E_WORKERS` (clamped to `1..WORKERS`) for constrained CI runners. */
@@ -183,7 +182,7 @@ const buildJob = (v: Variant): Job => ({
 const gitPath = (name: string) =>
   resolve(root, spawnSync('git', ['rev-parse', '--git-path', name], { cwd: root, encoding: 'utf8' }).stdout.trim());
 
-/** Seconds per spec file of the last runs, key `<variant>:<file>`; weights the next partition. Absent on a first run. */
+/** Last seconds per `<variant>:<file>` and `job:<label>`; weights partitions and queue order. Absent on a first run. */
 function readDurations(path: string): Record<string, number> {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
@@ -214,7 +213,7 @@ function planJobs(all: Variant[], reports: string, durations: Record<string, num
   for (const v of all) {
     const env = { ...variantEnv(v), ...served(v) };
     if (v.privateFolder) {
-      // The longest pass starts first.
+      // Keep private jobs first until measured job times are available.
       jobs.unshift({
         label: v.name,
         command: 'node',
@@ -284,8 +283,8 @@ function run(job: Job, quiet = false) {
   });
 }
 
-function recordDurations(path: string, reportOf: Record<string, string>) {
-  const durations = readDurations(path);
+function recordDurations(path: string, reportOf: Record<string, string>, elapsed: Record<string, number>) {
+  const durations = { ...readDurations(path), ...elapsed };
   for (const [label, report] of Object.entries(reportOf)) {
     if (!existsSync(report)) continue;
     const variant = label.split(' ')[0];
@@ -335,18 +334,24 @@ export async function runVariants(
   if (!all.length) return 0;
   const builds = await Promise.all(all.filter((v) => !v.privateFolder).map((v) => runJob(buildJob(v), true)));
   if (builds.some((code) => code !== 0)) return 1;
-  const { jobs, reportOf } = (options.jobsFor ?? planJobs)(all, reports, readDurations(durationsPath));
+  const durations = readDurations(durationsPath);
+  const planned = (options.jobsFor ?? planJobs)(all, reports, durations);
+  const { reportOf } = planned;
+  // Start long jobs first to avoid leaving a long tail while the other slots are idle.
+  const jobs = planned.jobs.toSorted((a, b) => (durations[`job:${b.label}`] ?? 0) - (durations[`job:${a.label}`] ?? 0));
+  const elapsed: Record<string, number> = {};
   const workers = resolveWorkers();
   process.stdout.write(`e2e: ${jobs.length} jobs, ${workers} slots: ${jobs.map((j) => j.label).join(', ')}\n`);
   const started = Date.now();
   const code = await runQueue(jobs, workers, async (job) => {
     const t = Date.now();
     const result = await runJob(job);
+    if (result === 0) elapsed[`job:${job.label}`] = (Date.now() - t) / 1000;
     process.stdout.write(`e2e: ${job.label} exit ${result} after ${Math.round((Date.now() - t) / 1000)}s\n`);
     return result;
   });
   process.stdout.write(`e2e: queue done in ${Math.round((Date.now() - started) / 1000)}s\n`);
-  recordDurations(durationsPath, reportOf);
+  recordDurations(durationsPath, reportOf, elapsed);
   if (code === 0 && stamps) {
     for (const v of all) {
       const startHash = starts.get(v);

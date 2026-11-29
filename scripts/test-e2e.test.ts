@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -194,4 +194,26 @@ void test('failed or drifting e2e runs never write pass stamps; custom roots byp
   };
   assert.equal(await runVariants(all, dir, join(dir, 'durations'), options), 0);
   assert.deepEqual(readPassStamps(stamps), {});
+});
+
+void test('measured jobs start longest first, unknown jobs keep their order, and successful times are recorded', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-order-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const durations = join(dir, 'durations');
+  writeFileSync(durations, JSON.stringify({ 'job:slow': 445, 'job:fast': 26, 'public:x.spec.ts': 10 }));
+  const seen: string[] = [];
+  const code = await runVariants([{ name: 'public', moduleRoot: dir, examples: false, shards: 1 }], dir, durations, {
+    stamps: join(dir, 'passes'),
+    inputHash: () => 'order-test',
+    jobsFor: () => ({ jobs: ['fast', 'unknown-a', 'slow', 'unknown-b'].map(job), reportOf: {} }),
+    runJob: async (entry) => {
+      if (!entry.label.startsWith('build ')) seen.push(entry.label);
+      return 0;
+    },
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(seen, ['slow', 'fast', 'unknown-a', 'unknown-b']);
+  const saved = JSON.parse(readFileSync(durations, 'utf8'));
+  assert.equal(saved['public:x.spec.ts'], 10);
+  for (const label of seen) assert.equal(typeof saved[`job:${label}`], 'number');
 });
