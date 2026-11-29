@@ -99,7 +99,7 @@ export function AgendaView({
           <NewEventButton onNew={controls.onNew} />
         </div>
         <ol
-          className={`flex min-h-0 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain ${list.length ? 'flex-1' : ''}`}
+          className={`flex min-h-0 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain pr-xs ${list.length ? 'flex-1' : ''}`}
         >
           {list.map(({ day, entries }) => (
             <li key={day} className="flex gap-md border-t border-dashed border-border py-sm">

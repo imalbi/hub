@@ -53,3 +53,27 @@ test('shared scrolling reserves the large jobs list gutter', async ({ page, requ
     await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
   }
 });
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`jobs list separates content from its stable track at ${viewport.width}x${viewport.height}`, async ({
+    page,
+    request,
+  }) => {
+    const response = await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
+    const { jobId } = await response.json();
+    try {
+      await page.setViewportSize(viewport);
+      await page.goto('/desk/system?tab=jobs');
+      const list = page.getByRole('region', { name: 'Job', exact: true });
+      await expect(list).toHaveCSS('scrollbar-gutter', 'stable');
+      await expect(list).toHaveCSS('padding-right', '12px');
+    } finally {
+      expect((await request.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } })).ok()).toBe(true);
+      await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+    }
+  });
+}

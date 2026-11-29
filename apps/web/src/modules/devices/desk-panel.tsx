@@ -153,11 +153,17 @@ export function DevicesBoard({ fill = false }: { fill?: boolean }) {
     <>
       <div className="col-span-5 flex min-h-0 min-w-0 flex-col gap-lg">
         <ConnectPanel pairing={pairing} />
-        <ServicesPanel className={fill ? 'min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto' : ''} />
+        <ServicesPanel
+          className={
+            fill
+              ? 'min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto [clip-path:inset(0_round_var(--radius-lg))]'
+              : ''
+          }
+        />
       </div>
       <Panel
         title={m.devices_access_title()}
-        className={`col-span-7 ${fill ? 'min-h-0 [scrollbar-gutter:stable] overflow-y-auto' : ''}`}
+        className={`col-span-7 ${fill ? 'min-h-0 [scrollbar-gutter:stable] overflow-y-auto [clip-path:inset(0_round_var(--radius-lg))]' : ''}`}
         action={
           pairing.devices.data &&
           agents.data && (
