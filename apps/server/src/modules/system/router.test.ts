@@ -13,12 +13,12 @@ const monitors = [
   { output: 'DP-2', label: 'Secondo', command: 'fake-monitor-DP-2' },
 ];
 
-function setup(t: test.TestContext, configured: MonitorConfig[] = monitors, state = fakeMonitors()) {
+function setup(t: test.TestContext, configured: MonitorConfig[] | null = monitors, state = fakeMonitors()) {
   const system: string[][] = [];
   const app = buildServer({
     dbPath: ':memory:',
     deps: { run: createFakeDesktop({ system, monitors: state }) },
-    config: { ...emptyConfig, system: { monitors: configured } },
+    config: configured === null ? emptyConfig : { ...emptyConfig, system: { monitors: configured } },
   });
   t.after(() => app.close());
   const call = (path: string, input: object = {}, remoteAddress?: string) =>
@@ -161,4 +161,114 @@ void test('orientation config remains optional, nonempty and manual', () => {
     assert.equal(field.safeParse(undefined).success, true);
     assert.equal(field.safeParse('').success, false);
   }
+});
+
+async function tool(app: ReturnType<typeof buildServer>, method: string, params?: object) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    payload: { jsonrpc: '2.0', id: 1, method, params },
+  });
+  assert.equal(response.statusCode, 200);
+  const line = response.body.split('\n').find((line) => line.startsWith('data: '));
+  return JSON.parse(line ? line.slice(6) : response.body);
+}
+
+for (const configuration of ['missing', 'empty', 'configured']) {
+  void test(`monitor discovery and tool execution respect ${configuration} config`, async (t) => {
+    const { app, system, call } = setup(
+      t,
+      configuration === 'configured' ? monitors : configuration === 'missing' ? null : [],
+    );
+    const registry = (await app.inject('/trpc/registry.list')).json().result.data;
+    const listed = await tool(app, 'tools/list');
+    for (const path of ['system.monitor.toggle', 'system.monitor.setOrientation']) {
+      const available = configuration === 'configured' && path.endsWith('.toggle');
+      assert.equal(
+        registry.some((action: { path: string }) => action.path === path),
+        available,
+        path,
+      );
+      assert.equal(
+        listed.result.tools.some((entry: { name: string }) => entry.name === path),
+        available,
+        path,
+      );
+    }
+    const result = await tool(app, 'tools/call', { name: 'system.monitor.toggle', arguments: { output: 'DP-1' } });
+    assert.equal(result.result.isError ?? false, configuration !== 'configured');
+    if (configuration !== 'configured') {
+      assert.equal((await call('monitor.toggle', { output: 'DP-1' })).statusCode, 412);
+      assert.equal((await call('monitor.setOrientation', { output: 'DP-1', orientation: 'vertical' })).statusCode, 412);
+    }
+    assert.deepEqual(system, configuration === 'configured' ? [['fake-monitor-DP-1']] : []);
+  });
+}
+
+for (const state of ['absent', 'unknown']) {
+  void test(`an ${state} monitor refuses toggle and orientation without a command`, async (t) => {
+    const calls: string[][] = [];
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: {
+        ...emptyConfig,
+        system: {
+          monitors: [
+            {
+              output: 'DP-1',
+              label: 'Monitor',
+              command: 'fake-monitor-DP-1',
+              verticalCommand: 'fake-vertical-DP-1',
+            },
+          ],
+        },
+      },
+      deps: {
+        run: async (bin, args) => {
+          if (bin === 'hyprctl') return { stdout: state === 'absent' ? '[]' : 'invalid', stderr: '', code: 0 };
+          calls.push([bin, ...args]);
+          return { stdout: '', stderr: '', code: 0 };
+        },
+      },
+    });
+    t.after(() => app.close());
+    for (const { path, input } of [
+      { path: 'toggle', input: { output: 'DP-1' } },
+      { path: 'setOrientation', input: { output: 'DP-1', orientation: 'vertical' } },
+    ]) {
+      const response = await app.inject({ method: 'POST', url: `/trpc/system.monitor.${path}`, payload: input });
+      assert.equal(response.statusCode, 412);
+      const result = await tool(app, 'tools/call', { name: `system.monitor.${path}`, arguments: input });
+      assert.equal(result.result.isError, true);
+    }
+    assert.deepEqual(calls, []);
+  });
+}
+
+void test('configured orientation is discoverable and executable through agent tools', async (t) => {
+  const { app, system } = setup(t, [
+    {
+      output: 'DP-2',
+      label: 'Monitor',
+      command: 'fake-monitor-DP-2',
+      verticalCommand: 'fake-vertical-DP-2',
+    },
+  ]);
+  const registry = (await app.inject('/trpc/registry.list')).json().result.data;
+  assert.equal(
+    registry.some((action: { path: string }) => action.path === 'system.monitor.setOrientation'),
+    true,
+  );
+  const listed = await tool(app, 'tools/list');
+  assert.equal(
+    listed.result.tools.some((entry: { name: string }) => entry.name === 'system.monitor.setOrientation'),
+    true,
+  );
+  const result = await tool(app, 'tools/call', {
+    name: 'system.monitor.setOrientation',
+    arguments: { output: 'DP-2', orientation: 'vertical' },
+  });
+  assert.equal(result.result.isError ?? false, false);
+  assert.deepEqual(system, [['fake-vertical-DP-2']]);
 });

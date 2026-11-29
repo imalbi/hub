@@ -182,12 +182,19 @@ for (const [name, sentence] of [
 ] as const) {
   test(`the webcam dialog says so when the browser answers ${name}`, async ({ page }) => {
     await page.addInitScript((errorName) => {
-      navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('refused', errorName));
+      let requests = 0;
+      navigator.mediaDevices.getUserMedia = () => {
+        document.documentElement.dataset.cameraRequests = String(++requests);
+        return Promise.reject(new DOMException('refused', errorName));
+      };
     }, name);
     await page.reload();
     await thisPc(page).getByRole('button', { name: 'Anteprima webcam' }).click();
     const dialog = page.getByRole('dialog', { name: 'Anteprima webcam' });
     await expect(dialog.getByRole('alert')).toHaveText(sentence);
+    expect(await page.evaluate(() => document.documentElement.dataset.cameraRequests)).toBe(
+      name === 'NotAllowedError' ? '1' : '2',
+    );
     await expect(dialog.locator('video')).toHaveCount(0);
   });
 }
@@ -278,4 +285,69 @@ test('monitor orientation controls disable while disconnected and recover', asyn
   for (const button of await row.getByRole('button').all()) await expect(button).toBeDisabled();
   await sockets.restore();
   await expect(horizontal).toBeEnabled();
+});
+
+for (const failure of ['NotFoundError', 'OverconstrainedError']) {
+  test(`webcam retries video-only after audio ${failure} and closes every track`, async ({ page }) => {
+    await page.addInitScript((name) => {
+      const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      const requests: MediaStreamConstraints[] = [];
+      navigator.mediaDevices.getUserMedia = (constraints) => {
+        requests.push(constraints ?? {});
+        document.documentElement.dataset.cameraRequests = JSON.stringify(requests);
+        return constraints?.audio ? Promise.reject(new DOMException('missing audio', name)) : original(constraints);
+      };
+    }, failure);
+    await page.reload();
+    await thisPc(page).getByRole('button', { name: 'Anteprima webcam' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Anteprima webcam' });
+    const video = dialog.locator('video');
+    await expect(video).toBeVisible();
+    const tracks = await video.evaluateHandle((node) => {
+      if (!(node instanceof HTMLVideoElement) || !(node.srcObject instanceof MediaStream)) throw new Error('no stream');
+      return node.srcObject.getTracks();
+    });
+    expect(await tracks.evaluate((items) => items.map((track) => [track.kind, track.readyState]))).toEqual([
+      ['video', 'live'],
+    ]);
+    expect(await page.evaluate(() => JSON.parse(document.documentElement.dataset.cameraRequests ?? '[]'))).toEqual([
+      { video: true, audio: true },
+      { video: true, audio: false },
+    ]);
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(dialog.getByRole('meter')).toHaveCount(0);
+    await dialog.getByRole('button', { name: "Chiudi l'anteprima" }).click();
+    await expect.poll(() => tracks.evaluate((items) => items.map((track) => track.readyState))).toEqual(['ended']);
+  });
+}
+
+test('closing a pending webcam request stops all late tracks', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await original(constraints);
+      document.documentElement.dataset.cameraReady = 'true';
+      await new Promise<void>((resolve) => window.addEventListener('release-camera', () => resolve(), { once: true }));
+      // Keep track states observable after the preview has unmounted.
+      queueMicrotask(() =>
+        setTimeout(() => {
+          document.documentElement.dataset.cameraStates = JSON.stringify(
+            stream.getTracks().map((track) => track.readyState),
+          );
+        }, 0),
+      );
+      return stream;
+    };
+  });
+  await page.reload();
+  await thisPc(page).getByRole('button', { name: 'Anteprima webcam' }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.cameraReady)).toBe('true');
+  await page
+    .getByRole('dialog', { name: 'Anteprima webcam' })
+    .getByRole('button', { name: "Chiudi l'anteprima" })
+    .click();
+  await page.evaluate(() => window.dispatchEvent(new Event('release-camera')));
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(document.documentElement.dataset.cameraStates ?? '[]')))
+    .toEqual(['ended', 'ended']);
 });

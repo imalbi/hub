@@ -5,7 +5,8 @@ import { getUntypedClient } from '@trpc/client';
 import { LightningIcon } from '@phosphor-icons/react';
 import { CommandPalette, type CommandItem } from '../components/ui/command-palette.tsx';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
-import { useLiveModuleUIs } from '../lib/enabled-modules.ts';
+import { WebcamDialog } from '../modules/system/webcam.tsx';
+import { useLiveModuleUIs, useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
 import { useZones, zoneAt, zones as allZones } from './zones.ts';
 import { m } from '../paraglide/messages.js';
@@ -103,7 +104,11 @@ export function DeskCommandPalette() {
   const client = useTRPCClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [webcamOpen, setWebcamOpen] = useState(false);
+  useEffect(() => router.subscribe('onBeforeNavigate', () => setWebcamOpen(false)), [router]);
+  const isOn = useIsOn();
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);
   const assistant = useQuery(trpc.assistant.state.queryOptions(undefined, { enabled: open, staleTime: Infinity }));
@@ -174,6 +179,16 @@ export function DeskCommandPalette() {
           : { onSelect: () => run(action) }),
       };
     }),
+    ...(isOn('system')
+      ? [
+          {
+            id: 'target:webcam',
+            label: m.webcam_action_name(),
+            group: m.palette_actions(),
+            target: () => setWebcamOpen(true),
+          },
+        ]
+      : []),
     ...(assistant.data?.enabled && query.trim().split(/\s+/).length >= 2
       ? [
           {
@@ -198,33 +213,36 @@ export function DeskCommandPalette() {
   ];
 
   return (
-    <CommandPalette
-      trigger="rail"
-      items={items}
-      loading={registry.isPending}
-      onOpenChange={setOpen}
-      onQueryChange={setQuery}
-      emptyGroup={
-        assistant.data?.enabled && query.trim().split(/\s+/).length >= 2
-          ? undefined
-          : { heading: m.palette_actions(), text: (typed) => m.palette_no_actions({ query: typed }) }
-      }
-      emptyText={(query) =>
-        registry.isError ? m.palette_error() : registry.isPending ? m.palette_loading() : m.palette_empty({ query })
-      }
-      copy={{
-        dialog: m.palette_title(),
-        search: m.palette_search(),
-        list: m.palette_title(),
-        triggerLabel: m.palette_trigger(),
-        triggerName: m.palette_open(),
-        escape: m.palette_escape(),
-        move: m.palette_move(),
-        open: m.palette_open_hint(),
-        back: m.palette_back(),
-        pending: m.action_pending(),
-        failed: m.palette_error(),
-      }}
-    />
+    <>
+      <WebcamDialog open={webcamOpen} onOpenChange={setWebcamOpen} />
+      <CommandPalette
+        trigger="rail"
+        items={items}
+        loading={registry.isPending}
+        onOpenChange={setOpen}
+        onQueryChange={setQuery}
+        emptyGroup={
+          assistant.data?.enabled && query.trim().split(/\s+/).length >= 2
+            ? undefined
+            : { heading: m.palette_actions(), text: (typed) => m.palette_no_actions({ query: typed }) }
+        }
+        emptyText={(query) =>
+          registry.isError ? m.palette_error() : registry.isPending ? m.palette_loading() : m.palette_empty({ query })
+        }
+        copy={{
+          dialog: m.palette_title(),
+          search: m.palette_search(),
+          list: m.palette_title(),
+          triggerLabel: m.palette_trigger(),
+          triggerName: m.palette_open(),
+          escape: m.palette_escape(),
+          move: m.palette_move(),
+          open: m.palette_open_hint(),
+          back: m.palette_back(),
+          pending: m.action_pending(),
+          failed: m.palette_error(),
+        }}
+      />
+    </>
   );
 }
