@@ -1,3 +1,4 @@
+import type { CommandBadge } from '../components/ui/command-palette.tsx';
 import type { ComponentType } from 'react';
 import type { Icon } from '@phosphor-icons/react';
 import type { WidgetSize } from './widget-size.ts';
@@ -67,7 +68,7 @@ export type TodayLinesHook = (day: TodayDay) => TodayLine[] | null;
 /** How Oggi wants the post-its: a count, a titled column, titled cards two per row, or a bare stack (Esteso). */
 export type TodayColumnVariant = 'count' | 'column' | 'grid' | 'stack';
 /** One row of a record group in the palette: `href` is the page that shows the record, `detail` the muted line under the title. */
-export type RecordRow = { id: string; title: string; detail: string; badges?: string[]; href: string };
+export type RecordRow = { id: string; title: string; detail: string; badges?: CommandBadge[]; href: string };
 /**
  * A module's records the palette can find (step 64). `search` is a plain async function that asks the module's own
  * server query (matching happens there); the palette keeps at most 3 rows, `total` is the number of matches before

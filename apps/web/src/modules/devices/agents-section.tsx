@@ -3,6 +3,7 @@ import { CaretRightIcon, CopyIcon, DesktopIcon, TerminalWindowIcon } from '@phos
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
+import { Popover } from '../../components/ui/popover.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { useNow } from '../../lib/use-now.ts';
@@ -28,32 +29,58 @@ function AgentRow({
   summary,
   calls,
   children,
+  compact = false,
 }: {
   name: string;
   icon: ReactNode;
   summary: (last: Call | undefined, now: number) => string;
   calls: Call[] | undefined;
   children?: ReactNode;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const now = useNow('clock');
   return (
-    <li className="flex flex-col gap-sm border-t border-dashed border-border py-md">
+    <li className={`flex flex-col gap-sm border-t border-dashed border-border ${compact ? 'py-sm' : 'py-md'}`}>
       <div className="flex items-center gap-md">
         {icon}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-label">{name}</span>
-          <span className="text-caption text-muted-foreground">{summary(calls?.[0], now)}</span>
+          <span className="truncate text-label" title={name}>
+            {name}
+          </span>
+          <span className="truncate text-caption text-muted-foreground">{summary(calls?.[0], now)}</span>
         </div>
-        <ActionButton
-          variant="outline"
-          className="min-h-touch"
-          aria-label={m.agents_calls_of({ name })}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {m.agents_calls_show()}
-        </ActionButton>
+        {compact ? (
+          <Popover
+            label={m.agents_calls_of({ name })}
+            trigger={
+              <ActionButton variant="outline" className="min-h-touch" aria-label={m.agents_calls_of({ name })}>
+                {m.agents_calls_show()}
+              </ActionButton>
+            }
+          >
+            <p className="text-label">{m.agents_calls()}</p>
+            {calls?.length ? (
+              <ul>
+                {calls.map((call) => (
+                  <li key={call.id}>{call.action}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>{m.agents_no_calls()}</p>
+            )}
+          </Popover>
+        ) : (
+          <ActionButton
+            variant="outline"
+            className="min-h-touch"
+            aria-label={m.agents_calls_of({ name })}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {m.agents_calls_show()}
+          </ActionButton>
+        )}
         {children}
       </div>
       {open && (
@@ -74,12 +101,13 @@ function AgentRow({
   );
 }
 
-export function LocalAgentRow() {
+export function LocalAgentRow({ compact = false }: { compact?: boolean }) {
   const trpc = useTRPC();
   const calls = useQuery(trpc.agents.localCalls.queryOptions());
   const today = useQuery(trpc.agents.localCallsToday.queryOptions());
   return (
     <AgentRow
+      compact={compact}
       name={m.agents_local()}
       icon={<DesktopIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />}
       calls={calls.data}
@@ -96,7 +124,7 @@ export function LocalAgentRow() {
   );
 }
 
-export function TokenAgentRow({ id, name }: { id: number; name: string }) {
+export function TokenAgentRow({ id, name, compact = false }: { id: number; name: string; compact?: boolean }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const calls = useQuery(trpc.agents.calls.queryOptions({ id }));
@@ -107,6 +135,7 @@ export function TokenAgentRow({ id, name }: { id: number; name: string }) {
   );
   return (
     <AgentRow
+      compact={compact}
       name={name}
       icon={<TerminalWindowIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />}
       calls={calls.data}

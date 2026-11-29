@@ -363,7 +363,8 @@ test('Dispositivi shows access in both sizes and revocation requires a hold', as
     );
     await page.getByRole('button', { name: 'Fine' }).click();
     await expect(widget.getByText('Phone A', { exact: true })).toBeVisible();
-    await expect(widget.getByText('Phone B', { exact: true })).toBeVisible();
+    await expect(widget.locator('section[aria-label] > ul').first().locator('li')).toHaveCount(2);
+    await expect(widget.getByText('Phone B', { exact: true })).toHaveCount(0);
     await expect(widget.getByText('Su questo PC')).toBeVisible();
     await expect(widget.getByRole('button', { name: 'Chiamate di Su questo PC' })).toBeVisible();
     await expect(widget.getByRole('button', { name: /Mostra QR|Genera codice/ })).toHaveCount(0);
@@ -384,6 +385,10 @@ test('Dispositivi shows access in both sizes and revocation requires a hold', as
     await page.clock.runFor(900);
     await page.mouse.up();
     await expect(widget.getByText('Phone A', { exact: true })).toHaveCount(0);
+    await page.clock.resume();
+    await widget.getByRole('link', { name: 'Collega un telefono', exact: true }).click();
+    await expect(page.getByText('Phone B', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tieni premuto per revocare Phone B' })).toBeVisible();
   } finally {
     await revokeDevices(pc, 'Phone A');
     await revokeDevices(pc, 'Phone B');
@@ -461,4 +466,43 @@ test('rapid layout edits save in order and retain the latest board', async ({ pa
   await expect(cell(page, 'today')).toBeVisible();
   await expect(cell(page, 'pomodoro')).toHaveCount(0);
   await expect(cell(page, 'audio')).toHaveCount(0);
+});
+
+test('Dispositivi caps phones and remote agents without an inner scroller', async ({ page, pc }) => {
+  const now = Date.now();
+  await answerQueries(page, {
+    'devices.list': Array.from({ length: 5 }, (_, id) => ({
+      id: id + 100,
+      name: `Phone ${id}`,
+      createdAt: now,
+      lastSeenAt: now,
+    })),
+    'agents.list': Array.from({ length: 3 }, (_, id) => ({ id: id + 100, name: `Agent ${id}`, createdAt: now })),
+  });
+  for (const width of [3840, 1920, 1440]) {
+    await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1440 ? 900 : 1080 });
+    await pc.post('/trpc/layout.save', {
+      data: { zone: 'overview', items: [{ widget: 'devices', size: 'large', x: 0, y: 0 }] },
+    });
+    await page.reload();
+    const widget = cell(page, 'devices');
+    await expect(widget.getByText('Phone 0', { exact: true })).toBeVisible();
+    await expect(widget.getByText('Agent 0', { exact: true })).toBeVisible();
+    await expect(widget.locator('section[aria-label] > ul > li')).toHaveCount(4);
+    await expect(widget.getByRole('link', { name: 'Collega un telefono', exact: true })).toBeVisible();
+    const overflow = await widget.evaluate((root) =>
+      [...root.querySelectorAll('*'), root]
+        .filter((el) => {
+          const style = getComputedStyle(el);
+          return (
+            ['auto', 'scroll'].includes(style.overflowY) ||
+            (style.visibility !== 'hidden' &&
+              el.getBoundingClientRect().bottom > root.getBoundingClientRect().bottom + 1)
+          );
+        })
+        .map((el) => el.tagName),
+    );
+    expect(overflow).toEqual([]);
+    await page.screenshot({ path: `/tmp/149bd-devices-${width}.png`, animations: 'disabled' });
+  }
 });

@@ -93,33 +93,42 @@ function ConnectPanel({ pairing: { createCode, remaining } }: { pairing: Pairing
   );
 }
 
-export function PhonesList({ pairing: { devices, revoke, now } }: { pairing: Pairing }) {
+export function PhonesList({ pairing: { devices, revoke, now }, maxRows }: { pairing: Pairing; maxRows?: number }) {
   return (
-    <section className="flex flex-col gap-md" aria-label={m.devices_phones_title()}>
+    <section
+      className={`flex flex-col ${maxRows === undefined ? 'gap-md' : 'gap-sm'}`}
+      aria-label={m.devices_phones_title()}
+    >
       <h3 className="text-label text-muted-foreground">{m.devices_phones_title()}</h3>
       {devices.isPending && <LoadingSkeleton label={m.tile_loading()} />}
       {devices.data?.length === 0 && (
         <EmptyState
+          variant={maxRows === undefined ? undefined : 'compact'}
           illustration={<DeviceMobileIcon className="size-3xl text-muted-foreground" aria-hidden />}
           title={m.devices_empty()}
           description={m.devices_empty_hint()}
         />
       )}
       <ul className="flex flex-col">
-        {devices.data?.map((device) => (
-          <li key={device.id} className="flex items-center gap-md border-t border-dashed border-border py-md">
+        {devices.data?.slice(0, maxRows).map((device) => (
+          <li
+            key={device.id}
+            className={`flex items-center gap-md border-t border-dashed border-border ${maxRows === undefined ? 'py-md' : 'py-sm'}`}
+          >
             <DeviceMobileIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="text-label">{device.name}</span>
+              <span className="truncate text-label" title={device.name}>
+                {device.name}
+              </span>
               <span className="text-caption text-muted-foreground">
                 {m.device_last_seen({ when: lastSeen(device.lastSeenAt, now) })}
               </span>
-              {device.lastSeenIp && (
+              {maxRows === undefined && device.lastSeenIp && (
                 <span className="text-caption break-all text-muted-foreground">
                   {m.device_last_ip({ ip: device.lastSeenIp })}
                 </span>
               )}
-              {device.expiresAt && (
+              {maxRows === undefined && device.expiresAt && (
                 <span className="text-caption text-muted-foreground">
                   {device.expiresAt <= now
                     ? m.device_token_expired()

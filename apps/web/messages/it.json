@@ -117,6 +117,7 @@
   "palette_back": "Indietro",
   "palette_open": "Cerca o esegui, scorciatoia Ctrl K",
   "palette_goto": "Vai a",
+  "palette_appearance": "Aspetto",
   "palette_actions": "Azioni",
   "palette_all_in": "Vedi tutti in {zone}",
   "palette_no_actions": "nessuna per “{query}”",

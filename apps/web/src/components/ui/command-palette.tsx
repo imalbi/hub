@@ -5,7 +5,7 @@
 
 import * as React from 'react';
 import { CaretRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
-import { Badge } from './badge.tsx';
+import { Badge, type BadgeTone } from './badge.tsx';
 import { Kbd } from './kbd.tsx';
 import { TextMorph } from './text-morph.tsx';
 import { LoadingSkeleton } from './loading-skeleton.tsx';
@@ -50,6 +50,8 @@ export interface CommandViewApi {
   back: () => void;
 }
 
+export type CommandBadge = string | { text: string; tone: BadgeTone };
+
 export interface CommandItem {
   id: string;
   label: string;
@@ -65,7 +67,7 @@ export interface CommandItem {
   /** Hub: a muted line under the label (a record's context); the row is then taller. */
   detail?: string;
   /** Hub: outline chips at the right edge, before `meta`. */
-  badges?: string[];
+  badges?: CommandBadge[];
   /** Hub: the caller already matched this row (a record found by the server), so the query never hides it. */
   always?: boolean;
   /** Hub: shown at the right of this row's group heading (the first row that has one wins): a count and a link. */
@@ -381,8 +383,14 @@ function Results({
                   <span className="relative ml-auto flex h-icon shrink-0 items-center justify-end">
                     <span className="flex items-center gap-2xs" style={swap(!state, reduced)}>
                       {item.badges?.map((badge) => (
-                        <Badge key={badge} outline size="sm" className="shrink-0">
-                          {badge}
+                        <Badge
+                          key={typeof badge === 'string' ? badge : badge.text}
+                          tone={typeof badge === 'string' ? 'neutral' : badge.tone}
+                          outline
+                          size="sm"
+                          className="shrink-0"
+                        >
+                          {typeof badge === 'string' ? badge : badge.text}
                         </Badge>
                       ))}
                       {item.items ? (

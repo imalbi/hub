@@ -8,7 +8,7 @@ import { AnimatedRow } from '../../components/animated-list.tsx';
 const quietButton = 'cursor-pointer rounded-full text-foreground';
 
 /** One post-it of the widget: a raised card whose text edits in place. `today` set means it is for a later day (dashed card). */
-export function NoteCard({ note, today }: { note: Note; today?: string }) {
+export function NoteCard({ note, today, compact = false }: { note: Note; today?: string; compact?: boolean }) {
   const actions = useNoteActions();
   const [draft, setDraft] = useState<string | null>(null);
   const agent = agentName(note);
@@ -29,7 +29,7 @@ export function NoteCard({ note, today }: { note: Note; today?: string }) {
           type="button"
           aria-label={m.notes_edit({ text: note.text })}
           onClick={() => setDraft(note.text)}
-          className="cursor-text text-left text-body break-words whitespace-pre-wrap"
+          className={`cursor-text text-left text-body break-words whitespace-pre-wrap ${compact ? 'line-clamp-2' : ''}`}
         >
           {note.text}
         </button>

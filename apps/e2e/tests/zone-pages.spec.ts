@@ -452,8 +452,7 @@ test('shared scrolling reserves gutters only on large settings and devices panes
           .map((element) => getComputedStyle(element).scrollbarGutter),
       ),
     );
-  expect(smallGutters.length).toBeGreaterThan(0);
-  expect(smallGutters.every((gutter) => gutter === 'auto')).toBe(true);
+  expect(smallGutters).toEqual([]);
 
   await page.goto('/desk/settings/appearance');
   await page.getByRole('button', { name: 'Crea un tema' }).click();
