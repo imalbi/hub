@@ -5,12 +5,7 @@ import type { Db } from '../../db/index.ts';
 import { notes } from '../../db/schema.ts';
 import { createLiveHub } from '../../core/live.ts';
 
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** A local calendar day as `YYYY-MM-DD`, in the server's time zone. */
-export function localDay(date: Date) {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
+import { localDay } from '../../core/day.ts';
 
 /** True for a day that exists on the calendar, not just one that looks like a date. */
 export function isDay(value: string) {

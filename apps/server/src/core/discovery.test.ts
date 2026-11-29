@@ -330,3 +330,84 @@ void test('discovered modules receive only the narrow job tracker, wired to core
   const output = (await app.inject(`/trpc/jobs.output?input=${input}`)).json().result.data;
   assert.equal(output[0].message, 'Avviato');
 });
+
+void test('trusted definitions remain available off while runtime actions, routes, jobs and hooks stay inactive', async (t) => {
+  for (const enabled of [false, true]) {
+    await t.test(enabled ? 'on control' : 'off', async (t) => {
+      const root = await mkdtemp(join(tmpdir(), 'hub-runtime-gating-'));
+      t.after(() => rm(root, { recursive: true, force: true }));
+      await mkdir(join(root, 'fixture'));
+      const eventsPath = join(root, 'events.jsonl');
+      const configPath = join(root, 'config.json');
+      const config = {
+        ...emptyConfig,
+        modulesOff: enabled ? [] : ['fixture'],
+        modules: { fixture: { title: 'Fixture' } },
+      };
+      await writeFile(configPath, JSON.stringify(config));
+      const api = JSON.stringify(new URL('./module.ts', import.meta.url).href);
+      const trpc = JSON.stringify(new URL('./trpc.ts', import.meta.url).href);
+      await writeFile(
+        join(root, 'fixture', 'server.ts'),
+        `
+        import { appendFileSync } from 'node:fs';
+        import { defineModule, z } from ${api};
+        import { router, protectedProcedure } from ${trpc};
+        const event = (name) => appendFileSync(${JSON.stringify(eventsPath)}, name + '\\n');
+        event('import');
+        export default defineModule({
+          name: 'fixture',
+          config: z.object({ title: z.string() }),
+          create({ trackJob }) {
+            event('create');
+            const job = trackJob('fixture.startup');
+            event('job');
+            job.finish('completed', 0);
+            return {
+              router: router({ act: protectedProcedure.mutation(() => { event('action'); return true; }) }),
+              routes(scope) {
+                event('routes');
+                scope.get('/effect', () => { event('http'); return { ok: true }; });
+              },
+              close() { event('close'); },
+            };
+          },
+        });
+      `,
+      );
+      const app = buildServer({
+        dbPath: ':memory:',
+        deps: { run: createFakeDesktop() },
+        moduleRoots: [root],
+        config,
+        settings: { configPath },
+      });
+      t.after(() => app.close());
+      const listed = (await app.inject('/trpc/settings.modules')).json().result.data;
+      assert.deepEqual(
+        listed.find((entry: { name: string }) => entry.name === 'fixture'),
+        {
+          name: 'fixture',
+          kind: 'private',
+          status: enabled ? 'on' : 'off',
+          hasConfig: true,
+        },
+      );
+      const settings = await app.inject({
+        url: '/trpc/settings.config',
+        query: { input: JSON.stringify({ module: 'fixture' }) },
+      });
+      assert.equal(settings.statusCode, 200);
+      assert.equal(settings.json().result.data.schema.properties.title.type, 'string');
+      assert.deepEqual(settings.json().result.data.value, { title: 'Fixture' });
+      const action = await app.inject({ method: 'POST', url: '/trpc/fixture.act', payload: {} });
+      assert.equal(action.statusCode, enabled ? 200 : 404);
+      assert.equal((await app.inject('/m/fixture/effect')).statusCode, enabled ? 200 : 404);
+      await app.close();
+      assert.deepEqual(
+        (await readFile(eventsPath, 'utf8')).trim().split('\n'),
+        enabled ? ['import', 'create', 'job', 'routes', 'action', 'http', 'close'] : ['import'],
+      );
+    });
+  }
+});

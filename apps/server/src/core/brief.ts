@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { briefState, notes } from '../db/schema.ts';
 import { createCalendar } from '../modules/calendar/calendar.ts';
-import { localDay } from '../modules/notes/notes.ts';
+import { localDay } from './day.ts';
 import type { CoreConfig } from './config-schema.ts';
 import { llmGate } from './llm-gate.ts';
 import { ollamaChat, ollamaSystemOne } from './ollama.ts';

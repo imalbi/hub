@@ -22,10 +22,6 @@ export const moduleNameSchema = z
   .regex(/^[a-z][a-z\d-]{0,39}$/)
   .refine((value) => !['then', 'call', 'apply', '__proto__', 'constructor', 'prototype'].includes(value));
 
-export function resolveModuleRoots(env: NodeJS.ProcessEnv = process.env): readonly string[] {
-  return env.HUB_MODULES_ROOT ? [env.HUB_MODULES_ROOT] : defaultModuleRoots;
-}
-
 // `db` is the module's own database, present only when it declared `migrations`; never the core one.
 type DiscoveredCreate = (deps: DiscoveredDeps & { db?: Db; config: unknown }) => ModuleInstance;
 const definitionSchema = z.object({
