@@ -1,3 +1,4 @@
+// Hub original component, introduced in 71fa8b2; see UPSTREAM.md.
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 

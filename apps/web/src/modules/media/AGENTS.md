@@ -5,3 +5,7 @@
 - Media page tab is `fill` and `float`: Musica has a library column with search and a content view whose lists scroll inside the surface.
 - `modules/media/player-bar.tsx` (`PlayerBar`) is the player bar; `audio-button.tsx` is the one audio popover (output switch plus, when supplied by its caller, a separate music-volume control). Do not flip a button's `type` between `button` and `submit` on click (React flips it before the default action, the click then submits): render two elements.
 - `modules/media/widget.tsx`: `small` shows status in header, cover, title + artist, single play/pause button, and stretched `/desk/media` link; `medium`/`wide` show output header link, tall square cover left, seek bar + compact transport right; `large` shows `w-1/3` square cover, seek with elapsed/total times, centered compact transport, and optional `ModuleUI.mediaUpcoming` contributions, whose modules own their data.
+
+- the large Musica widget once used the hero cover (`media-cover`, up to 24rem) and pushed its title and transport out of the cell; it uses `Cover fill` (`modules/media/widget.tsx`) in a `min-h-0 flex-1` box. `widgets.spec.ts` checks the panel does not overflow.
+
+- The media tile icon shows the action a tap performs (Pause while playing), and its text is `artist - title` whatever the play state; the play state is the `status` prop (`media_playing`, `media_paused`, `media_stopped`), so the accessible name is `Musica: Artist - Title, in pausa`. E2e locates by role and name; icon hooks use `play`/`pause`, never SVG path data.

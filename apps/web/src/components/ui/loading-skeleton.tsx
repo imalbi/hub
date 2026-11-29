@@ -1,3 +1,4 @@
+// Hub original component, introduced in 71fa8b2; see UPSTREAM.md.
 import { CircleNotchIcon } from '@phosphor-icons/react';
 
 export function LoadingSkeleton({

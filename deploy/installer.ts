@@ -12,7 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 export type DesktopFiles = {
   music: string | null;
@@ -46,6 +46,15 @@ export function systemdPath(path: string): string {
   if (!path.startsWith('/') || Array.from(path).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))
     throw new Error('Expected an absolute path without control characters');
   return path.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%');
+}
+
+export function desktopDirectories(env: NodeJS.ProcessEnv, home: string) {
+  const config = env.XDG_CONFIG_HOME;
+  const state = env.XDG_STATE_HOME;
+  return {
+    configDir: config && isAbsolute(config) ? config : join(home, '.config'),
+    stateDir: join(state && isAbsolute(state) ? state : join(home, '.local/state'), 'hub'),
+  };
 }
 
 export function resolveNode(executable: string): string {

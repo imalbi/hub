@@ -18,3 +18,5 @@
 - `TagInput` shares `Input` typography (`text-body sm:text-label`) across chips, combobox and measurement mirrors. Its outer box owns `min-h-touch` and vertical centering; wrapped tags may grow taller, so do not force a fixed height on wordsMap rows.
 
 - `command-palette.tsx` exports `CommandBadge`: plain strings retain neutral styling; `{ text, tone }` uses `BadgeTone` and the existing outline Badge tokens. `RecordRow` forwards this type without a second tone vocabulary.
+
+- [UPSTREAM.md](UPSTREAM.md) inventories vendored notices and the three Hub originals; absence of an upstream revision is recorded explicitly, never guessed.

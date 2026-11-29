@@ -51,7 +51,7 @@ The optional [Hub Shared Modules](https://github.com/imalbi/hub-shared) catalog 
 
 ## Run on your desktop
 
-Copy `config.example.json` to the gitignored `config.local.json` and adapt it to your own desktop. Real audio and media controls need PipeWire/WirePlumber (`wpctl`) and `playerctl`; other desktop actions depend on the tools documented in their modules. Windows support has not been verified.
+Copy `config.example.json` to the gitignored `config.local.json` and adapt it to your own desktop. `HUB_CONFIG` explicitly selects another file; otherwise an existing `$XDG_CONFIG_HOME/hub/config.json` (default `$HOME/.config/hub/config.json`) takes precedence over that repository fallback. Empty or relative XDG overrides use the home default. Real audio and media controls need PipeWire/WirePlumber (`wpctl`) and `playerctl`; other desktop actions depend on the tools documented in their modules. Windows support has not been verified.
 
 ```sh
 pnpm dev          # API on 127.0.0.1:4180, Vite proxies /trpc

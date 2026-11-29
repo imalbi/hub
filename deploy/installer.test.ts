@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  desktopDirectories,
   fillTemplate,
   mergeToggle,
   prepareInstall,
@@ -363,4 +364,48 @@ void test('shipped services restrict privileges, file modes, stop time and resta
       assert.ok(unit.includes('WantedBy=default.target'));
     }
   }
+});
+
+void test('desktop directories honor absolute XDG overrides and ignore empty or relative values', () => {
+  const home = join(tmpdir(), 'hub-fake-home');
+  const fallback = { configDir: join(home, '.config'), stateDir: join(home, '.local/state/hub') };
+  assert.deepEqual(desktopDirectories({}, home), fallback);
+  assert.deepEqual(desktopDirectories({ XDG_CONFIG_HOME: '', XDG_STATE_HOME: '' }, home), fallback);
+  assert.deepEqual(desktopDirectories({ XDG_CONFIG_HOME: 'relative', XDG_STATE_HOME: 'relative' }, home), fallback);
+  assert.deepEqual(
+    desktopDirectories(
+      { XDG_CONFIG_HOME: join(home, 'custom config'), XDG_STATE_HOME: join(home, 'custom state') },
+      home,
+    ),
+    {
+      configDir: join(home, 'custom config'),
+      stateDir: join(home, 'custom state/hub'),
+    },
+  );
+});
+
+void test('node resolution rejects ephemeral fnm targets even through a symlink', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hub-fnm-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const binary = join(root, 'fnm_multishells/node');
+  mkdirSync(join(root, 'fnm_multishells'));
+  writeFileSync(binary, 'binary');
+  const link = join(root, 'node');
+  symlinkSync(binary, link);
+  assert.throws(() => resolveNode(link), /temporary session path/);
+});
+
+void test('the shipped service quotes stable Node and repo paths with spaces, dollars and percent signs', () => {
+  const service = readFileSync(new URL('./hub.service', import.meta.url), 'utf8');
+  const rendered = fillTemplate(service, {
+    NODE: systemdPath('/opt/fnm version/$node%/node'),
+    REPO: systemdPath('/opt/Hub "test" %data $repo'),
+  });
+  assert.ok(
+    rendered.includes(
+      'ExecStart=:"/opt/fnm version/$node%%/node" "/opt/Hub \\"test\\" %%data $repo/apps/server/src/index.ts"',
+    ),
+  );
+  assert.ok(!rendered.includes('@NODE@'));
+  assert.ok(!rendered.includes('@REPO@'));
 });

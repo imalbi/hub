@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveNode, runInstaller } from './installer.ts';
+import { desktopDirectories, resolveNode, runInstaller } from './installer.ts';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
@@ -26,8 +25,7 @@ if (args.includes('--help')) {
         repo,
         node: resolveNode(process.execPath),
         templates,
-        configDir: process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'),
-        stateDir: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'hub'),
+        ...desktopDirectories(process.env, homedir()),
         apply: args.includes('--apply'),
         uninstall: args.includes('--uninstall'),
       }) + '\n',
