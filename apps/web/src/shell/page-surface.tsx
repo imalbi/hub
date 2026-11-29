@@ -42,7 +42,7 @@ export function PageSurface({
           ref={band}
           data-surface-band
           data-scrolled={scrolled}
-          className={scrolls ? 'sticky top-0 z-20 -mx-lg shrink-0 bg-surface px-lg pt-lg pb-lg' : 'shrink-0'}
+          className={scrolls ? 'sticky top-0 z-20 shrink-0 bg-surface pt-lg pb-lg' : 'shrink-0'}
         >
           {bar}
           {scrolls && scrolled && <div aria-hidden className="absolute inset-x-0 bottom-0 border-b border-border" />}

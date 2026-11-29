@@ -564,3 +564,20 @@ test('returning to a visible page replaces the transport and keeps subscriptions
   expect((await playPause(pc)).ok()).toBe(true);
   await expect(player(page).getByRole('button', { name: 'Riproduci musica' })).toBeVisible();
 });
+
+test('shared scrolling leaves Deck geometry at 375x812 intact', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.getByRole('region', { name: 'Scrivania', exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        width: innerWidth,
+        height: innerHeight,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        scrollY: window.scrollY,
+        deskSurfaces: document.querySelectorAll('[data-page-surface]').length,
+      })),
+    )
+    .toEqual({ width: 375, height: 812, overflow: 0, scrollY: 0, deskSurfaces: 0 });
+  await page.screenshot({ path: testInfo.outputPath('deck-375.png'), animations: 'disabled' });
+});

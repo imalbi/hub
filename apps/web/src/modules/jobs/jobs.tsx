@@ -130,7 +130,10 @@ export function JobsPage() {
   }
   return (
     <div className="flex min-h-0 flex-1 gap-lg pb-xl">
-      <section aria-label={m.jobs_title()} className="flex w-1/3 min-w-0 flex-col gap-sm overflow-y-auto">
+      <section
+        aria-label={m.jobs_title()}
+        className="flex w-1/3 min-w-0 [scrollbar-gutter:stable] flex-col gap-sm overflow-y-auto"
+      >
         {jobs.map((job) => (
           <button
             type="button"
