@@ -72,6 +72,8 @@ export interface CommandItem {
   groupAside?: { text: string; link?: { label: string; onSelect: () => void } };
   /** Run it. Return a promise to show progress on the row before the palette closes; a rejection shakes the row. */
   onSelect?: () => void | Promise<unknown>;
+  /** Open a local target after the palette's modal has closed and returned focus. */
+  target?: () => void;
   /** A nested list, opened in place (e.g. "Change theme…"). */
   items?: CommandItem[];
   /** A page opened in place of the list (a form, a hold to confirm); the label is its chip. */
@@ -477,6 +479,7 @@ export function CommandPalette({
   const paneRef = React.useRef<HTMLDivElement>(null);
   const rowRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const timer = React.useRef(0);
+  const target = React.useRef<(() => void) | undefined>(undefined);
   const leaveKey = React.useRef(0);
   // Bumped whenever a session starts or ends, so an answer that arrives late is ignored.
   const session = React.useRef(0);
@@ -508,12 +511,16 @@ export function CommandPalette({
     // The dialog gives focus back to what opened it; if that is gone, the pill takes it.
     if (!document.activeElement || document.activeElement === document.body)
       triggerRef.current?.focus({ preventScroll: true });
+    const openTarget = target.current;
+    target.current = undefined;
+    openTarget?.();
   };
 
   const setOpen = React.useCallback(
     (next: boolean) => {
       window.clearTimeout(timer.current);
       if (next) {
+        target.current = undefined;
         freshStart();
         setUnit(remPx());
         setViewport({ width: document.documentElement.clientWidth, height: window.innerHeight });
@@ -671,6 +678,10 @@ export function CommandPalette({
     const { item } = row;
     setActive(i);
     setFailed(false);
+    if (item.target) {
+      target.current = item.target;
+      return setOpen(false);
+    }
     if (item.items) return go(1, [...stack, { title: item.label.replace(/…$/, ''), items: item.items }]);
     if (item.view && !item.onSelect) return go(1, [...stack, { title: item.label, view: item.view }]);
     const mine = session.current;

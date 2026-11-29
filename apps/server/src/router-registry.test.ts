@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildServer } from './server.ts';
+import { emptyConfig } from './core/config.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 
 process.env.NODE_ENV = 'test';
 
 void test('registry lists all public mutations with labels, descriptions and their real input schemas', async (t) => {
-  const app = buildServer({ dbPath: ':memory:', deps: { run: createFakeDesktop() } });
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: {
+      ...emptyConfig,
+      system: {
+        monitors: [
+          { output: 'DP-2', label: 'Secondo', command: 'fake-monitor-DP-2', verticalCommand: 'fake-vertical' },
+        ],
+      },
+    },
+  });
   t.after(() => app.close());
   const response = await app.inject('/trpc/registry.list');
   assert.equal(response.statusCode, 200);
@@ -59,7 +71,8 @@ void test('registry is protected and automatically includes optional module acti
   const response = await app.inject('/trpc/registry.list');
   assert.equal(response.statusCode, 200);
   const actions = response.json().result.data;
-  assert.equal(actions.length, 63);
+  assert.equal(actions.length, 61);
+  assert.ok(!actions.some((a: { path: string }) => a.path.startsWith('system.monitor.')));
   const configure = actions.find((a: { path: string }) => a.path === 'pomodoro.configure');
   assert.equal(configure.schema.properties.longBreakEvery.minimum, 0);
   assert.equal(configure.schema.properties.longBreakEvery.maximum, 100);

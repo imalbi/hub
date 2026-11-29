@@ -1,9 +1,14 @@
+import { buildServer } from '../../server/src/server.ts';
+import { emptyConfig } from '../../server/src/core/config.ts';
+import { createFakeDesktop } from '../../server/src/testing/fake-desktop.ts';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { restoreDesktop } from './desktop.ts';
 import { SERVER_URL } from './hosts.ts';
 import { contrastRatio } from './contrast.ts';
 import { themeSettled } from './themes.ts';
+
+process.env.NODE_ENV = 'test';
 
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
@@ -596,3 +601,81 @@ test('assistant clarification can be interrupted without showing a late success'
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });
+
+test('webcam is a non-route palette target with no registry or desktop action', async ({ page, pc }) => {
+  const mutations: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/trpc/')) mutations.push(request.url());
+  });
+  await page.goto('/desk/media');
+  const url = page.url();
+  const before = (await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls;
+  const registry = (await (await pc.get('/trpc/registry.list')).json()).result.data;
+  expect(registry.some((action: { path: string }) => action.path.includes('webcam'))).toBe(false);
+  const trigger = page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await trigger.click();
+    const palette = page.getByRole('dialog', { name: 'Comandi' });
+    await palette.getByRole('combobox').fill('webcam');
+    await palette.getByRole('option', { name: 'Anteprima webcam', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: 'Anteprima webcam' });
+    await expect(preview.locator('video')).toBeVisible();
+    await expect(palette).not.toBeVisible();
+    expect(await page.locator('dialog[open]').count()).toBe(1);
+    expect(page.url()).toBe(url);
+    const tracks = await preview
+      .locator('video')
+      .evaluateHandle((node) =>
+        node instanceof HTMLVideoElement && node.srcObject instanceof MediaStream ? node.srcObject.getTracks() : [],
+      );
+    if (attempt === 0) await page.keyboard.press('Escape');
+    else {
+      await page.evaluate(() => {
+        history.pushState({}, '', '/desk/devices');
+        dispatchEvent(new PopStateEvent('popstate'));
+      });
+    }
+    await expect(preview).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+    await expect
+      .poll(() => tracks.evaluate((items) => items.map((track) => track.readyState)))
+      .toEqual(['ended', 'ended']);
+  }
+  expect(mutations).toEqual([]);
+  expect((await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls).toEqual(before);
+});
+
+for (const configuration of ['missing', 'empty']) {
+  test(`palette hides monitor actions with ${configuration} monitor configuration`, async ({ page }) => {
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: configuration === 'missing' ? emptyConfig : { ...emptyConfig, system: { monitors: [] } },
+      deps: { run: createFakeDesktop() },
+    });
+    try {
+      const response = await app.inject('/trpc/registry.list');
+      const registry = response.json().result.data;
+      expect(registry.some((action: { path: string }) => action.path.startsWith('system.monitor.'))).toBe(false);
+      await page.route('**/trpc/*registry.list*', async (route) => {
+        const actual = await route.fetch();
+        const replies = await actual.json();
+        const paths = new URL(route.request().url()).pathname.split('/trpc/')[1]?.split(',') ?? [];
+        await route.fulfill({
+          response: actual,
+          json: replies.map((reply: unknown, index: number) =>
+            paths[index] === 'registry.list' ? response.json() : reply,
+          ),
+        });
+      });
+      await page.goto('/desk');
+      await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+      const palette = page.getByRole('dialog', { name: 'Comandi' });
+      await expect(palette.getByRole('option', { name: /^Blocca schermo/ })).toBeVisible();
+      await palette.getByRole('combobox').fill('monitor');
+      await expect(palette.getByRole('option', { name: /^Accendi o spegni monitor|^Orienta monitor/ })).toHaveCount(0);
+      await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
+}

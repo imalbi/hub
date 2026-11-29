@@ -10,6 +10,12 @@ async function command(ctx: Context, bin: string, args: string[]) {
   if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `${bin} failed` });
 }
 
+async function requireMonitor(ctx: Context, entry: MonitorConfig) {
+  const [monitor] = await readMonitors(ctx.run, [entry]);
+  if (monitor?.state !== 'on' && monitor?.state !== 'off')
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Monitor is unavailable' });
+}
+
 const confirmed = z.object({ confirmed: z.literal(true) });
 
 // A zod enum of the configured outputs refuses anything else (and shows the choices to agents); an empty list has no
@@ -34,13 +40,15 @@ export function createSystemRouter(
         .meta({
           label: 'Orienta monitor',
           description: 'Turn on a configured extra monitor in horizontal or vertical orientation',
+          pageOnly: !monitors.entries.some((entry) => entry.horizontalCommand || entry.verticalCommand),
         })
         .input(z.object({ output: z.string(), orientation: z.enum(['horizontal', 'vertical']) }))
         .mutation(async ({ ctx, input }) => {
           const entry = monitors.entries.find(({ output }) => output === input.output);
           const target = input.orientation === 'horizontal' ? entry?.horizontalCommand : entry?.verticalCommand;
-          if (!target)
+          if (!entry || !target)
             throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Monitor orientation is not configured' });
+          await requireMonitor(ctx, entry);
           await command(ctx, target, []);
           void monitors.live.notify();
         }),
@@ -49,11 +57,13 @@ export function createSystemRouter(
         .meta({
           label: 'Accendi o spegni monitor',
           description: 'Turn one of the configured extra monitors on or off, whichever it is not now',
+          pageOnly: monitors.entries.length === 0,
         })
         .input(monitorInput(monitors.entries))
         .mutation(async ({ ctx, input }) => {
           const entry = monitors.entries.find(({ output }) => output === input.output);
           if (!entry) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No monitor is configured' });
+          await requireMonitor(ctx, entry);
           await command(ctx, entry.command, []);
           void monitors.live.notify();
         }),

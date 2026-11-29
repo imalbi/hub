@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DeviceRow } from '../../components/device-row.tsx';
-import { Dialog } from '../../components/ui/dialog.tsx';
+import { Dialog, type DialogProps } from '../../components/ui/dialog.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { m } from '../../paraglide/messages.js';
 
@@ -25,7 +25,15 @@ function useCamera(active: boolean): Camera {
     let stream: MediaStream | undefined;
     // `mediaDevices` is missing on a page that is not a secure context.
     const request = navigator.mediaDevices
-      ? navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+      ? navigator.mediaDevices.getUserMedia({ video: true, audio: true }).catch((error: unknown) => {
+          if (
+            !cancelled &&
+            error instanceof DOMException &&
+            (error.name === 'NotFoundError' || error.name === 'OverconstrainedError')
+          )
+            return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          throw error;
+        })
       : Promise.reject(new Error('no media devices'));
     request.then(
       (opened) => {
@@ -108,31 +116,50 @@ function Preview({ camera }: { camera: Camera }) {
         }}
         className="aspect-video w-full rounded-md bg-muted object-cover"
       />
-      <LevelBar stream={camera.stream} />
+      {camera.stream.getAudioTracks().length > 0 && <LevelBar stream={camera.stream} />}
     </div>
+  );
+}
+
+/** Shared by the Sistema row and the palette's local target. */
+export function WebcamDialog({
+  open,
+  onOpenChange,
+  trigger,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger?: DialogProps['trigger'];
+}) {
+  const camera = useCamera(open);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title={m.webcam_dialog_title()}
+      closeLabel={m.webcam_close()}
+      trigger={trigger}
+    >
+      <Preview camera={camera} />
+    </Dialog>
   );
 }
 
 /** The "Webcam" row of Questo PC: a button that opens the live camera in a dialog. */
 export function WebcamRow() {
   const [open, setOpen] = useState(false);
-  const camera = useCamera(open);
   return (
     <DeviceRow label={m.webcam_title()} state={m.webcam_detail()}>
-      <Dialog
+      <WebcamDialog
         open={open}
         onOpenChange={setOpen}
-        size="lg"
-        title={m.webcam_dialog_title()}
-        closeLabel={m.webcam_close()}
         trigger={
           <ActionButton variant="outline" aria-label={m.webcam_action_name()} className="min-h-touch">
             {m.webcam_action()}
           </ActionButton>
         }
-      >
-        <Preview camera={camera} />
-      </Dialog>
+      />
     </DeviceRow>
   );
 }
