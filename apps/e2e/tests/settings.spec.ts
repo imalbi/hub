@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { SERVER_PORT } from './hosts.ts';
+import { contrastRatio } from './contrast.ts';
 
 // Switching a module on or off restarts the fake server in place (`testing/fake.ts`): it is down for a moment and the
 // socket reconnects with a back-off, so waiting for it is slower than any other assertion here.
@@ -573,3 +574,59 @@ test('settings details keep the section rail without a redundant back link', asy
     await expect(page.getByRole('main').getByRole('link', { name: 'Impostazioni', exact: true })).toHaveCount(0);
   }
 });
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`settings sections fit horizontally at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/desk/settings/appearance');
+    const navigation = page.getByRole('navigation', { name: 'Sezioni' });
+    await expect(navigation.getByRole('link', { name: 'Temi Attivo', exact: true })).toBeVisible();
+    const routes = await navigation
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    const section = page.locator('main section.overflow-y-auto');
+    for (const route of routes) {
+      if (!route) throw new Error('Settings link has no route');
+      await page.goto(route);
+      if (route.endsWith('/appearance')) {
+        await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeChecked();
+      } else if (route.endsWith('/core')) {
+        await expect(page.getByText('Job simultanei', { exact: true })).toBeVisible();
+      } else if (route.endsWith('/catalog')) {
+        await expect(page.getByRole('textbox')).toBeVisible();
+      } else {
+        await expect(page.getByRole('switch', { name: 'Modulo attivo' })).toBeVisible();
+      }
+      await page.evaluate(() => document.fonts.ready);
+      const geometry = await section.evaluate((element) => ({
+        client: element.clientWidth,
+        scroll: element.scrollWidth,
+        gutter: getComputedStyle(element).scrollbarGutter,
+      }));
+      expect.soft(geometry.scroll, `${route}: ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(geometry.client);
+      expect(geometry.gutter).toBe('stable');
+      if (route.endsWith('/appearance')) {
+        const activeRow = page.locator('label', { has: page.getByRole('radio', { name: 'Scuro', exact: true }) });
+        await expect(activeRow).toBeVisible();
+        for (const text of ['Scuro', 'neutro']) {
+          expect(await contrastRatio(activeRow.getByText(text, { exact: true }))).toBeGreaterThanOrEqual(4.5);
+        }
+        const swatches = activeRow.locator('[data-theme]');
+        await expect(swatches.locator('span')).toHaveCount(5);
+        const bounds = await section.boundingBox();
+        if (!bounds) throw new Error('Settings section has no bounds');
+        for (const element of [activeRow, swatches]) {
+          const box = await element.boundingBox();
+          if (!box) throw new Error('Theme row has no bounds');
+          expect.soft(box.x).toBeGreaterThanOrEqual(bounds.x);
+          expect.soft(box.x + box.width).toBeLessThanOrEqual(bounds.x + geometry.client);
+        }
+      }
+    }
+  });
+}

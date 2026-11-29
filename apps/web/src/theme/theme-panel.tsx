@@ -123,7 +123,7 @@ export function ThemePanel({ className = '' }: { className?: string }) {
       className={className}
       action={<span className="text-label text-muted-foreground">{m.theme_this_device()}</span>}
     >
-      <fieldset>
+      <fieldset className="min-w-0">
         <legend className="pb-xs text-label text-muted-foreground">{m.theme_section_theme()}</legend>
         {/* Leaving the rows ends the try-on: back to the chosen theme, or to the draft while editing. */}
         <div onMouseLeave={endTry}>
