@@ -313,12 +313,21 @@ function shownDigits(page: Page) {
 for (const [paused, via] of [
   [false, 'Media'],
   [true, 'Media'],
-  [false, 'Panoramica'],
+  [false, 'Sistema'],
 ] as const)
   test(`a Pomodoro view mounted again mid-session shows the time left${paused ? ' (paused)' : ''}, via ${via}`, async ({
     page,
     pc,
   }) => {
+    let holdPushes = false;
+    const pendingPushes: Array<() => void> = [];
+    await page.routeWebSocket(/\/trpc/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (holdPushes) pendingPushes.push(() => socket.send(message));
+        else socket.send(message);
+      });
+    });
     const fixture = {
       focusMinutes: 0.1,
       shortBreakMinutes: 0.05,
@@ -338,11 +347,23 @@ for (const [paused, via] of [
         await expect(page.getByRole('button', { name: 'Riprendi', exact: true })).toBeVisible();
       }
       const before = await timeText(page).textContent();
+      const originalTimer = await page.getByRole('timer', { name: 'Tempo rimanente' }).elementHandle();
+      if (!originalTimer) throw new Error('Missing original timer');
       const rail = page.getByRole('navigation', { name: 'Zone' });
       await rail.getByRole('link', { name: via, exact: true }).click();
-      await expect(page).toHaveURL(via === 'Media' ? /\/desk\/media$/ : /\/desk$/);
-      // Panoramica has its own Pomodoro panel: read it there; otherwise come back to Studio.
-      if (via === 'Media') await rail.getByRole('link', { name: 'Panoramica', exact: true }).click();
+      await expect(page).toHaveURL(via === 'Media' ? /\/desk\/media$/ : /\/desk\/system$/);
+      await expect(page.getByRole('timer', { name: 'Tempo rimanente' })).toHaveCount(0);
+      await expect.poll(() => originalTimer.evaluate((element) => element.isConnected)).toBe(false);
+      // Hold real pushes so the replacement must render its initial placeholder before data arrives.
+      holdPushes = true;
+      await rail.getByRole('link', { name: 'Panoramica', exact: true }).click();
+      await expect(timeText(page)).toHaveText('00:00');
+      await expect(
+        page.getByRole('timer', { name: 'Tempo rimanente' }).locator('span.relative.inline-block'),
+      ).toHaveCount(0);
+      await expect.poll(() => pendingPushes.length).toBeGreaterThan(0);
+      holdPushes = false;
+      for (const send of pendingPushes.splice(0)) send();
       // Until the first push the hidden text is the 00:00 placeholder, and the session is at 24:5x: wait for the push.
       await expect(timeText(page)).toHaveText(/^(?!00:00)\d\d:\d\d$/);
       const after = await timeText(page).textContent();
