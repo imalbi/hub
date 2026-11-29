@@ -34,6 +34,7 @@ function EnabledExtraction({ floating }: { floating: boolean }) {
     <>
       {floating ? (
         <button
+          data-extraction-floating
           type="button"
           aria-label={m.extraction_title()}
           title={m.extraction_title()}

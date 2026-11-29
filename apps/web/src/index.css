@@ -37,6 +37,8 @@
   --spacing-ball: 3.5rem;
   /* The rail centres itself below this line, so a tall rail (many modules) never runs under the ball. */
   --spacing-ball-clear: calc(var(--spacing-md) + var(--spacing-ball) + var(--spacing-sm));
+  /* The floating extraction orb keeps one md gap from the page edge. */
+  --spacing-extraction-clear: calc(var(--spacing-touch) + var(--spacing-md));
   /* Minimum height of a post-it card in the Post-it widget (110 px on the 1280 board). */
   --spacing-note: 6.875rem;
   --spacing-icon-sm: 1rem;
@@ -428,6 +430,15 @@ html[data-backdrop='cover'] .desk-backdrop img {
   background: var(--glass);
   border-color: var(--glass-border);
   backdrop-filter: var(--glass-filter);
+}
+.desk-main:has([data-extraction-floating]) {
+  padding-right: var(--spacing-extraction-clear);
+}
+/* Keep nine zones below the activity ball without shrinking targets below 44px. */
+@media (width >= 64rem) and (height < 66rem) {
+  .desk-rail {
+    --spacing-touch: var(--spacing-xl);
+  }
 }
 .media-transport {
   padding-inline: var(--spacing-sm);

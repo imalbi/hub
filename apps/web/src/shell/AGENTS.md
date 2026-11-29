@@ -30,3 +30,5 @@
 - Oggi lives in `shell/today-widget.tsx`. It renders the first active `ModuleUI.todayHeader` contribution with `look`/`align`; without one, the dedicated wide column is omitted. Vertical apps must not be imported by the shell.
 
 - `ContentBoundary` isolates each module zone/tab/widget and each Deck tile/extra; retry remounts the failed child while the shell and sibling controls stay usable. Keep successful renders wrapper-free so grid geometry stays unchanged. Panoramica layout saves share a mutation scope; only the last settled save invalidates the optimistic board, restoring persisted state after failure without overwriting queued edits.
+
+- Rail touch targets compact to 48 px below 1056 px viewport height at desktop widths (at least 1024 px); keep the indicator offset on the same local `--spacing-touch`. Nine zones must fit below the activity ball at 1440x900. Narrow Desk modal screenshots retain their original rail geometry. The floating extraction button lives inside `main` so its presence reserves a right-side lane through `:has`; disabled extraction must leave page insets unchanged.
