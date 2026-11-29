@@ -16,3 +16,5 @@
 - `ui/empty-state.tsx` + `ui/empty-state-scenes.ts`: adds three Hub domain scenes (`music` turntable, `calendar`, `notes`) alongside Hairline's five (`inbox`, `search`, `done`, `offline`, `chart`), plus `variant?: 'default' | 'compact' | 'inline'` and `icon` (Phosphor glyph sized with Hub icon tokens). All variants preserve `<h3>` for heading queries and expose `data-empty-variant` (plus `data-empty-scene` on default without custom `illustration`); `compact` and `inline` use Hub spacing/type tokens only.
 
 - `TagInput` shares `Input` typography (`text-body sm:text-label`) across chips, combobox and measurement mirrors. Its outer box owns `min-h-touch` and vertical centering; wrapped tags may grow taller, so do not force a fixed height on wordsMap rows.
+
+- `command-palette.tsx` exports `CommandBadge`: plain strings retain neutral styling; `{ text, tone }` uses `BadgeTone` and the existing outline Badge tokens. `RecordRow` forwards this type without a second tone vocabulary.

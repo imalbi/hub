@@ -34,7 +34,7 @@ function actionZone(path: string) {
     health: 'system',
     devices: 'devices',
     pairing: 'devices',
-    theme: 'devices',
+    theme: 'settings',
   };
   const zone =
     module?.zone ??
@@ -141,7 +141,12 @@ export function DeskCommandPalette() {
 
   const actions = (registry.data ?? [])
     // An action whose schema the palette cannot draw has no way to run from here: it stays out of the list.
-    .filter((action) => action.kind === 'mutation' && paletteFields(action.schema, action.danger) !== null)
+    .filter(
+      (action) =>
+        action.kind === 'mutation' &&
+        action.path !== 'audio.stepVolume' &&
+        paletteFields(action.schema, action.danger) !== null,
+    )
     .toSorted((a, b) => {
       const first = recent.indexOf(a.path);
       const second = recent.indexOf(b.path);
@@ -166,7 +171,7 @@ export function DeskCommandPalette() {
       return {
         id: action.path,
         label: action.label,
-        group: m.palette_actions(),
+        group: action.path.startsWith('theme.') ? m.palette_appearance() : m.palette_actions(),
         icon: <LightningIcon />,
         keywords: [action.description],
         note: action.schema ? m.palette_needs_input() : undefined,

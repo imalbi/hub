@@ -679,3 +679,17 @@ for (const configuration of ['missing', 'empty']) {
     }
   });
 }
+
+test('one volume command retains its form and theme commands belong to Aspetto', async ({ page }) => {
+  await page.goto('/desk');
+  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const search = palette.getByRole('combobox');
+  await search.fill('volume');
+  await expect(palette.getByRole('option', { name: /(?:Imposta|Regola) volume/ })).toHaveCount(1);
+  await palette.getByRole('option', { name: /Imposta volume/ }).click();
+  await expect(palette.getByRole('spinbutton')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await search.fill('tema');
+  await expect(palette.getByRole('group', { name: 'Aspetto', exact: true }).getByRole('option')).not.toHaveCount(0);
+});

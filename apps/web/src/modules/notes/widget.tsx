@@ -15,14 +15,19 @@ import { groupBoardNotes, nearestNotes, noteDayLabel, splitNotes, type Note } fr
 import { openCapture } from './store.ts';
 import { useNoteActions, useNotes } from './use-notes.ts';
 
-/** Panoramica widget: Medio shows the next 3 cards, Grande a 3-column day board, and Largo/Esteso the full editable grid. */
+/** Panoramica widget: Medio shows the next 3 cards, Grande a 3-column day board, and Largo/Esteso a capped editable grid. */
 export function NotesWidget({ size }: { size: WidgetSize }) {
   const boardId = useId();
   const notes = useNotes().data;
   const today = localDay(new Date(useNow('clock')));
 
   if (size === 'wide' || size === 'full') {
-    const { due, upcoming } = splitNotes(notes ?? [], today);
+    const split = splitNotes(notes ?? [], today);
+    const due = split.due
+      .toSorted((a, b) => b.createdAt - a.createdAt)
+      .slice(0, size === 'full' && !split.upcoming.length ? 6 : 3);
+    const upcoming = split.upcoming.slice(0, size === 'full' ? 3 : Math.max(0, 3 - due.length));
+    const remaining = (notes?.length ?? 0) - due.length - upcoming.length;
     return (
       <Panel
         title={m.notes_title()}
@@ -41,7 +46,7 @@ export function NotesWidget({ size }: { size: WidgetSize }) {
         {notes === undefined ? (
           <LoadingSkeleton label={m.tile_loading()} />
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto">
+          <div className="flex min-h-0 flex-1 flex-col gap-sm">
             {notes && !notes.length && (
               <EmptyState
                 variant="compact"
@@ -51,23 +56,26 @@ export function NotesWidget({ size }: { size: WidgetSize }) {
             )}
             <ul className="notes-presence-list grid grid-cols-3 gap-sm">
               <AnimatedRows>
-                {due
-                  .toSorted((a, b) => b.createdAt - a.createdAt)
-                  .map((note) => (
-                    <NoteCard key={note.id} note={note} />
-                  ))}
+                {due.map((note) => (
+                  <NoteCard key={note.id} note={note} compact />
+                ))}
               </AnimatedRows>
             </ul>
-            <section aria-label={m.notes_upcoming()} className="notes-presence-section flex flex-col gap-xs">
-              <h3 className="text-label text-muted-foreground">{m.notes_upcoming()}</h3>
-              <ul className="grid grid-cols-3 gap-sm">
-                <AnimatedRows>
-                  {upcoming.map((note) => (
-                    <NoteCard key={note.id} note={note} today={today} />
-                  ))}
-                </AnimatedRows>
-              </ul>
-            </section>
+            {upcoming.length > 0 && (
+              <section aria-label={m.notes_upcoming()} className="notes-presence-section flex flex-col gap-xs">
+                <h3 className="text-label text-muted-foreground">{m.notes_upcoming()}</h3>
+                <ul className="grid grid-cols-3 gap-sm">
+                  <AnimatedRows>
+                    {upcoming.map((note) => (
+                      <NoteCard key={note.id} note={note} today={today} compact />
+                    ))}
+                  </AnimatedRows>
+                </ul>
+              </section>
+            )}
+            {remaining > 0 && (
+              <p className="text-caption text-muted-foreground">{m.notes_more_items({ count: remaining })}</p>
+            )}
           </div>
         )}
       </Panel>

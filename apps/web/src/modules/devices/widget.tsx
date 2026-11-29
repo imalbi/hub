@@ -16,7 +16,7 @@ export function DevicesWidget({ size }: { size: WidgetSize }) {
   return (
     <Panel
       title={m.devices_access_title()}
-      className="h-full overflow-y-auto"
+      className="h-full gap-sm"
       action={
         size === 'small' && agents.data ? (
           <span className="text-caption text-muted-foreground">
@@ -43,13 +43,13 @@ export function DevicesWidget({ size }: { size: WidgetSize }) {
             <Readout>{pairing.devices.data && <NumberRoll value={pairing.devices.data.length} />}</Readout>{' '}
             {m.devices_widget_phones()}
           </p>
-          <PhonesList pairing={pairing} />
-          <section aria-label={m.agents_title()} className="flex flex-col gap-md">
+          <PhonesList pairing={pairing} maxRows={2} />
+          <section aria-label={m.agents_title()} className="flex flex-col gap-sm">
             <h3 className="text-label text-muted-foreground">{m.agents_title()}</h3>
             <ul className="flex flex-col">
-              <LocalAgentRow />
-              {agents.data?.map((agent) => (
-                <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} />
+              <LocalAgentRow compact />
+              {agents.data?.slice(0, 1).map((agent) => (
+                <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} compact />
               ))}
             </ul>
           </section>

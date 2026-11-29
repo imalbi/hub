@@ -163,3 +163,30 @@ test('Oggi, the widget and the capture card in paper', async ({ page }) => {
     animations: 'disabled',
   });
 });
+
+test('Post-it wide and full widgets cap cards without nested vertical scrolling', async ({ page, pc }) => {
+  for (const width of [3840, 1920, 1440]) {
+    await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1440 ? 900 : 1080 });
+    for (const size of ['wide', 'full']) {
+      await pc.post('/trpc/layout.save', {
+        data: { zone: 'overview', items: [{ widget: 'notes', size, x: 0, y: 0 }] },
+      });
+      await page.reload();
+      const widget = page.getByRole('region', { name: 'Post-it', exact: true });
+      await expect(widget.getByRole('button', { name: /Modifica post-it/ }).first()).toBeVisible();
+      expect(await widget.locator('li').count()).toBeLessThanOrEqual(size === 'wide' ? 3 : 6);
+      const overflow = await widget.evaluate((root) =>
+        [...root.querySelectorAll('*'), root]
+          .filter((el) => {
+            const style = getComputedStyle(el);
+            return (
+              ['auto', 'scroll'].includes(style.overflowY) ||
+              el.getBoundingClientRect().bottom > root.getBoundingClientRect().bottom + 1
+            );
+          })
+          .map((el) => el.tagName),
+      );
+      expect(overflow).toEqual([]);
+    }
+  }
+});
