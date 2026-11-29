@@ -143,9 +143,8 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distDir = (name: string) => join(root, 'apps/web/node_modules/.e2e-dist', name);
 const playwright = ['--filter', '@hub/e2e', 'e2e'];
 
-// Specs that stay on a Vite dev server, in one job of their own. palette.visual: zero-tolerance baselines made on the dev
-// server, and the 4K palette opens 1 px higher on a production build, deterministically.
-const devServerSpecs = ['palette.visual.spec.ts'];
+// Reserve dev-only jobs for specs with a reproduced production incompatibility.
+const devServerSpecs: string[] = [];
 
 function variants(): Variant[] {
   const override = process.env.HUB_MODULES_ROOT;
