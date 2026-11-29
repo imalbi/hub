@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assertCanListen, loadConfig } from './config.ts';
+import { assertCanListen, configFilePath, loadConfig } from './config.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'hub-config-'));
 
@@ -87,4 +87,28 @@ void test('device TTL defaults to 90 days and accepts only bounded whole days', 
       () => loadConfig(configFile(JSON.stringify({ server: { deviceTokenTtlDays } }))),
       /deviceTokenTtlDays/,
     );
+});
+
+void test('config selection prefers explicit override, then existing XDG config, then legacy fallback', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'hub-config-selection-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const xdg = join(home, 'config with spaces');
+  const legacy = fileURLToPath(new URL('../../../../config.local.json', import.meta.url));
+  assert.equal(configFilePath({ XDG_CONFIG_HOME: xdg }, home), legacy);
+  const file = join(xdg, 'hub/config.json');
+  mkdirSync(join(xdg, 'hub'), { recursive: true });
+  writeFileSync(file, '{}');
+  assert.equal(configFilePath({ XDG_CONFIG_HOME: xdg }, home), file);
+  assert.equal(
+    configFilePath({ HUB_CONFIG: join(home, 'explicit.json'), XDG_CONFIG_HOME: xdg }, home),
+    join(home, 'explicit.json'),
+  );
+  const defaultXdg = join(home, '.config/hub/config.json');
+  mkdirSync(join(home, '.config/hub'), { recursive: true });
+  writeFileSync(defaultXdg, '{}');
+  assert.equal(configFilePath({}, home), defaultXdg);
+  assert.equal(configFilePath({ XDG_CONFIG_HOME: '' }, home), defaultXdg);
+  assert.equal(configFilePath({ XDG_CONFIG_HOME: 'relative' }, home), defaultXdg);
+  writeFileSync(file, 'invalid');
+  assert.throws(() => loadConfig(configFilePath({ XDG_CONFIG_HOME: xdg }, home)), /not valid JSON/);
 });

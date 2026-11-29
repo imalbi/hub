@@ -3,6 +3,7 @@
   "explorer.fileNesting.expand": false,
   "explorer.fileNesting.patterns": {
     "*.ts": "${capture}.test.ts, ${capture}-*.test.ts",
-    "*.tsx": "${capture}.test.tsx, ${capture}.test.ts"
+    "*.tsx": "${capture}.test.tsx, ${capture}.test.ts",
+    "AGENTS.md": "CLAUDE.md"
   }
 }

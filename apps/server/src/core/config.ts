@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { publicModules } from '../modules.ts';
@@ -24,7 +26,13 @@ export function assertCanListen({ server }: Config) {
 const defaultPath = fileURLToPath(new URL('../../../../config.local.json', import.meta.url));
 
 /** The file `loadConfig` reads and Impostazioni writes. */
-export const configFilePath = () => process.env.HUB_CONFIG ?? defaultPath;
+export function configFilePath(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+  if (env.HUB_CONFIG !== undefined) return env.HUB_CONFIG;
+  const configHome =
+    env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : join(home, '.config');
+  const xdgPath = join(configHome, 'hub/config.json');
+  return existsSync(xdgPath) ? xdgPath : defaultPath;
+}
 
 /** A missing file is an empty config; an unreadable or invalid one throws a message that names the file. */
 export function loadConfig(path = configFilePath()): Config {

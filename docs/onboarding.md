@@ -4,7 +4,9 @@ The public `hub` repository contains the server, web app, tests, desktop templat
 
 ## 1. Clone and install
 
-Use Node 24 or later and pnpm 11, with the version pinned in `package.json`.
+Use Git, Node 24 or later and the exact pnpm version pinned in `package.json` (currently 11.1.3). `.node-version` selects Node 24. The lockfile currently uses `@types/node` 26.6.6: these newer compile-time definitions do not guarantee that a Node 26 API exists on Node 24. Check runtime APIs against Node 24 until the types are aligned.
+
+A fresh install needs registry access unless both locked packages and required registry policy metadata are cached. pnpm 11 release-age and trust checks can still request registry metadata with `--offline`. Dependency build scripts are subject to pnpm build approvals; inspect them before approving. The root `prepare` script configures this checkout's Git hooks, so install inside a Git checkout.
 
 ```sh
 git clone https://github.com/imalbi/hub.git
@@ -18,7 +20,7 @@ Installation sets up the Git hooks for privacy checks and verification. The demo
 
 ## 2. Configure a real instance
 
-Copy `config.example.json` to `config.local.json` and fill in your own values. Configuration and databases are gitignored. Keep credentials and device identifiers private. `pnpm dev` starts the real server on loopback with Vite; see the root [README](../README.md) for desktop requirements and trust boundaries.
+Copy `config.example.json` to `config.local.json` and fill in your own values. The server selects `HUB_CONFIG` when set, otherwise an existing `$XDG_CONFIG_HOME/hub/config.json` (default `$HOME/.config/hub/config.json`), otherwise the repository fallback. Empty or relative XDG overrides use the home default. An invalid selected config fails rather than falling back. Configuration and databases are gitignored. Keep credentials and device identifiers private. `pnpm dev` starts the real server on loopback with Vite; see the root [README](../README.md) for desktop requirements and trust boundaries.
 
 `.private-words` is an optional private word list for the guard. It stays on its owner's machine; checks work without it.
 
@@ -38,6 +40,10 @@ Neither is required for public development. Collaborators using that private pla
 Read `AGENTS.md` first. Authorized collaborators also read the private `plans/VISION.md` and `plans/README.md`. Pull the repositories you have access to before starting; claim a planned step before editing and do not overlap changes to the same files.
 
 Run targeted tests while working, `pnpm check` before handoff and the completion gate required by `AGENTS.md` before committing or pushing. Never commit local configuration or personal fixtures.
+
+The full browser gate also needs Playwright Chromium (`pnpm --filter @hub/e2e exec playwright install chromium`) and its Linux system libraries. Provision those prerequisites explicitly; ordinary `pnpm install` does not install the browser. Screenshot checks depend on the expected fonts and locale; use `LANG=it_IT.UTF-8 LC_TIME=it_IT.UTF-8` for the completion gate.
+
+BugHunter is an optional read-only reference, loaded on demand. Keep any checkout outside global skill directories and load only selected web/API instructions. Do not auto-install skills or start an unsolicited repository audit.
 
 ## Platform support
 

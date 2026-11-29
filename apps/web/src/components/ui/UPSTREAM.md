@@ -1,0 +1,13 @@
+# UI provenance
+
+Hairline components retain their MIT copyright and license URL in each source header: https://hairlineui.com/license#components. Hub adaptations are described in [AGENTS.md](AGENTS.md). Keep these notices when editing or redistributing; the build collects third-party notices separately.
+
+## Hairline sources
+
+`action-button.tsx`, `badge.tsx`, `button-group.tsx`, `calendar.tsx`, `checkbox.tsx`, `command-palette.tsx`, `dialog.tsx`, `empty-state-scenes.ts`, `empty-state.tsx`, `expanding-button-group.tsx`, `field.tsx`, `floating.ts`, `hold-to-confirm.tsx`, `icon-morph.tsx`, `input.tsx`, `json-inspector.tsx`, `json-tree.ts`, `kbd.tsx`, `liquid-tabs.tsx`, `live-activity.tsx`, `log-stream.tsx`, `modal.ts`, `multi-select.tsx`, `number-roll.tsx`, `password-input.tsx`, `pill-select.tsx`, `popover.tsx`, `search-input.tsx`, `select.tsx`, `slider.tsx`, `split-button.tsx`, `status-bars.tsx`, `status-button.tsx`, `stepper-input.tsx`, `switch.tsx`, `tabs.tsx`, `tag-input.tsx`, `text-morph.tsx`, `textarea.tsx`, `tooltip.tsx`, `ui-interaction-motion.ts`, `use-hold-confirm.ts`, `use-token-flip.ts`.
+
+The original imports were vendored by hand or copied from a CLI scratch directory, as recorded in AGENTS.md and Git history. No upstream revision was recorded at import time. Do not invent a revision or claim synchronization with today's upstream; record the exact source revision when a future refresh actually checks it.
+
+## Hub originals
+
+`crossfade.tsx`, `fading-line.tsx` and `loading-skeleton.tsx` were added in Hub commit `71fa8b2` on 2026-11-18 as application components. They have no Hairline copyright header because they are not vendored Hairline files. Their headers point here to distinguish this provenance from the adjacent vendored components. Tests in this directory are Hub originals too.
