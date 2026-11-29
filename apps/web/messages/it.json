@@ -226,20 +226,78 @@
   "json_search": "Cerca in {label}",
   "json_prev": "Corrispondenza precedente",
   "json_next": "Corrispondenza successiva",
-  "json_matches": "{count} corrispondenze",
+  "json_matches": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} corrispondenza", "countPlural=*": "{count} corrispondenze" }
+    }
+  ],
   "json_no_matches": "Nessuna corrispondenza",
   "json_collapse_all": "Chiudi tutto",
   "json_expand_all": "Apri tutto",
   "json_show_all": "Mostra tutto",
   "json_only_changes": "Solo le modifiche",
-  "json_changed": "{count} modificati",
-  "json_added": "{count} aggiunti",
-  "json_removed": "{count} rimossi",
+  "json_changed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} modificato", "countPlural=*": "{count} modificati" }
+    }
+  ],
+  "json_added": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} aggiunto", "countPlural=*": "{count} aggiunti" }
+    }
+  ],
+  "json_removed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} rimosso", "countPlural=*": "{count} rimossi" }
+    }
+  ],
   "json_no_changes": "Nessuna modifica",
-  "json_show_more": "Mostra altri {shown}, ne restano {left}",
-  "json_unchanged": "{count} invariati",
-  "json_items": "{count} elementi",
-  "json_keys": "{count} chiavi",
+  "json_show_more": [
+    {
+      "declarations": [
+        "input shown",
+        "input left",
+        "local shownPlural = shown: plural",
+        "local leftPlural = left: plural"
+      ],
+      "selectors": ["shownPlural", "leftPlural"],
+      "match": {
+        "shownPlural=one, leftPlural=one": "Mostra altro {shown}, ne resta {left}",
+        "shownPlural=one, leftPlural=*": "Mostra altro {shown}, ne restano {left}",
+        "shownPlural=*, leftPlural=one": "Mostra altri {shown}, ne resta {left}",
+        "shownPlural=*, leftPlural=*": "Mostra altri {shown}, ne restano {left}"
+      }
+    }
+  ],
+  "json_unchanged": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} invariato", "countPlural=*": "{count} invariati" }
+    }
+  ],
+  "json_items": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} elemento", "countPlural=*": "{count} elementi" }
+    }
+  ],
+  "json_keys": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} chiave", "countPlural=*": "{count} chiavi" }
+    }
+  ],
   "json_row_removed": ", rimosso",
   "json_row_added": ", aggiunto",
   "json_row_was": ", prima {before}",
