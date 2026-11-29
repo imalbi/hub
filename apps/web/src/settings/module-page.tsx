@@ -32,7 +32,7 @@ export function ModulePage({ name }: { name: string }) {
   const [enabledEdit, setEnabledEdit] = useState<boolean | null>(null);
   const [blocked, setBlocked] = useState<Record<string, string>>({});
   const [issues, setIssues] = useState<Issue[]>([]);
-  // Remounts the JSON blocks, which keep their own text, when the draft is dropped.
+  // Remounts controls that keep their own text when the draft is dropped.
   const [resetCount, setResetCount] = useState(0);
   const [note, setNote] = useState<string | null>(null);
 
@@ -164,8 +164,8 @@ export function ModulePage({ name }: { name: string }) {
             onEdit={edited}
             onBlock={block}
           >
-            {SettingsHeader && serverEnabled && (
-              <SettingsHeader onSelect={(location) => setEdit({ value: location })} />
+            {SettingsHeader && serverEnabled && enabled && (
+              <SettingsHeader key={resetCount} onSelect={(next) => setEdit({ value: next })} />
             )}
           </ModuleForm>
           {showAside && (

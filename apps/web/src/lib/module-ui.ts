@@ -100,7 +100,7 @@ export type ModuleUI = {
   mediaUpcoming?: ComponentType;
   /** Optional content beside Oggi's clock; omitted without an active contributor. */
   todayHeader?: ComponentType<{ look: 'block' | 'caption'; align?: 'start' | 'end' }>;
-  /** Additional configuration controls before the schema fields. */
+  /** Optional pre-form control; onSelect replaces the whole draft and uses the form's cancel/save flow. */
   settingsHeader?: ComponentType<{ onSelect: (value: unknown) => void }>;
   /** The post-its of a day in Oggi, in the shape the size asks for. One per app (the post-its). */
   todayColumn?: ComponentType<{ day: TodayDay; variant: TodayColumnVariant; max: number }>;

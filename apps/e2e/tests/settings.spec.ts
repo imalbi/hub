@@ -87,6 +87,19 @@ async function ensureOn(pc: APIRequestContext, name: string) {
     .toBe('on');
 }
 
+test('a module without custom settings controls keeps the schema draft and cancel flow', async ({ page }) => {
+  await page.goto('/desk/settings/pomodoro');
+  const save = page.getByRole('button', { name: 'Salva e riavvia' });
+  const focus = page.getByRole('group', { name: 'Durata del focus', exact: true }).getByRole('status');
+  const stored = await focus.textContent();
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Aumenta Durata del focus' }).click();
+  await expect(save).toBeEnabled();
+  await page.getByRole('button', { name: 'Annulla' }).click();
+  await expect(focus).toHaveText(stored ?? '');
+  await expect(save).toBeDisabled();
+});
+
 if (!example) {
   test('the decision model survives saving and reopening core settings', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
