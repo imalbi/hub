@@ -630,3 +630,109 @@ for (const viewport of [
     }
   });
 }
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`settings section track reaches the outer frame at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/desk/settings/appearance');
+    await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
+    const geometry = await page.locator('[data-page-surface]').evaluate((frame) => {
+      const section = frame.querySelector('section');
+      if (!section) throw new Error('Missing Settings section');
+      const outer = frame.getBoundingClientRect();
+      const inner = section.getBoundingClientRect();
+      const style = getComputedStyle(frame);
+      const content = getComputedStyle(section);
+      return {
+        top: inner.top - outer.top - frame.clientTop,
+        bottom: outer.bottom - inner.bottom - frame.clientTop,
+        right: outer.right - inner.right - frame.clientLeft,
+        clip: style.clipPath,
+        radius: style.borderTopRightRadius,
+        paddingTop: parseFloat(content.paddingTop),
+        paddingBottom: parseFloat(content.paddingBottom),
+        paddingRight: parseFloat(content.paddingRight),
+      };
+    });
+    for (const [edge, gap] of Object.entries({ top: geometry.top, bottom: geometry.bottom, right: geometry.right }))
+      expect.soft(Math.abs(gap), `${edge}: ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(1);
+    expect.soft(geometry.clip).toBe(`inset(0px round ${geometry.radius})`);
+    expect.soft(geometry.paddingTop).toBe(36);
+    expect.soft(geometry.paddingBottom).toBe(36);
+    expect.soft(geometry.paddingRight).toBeGreaterThanOrEqual(12);
+  });
+
+  test(`settings long draft and navigation scroll independently at ${viewport.width}x${viewport.height}`, async ({
+    page,
+    pc,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/desk/settings/audio');
+    const section = page.locator('main section.overflow-y-auto');
+    const nav = page.getByRole('navigation', { name: 'Sezioni' });
+    const add = page.getByRole('button', { name: 'Aggiungi: Uscite audio' });
+    for (let row = 0; row < 32; row++) await add.click();
+    const last = page.getByRole('textbox', { name: 'Testo da cercare riga 32', exact: true });
+    await last.fill('Fixture output');
+    await expect(page.getByRole('button', { name: 'Salva e riavvia' })).toBeEnabled();
+    await nav.evaluate((element) => {
+      const link = element.querySelector('a');
+      if (!link) throw new Error('Missing navigation fixture anchor');
+      for (let index = 0; index < 60; index++) element.append(link.cloneNode(true));
+    });
+    await section.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await nav.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await nav.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(await section.evaluate((element) => element.scrollTop)).toBe(0);
+    const navTop = await nav.evaluate((element) => element.scrollTop);
+    await section.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await section.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(await nav.evaluate((element) => element.scrollTop)).toBe(navTop);
+    const cancel = page.getByRole('button', { name: 'Annulla', exact: true });
+    const save = page.getByRole('button', { name: 'Salva e riavvia', exact: true });
+    for (const control of [last, add, cancel, save]) await expect(control).toBeInViewport({ ratio: 1 });
+    const bottom = await section.evaluate((element) => element.getBoundingClientRect().bottom);
+    const finalBox = await add.boundingBox();
+    const fieldBox = await last.boundingBox();
+    const actionBox = await cancel.boundingBox();
+    if (!finalBox || !fieldBox || !actionBox) throw new Error('Missing form geometry');
+    expect(bottom - finalBox.y - finalBox.height).toBeGreaterThanOrEqual(12);
+    expect(fieldBox.y).toBeGreaterThanOrEqual(actionBox.y + actionBox.height);
+    const trackGap = await last.evaluate((element) => {
+      const pane = element.closest('section');
+      if (!pane) throw new Error('Missing pane');
+      return pane.getBoundingClientRect().left + pane.clientWidth - element.getBoundingClientRect().right;
+    });
+    expect(trackGap).toBeGreaterThanOrEqual(12);
+    await last.focus();
+    await expect(last).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Rimuovi riga 32', exact: true })).toBeFocused();
+    await page.screenshot({
+      path: testInfo.outputPath(`settings-bottom-${viewport.width}.png`),
+      animations: 'disabled',
+    });
+    await cancel.focus();
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Enter');
+    await expect(save).toBeDisabled();
+    await expect(last).toHaveCount(0);
+    try {
+      await saveSwitch(page, 'pomodoro');
+      expect((await moduleStates(pc)).find((entry) => entry.name === 'pomodoro')?.status).toBe('off');
+    } finally {
+      await ensureOn(pc, 'pomodoro');
+    }
+  });
+}

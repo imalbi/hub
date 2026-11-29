@@ -548,8 +548,15 @@ for (const viewport of [
       );
       for (const pane of await panes.all()) {
         const geometry = await pane.evaluate((element) => {
+          const settingsSection = element.tagName === 'SECTION' && location.pathname.startsWith('/desk/settings/');
+          const frame = settingsSection ? element.closest('[data-page-surface]') : element;
+          if (!frame) throw new Error('Missing pane clipping frame');
           const style = getComputedStyle(element);
+          const clipStyle = getComputedStyle(frame);
           return {
+            settingsSection,
+            clipRadius: parseFloat(clipStyle.borderTopRightRadius),
+            frameClip: clipStyle.clipPath,
             radius: parseFloat(style.borderTopRightRadius),
             clip: style.clipPath,
             left: parseFloat(style.paddingLeft),
@@ -562,9 +569,15 @@ for (const viewport of [
 
         expect.soft(geometry.gutter).toBe('stable');
         expect.soft(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
-        expect.soft(geometry.radius).toBe(path === '/desk/calendar' ? 0 : 30);
-        expect.soft(geometry.clip).toBe(path === '/desk/calendar' ? 'none' : 'inset(0px round 30px)');
-        expect.soft(geometry.right).toBe(path === '/desk/devices' ? 36 : 12);
+        expect.soft(geometry.radius).toBe(path === '/desk/calendar' || geometry.settingsSection ? 0 : 30);
+        expect
+          .soft(geometry.clip)
+          .toBe(path === '/desk/calendar' || geometry.settingsSection ? 'none' : 'inset(0px round 30px)');
+        if (geometry.settingsSection) {
+          expect(geometry.clipRadius).toBe(48);
+          expect(geometry.frameClip).toBe('inset(0px round 48px)');
+        }
+        expect.soft(geometry.right).toBe(path === '/desk/devices' || geometry.settingsSection ? 36 : 12);
         const widths = await pane.evaluate((element) => {
           const probe = document.createElement('div');
           probe.style.cssText = 'height:1px;flex-shrink:0';
