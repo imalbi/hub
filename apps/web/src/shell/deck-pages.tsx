@@ -1,3 +1,8 @@
+import { orderDeck, readDeckOrder } from './deck-order.ts';
+import { DeckOrderControls } from './deck-order-controls.tsx';
+import { DeckAppearance } from '../theme/deck-appearance.tsx';
+import { DeckThemeList } from '../theme/deck-theme-list.tsx';
+import { DeskBackdrop } from './backdrop.tsx';
 import { Extraction } from './extraction.tsx';
 import { ContentBoundary } from './content-boundary.tsx';
 import { useSubscription } from '@trpc/tanstack-react-query';
@@ -41,24 +46,49 @@ export function DeckPages() {
   const isOn = useIsOn();
   // A module that is off has no router: its subscription would only fail.
   const pomodoro = useSubscription(trpc.pomodoro.onState.subscriptionOptions(undefined, { enabled: isOn('pomodoro') }));
-  const pages = useDeckPages();
-  const [active, setActive] = useState(() => storedPage(pages));
+  const defaults = useDeckPages();
+  const [savedOrder, setSavedOrder] = useState(() => {
+    try {
+      return readDeckOrder(localStorage.getItem('hub.deck.order'));
+    } catch {
+      return {};
+    }
+  });
+  const pages = orderDeck(defaults, savedOrder).map((page, index) =>
+    page.id.startsWith('overflow-')
+      ? { ...page, label: () => m.deck_overflow({ page: page.label(), number: index + 1 }) }
+      : page,
+  );
+  function saveOrder(next: typeof savedOrder) {
+    setSavedOrder(next);
+    try {
+      localStorage.setItem('hub.deck.order', JSON.stringify(next));
+    } catch {
+      /* Available for this visit. */
+    }
+  }
+  const [activeId, setActiveId] = useState(() => pages[storedPage(pages)]?.id);
+  const active = Math.max(
+    0,
+    pages.findIndex((page) => page.id === activeId),
+  );
+  const pageIds = pages.map((page) => page.id).join(',');
   const scroller = useRef<HTMLDivElement>(null);
 
   // The remembered page is where the deck opens, without an animation; scroll position lives in the DOM.
   useLayoutEffect(() => {
     const node = scroller.current;
     if (node) node.scrollLeft = active * pageStride(node);
-    // Only on mount: later the scroll position drives `active`, not the other way round.
+    // Restore on page membership changes too, so a removed module cannot leave every page inert.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [pageIds]);
 
   function onScroll() {
     const node = scroller.current;
     if (!node) return;
     const index = Math.round(node.scrollLeft / pageStride(node));
     if (index === active || !pages[index]) return;
-    setActive(index);
+    setActiveId(pages[index].id);
     try {
       localStorage.setItem(storageKey, pages[index].id);
     } catch {
@@ -84,7 +114,7 @@ export function DeckPages() {
               <button
                 type="button"
                 aria-label={m.deck_badge_pomodoro()}
-                onClick={() => goTo(pages.findIndex((page) => page.tiles.includes(PomodoroTile)))}
+                onClick={() => goTo(pages.findIndex((page) => page.tiles.some((tile) => tile.Tile === PomodoroTile)))}
               >
                 <Badge dot>{m.pomodoro_title()}</Badge>
               </button>
@@ -98,6 +128,7 @@ export function DeckPages() {
         )
       }
     >
+      <DeskBackdrop media={false} />
       <Extraction />
       <AgentConfirmation deck />
       <div className="flex min-h-0 flex-1 flex-col gap-md">
@@ -127,13 +158,21 @@ export function DeckPages() {
               className="relative flex w-full shrink-0 flex-col gap-xl"
             >
               <div className="deck-tile-grid grid grid-cols-3 gap-xs">
-                {page.tiles.map((Tile, tile) => (
-                  // A fixed list: the position is the identity.
-                  <ContentBoundary key={tile}>
+                {page.tiles.map(({ Tile, id }) => (
+                  <ContentBoundary key={id}>
                     <Tile />
                   </ContentBoundary>
                 ))}
               </div>
+              {page.id === 'system' && (
+                <div className="flex flex-col gap-sm">
+                  <DeckThemeList />
+                  <div className="flex flex-wrap gap-sm">
+                    <DeckAppearance />
+                    <DeckOrderControls pages={pages} saved={savedOrder} onChange={saveOrder} />
+                  </div>
+                </div>
+              )}
               {page.extra && (
                 <ContentBoundary>
                   <page.extra />

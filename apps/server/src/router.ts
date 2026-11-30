@@ -140,7 +140,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       onClose(
         startAutoMailExtraction(
           mail,
-          (previewCtx, selection) => extractionService.preview(previewCtx, selection),
+          (previewCtx, selection, mode) => extractionService.preview(previewCtx, selection, mode),
           deps.db,
           deps.log,
         ),

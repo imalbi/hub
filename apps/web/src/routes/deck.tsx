@@ -14,7 +14,11 @@ function Deck() {
   // Without a token the deck shows nothing but the pairing screen, whatever the server would let through.
   const token = useToken();
   // Built-in themes work unpaired; custom and Caelestia ones need the server, so only after pairing.
-  return <ThemeProvider remote={Boolean(token)}>{token ? <PairedDeck /> : <PairingScreen />}</ThemeProvider>;
+  return (
+    <ThemeProvider remote={Boolean(token)} defaultBackdrop="plain">
+      {token ? <PairedDeck /> : <PairingScreen />}
+    </ThemeProvider>
+  );
 }
 
 function PairedDeck() {

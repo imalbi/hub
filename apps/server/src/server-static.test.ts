@@ -12,6 +12,16 @@ const webRoot = mkdtempSync(join(tmpdir(), 'hub-web-'));
 mkdirSync(join(webRoot, 'assets'));
 writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Hub app</title>');
 writeFileSync(join(webRoot, 'assets', 'app.js'), 'console.log("app")');
+for (const file of [
+  'entry-AbCd123_.js',
+  'entry-AbCd123_.css',
+  'font-AbCd123_.woff2',
+  'config-AbCd123_.json',
+  'page-AbCd123_.html',
+]) {
+  writeFileSync(join(webRoot, 'assets', file), 'fixture');
+}
+writeFileSync(join(webRoot, 'config.json'), '{}');
 const app = buildServer({ dbPath: ':memory:', webRoot });
 after(() => app.close());
 
@@ -74,4 +84,32 @@ void test('without a web root nothing but the API answers', async () => {
   const bare = buildServer({ dbPath: ':memory:' });
   assert.equal((await bare.inject({ method: 'GET', url: '/deck' })).statusCode, 404);
   await bare.close();
+});
+
+void test('only hashed build assets are immutable; HTML and config revalidate', async () => {
+  for (const file of ['entry-AbCd123_.js', 'entry-AbCd123_.css', 'font-AbCd123_.woff2']) {
+    const response = await app.inject(`/assets/${file}?v=1`);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers['cache-control'], 'public, max-age=31536000, immutable');
+  }
+  for (const url of [
+    '/',
+    '/index.html',
+    '/desk',
+    '/deck',
+    '/config.json',
+    '/assets/app.js',
+    '/assets/config-AbCd123_.json',
+    '/assets/page-AbCd123_.html',
+  ]) {
+    const response = await app.inject(url);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers['cache-control'], 'no-cache', url);
+  }
+  const initial = await app.inject('/deck');
+  writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Hub app updated fixture</title>');
+  const fresh = await app.inject({ url: '/deck', headers: { 'if-none-match': String(initial.headers.etag) } });
+  assert.equal(fresh.statusCode, 200);
+  assert.match(fresh.body, /updated fixture/);
+  assert.equal(fresh.headers['cache-control'], 'no-cache');
 });

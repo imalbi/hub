@@ -231,7 +231,10 @@
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} corrispondenza", "countPlural=*": "{count} corrispondenze" }
+      "match": {
+        "countPlural=one": "{count} corrispondenza",
+        "countPlural=*": "{count} corrispondenze"
+      }
     }
   ],
   "json_no_matches": "Nessuna corrispondenza",
@@ -243,21 +246,30 @@
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} modificato", "countPlural=*": "{count} modificati" }
+      "match": {
+        "countPlural=one": "{count} modificato",
+        "countPlural=*": "{count} modificati"
+      }
     }
   ],
   "json_added": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} aggiunto", "countPlural=*": "{count} aggiunti" }
+      "match": {
+        "countPlural=one": "{count} aggiunto",
+        "countPlural=*": "{count} aggiunti"
+      }
     }
   ],
   "json_removed": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} rimosso", "countPlural=*": "{count} rimossi" }
+      "match": {
+        "countPlural=one": "{count} rimosso",
+        "countPlural=*": "{count} rimossi"
+      }
     }
   ],
   "json_no_changes": "Nessuna modifica",
@@ -282,21 +294,30 @@
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} invariato", "countPlural=*": "{count} invariati" }
+      "match": {
+        "countPlural=one": "{count} invariato",
+        "countPlural=*": "{count} invariati"
+      }
     }
   ],
   "json_items": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} elemento", "countPlural=*": "{count} elementi" }
+      "match": {
+        "countPlural=one": "{count} elemento",
+        "countPlural=*": "{count} elementi"
+      }
     }
   ],
   "json_keys": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
-      "match": { "countPlural=one": "{count} chiave", "countPlural=*": "{count} chiavi" }
+      "match": {
+        "countPlural=one": "{count} chiave",
+        "countPlural=*": "{count} chiavi"
+      }
     }
   ],
   "json_row_removed": ", rimosso",
@@ -438,5 +459,16 @@
   "calendar_brief_note": "Aggiungi post-it al Brief",
   "mail_order_bound": "Ordine per data entro le prime 200 email per account.",
   "mail_ref_bound": "Collegamenti disponibili entro 60 giorni e 200 email per cartella.",
-  "mail_ref_missing": "Email non disponibile entro i limiti di ricerca o riferimento ambiguo."
+  "mail_ref_missing": "Email non disponibile entro i limiti di ricerca o riferimento ambiguo.",
+  "deck_monitors": "Monitor",
+  "deck_order": "Ordine dei comandi",
+  "deck_before": "Sposta prima {tile}",
+  "deck_after": "Sposta dopo {tile}",
+  "deck_other_page": "Pagina di {tile}",
+  "deck_reset_order": "Ripristina ordine",
+  "deck_order_updated": "Ordine aggiornato",
+  "deck_local_note": "Le modifiche restano su questo telefono.",
+  "deck_appearance": "Aspetto",
+  "deck_close": "Chiudi",
+  "deck_overflow": "{page} {number}"
 }

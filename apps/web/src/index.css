@@ -387,7 +387,8 @@ html[data-layout='deck'] {
   --default-mono-font-family: var(--font-mono);
 }
 
-html[data-layout='desk'] body {
+html[data-layout='desk'] body,
+html[data-layout='deck'] body {
   isolation: isolate;
 }
 

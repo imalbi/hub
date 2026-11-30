@@ -55,7 +55,15 @@ export default defineConfig({
     {
       name: 'deck',
       dependencies: ['setup'],
-      testMatch: privateFolder ? [] : ['deck.spec.ts', 'pairing.spec.ts', 'deck.visual.spec.ts', 'audio-error.spec.ts'],
+      testMatch: privateFolder
+        ? []
+        : [
+            'deck.spec.ts',
+            'deck-personalization.spec.ts',
+            'pairing.spec.ts',
+            'deck.visual.spec.ts',
+            'audio-error.spec.ts',
+          ],
       use: { baseURL: PHONE_URL, storageState: DECK_STATE, ...deckViewport },
     },
     {
