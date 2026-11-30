@@ -9,7 +9,7 @@ import { createConfirmations } from './core/confirmations.ts';
 import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
 import type { AnyRouter } from '@trpc/server';
-import { extname } from 'node:path';
+import { extname, relative } from 'node:path';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
@@ -398,7 +398,16 @@ export function buildServer({
     );
   });
   if (webRoot) {
-    app.register(fastifyStatic, { root: webRoot });
+    app.register(fastifyStatic, {
+      root: webRoot,
+      setHeaders(reply, path) {
+        // Vite emits eight-character content hashes; HTML and configuration always revalidate.
+        const hashed = /^assets\/[^/]+-[\w-]{8}\.(?:js|css|woff2?|png|jpe?g|svg|webp|avif|gif|ico|wav|mp3)$/.test(
+          relative(webRoot, path).replaceAll('\\', '/'),
+        );
+        reply.header('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
     // /deck and /desk are client-side routes with no file behind them; a missing file with an extension stays a 404.
     app.setNotFoundHandler((req, reply) => {
       const path = req.url.split('?')[0] ?? '';

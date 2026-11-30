@@ -84,6 +84,23 @@ test.describe('the deck', () => {
     });
   }
 
+  for (const name of ['Aspetto', 'Ordine dei comandi']) {
+    test(`the ${name} controls fit the phone`, async ({ page }) => {
+      await freezePomodoro(page);
+      await page.goto('/deck');
+      await page.getByRole('button', { name: 'Vai a Sistema' }).click();
+      await page.getByRole('button', { name, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name, exact: true });
+      await expect(dialog).toBeVisible();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      await expect(page).toHaveScreenshot(baseline(name === 'Aspetto' ? 'deck-appearance.png' : 'deck-order.png'), {
+        animations: 'disabled',
+      });
+    });
+  }
+
   test.describe('unpaired', () => {
     test.use({ storageState: { cookies: [], origins: [] } });
 

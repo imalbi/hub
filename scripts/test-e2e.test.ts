@@ -14,12 +14,28 @@ import {
   type Variant,
   type Job,
   WORKERS,
+  variants,
 } from './test-e2e.ts';
 
 import { readPassStamps, writePassStamp } from './verify-stamp.ts';
 
 const job = (label: string): Job => ({ label, command: 'x', args: [], env: {} });
 const tick = () => new Promise<void>((done) => setImmediate(done));
+
+void test('custom discovery roots preserve isolated public and example fixture roots', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-roots-'));
+  const previous = process.env.HUB_MODULES_ROOT;
+  process.env.HUB_MODULES_ROOT = dir;
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.HUB_MODULES_ROOT;
+    else process.env.HUB_MODULES_ROOT = previous;
+  });
+  const all = variants();
+  assert.equal(all.length, 2);
+  assert.equal(all[0]?.moduleRoot, '/tmp/hub-e2e-no-modules');
+  assert.ok(all[1]?.moduleRoot.endsWith('/modules.example'));
+});
 
 void test('the queue starts jobs in order, never more than the slots at once, and a free slot takes the next job', async () => {
   const started: string[] = [];
@@ -131,10 +147,14 @@ void test('cached variants skip builds and Playwright; uncached variants run bot
   const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-cache-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const previous = process.env.HUB_VERIFY_NO_CACHE;
+  const previousRoot = process.env.HUB_MODULES_ROOT;
+  delete process.env.HUB_MODULES_ROOT;
   process.env.HUB_VERIFY_NO_CACHE = '0';
   t.after(() => {
     if (previous === undefined) delete process.env.HUB_VERIFY_NO_CACHE;
     else process.env.HUB_VERIFY_NO_CACHE = previous;
+    if (previousRoot === undefined) delete process.env.HUB_MODULES_ROOT;
+    else process.env.HUB_MODULES_ROOT = previousRoot;
   });
   const stamps = join(dir, 'passes');
   const durations = join(dir, 'durations');

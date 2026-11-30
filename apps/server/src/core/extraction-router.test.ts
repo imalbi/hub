@@ -264,10 +264,11 @@ void test('extraction.pending lists ready reviews and startAutoMailExtraction pr
   assert.ok(mailCap);
   const stop = startAutoMailExtraction(
     mailCap,
-    async (_previewCtx, selection) => {
+    async (_previewCtx, selection, mode) => {
+      assert.equal(mode.automatic, true);
       previews++;
       if (shouldFail) throw new Error('preview failed');
-      return service.preview(ctx, selection);
+      return service.preview(ctx, selection, mode);
     },
     db,
   );
@@ -276,6 +277,8 @@ void test('extraction.pending lists ready reviews and startAutoMailExtraction pr
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(previews, 1);
 
+  assert.deepEqual(await ownerCaller.pending(), []);
+  await service.preview(ctx, { kind: 'mail', source: 'mail-messages', id: 'fixture:1' });
   const pending = await ownerCaller.pending();
   assert.ok(pending.length >= 1);
   assert.equal(pending[0]?.state, 'ready');

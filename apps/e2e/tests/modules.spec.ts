@@ -39,6 +39,8 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
     }
   });
   test('example mark follows module availability', async ({ page }) => {
+    // Tomorrow must stay in the displayed month, including runs on its final day.
+    await page.clock.install({ time: new Date(2026, 10, 15, 10) });
     await page.goto('/desk');
     await expect(
       page.locator('[data-day-caption]').filter({ hasText: /12:45.*Ciao dal modulo di esempio/ }),

@@ -36,7 +36,9 @@ if (step === process.env.FAIL_STEP) process.exit(7);
 `,
   );
   chmodSync(pnpm, 0o755);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !key.startsWith('HUB_')),
+  );
   execFileSync('git', ['init', '--quiet'], { cwd: dir, env });
   const run = (extra: NodeJS.ProcessEnv = {}) =>
     spawnSync(process.execPath, ['scripts/check.ts'], {

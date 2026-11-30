@@ -145,11 +145,11 @@ const playwright = ['--filter', '@hub/e2e', 'e2e'];
 // Reserve dev-only jobs for specs with a reproduced production incompatibility.
 const devServerSpecs: string[] = [];
 
-function variants(): Variant[] {
+export function variants(): Variant[] {
   const override = process.env.HUB_MODULES_ROOT;
   const list: Variant[] = [
-    { name: 'public', moduleRoot: override ?? '/tmp/hub-e2e-no-modules', examples: false, shards: 3 },
-    { name: 'example', moduleRoot: override ?? join(root, 'modules.example'), examples: true, shards: 2 },
+    { name: 'public', moduleRoot: '/tmp/hub-e2e-no-modules', examples: false, shards: 3 },
+    { name: 'example', moduleRoot: join(root, 'modules.example'), examples: true, shards: 2 },
   ];
   const privateRoots = override ? [override] : defaultModuleRoots;
   for (const folder of findPrivateE2eFolders(privateRoots))

@@ -75,14 +75,22 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
  * Applies the chosen theme to `<html>` and draws the themes held as data (Caelestia, custom, the draft) into one style
  * element. `remote` is false on an unpaired deck, which cannot read themes from the server and gets the built-in ones.
  */
-export function ThemeProvider({ remote, children }: { remote: boolean; children: ReactNode }) {
+export function ThemeProvider({
+  remote,
+  children,
+  defaultBackdrop = 'glow',
+}: {
+  remote: boolean;
+  children: ReactNode;
+  defaultBackdrop?: Backdrop;
+}) {
   const trpc = useTRPC();
   const [theme, updateTheme] = useState(readStored);
   const [preview, setPreview] = useState<string | null>(null);
   const [draft, setDraft] = useState<ThemeValues | null>(null);
   const [radius, setRadius] = useDeviceSetting('radius', radii, 'standard');
   const [glassSetting, setGlassSetting] = useDeviceSetting('glass', ['on', 'off'], 'on');
-  const [backdrop, setBackdrop] = useDeviceSetting('backdrop', backdrops, 'glow');
+  const [backdrop, setBackdrop] = useDeviceSetting('backdrop', backdrops, defaultBackdrop);
   const custom = useSubscription(trpc.theme.onList.subscriptionOptions(undefined, { enabled: remote })).data;
   const caelestia = useSubscription(trpc.theme.onCaelestia.subscriptionOptions(undefined, { enabled: remote })).data;
   const caelestiaStatus: CaelestiaStatus = !caelestia

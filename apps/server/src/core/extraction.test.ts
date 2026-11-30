@@ -610,3 +610,40 @@ void test('approved agents cannot read, edit, reject or request owner extraction
   assert.throws(() => f.service.reject(ctx, review.id), /Only the PC/);
   await assert.rejects(f.service.request(ctx, review.id), /Only the PC/);
 });
+
+void test('automatic extraction drops incomplete and invalid proposals before persistence', async (t) => {
+  const f = await fixture(t);
+  const values = proposals();
+  f.setOutput({
+    proposals: values.map((proposal) =>
+      proposal.kind === 'calendar'
+        ? { ...proposal, unknownFields: ['start'] }
+        : proposal.kind === 'job'
+          ? { ...proposal, input: {} }
+          : proposal,
+    ),
+  });
+  const result = await f.service.preview(f.ctx, selection, { automatic: true });
+  assert.deepEqual(
+    result.reviews.map((review) => review.kind),
+    ['note'],
+  );
+  assert.equal(f.db.select().from(extractionReviews).all().length, 1);
+  assert.equal(f.service.pending(f.ctx).length, 1);
+  const manual = await fixture(t);
+  manual.setOutput({ proposals: [{ ...values[0], unknownFields: ['start'] }] });
+  assert.ok((await manual.preview()).reviews[0]?.blocked);
+});
+
+void test('extraction prompt excludes feedback, customer reviews, satisfaction surveys and promotions', async (t) => {
+  const f = await fixture(t);
+  await f.preview();
+  const prompt = JSON.stringify(f.requests);
+  for (const rule of [
+    'store feedback requests',
+    'customer review invitations',
+    'order satisfaction surveys',
+    'promotional emails',
+  ])
+    assert.ok(prompt.includes(rule), rule);
+});

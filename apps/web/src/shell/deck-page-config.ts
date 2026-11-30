@@ -14,7 +14,7 @@ import {
   SuspendTile,
 } from '../modules/system/deck-tile.tsx';
 import { MonitorTiles } from '../modules/system/monitor-rows.tsx';
-import { DeckThemeList } from '../theme/deck-theme-list.tsx';
+
 import { m } from '../paraglide/messages.js';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useTRPC } from '../lib/trpc.ts';
@@ -40,7 +40,6 @@ const pages: Page[] = [
     id: 'system',
     label: m.zone_system,
     tiles: [MonitorTiles, PowerTile, SuspendTile, RebootTile, PowerOffTile],
-    extra: DeckThemeList,
   },
 ];
 
@@ -66,6 +65,41 @@ const tileOwner = new Map<ComponentType, string>([
 
 for (const module of moduleUIs) {
   for (const tile of module.deck?.tiles ?? []) tileOwner.set(tile, module.name);
+}
+
+const tileIds = new Map<ComponentType, string>([
+  [HubTile, 'system:hub'],
+  [CommunicationTile, 'system:communication'],
+  [MusicAppTile, 'system:music'],
+  [AudioControlTile, 'audio:output'],
+  [MicMuteTile, 'audio:microphone'],
+  [PomodoroTile, 'pomodoro:timer'],
+  [LockTile, 'system:lock'],
+  [MonitorTiles, 'system:monitors'],
+  [PowerTile, 'system:power'],
+  [SuspendTile, 'system:suspend'],
+  [RebootTile, 'system:reboot'],
+  [PowerOffTile, 'system:off'],
+]);
+const tileLabels = new Map<ComponentType, () => string>([
+  [HubTile, m.system_hub],
+  [CommunicationTile, m.system_communication],
+  [MusicAppTile, m.system_music_app],
+  [AudioControlTile, m.audio_control],
+  [MicMuteTile, m.audio_microphone],
+  [PomodoroTile, m.pomodoro_title],
+  [LockTile, m.system_lock],
+  [MonitorTiles, m.deck_monitors],
+  [PowerTile, m.power_title],
+  [SuspendTile, m.system_suspend],
+  [RebootTile, m.system_reboot],
+  [PowerOffTile, m.system_power_off],
+]);
+for (const module of moduleUIs) {
+  module.deck?.tiles.forEach((Tile, index) => {
+    tileIds.set(Tile, `${module.name}:${module.deck?.id}:${index}`);
+    tileLabels.set(Tile, module.deck?.label ?? (() => module.name));
+  });
 }
 
 /** The deck's pages with the tiles of modules that are off left out; a page left with nothing to show is dropped. */
@@ -96,5 +130,16 @@ export function useDeckPages() {
       counted = placeDeckTiles(counted, module.deck);
     }
   }
-  return counted.filter((page) => page.tiles.length > 0 || page.extra);
+  return counted
+    .filter((page) => page.tiles.length > 0 || page.extra)
+    .map((page) => ({
+      ...page,
+      tiles: page.tiles.map((Tile) => ({
+        Tile,
+        id: tileIds.get(Tile) ?? 'unknown',
+        label: tileLabels.get(Tile) ?? page.label,
+        count: Tile === MonitorTiles ? (monitors.data?.length ?? 0) : 1,
+        locked: Tile === MonitorTiles,
+      })),
+    }));
 }
