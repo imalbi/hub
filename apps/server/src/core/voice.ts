@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import type { AssistantAnswer } from './assistant.ts';
+import type { AssistantTurn, createAssistantHistory } from './assistant-history.ts';
 import type { CoreConfig } from './config-schema.ts';
 import { createLiveHub } from './live.ts';
 
@@ -25,7 +26,7 @@ type VoiceState = {
   text: string;
   answer: AssistantAnswer | null;
 };
-type Ask = (text: string, signal: AbortSignal) => Promise<AssistantAnswer>;
+type Ask = (text: string, signal: AbortSignal, turn?: AssistantTurn) => Promise<AssistantAnswer>;
 
 // Speak only execution status, never raw tool results or model-authored success claims.
 export function spokenAnswer(answer: AssistantAnswer) {
@@ -46,7 +47,7 @@ export function spokenAnswer(answer: AssistantAnswer) {
     : 'Nessuna azione eseguita. Leggi la risposta sullo schermo.';
 }
 
-export function createVoice(config: CoreConfig, deps: VoiceDeps) {
+export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: ReturnType<typeof createAssistantHistory>) {
   const enabled = config.assistant.enabled && config.voice?.enabled === true;
   let state: VoiceState = {
     enabled,
@@ -69,6 +70,8 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps) {
   }
 
   async function turn(text: string | undefined, ask: Ask, controller: AbortController, capture: AbortController) {
+    const record = history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
+    let stopStage = text === undefined ? record?.time('captureMs') : undefined;
     let session: VoiceSession | undefined;
     const signal = controller.signal;
     let stage: NonNullable<VoiceState['error']> = text === undefined ? 'audio' : 'assistant';
@@ -95,14 +98,19 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps) {
         }
         signal.throwIfAborted();
         update({ phase: 'transcribing' });
+        stopStage?.();
+        stopStage = record?.time('transcriptionMs');
         stage = 'speech';
         text = (await session.transcribe()).trim();
         if (!text || text.length > 300) throw new Error('Unusable transcript');
+        record?.update({ request: text });
       }
+      stopStage?.();
+      stopStage = undefined;
       signal.throwIfAborted();
       update({ phase: 'thinking', text });
       stage = 'assistant';
-      const answer = await ask(text, signal);
+      const answer = await ask(text, signal, record);
       // Completed side effects remain visible even if cancellation arrived during execution.
       update({ answer });
       signal.throwIfAborted();
@@ -117,15 +125,27 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps) {
       }
       update({ phase: resting() });
     } catch {
+      record?.update({
+        status: signal.aborted
+          ? 'cancelled'
+          : stage === 'audio'
+            ? 'audio_failed'
+            : stage === 'speech'
+              ? 'recognition_failed'
+              : 'action_failed',
+      });
       update(signal.aborted ? { phase: resting() } : { phase: 'error', error: stage });
     } finally {
+      stopStage?.();
       clearTimeout(deadline);
       capture.abort();
       try {
         await session?.close();
       } catch {
+        record?.update({ status: 'audio_failed' });
         update({ phase: 'error', error: 'audio' });
       }
+      record?.finish();
     }
   }
   function start(ask: Ask, text?: string) {

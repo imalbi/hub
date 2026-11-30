@@ -6,6 +6,7 @@ import { configSchema } from './config.ts';
 import { openDb } from '../db/index.ts';
 import { createDeviceSockets } from './auth.ts';
 import { createAssistantRouter } from './assistant.ts';
+import { createAssistantHistory } from './assistant-history.ts';
 import { createConfirmations } from './confirmations.ts';
 import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
@@ -254,8 +255,9 @@ void test('a pending confirmation stops successors and its id identifies only th
 });
 
 void test('three valid actions run in order; cancellation skips successors and bounds actual results', async (t) => {
-  for (const cancel of [false, true]) {
-    await t.test(cancel ? 'cancel after the first action' : 'complete all three actions', async (t) => {
+  for (const scenario of ['success', 'cancel', 'storage failure']) {
+    const cancel = scenario === 'cancel';
+    await t.test(scenario, async (t) => {
       const db = openDb(':memory:');
       const files = createFiles();
       const jobs = createJobRunner(db, streamSpawn, 2);
@@ -277,6 +279,11 @@ void test('three valid actions run in order; cancellation skips successors and b
           return { actual: true };
         }),
       });
+      const history = createAssistantHistory(db, { warn: () => {} });
+      if (scenario === 'storage failure')
+        db.$client.exec(
+          "CREATE TRIGGER fail_history BEFORE INSERT ON assistant_turns BEGIN SELECT RAISE(FAIL, 'fixture'); END",
+        );
       const assistant = createAssistantRouter(
         () => actions,
         createConfirmations(),
@@ -292,6 +299,7 @@ void test('three valid actions run in order; cancellation skips successors and b
           }),
         { warn: () => {} },
         createLlmGate(),
+        history,
       );
       const result = await assistant
         .createCaller(
@@ -310,6 +318,12 @@ void test('three valid actions run in order; cancellation skips successors and b
         )
         .ask({ text: 'tre azioni' });
       assert.deepEqual(order, cancel ? ['first'] : ['first', 'second', 'first']);
+      const saved = history.list();
+      if (scenario === 'storage failure') assert.equal(saved.length, 0);
+      else {
+        assert.equal(saved[0]?.status, cancel ? 'cancelled' : 'success');
+        assert.equal(saved[0]?.actions[0]?.status, 'done');
+      }
       assert.deepEqual(
         result.steps.map((step) => step.status),
         cancel ? ['done', 'skipped', 'skipped'] : ['done', 'done', 'done'],

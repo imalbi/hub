@@ -5,6 +5,7 @@ import type { CoreConfig } from './config-schema.ts';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
 import type { createJobRunner } from './jobs.ts';
+import type { AssistantTurn } from './assistant-history.ts';
 /** Registry metadata for an action (a mutation). Later steps derive LLM tools and the danger check from it. */
 export type ActionMeta = {
   /** Short Italian label shared by registry interfaces. */
@@ -31,6 +32,8 @@ export type Context = {
   client: Client;
   /** A human approved a pending agent action; settings still enforce the agent's limits. */
   agentRequest?: boolean;
+  /** Internal voice-to-assistant association, never accepted from request input. */
+  assistantTurn?: AssistantTurn;
   remoteAddress: string;
   sockets: DeviceSockets;
   /** Restart once the response to this request is sent (only a settings save asks); false when nothing will restart. */

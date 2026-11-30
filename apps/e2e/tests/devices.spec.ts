@@ -138,9 +138,10 @@ test('the token form is in a closed disclosure; a token is shown once, its calls
   const token = await page.getByRole('status', { name: 'Token agente' }).innerText();
   await expect(page.getByText('Agente di prova', { exact: true })).toBeVisible();
   await expect(page.getByText('Token, nessuna chiamata')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Agent', exact: true })).toHaveScreenshot('agent-section.png', {
-    mask: [page.getByRole('status', { name: 'Token agente' })],
-  });
+  await expect(page.getByRole('region', { name: 'Agent', exact: true })).toHaveScreenshot(
+    process.env.HUB_EXAMPLE_MODULES === '1' ? 'agent-section-example.png' : 'agent-section.png',
+    { mask: [page.getByRole('status', { name: 'Token agente' })] },
+  );
   const call = await pc.post(`http://localhost:${SERVER_PORT}/mcp`, {
     headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
     data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'media.playPause', arguments: {} } },

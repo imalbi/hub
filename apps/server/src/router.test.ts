@@ -61,6 +61,8 @@ void test('every mutation carries an Italian label and an English description in
     'agents.create',
     'agents.revoke',
     'assistant.ask',
+    'assistant.clearHistory',
+    'assistant.removeHistory',
     'assistant.warm',
     'audio.cycleOutput',
     'audio.setOutput',
@@ -148,6 +150,8 @@ void test('every danger mutation is refused without confirmed: true and runs wit
   );
   assert.deepEqual(danger.map((m) => m.path).toSorted(), [
     'agents.revoke',
+    'assistant.clearHistory',
+    'assistant.removeHistory',
     'catalog.install',
     'catalog.remove',
     'catalog.removeSource',
