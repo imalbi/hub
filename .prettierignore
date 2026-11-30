@@ -12,3 +12,5 @@ apps/web/project.inlang/README.md
 apps/server/src/modules/news/fixtures/
 
 **/node_modules/**
+# Locally installed agent skills are external tooling, not project source.
+.agents/

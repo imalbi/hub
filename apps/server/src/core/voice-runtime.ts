@@ -1,0 +1,191 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { once } from 'node:events';
+import { access } from 'node:fs/promises';
+import { Worker } from 'node:worker_threads';
+import { z } from 'zod';
+import { envWithNodeBin } from './exec.ts';
+import { voiceModels } from './voice-models.ts';
+import type { VoiceDeps, VoiceSession } from './voice.ts';
+
+async function session(config: Parameters<VoiceDeps['session']>[0], signal: AbortSignal): Promise<VoiceSession> {
+  await Promise.all(Object.values(voiceModels(config.modelDir)).map((file) => access(file)));
+  signal.throwIfAborted();
+  const worker = new Worker(new URL('./voice-worker.ts', import.meta.url), {
+    workerData: { modelDir: config.modelDir },
+    stdout: true,
+    stderr: true,
+  });
+  // Native diagnostics may include paths or input. Only bounded domain errors leave this worker.
+  worker.stdout.resume();
+  worker.stderr.resume();
+  let pending: { resolve: (value: unknown) => void; reject: (error: Error) => void } | undefined;
+  let ended = false;
+  const exited = new Promise<void>((resolve) => {
+    worker.once('exit', () => {
+      ended = true;
+      pending?.reject(new Error('Voice worker stopped'));
+      resolve();
+    });
+  });
+  worker.on('error', () => pending?.reject(new Error('Voice worker failed')));
+  worker.on('message', (value: unknown) => {
+    pending?.resolve(value);
+    pending = undefined;
+  });
+  function receive() {
+    signal.throwIfAborted();
+    if (ended || pending) throw new Error('Voice worker unavailable');
+    return new Promise<unknown>((resolve, reject) => {
+      pending = { resolve, reject };
+    });
+  }
+  function request(value: unknown) {
+    const reply = receive();
+    // Node workers have no browser target origin.
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    worker.postMessage(value);
+    return reply;
+  }
+  function abort() {
+    void worker.terminate();
+  }
+  signal.addEventListener('abort', abort, { once: true });
+  async function close() {
+    signal.removeEventListener('abort', abort);
+    if (!ended) await worker.terminate();
+    await exited;
+  }
+  try {
+    z.object({ ready: z.literal(true) }).parse(await receive());
+    return {
+      accept: async (pcm) => z.object({ end: z.boolean() }).parse(await request({ op: 'accept', pcm })).end,
+      transcribe: async () => z.object({ text: z.string() }).parse(await request({ op: 'transcribe' })).text,
+      synthesize: async (text) =>
+        z
+          .object({
+            samples: z.instanceof(Float32Array).refine((samples) => samples.length <= 22050 * 40),
+            sampleRate: z.literal(22050),
+          })
+          .parse(await request({ op: 'synthesize', text })),
+      close,
+    };
+  } catch {
+    await close();
+    throw new Error('Voice worker unavailable');
+  }
+}
+
+type AudioSpawn = (bin: string, args: string[]) => ChildProcessWithoutNullStreams;
+function defaultAudioSpawn(bin: string, args: string[]) {
+  return spawn(bin, args, { env: envWithNodeBin(), stdio: ['pipe', 'pipe', 'pipe'] });
+}
+function audioProcess(bin: 'pw-record' | 'pw-play', args: string[], signal: AbortSignal, spawnAudio: AudioSpawn) {
+  signal.throwIfAborted();
+  const child = spawnAudio(bin, args);
+  child.stderr.resume();
+  let failure = false;
+  let ended = false;
+  child.on('error', () => {
+    failure = true;
+  });
+  child.stdin.on('error', () => {
+    failure = true;
+  });
+  const finished = new Promise<void>((resolve) => {
+    child.once('close', (code) => {
+      ended = true;
+      failure ||= code !== 0;
+      resolve();
+    });
+  });
+  let force: ReturnType<typeof setTimeout> | undefined;
+  function stop() {
+    if (ended || force) return;
+    child.kill('SIGTERM');
+    force = setTimeout(() => child.kill('SIGKILL'), 1000);
+    force.unref();
+  }
+  signal.addEventListener('abort', stop, { once: true });
+  async function close() {
+    signal.removeEventListener('abort', stop);
+    stop();
+    await finished;
+    clearTimeout(force);
+  }
+  return { child, close, finished, failed: () => failure };
+}
+
+export function createVoiceRuntime(spawnAudio: AudioSpawn = defaultAudioSpawn): VoiceDeps {
+  return {
+    session,
+    capture: async function* (source, signal) {
+      const process = audioProcess(
+        'pw-record',
+        [
+          '--raw',
+          '--format',
+          'f32',
+          '--rate',
+          '16000',
+          '--channels',
+          '1',
+          '--target',
+          source,
+          '--sample-count',
+          '480000',
+          '-',
+        ],
+        signal,
+        spawnAudio,
+      );
+      try {
+        for await (const raw of process.child.stdout) {
+          if (signal.aborted) break;
+          const chunk: unknown = raw;
+          if (!(chunk instanceof Buffer)) throw new Error('Invalid PCM');
+          for (let offset = 0; offset < chunk.length; offset += 65536) yield chunk.subarray(offset, offset + 65536);
+        }
+        await process.finished;
+        if (!signal.aborted && process.failed()) throw new Error('Audio unavailable');
+      } finally {
+        await process.close();
+      }
+    },
+    play: async (samples, sampleRate, signal) => {
+      const process = audioProcess(
+        'pw-play',
+        [
+          '--raw',
+          '--format',
+          'f32',
+          '--rate',
+          String(sampleRate),
+          '--channels',
+          '1',
+          '--target',
+          '@DEFAULT_AUDIO_SINK@',
+          '-',
+        ],
+        signal,
+        spawnAudio,
+      );
+      process.child.stdout.resume();
+      try {
+        const bytes = Buffer.alloc(samples.length * 4);
+        for (let i = 0; i < samples.length; i++) bytes.writeFloatLE(samples[i], i * 4);
+        for (let offset = 0; offset < bytes.length; offset += 65536) {
+          signal.throwIfAborted();
+          if (!process.child.stdin.write(bytes.subarray(offset, offset + 65536)))
+            await once(process.child.stdin, 'drain', { signal });
+        }
+        process.child.stdin.end();
+        await process.finished;
+        signal.throwIfAborted();
+        if (process.failed()) throw new Error('Audio unavailable');
+      } finally {
+        await process.close();
+      }
+    },
+  };
+}
+export const voiceRuntime = createVoiceRuntime();

@@ -12,6 +12,7 @@ import { buildServer } from '../server.ts';
 import type { Run } from '../core/exec.ts';
 import { createFakeExtraction } from './fake-extraction.ts';
 import { createFakeCatalog } from './fake-catalog.ts';
+import { createFakeVoice } from './fake-voice.ts';
 import { createFakeStorage } from './fake-storage.ts';
 
 // Fixtures live in the run's own folder (`apps/e2e/tests/hosts.ts` makes one per run), so two runs never share a file.
@@ -102,6 +103,7 @@ const monitors = fakeMonitors();
 const monitorTransforms: Record<string, number> = {};
 const catalog = createFakeCatalog();
 const extraction = createFakeExtraction();
+const voice = createFakeVoice();
 mkdirSync(join(storageDir, 'catalog-local', 'catalog-local'), { recursive: true });
 
 /** YouTube artwork answer from fixtures; anything else goes to the real network as before. */
@@ -146,6 +148,7 @@ function build() {
     moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],
     deps: {
       run,
+      voice: voice.deps,
       fetch: fakeFetch,
       configureCapabilities: (capabilities) => {
         if (!capabilities.has('mail')) capabilities.register('mail', extraction.mail);
@@ -229,6 +232,28 @@ function hooks(server: typeof app) {
     Object.assign(catalog.control, parsed.data);
     if (changedRestart) setTimeout(() => void restart(), 100);
     return catalog.control;
+  });
+  server.post('/__fake/voice', (request, reply) => {
+    const parsed = z
+      .strictObject({
+        enabled: z.boolean().optional(),
+        missing: z.boolean().optional(),
+        silence: z.boolean().optional(),
+        text: z.string().max(300).optional(),
+        delay: z.number().min(0).max(10000).optional(),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    const { enabled, ...control } = parsed.data;
+    Object.assign(voice.control, control);
+    if (enabled !== undefined) {
+      const stored = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(configPath, 'utf8')));
+      stored.assistant = { enabled };
+      stored.voice = { enabled, input: 'fixture-source', modelDir: join(runDir, 'voice-model-fixture') };
+      writeFileSync(configPath, JSON.stringify(stored));
+      setTimeout(() => void restart(), 100);
+    }
+    return { ok: true };
   });
   server.get('/__fake/system', () => ({ calls: systemCalls }));
   server.post('/__fake/jobs', (request) => {
