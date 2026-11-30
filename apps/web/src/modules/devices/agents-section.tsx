@@ -9,6 +9,7 @@ import { useTRPC } from '../../lib/trpc.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { z } from '../../lib/zod-csp.ts';
 import { m } from '../../paraglide/messages.js';
+import { AssistantHistory } from './assistant-history.tsx';
 import { lastSeen } from './last-seen.ts';
 
 const coreClientSchema = z.object({ mcp: z.object({ client: z.enum(['claude', 'codex']) }) });
@@ -228,6 +229,9 @@ export function AgentsSection({ enabled }: { enabled: boolean }) {
       )}
       <ul className="flex flex-col">
         <LocalAgentRow />
+        <li>
+          <AssistantHistory />
+        </li>
         {agents.data?.map((agent) => (
           <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} />
         ))}

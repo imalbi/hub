@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import type { createAssistantRouter } from './assistant.ts';
+import type { AssistantTurn } from './assistant-history.ts';
 import type { createVoice } from './voice.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 
@@ -13,7 +14,8 @@ export function createVoiceRouter(
     return next();
   });
   function ask(ctx: Context) {
-    return (text: string, signal: AbortSignal) => assistant.createCaller(ctx, { signal }).ask({ text });
+    return (text: string, signal: AbortSignal, assistantTurn?: AssistantTurn) =>
+      assistant.createCaller({ ...ctx, assistantTurn }, { signal }).ask({ text });
   }
   return router({
     state: local.meta({ pageOnly: true }).query(() => voice.state()),

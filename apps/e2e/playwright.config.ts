@@ -74,6 +74,7 @@ export default defineConfig({
         : examples
           ? [
               'modules.spec.ts',
+              'devices.spec.ts',
               'pomodoro.spec.ts',
               'calendar.spec.ts',
               'calendar-day-notes.spec.ts',
@@ -89,6 +90,7 @@ export default defineConfig({
               'widgets-align.spec.ts',
               'palette.spec.ts',
               'assistant.visual.spec.ts',
+              'assistant-history.spec.ts',
               'voice.spec.ts',
               'voice.visual.spec.ts',
               'extraction.spec.ts',
@@ -106,6 +108,7 @@ export default defineConfig({
           : [
               'palette.spec.ts',
               'assistant.visual.spec.ts',
+              'assistant-history.spec.ts',
               'voice.spec.ts',
               'voice.visual.spec.ts',
               'extraction.spec.ts',

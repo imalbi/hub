@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createVoice, spokenAnswer, type VoiceDeps } from './voice.ts';
+import { openDb } from '../db/index.ts';
+import { createAssistantHistory } from './assistant-history.ts';
 import { coreConfigSchema } from './config-schema.ts';
 
 const config = () =>
@@ -93,7 +95,10 @@ void test('empty transcript never reaches the assistant and errors contain no in
   await voice.close();
 });
 for (const stage of ['session', 'capturing', 'transcribing', 'thinking', 'speaking'] as const) {
-  void test(`cancel during ${stage} closes resources without advancing the turn`, async () => {
+  void test(`cancel during ${stage} closes resources without advancing the turn`, async (t) => {
+    const db = openDb(':memory:');
+    t.after(() => db.$client.close());
+    const history = createAssistantHistory(db, { warn: () => {} });
     const { deps, calls } = fixture();
     const controller = new AbortController();
     const original = deps.session;
@@ -112,7 +117,7 @@ for (const stage of ['session', 'capturing', 'transcribing', 'thinking', 'speaki
         await waitForAbort(signal);
         yield new Uint8Array();
       };
-    const voice = createVoice(config(), deps);
+    const voice = createVoice(config(), deps, history);
     voice.start(stage === 'thinking' ? (_text, signal) => waitForAbort(signal) : async () => answer);
     for (let i = 0; i < 100; i++) {
       await setImmediate();
@@ -121,6 +126,10 @@ for (const stage of ['session', 'capturing', 'transcribing', 'thinking', 'speaki
     await voice.cancel();
     assert.equal(voice.state().phase, 'idle');
     assert.equal(controller.signal.aborted, true);
+    const [saved] = history.list();
+    assert.equal(saved?.status, 'cancelled');
+    assert.equal(saved?.request, ['thinking', 'speaking'].includes(stage) ? 'abbassa il volume' : null);
+    assert.equal(history.list().length, 1);
     assert.equal(calls.includes('play'), false);
     if (stage !== 'session') assert.equal(calls.at(-1), 'close');
     await voice.close();

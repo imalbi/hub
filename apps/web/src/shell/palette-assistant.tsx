@@ -24,7 +24,7 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
     setStatus('pending');
     try {
       const result = await client.assistant.ask.mutate(
-        { text, clarification: { question: answer.clarification, reply: reply.trim() } },
+        { text, clarification: { question: answer.clarification, reply: reply.trim(), historyId: answer.historyId } },
         { signal: controller.signal },
       );
       if (!controller.signal.aborted) {

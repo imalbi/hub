@@ -9,6 +9,7 @@ import { moduleDbPath, openDatabase } from './db/index.ts';
 import { router } from './core/trpc.ts';
 import { createRegistryRouter } from './core/registry.ts';
 import { createAssistantRouter } from './core/assistant.ts';
+import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
 import { createVoiceRouter } from './core/voice-router.ts';
@@ -152,8 +153,9 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       );
     }
   }
-  const assistant = createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate);
-  const voice = createVoice(coreConfigSchema.parse(config), voiceDeps);
+  const history = createAssistantHistory(deps.db, deps.log);
+  const assistant = createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate, history);
+  const voice = createVoice(coreConfigSchema.parse(config), voiceDeps, history);
   onClose(() => voice.close());
   return router({
     ...app._def.record,

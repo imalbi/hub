@@ -71,13 +71,18 @@ void test('paired devices and agent tokens cannot ask the assistant', async () =
     const agent = await app.inject({ method: 'POST', url: '/trpc/agents.create', payload: { name: 'Test agent' } });
     const deviceToken = redeemed.json().result.data.token;
     const agentToken = agent.json().result.data.token;
-    for (const path of ['assistant.warm', 'assistant.ask'] as const) {
+    for (const path of [
+      'assistant.warm',
+      'assistant.ask',
+      'assistant.removeHistory',
+      'assistant.clearHistory',
+    ] as const) {
       const deviceRes = await app.inject({
         method: 'POST',
         url: `/trpc/${path}`,
         remoteAddress: '192.0.2.20',
         headers: { authorization: `Bearer ${deviceToken}` },
-        payload: path === 'assistant.ask' ? { text: 'metti cuffie' } : {},
+        payload: path === 'assistant.ask' ? { text: 'metti cuffie' } : { id: 1, confirmed: true },
       });
       assert.equal(deviceRes.statusCode, 403, path);
       assert.equal(deviceRes.json().error.data.code, 'FORBIDDEN', path);
@@ -87,11 +92,35 @@ void test('paired devices and agent tokens cannot ask the assistant', async () =
         url: `/trpc/${path}`,
         remoteAddress: '192.0.2.20',
         headers: { authorization: `Bearer ${agentToken}` },
-        payload: path === 'assistant.ask' ? { text: 'metti cuffie' } : {},
+        payload: path === 'assistant.ask' ? { text: 'metti cuffie' } : { id: 1, confirmed: true },
       });
       assert.equal(agentRes.statusCode, 401, path);
       assert.equal(agentRes.json().error.data.code, 'UNAUTHORIZED', path);
     }
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/trpc/assistant.history',
+      remoteAddress: '192.0.2.20',
+      headers: { authorization: `Bearer ${deviceToken}` },
+    });
+    assert.equal(denied.statusCode, 403);
+    const agentHistory = await app.inject({
+      method: 'GET',
+      url: '/trpc/assistant.history',
+      remoteAddress: '192.0.2.20',
+      headers: { authorization: `Bearer ${agentToken}` },
+    });
+    assert.equal(agentHistory.statusCode, 401);
+    const tools = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { accept: 'application/json, text/event-stream' },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+    });
+    assert.equal(tools.statusCode, 200);
+    assert.equal(tools.body.includes('assistant.history'), false);
+    assert.equal(tools.body.includes('assistant.removeHistory'), false);
+    assert.equal(tools.body.includes('assistant.clearHistory'), false);
     assert.equal(requests, 0);
   } finally {
     await app.close();

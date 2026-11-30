@@ -18,6 +18,46 @@ export const agentCalls = sqliteTable('agent_calls', {
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
+export const assistantTurns = sqliteTable('assistant_turns', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  source: text('source', { enum: ['voice', 'text'] }).notNull(),
+  startedAt: integer('started_at', { mode: 'timestamp_ms' }).notNull(),
+  endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
+  request: text('request'),
+  question: text('question'),
+  reply: text('reply'),
+  status: text('status', {
+    enum: [
+      'running',
+      'success',
+      'action_failed',
+      'clarification',
+      'no_action',
+      'model_unavailable',
+      'cancelled',
+      'audio_failed',
+      'recognition_failed',
+      'interrupted',
+      'awaiting_confirmation',
+    ],
+  }).notNull(),
+  outcome: text('outcome'),
+  actions: text('actions', { mode: 'json' })
+    .$type<
+      {
+        path: string;
+        status: 'done' | 'awaiting confirmation' | 'refused' | 'failed' | 'skipped';
+      }[]
+    >()
+    .notNull()
+    .default([]),
+  unknownTools: text('unknown_tools', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  captureMs: integer('capture_ms'),
+  transcriptionMs: integer('transcription_ms'),
+  planningMs: integer('planning_ms'),
+  executionMs: integer('execution_ms'),
+});
+
 export const jobs = sqliteTable('jobs', {
   id: text('id').primaryKey(),
   action: text('action').notNull(),
