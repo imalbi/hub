@@ -44,5 +44,10 @@
       "plansDir": "/path/to/study/plans",
       "materialDirs": ["/path/to/study/materials"]
     }
+  },
+  "voice": {
+    "enabled": false,
+    "modelDir": "/path/to/external/voice-models",
+    "input": "PipeWire source name"
   }
 }

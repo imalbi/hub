@@ -35,6 +35,8 @@ function healthy(override: (bin: string, args: string[]) => RunResult | undefine
       return Promise.resolve(ok('Usage: notify-send --app-name=APP_NAME SUMMARY BODY'));
     if (bin === 'pdftotext' && args[0] === '-v')
       return Promise.resolve({ stdout: '', stderr: 'pdftotext version 26.10.0\n', code: 0 });
+    if (bin === 'pw-record' && args[0] === '--help')
+      return Promise.resolve(ok('--raw --format --rate --channels --target --sample-count'));
     if (args[0] === '--version') return Promise.resolve(ok(`${bin} 1.0\n`));
     return desktop(bin, args);
   };
@@ -51,6 +53,7 @@ void test('every check is ok on a healthy desktop', async () => {
     ['playerctl --player=mpv status', 'ok'],
     ['notify-send --help', 'ok'],
     ['pw-play --version', 'ok'],
+    ['pw-record --help', 'ok'],
     ['pdftotext -v', 'ok'],
     ['systemctl --version', 'ok'],
     ['busctl --version', 'ok'],
@@ -80,6 +83,7 @@ void test('only read-only commands are run', async () => {
     'playerctl metadata',
     'pw-dump',
     'pw-play --version',
+    'pw-record --help',
     'systemctl --version',
     'wpctl --help',
     'wpctl get-volume',
@@ -99,6 +103,7 @@ void test('a missing binary is reported as missing, not as unparseable', async (
     ['playerctl --player=mpv status', 'missing'],
     ['notify-send --help', 'ok'],
     ['pw-play --version', 'ok'],
+    ['pw-record --help', 'ok'],
     ['pdftotext -v', 'ok'],
     ['systemctl --version', 'ok'],
     ['busctl --version', 'ok'],
@@ -197,4 +202,18 @@ void test('the monitor list check fails on a reshaped answer and a failing hyprc
     ),
     'unparseable',
   );
+});
+
+void test('voice capture smoke checks required PCM options without opening the microphone', async () => {
+  const options = ['--raw', '--format', '--rate', '--channels', '--target', '--sample-count'];
+  for (const missing of [null, ...options]) {
+    const results = await runSmoke(
+      healthy((bin, args) => {
+        if (bin !== 'pw-record') return undefined;
+        assert.deepEqual(args, ['--help']);
+        return ok(options.filter((option) => option !== missing).join(' '));
+      }),
+    );
+    assert.equal(results.find((result) => result.name === 'pw-record --help')?.status, missing ? 'unparseable' : 'ok');
+  }
 });

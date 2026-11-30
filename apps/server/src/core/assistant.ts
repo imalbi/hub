@@ -34,7 +34,7 @@ type AssistantStep = {
   confirmationId?: string;
 };
 
-type AssistantAnswer = { steps: AssistantStep[]; text?: string; clarification?: string };
+export type AssistantAnswer = { steps: AssistantStep[]; text?: string; clarification?: string };
 
 function boundedResult(value: unknown) {
   try {

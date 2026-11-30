@@ -207,3 +207,6 @@ Deck tiles update by push, over the tRPC WebSocket (`wsLink` on the client). Pol
 - `server.ts` grants immutable caching only to Vite's eight-character hashed assets under `assets/` and an explicit asset-extension allowlist. HTML, JSON/config and unhashed files use `no-cache`; do not enable global static `immutable` or cache the SPA fallback.
 
 - `core/extraction.ts` filters blocked proposals before persistence only for automatic mail extraction. Manual previews retain proposals that need review; pass the automatic mode through `router.ts`.
+
+- `core/voice-router.ts` stays outside `registered`, loopback-only and denies `agentRequest`; it calls the existing assistant with the turn signal, retaining Sentinel and confirmation policy. Voice transcripts/results live only in memory, never Jobs. `voice` configuration is owner-managed, outside editable settings groups.
+- `core/voice-worker.ts` pins `sherpa-onnx-node@1.13.8`: newer 2.x removed the qualified Italian espeak path. The CommonJS constructors require the default import. Model files are external and installed only by explicit `voice:models --apply`; never fetch at startup/tests. Production audio tests inject child processes and never use hardware.

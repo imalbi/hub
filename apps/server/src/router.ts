@@ -9,6 +9,9 @@ import { moduleDbPath, openDatabase } from './db/index.ts';
 import { router } from './core/trpc.ts';
 import { createRegistryRouter } from './core/registry.ts';
 import { createAssistantRouter } from './core/assistant.ts';
+import { createVoice, type VoiceDeps } from './core/voice.ts';
+import { voiceRuntime } from './core/voice-runtime.ts';
+import { createVoiceRouter } from './core/voice-router.ts';
 import { createConfirmations } from './core/confirmations.ts';
 import { createConfirmationsRouter } from './core/confirmations-router.ts';
 import { agentsRouter } from './core/agents-router.ts';
@@ -42,6 +45,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     backup = createBackup({ dbPath }),
     catalog,
     gate = llmGate,
+    voiceDeps = voiceRuntime,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -53,6 +57,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     backup?: Backup;
     catalog?: CatalogService;
     gate?: typeof llmGate;
+    voiceDeps?: VoiceDeps;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -147,9 +152,13 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       );
     }
   }
+  const assistant = createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate);
+  const voice = createVoice(coreConfigSchema.parse(config), voiceDeps);
+  onClose(() => voice.close());
   return router({
     ...app._def.record,
-    assistant: createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate),
+    assistant,
+    voice: createVoiceRouter(voice, assistant),
     registry: createRegistryRouter(() => registered),
     settings,
     agents: agentsRouter,

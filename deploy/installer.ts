@@ -21,6 +21,14 @@ export type DesktopFiles = {
   cli: string | null;
 };
 type Templates = { music: string; service: string; hyprland: string; toggle: string };
+
+export function desktopHyprland(template: string, voiceShortcut: boolean) {
+  if (!voiceShortcut) return template;
+  return (
+    template +
+    '\nhl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd("curl --silent --fail --max-time 5 --header \'Content-Type: application/json\' --data \'{}\' http://127.0.0.1:4180/trpc/voice.start --output /dev/null"))\n'
+  );
+}
 type InstallState = {
   version: 1;
   original: DesktopFiles;

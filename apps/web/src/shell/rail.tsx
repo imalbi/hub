@@ -3,6 +3,7 @@ import { EASE_THROW, useInteractionReducedMotion } from '../components/ui/ui-int
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
 import { useConnectionLost } from '../lib/trpc.ts';
+import { DeskVoice } from './voice.tsx';
 import { DeskCommandPalette } from './command-palette.tsx';
 
 function Separator() {
@@ -57,6 +58,7 @@ export function DeskRail({ pathname }: { pathname: string }) {
           </Link>
         ))}
       </div>
+      <DeskVoice />
       <Separator />
       <output
         aria-label={lost ? m.connection_lost() : m.connection_ready()}

@@ -1,5 +1,7 @@
 # Shell (web)
 
+- `voice.tsx` mounts only in the Desk rail. Ctrl+Shift+Space ignores repeats, editable targets and open dialogs/palette; closing cancels the pending turn. Text fallback always requires explicit submit. Deck needs a separate device-safe entry, since `voice.*` is loopback-only.
+
 - The activity ball's countdown ticks inside its button, which is not a live region: a clock tick must not be announced, so do not wrap the time in `aria-live`. Its accessible name lists what runs and is read when the ball is focused. (`components/ui/live-activity.tsx` stays vendored; nothing imports it.)
 - Pages: `shell/pages.ts` defines Scrivania and Sistema. Scrivania holds the workspace, audio, Pomodoro, Posta and lock tiles; Sistema starts with monitors, then Luce and consumption, then a new row of three holds and the theme select. `shell/deck-pages.tsx` owns the shared player, the header's running Pomodoro and job indicators, scroll-snap pages and remembered `hub.deck.page`; an unknown saved page falls back to Scrivania. Off-screen pages are inert and aria-hidden. Keep each page section positioned (`relative`): absolutely positioned `sr-only` labels otherwise enlarge document scroll width. Tiles use three columns and rows at least 6.5rem high. Unpositioned module tiles go together to the last page with room for all of them (12 rendered tiles, counting each monitor), before Sistema's holds, which stay last (board D1); `pages.ts` contains the pure placement and `deck-page-config.ts` supplies the live count.
 

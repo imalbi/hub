@@ -2,6 +2,18 @@ import { z } from 'zod';
 export const DEFAULT_DEVICE_TOKEN_TTL_DAYS = 90;
 
 export const coreConfigSchema = z.object({
+  voice: z
+    .strictObject({
+      enabled: z.boolean().default(false),
+      modelDir: z.string().trim().min(1).meta({ manual: true }),
+      input: z
+        .string()
+        .trim()
+        .min(1)
+        .max(256)
+        .refine((value) => !value.includes('\0')),
+    })
+    .optional(),
   assistant: z
     .object({
       enabled: z

@@ -101,6 +101,10 @@ void test('SDK client sees the registry tools and can call a safe action', async
     assert.deepEqual(tool.inputSchema, action.schema ?? { type: 'object' });
   }
   const resources = await client.listResources();
+  assert.equal(
+    resources.resources.some(({ uri }) => uri === 'hub://voice'),
+    false,
+  );
   assert.ok(resources.resources.some(({ uri }) => uri === 'hub://audio'));
   assert.ok(resources.resources.some(({ uri }) => uri === 'hub://system/power'));
   for (const resource of resources.resources) {

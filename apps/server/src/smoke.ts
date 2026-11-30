@@ -46,6 +46,13 @@ function judgeNotifyHelp(result: RunResult): Verdict {
     : { status: 'unparseable', detail: result.code === 0 ? 'app-name not listed in the help' : exitDetail(result) };
 }
 
+function judgeCaptureHelp(result: RunResult): Verdict {
+  const options = ['--raw', '--format', '--rate', '--channels', '--target', '--sample-count'];
+  return result.code === 0 && options.every((option) => result.stdout.includes(option))
+    ? { status: 'ok', detail: 'required PCM capture options listed' }
+    : { status: 'unparseable', detail: result.code === 0 ? 'missing PCM capture options' : exitDetail(result) };
+}
+
 function judgeLockTarget(result: RunResult): Verdict {
   return result.code === 0 && /target lock\n(\s+function .*\n)*\s+function lock\(\)/.test(result.stdout)
     ? { status: 'ok', detail: 'lock IPC target listed' }
@@ -104,6 +111,7 @@ const checks = [
   { name: 'playerctl --player=mpv status', bin: 'playerctl', args: ['--player=mpv', 'status'], judge: judgeMpvStatus },
   { name: 'notify-send --help', bin: 'notify-send', args: ['--help'], judge: judgeNotifyHelp },
   { name: 'pw-play --version', bin: 'pw-play', args: ['--version'], judge: judgeVersion },
+  { name: 'pw-record --help', bin: 'pw-record', args: ['--help'], judge: judgeCaptureHelp },
   { name: 'pdftotext -v', bin: 'pdftotext', args: ['-v'], judge: judgePdftotext },
   { name: 'systemctl --version', bin: 'systemctl', args: ['--version'], judge: judgeVersion },
   // The Hue light is driven through BlueZ with busctl; this only proves the binary is there.

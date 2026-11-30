@@ -81,6 +81,7 @@ export function buildServer({
 }: {
   dbPath: string;
   deps?: {
+    voice?: import('./core/voice.ts').VoiceDeps;
     run?: Run;
     llmGate?: ReturnType<typeof createLlmGate>;
     fetch?: typeof fetch;
@@ -309,6 +310,7 @@ export function buildServer({
         jobs,
         confirmations,
         gate,
+        voiceDeps: deps.voice,
         backup,
         catalog: catalogService,
       },

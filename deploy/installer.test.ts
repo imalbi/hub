@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   desktopDirectories,
+  desktopHyprland,
   fillTemplate,
   mergeToggle,
   prepareInstall,
@@ -15,6 +16,16 @@ import {
   systemdPath,
   type DesktopFiles,
 } from './installer.ts';
+
+void test('global voice shortcut is opt-in and only calls the fixed loopback trigger', () => {
+  const base = 'hl.config({})\n';
+  assert.equal(desktopHyprland(base, false), base);
+  const enabled = desktopHyprland(base, true);
+  assert.ok(enabled.startsWith(base));
+  assert.match(enabled, /SUPER \+ SHIFT \+ V/);
+  assert.match(enabled, /http:\/\/127\.0\.0\.1:4180\/trpc\/voice\.start/);
+  assert.match(enabled, /--data '\{\}'/);
+});
 
 const templates = {
   music: '[Service]\nExecStart=/usr/bin/mpv\n',

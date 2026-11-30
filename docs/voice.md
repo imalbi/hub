@@ -1,0 +1,34 @@
+# Local voice assistant
+
+Voice is disabled by default. On the Desk, enable the existing assistant first to show **Parla a Hub**. The button or **Ctrl+Shift+Space** starts one local recording, ends it after speech or 30 seconds, transcribes Italian with Whisper and sends one request to the existing assistant. Piper speaks a short execution status. The shortcut ignores held keys, editable fields and other open dialogs.
+
+## Owner setup
+
+1. Install the project dependencies and make `pw-record`, `pw-play` and `tar` available. The qualified runtime is the pinned `sherpa-onnx-node@1.13.8`, with CPU inference in a worker thread. The 2.x Italian voice path is not qualified.
+2. Choose a new absolute model directory outside this repository, with an existing parent. Run `pnpm voice:models --apply /absolute/external/voice-models`. This explicitly downloads the fixed Whisper base, Italian Paola medium and Silero VAD releases, verifies SHA-256 and installs atomically. No models are downloaded at startup or by tests.
+3. Merge the following into your local configuration, replacing the two example values. Select a PipeWire **source**, not a speaker sink. Playback follows `@DEFAULT_AUDIO_SINK@`.
+
+```json
+{
+  "assistant": { "enabled": true },
+  "voice": {
+    "enabled": true,
+    "modelDir": "/path/to/external/voice-models",
+    "input": "PipeWire source name"
+  }
+}
+```
+
+Restart the backend yourself after configuration changes. No service or microphone is activated by installing the models. Models remain external to git; the downloaded release locations and checksums are in [the installer](../scripts/voice-models.ts). Upstream notices apply separately: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE), [Whisper](https://github.com/openai/whisper/blob/main/LICENSE), [Silero VAD](https://github.com/snakers4/silero-vad/blob/master/LICENSE) and [Paola model card](https://huggingface.co/rhasspy/piper-voices/blob/main/it/it_IT/paola/medium/MODEL_CARD). The model card identifies the Paola dataset as CC0; retain the notices shipped in each archive.
+
+## Controls and limits
+
+**Fine registrazione** ends capture and processes the current utterance. **Interrompi** or closing the dialog cancels the turn; completed actions remain visible. **Silenzia voce** cancels current work and blocks new voice and text turns until unmuted. Mute is held in memory and resets on backend restart. A turn has a two-minute overall deadline. Only one turn owns audio at a time.
+
+If audio, models or recognition fail, the dialog shows a generic error and leaves an editable text request. Typing never submits automatically: press **Invia richiesta**. The assistant can still answer when speech playback fails. Recording is bounded in memory, with no audio files, transcript Jobs or raw provider diagnostics. The configured assistant provider still receives the recognized request through its existing transport.
+
+Spoken status comes from actual action results, with at most three short labels. Sensitive actions still need the existing on-screen confirmation; speaking a request is not authentication or confirmation. Voice routes accept only local desktop clients, refuse paired devices and agents, and cannot be called as registry tools. There is no Deck microphone button in this slice.
+
+For an optional global **Super+Shift+V** trigger, preview `pnpm desktop:install --voice-shortcut`. It requires `curl`, the default loopback port 4180 and a running backend. Only the owner applies desktop changes with `--apply`. This trigger can start a turn with the dashboard closed; it does not open the dialog. Start from the Desk when visual feedback or confirmation is needed.
+
+Always-on wake detection, room false-wake tests and real microphone/playback accuracy are a separate qualification. Synthetic model round trips and fixture tests do not certify physical audio quality or latency.

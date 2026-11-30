@@ -63,6 +63,8 @@ pnpm serve        # build and serve the web app with the API
 
 `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` and `pnpm format` are also available. The private-data guard scans tracked content and commit messages; it does not inspect image pixels or guarantee that all private data is detected. See [onboarding](docs/onboarding.md), [module development](docs/modules.md) and [MCP setup](docs/mcp.md).
 
+The optional [local voice assistant](docs/voice.md) adds a Desk microphone button and Ctrl+Shift+Space. It requires explicit model installation and local configuration; voice is disabled by default.
+
 ## Trust and security
 
 Loopback clients have full desktop trust. Keep the default loopback binding and never put a local reverse proxy in front of Hub: it can make remote requests appear local. LAN access requires paired device tokens, but uses plain HTTP; pairing does not encrypt traffic. Use only a trusted network and do not expose Hub to the internet.

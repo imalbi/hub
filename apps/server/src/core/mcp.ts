@@ -1,4 +1,5 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { z } from 'zod';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import {
   ListToolsRequestSchema,
@@ -45,6 +46,7 @@ export function registerMcp(
       if (!subscription || typeof procedure !== 'function' || !('_def' in procedure)) return [];
       // oxlint-disable-next-line no-underscore-dangle
       const definition = procedure._def;
+      if (z.object({ meta: z.object({ pageOnly: z.literal(true) }) }).safeParse(definition).success) return [];
       if (
         typeof definition !== 'object' ||
         definition === null ||

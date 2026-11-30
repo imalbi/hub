@@ -1,0 +1,40 @@
+import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
+import type { createAssistantRouter } from './assistant.ts';
+import type { createVoice } from './voice.ts';
+import { loopbackProcedure, router, type Context } from './trpc.ts';
+
+export function createVoiceRouter(
+  voice: ReturnType<typeof createVoice>,
+  assistant: ReturnType<typeof createAssistantRouter>,
+) {
+  const local = loopbackProcedure.use(({ ctx, next }) => {
+    if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
+    return next();
+  });
+  function ask(ctx: Context) {
+    return (text: string, signal: AbortSignal) => assistant.createCaller(ctx, { signal }).ask({ text });
+  }
+  return router({
+    state: local.meta({ pageOnly: true }).query(() => voice.state()),
+    onState: local.subscription(({ signal }) => voice.subscribe(signal)),
+    start: local
+      .meta({ label: 'Parla a Hub', description: 'Start one local voice turn', pageOnly: true })
+      .input(z.strictObject({}))
+      .mutation(({ ctx }) => voice.start(ask(ctx))),
+    text: local
+      .meta({ label: 'Scrivi a Hub', description: 'Submit one explicit text turn', pageOnly: true })
+      .input(z.strictObject({ text: z.string().trim().min(1).max(300) }))
+      .mutation(({ ctx, input }) => voice.start(ask(ctx), input.text)),
+    stop: local
+      .meta({ label: 'Fine registrazione', description: 'Finish local speech capture', pageOnly: true })
+      .mutation(() => voice.stop()),
+    cancel: local
+      .meta({ label: 'Interrompi voce', description: 'Cancel the current voice turn', pageOnly: true })
+      .mutation(() => voice.cancel()),
+    mute: local
+      .meta({ label: 'Silenzia voce', description: 'Mute or unmute local voice', pageOnly: true })
+      .input(z.strictObject({ muted: z.boolean() }))
+      .mutation(({ input }) => voice.mute(input.muted)),
+  });
+}
