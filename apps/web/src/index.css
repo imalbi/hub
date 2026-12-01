@@ -33,12 +33,13 @@
   --spacing-touch: 2.75rem;
   /* The deck QR: about 4 px per module so a phone camera reads it across a desk. */
   --spacing-qr: 10rem;
-  /* The "Attività in corso" ball (step 47c): 84 px on the 1920 board. Since 2026-11-14 it starts top left and the owner drags it anywhere. */
+  /* Large circular transport button (3.5rem). */
   --spacing-ball: 3.5rem;
-  /* The rail centres itself below this line, so a tall rail (many modules) never runs under the ball. */
-  --spacing-ball-clear: calc(var(--spacing-md) + var(--spacing-ball) + var(--spacing-sm));
-  /* The floating extraction orb keeps one md gap from the page edge. */
-  --spacing-extraction-clear: calc(var(--spacing-touch) + var(--spacing-md));
+  --spacing-dock-chip: 10rem;
+  --spacing-frame-overlap: calc(var(--spacing-touch) / 2 + var(--spacing-xs));
+  --spacing-frame-clear: calc(var(--spacing-frame-overlap) + var(--spacing-lg));
+  --spacing-dock-clear: var(--spacing-frame-overlap);
+  --spacing-dock-bottom: calc(var(--spacing-3xl) - var(--spacing-frame-overlap));
   /* Minimum height of a post-it card in the Post-it widget (110 px on the 1280 board). */
   --spacing-note: 6.875rem;
   --spacing-icon-sm: 1rem;
@@ -431,16 +432,6 @@ html[data-backdrop='cover'] .desk-backdrop img {
   background: var(--glass);
   border-color: var(--glass-border);
   backdrop-filter: var(--glass-filter);
-}
-.desk-main:has([data-extraction-floating]) {
-  padding-right: var(--spacing-extraction-clear);
-}
-/* Keep nine zones below the activity ball without shrinking targets below 44px; the px floor
-   matters once the fluid root drops under 150% (plan 161 C4). */
-@media (width >= 64rem) and (height < 66rem) {
-  .desk-rail {
-    --spacing-touch: max(var(--spacing-xl), 44px);
-  }
 }
 .media-transport {
   padding-inline: var(--spacing-sm);

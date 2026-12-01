@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { RunResult } from '../../core/exec.ts';
 
 /** playerctl does not expand `\t` in --format, so the separators are real tabs. */
-export const MEDIA_FORMAT = '{{status}}\t{{artist}}\t{{title}}\t{{mpris:artUrl}}\t{{mpris:length}}';
+export const MEDIA_FORMAT = '{{playerName}}\t{{status}}\t{{artist}}\t{{title}}\t{{mpris:artUrl}}\t{{mpris:length}}';
 
 const statusSchema = z.enum(['Playing', 'Paused', 'Stopped']);
 
@@ -31,7 +31,9 @@ export function youtubeArtwork(source: string) {
 /** `null` when no player is running: playerctl exits non-zero with "No players found", which is a normal state. */
 export function parseMediaMetadata({ stdout, code }: RunResult) {
   if (code !== 0) return null;
-  const [rawStatus, artist = '', ...fields] = stdout.replace(/\n$/, '').split('\t');
+  const columns = stdout.replace(/\n$/, '').split('\t');
+  const playerName = statusSchema.safeParse(columns[0]).success ? null : columns.shift() || null;
+  const [rawStatus, artist = '', ...fields] = columns;
   const status = statusSchema.safeParse(rawStatus);
   if (!status.success) return null;
   const extended = fields.length >= 3;
@@ -41,6 +43,7 @@ export function parseMediaMetadata({ stdout, code }: RunResult) {
   return {
     artUrl,
     state: {
+      playerName,
       status: status.data,
       artist,
       title: (extended ? fields.slice(0, -2) : fields).join('\t'),

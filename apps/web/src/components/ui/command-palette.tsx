@@ -113,7 +113,7 @@ export interface CommandPaletteProps {
   emptyGroup?: { heading: string; text: (query: string) => string };
   className?: string;
   /** Hub: `rail` is a round icon button (the caption under it is the caller's); the panel grows out of it but opens centred near the top of the screen. */
-  trigger?: 'pill' | 'rail';
+  trigger?: 'pill' | 'rail' | 'dock' | 'dock-icon';
 }
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
@@ -461,7 +461,8 @@ export function CommandPalette({
   className = '',
   trigger = 'pill',
 }: CommandPaletteProps) {
-  const rail = trigger === 'rail';
+  const rail = trigger === 'rail' || trigger === 'dock-icon';
+  const dock = trigger === 'dock' || trigger === 'dock-icon';
   const reduced = useReducedMotion();
   const id = React.useId();
   const [phase, setPhase] = React.useState<Phase>('closed');
@@ -770,7 +771,7 @@ export function CommandPalette({
   // The palette hangs from where the pill is, centered on it, and falls back to the middle of the screen.
   const vw = viewport.width;
   const width = Math.min(WIDTH * unit, vw - 24);
-  const hang = from && !rail;
+  const hang = from && !rail && !dock;
   const centerX = hang ? from.left + from.width / 2 : vw / 2;
   const final: Rect | null = mounted
     ? {
@@ -1000,8 +1001,9 @@ export function CommandPalette({
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-label={copy.triggerName}
+        aria-keyshortcuts="Control+k Meta+k"
         onClick={() => setOpen(true)}
-        className={`group inline-flex cursor-pointer items-center rounded-full ${rail ? 'bg-muted' : 'bg-surface'} text-label ${rail ? 'size-touch justify-center' : 'h-[2.25rem] gap-xs pr-xs pl-sm'} ${rail ? 'text-foreground' : 'text-muted-foreground'} shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow,color] duration-300 hover:text-foreground hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,transparent)] ${FOCUS}`}
+        className={`group inline-flex cursor-pointer items-center rounded-full ${rail ? 'bg-muted' : 'bg-surface'} text-label ${rail ? 'size-touch justify-center' : dock ? 'h-touch gap-xs pr-xs pl-sm' : 'h-[2.25rem] gap-xs pr-xs pl-sm'} ${rail ? 'text-foreground' : 'text-muted-foreground'} shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow,color] duration-300 hover:text-foreground hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,transparent)] ${FOCUS}`}
         // When the palette folded back into the pill, it already looks exactly like it: take over without a fade.
         style={{ opacity: mounted ? 0 : 1, transition: mounted || reduced || from ? 'none' : 'opacity 160ms ease-out' }}
       >

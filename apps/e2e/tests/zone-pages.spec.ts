@@ -43,18 +43,24 @@ for (const { path, landmark } of surfacePages) {
     });
     // Radius xl and padding lg, one xl gap to the window bottom (the same as the top padding of the desk).
     const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
-    // Media floats the player over the bottom edge, so it leaves twice the desk padding under the surface (`float`, mb-3xl).
-    expect(look.bottomGap).toBe(path === '/desk/media' ? 2 * mainTop : mainTop);
+    const rem = deskRem(page.viewportSize()!.width);
+    // Every surface reserves mb-3xl for the always-present dock.
+    expect(look.bottomGap).toBe(2 * mainTop);
     expect(parseFloat(look.radius)).toBeGreaterThan(parseFloat(look.padding));
-    // Step 47c: no spacer row, the surface starts at the desk's top inset. A tab bar is its first row, inside it.
-    expect(look.top).toBe(mainTop);
+    const island = page.locator('[data-page-island]');
     const tabs = page.getByRole('tablist');
     if (await tabs.count()) {
-      const box = await tabs.boundingBox();
+      await expect(island).toHaveCount(1);
+      const box = await island.boundingBox();
       const frame = await surface.boundingBox();
-      expect(box!.y).toBeGreaterThan(frame!.y);
-      expect(box!.y + box!.height).toBeLessThan(frame!.y + frame!.height);
-      expect(box!.x).toBeLessThan(frame!.x + frame!.width / 4);
+      expect(box!.y).toBeLessThan(frame!.y);
+      expect(box!.y + box!.height).toBeGreaterThan(frame!.y);
+      expect(Math.abs(box!.y - mainTop)).toBeLessThanOrEqual(1);
+      expect(Math.abs(look.top - (mainTop + 1.875 * rem))).toBeLessThanOrEqual(1);
+      const tabBox = await tabs.boundingBox();
+      expect(tabBox!.x).toBeLessThan(frame!.x + frame!.width / 4);
+    } else if ((await island.count()) === 0) {
+      expect(look.top).toBe(mainTop);
     }
     // The 1px line the boards draw around the surface (step 47b).
     await expect(surface).toHaveCSS('border-top-width', '1px');
@@ -77,13 +83,14 @@ for (const { path, landmark } of surfacePages) {
   });
 }
 
-test('every desk page starts its surface at the top inset, with no spacer row', async ({ page }) => {
+test('every desk page starts its top frame at the top inset, with no spacer row', async ({ page }) => {
   for (const { path, landmark } of pages) {
     await page.goto(path);
     await expect(page.getByRole(landmark.role, { name: landmark.name }).first()).toBeVisible();
     const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
-    const surface = page.locator('[data-page-surface]');
-    expect((await surface.boundingBox())!.y).toBe(mainTop);
+    const island = page.locator('[data-page-island]');
+    const topFrame = (await island.count()) ? island : page.locator('[data-page-surface]');
+    expect(Math.abs((await topFrame.boundingBox())!.y - mainTop)).toBeLessThanOrEqual(1);
   }
 });
 
@@ -158,7 +165,7 @@ test('the content scrolls to the last row while the title stays fixed', async ({
   // The surface ends one gutter above the window bottom, like the tabs start one gutter below the top.
   const top = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
   const surface = await page.locator('[data-page-surface]').boundingBox();
-  expect(500 - (surface!.y + surface!.height)).toBe(top);
+  expect(500 - (surface!.y + surface!.height)).toBe(2 * top);
 });
 
 if (examples) {
@@ -389,31 +396,20 @@ for (const viewport of [
   });
 }
 
-test('shared scrolling has one horizontal padding owner and a stationary band', async ({ page }, testInfo) => {
+test('shared scrolling has one horizontal padding owner and a stationary island', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1920, height: 500 });
   await page.goto('/desk/system');
   const scroller = page.locator('[data-page-scroller]');
-  const band = page.locator('[data-surface-band]');
+  const island = page.locator('[data-page-island]');
   await expect(page.getByRole('region', { name: 'Server' })).toBeVisible();
   await expect(scroller).toHaveCSS('scrollbar-gutter', 'stable');
-  await expect(band).toHaveCSS('padding-left', '0px');
-  await expect(band).toHaveCSS('padding-right', '0px');
-  await expect(band).toHaveCSS('margin-left', '0px');
-  await expect(band).toHaveCSS('margin-right', '0px');
-  const before = await band.boundingBox();
-  const alignment = await scroller.evaluate((element) => {
-    const header = element.querySelector('[data-surface-band]');
-    const body = element.lastElementChild;
-    return {
-      padding: parseFloat(getComputedStyle(element).paddingLeft),
-      delta: (header?.getBoundingClientRect().left ?? 0) - (body?.getBoundingClientRect().left ?? 0),
-    };
-  });
-  expect(alignment.padding).toBeGreaterThan(0);
-  expect(alignment.delta).toBe(0);
+  await expect(island).toBeVisible();
+  const before = await island.boundingBox();
+  const padding = await scroller.evaluate((element) => parseFloat(getComputedStyle(element).paddingLeft));
+  expect(padding).toBeGreaterThan(0);
   await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
   await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  expect((await band.boundingBox())?.y).toBe(before?.y);
+  expect((await island.boundingBox())?.y).toBe(before?.y);
   await expect(page.getByRole('region', { name: 'Server' })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('system-scrolled.png'), animations: 'disabled' });
 });
@@ -502,19 +498,22 @@ for (const viewport of [
         gap: group ? getComputedStyle(group).rowGap : '',
       };
     });
-    expect(geometry.root).toBe(`${deskRem(viewport.width)}px`);
-    expect.soft(geometry.top).toBeGreaterThanOrEqual(5.25 * deskRem(viewport.width));
+    const rem = deskRem(viewport.width);
+    expect(geometry.root).toBe(`${rem}px`);
+    expect.soft(Math.abs(geometry.top - 2 * rem)).toBeLessThanOrEqual(1);
     expect.soft(geometry.bottom).toBeLessThanOrEqual(viewport.height);
     expect.soft(geometry.statusBottom).toBeLessThanOrEqual(viewport.height);
     for (const height of geometry.targets) expect(height).toBeGreaterThanOrEqual(44);
     if (viewport.height >= 1080) {
       expect(geometry.targets.every((height) => height === 66)).toBe(true);
       expect(geometry.gap).toBe('12px');
-      expect(geometry.top - 126).toBeCloseTo(viewport.height - geometry.bottom, 0);
+      const expectedBottom = viewport.height - (4 * rem - 66 / 2 - 0.5 * rem);
+      expect(Math.abs(geometry.bottom - expectedBottom)).toBeLessThanOrEqual(1);
     }
-    await rail.getByRole('button').focus();
-    for (const link of await rail.getByRole('link').all()) {
-      await page.keyboard.press('Tab');
+    const links = await rail.getByRole('link').all();
+    await links[0].focus();
+    for (const [index, link] of links.entries()) {
+      if (index > 0) await page.keyboard.press('Tab');
       await expect(link).toBeFocused();
       await expect(link).toBeInViewport({ ratio: 1 });
     }
@@ -576,7 +575,7 @@ for (const viewport of [
           .toBe(path === '/desk/calendar' || geometry.settingsSection ? 'none' : `inset(0px round ${1.25 * rem}px)`);
         if (geometry.settingsSection) {
           expect(geometry.clipRadius).toBe(2 * rem);
-          expect(geometry.frameClip).toBe(`inset(0px round ${2 * rem}px)`);
+          expect(geometry.frameClip).toBe('none');
         }
         expect.soft(geometry.right).toBe(path === '/desk/devices' || geometry.settingsSection ? 1.5 * rem : 0.5 * rem);
         const widths = await pane.evaluate((element) => {
@@ -601,8 +600,74 @@ for (const viewport of [
         expect(widths.gutter).toBe(0.625 * deskRem(viewport.width));
         expect(widths.overflows).toBe(true);
         expect(widths.topCornerOutside).toBe(path !== '/desk/calendar');
-        expect(widths.bottomCornerOutside).toBe(path !== '/desk/calendar');
+        // Settings reserve space above the dock, so this pane ends inside the frame's rounded corner.
+        expect(widths.bottomCornerOutside).toBe(path !== '/desk/calendar' && !geometry.settingsSection);
       }
     }
+  });
+}
+
+test('top island appears on multi-tab pages, hides on single-tab pages without actions, and keeps tab keyboard navigation', async ({
+  page,
+}) => {
+  await page.goto('/desk/system');
+  const tabs = page.getByRole('tablist', { name: 'Sezioni' });
+  const systemTab = tabs.getByRole('tab', { name: 'Sistema' });
+  const jobsTab = tabs.getByRole('tab', { name: 'Job' });
+  await expect(page.locator('[data-page-island]')).toHaveCount(1);
+  await expect(systemTab).toHaveAttribute('aria-selected', 'true');
+  await systemTab.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(jobsTab).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(systemTab).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(jobsTab).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(systemTab).toHaveAttribute('aria-selected', 'true');
+
+  await page.goto('/desk/settings/appearance');
+  await expect(page.locator('[data-page-island]')).toHaveCount(0);
+  const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
+  const surface = await page.locator('[data-page-surface]').boundingBox();
+  expect(surface!.y).toBe(mainTop);
+});
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`rail spans full height from island top to dock bottom at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/desk/system');
+    const rail = page.getByRole('navigation', { name: 'Zone' });
+    const island = page.locator('[data-page-island]');
+    const status = rail.getByRole('status');
+    await expect(rail).toBeVisible();
+    await expect(island).toBeVisible();
+    await expect(status).toBeVisible();
+    const rem = deskRem(viewport.width);
+    const railBox = await rail.boundingBox();
+    const islandBox = await island.boundingBox();
+    const statusBox = await status.boundingBox();
+    expect(railBox && islandBox && statusBox).toBeTruthy();
+    expect(Math.abs(railBox!.y - islandBox!.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(railBox!.y - 2 * rem)).toBeLessThanOrEqual(1);
+    const computedTouch = await rail.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.width = 'var(--spacing-touch)';
+      probe.style.position = 'absolute';
+      el.append(probe);
+      const px = probe.getBoundingClientRect().width;
+      probe.remove();
+      return px;
+    });
+    const expectedBottom = viewport.height - (4 * rem - computedTouch / 2 - 0.5 * rem);
+    expect(Math.abs(railBox!.y + railBox!.height - expectedBottom)).toBeLessThanOrEqual(1);
+    expect(statusBox!.y + statusBox!.height).toBeLessThanOrEqual(railBox!.y + railBox!.height);
+    expect(statusBox!.y).toBeGreaterThan(railBox!.y + railBox!.height / 2);
   });
 }

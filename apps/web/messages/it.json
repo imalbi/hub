@@ -531,5 +531,17 @@
   "assistant_history_done": "Eseguita",
   "assistant_history_refused": "Rifiutata",
   "assistant_history_failed": "Non riuscita",
-  "assistant_history_skipped": "Saltata"
+  "assistant_history_skipped": "Saltata",
+  "dock_search": "Cerca o esegui",
+  "dock_name": "Dock: {items}",
+  "dock_idle": "Nessuna attività in corso",
+  "dock_proposals": "Proposte: {count}",
+  "dock_more": "Altre {count} in attesa",
+  "dock_all": "Vedi tutte",
+  "dock_confirm": "Conferma",
+  "dock_open": "Apri",
+  "dock_discard": "Scarta",
+  "dock_fold": "Comprimi",
+  "dock_hide": "Nascondi dock",
+  "dock_restore": "Apri dock: {items}"
 }

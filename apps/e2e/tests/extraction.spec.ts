@@ -1,11 +1,35 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type APIRequestContext, type Page, type Locator } from './fixtures.ts';
 import { DECK_STATE, PC_URL, PHONE_URL, SERVER_URL } from './hosts.ts';
+import { dockOf } from './dock.ts';
 import { deskRem } from './desk-scale.ts';
 
 const day = '2026-12-02';
 async function fixture(pc: APIRequestContext, data = {}) {
   expect((await pc.post(`${SERVER_URL}/__fake/extraction`, { data })).ok()).toBeTruthy();
+}
+async function clearPending(pc: APIRequestContext) {
+  const result: { result: { data: { review: { id: string } }[] } } = await (
+    await pc.get('/trpc/extraction.pending')
+  ).json();
+  for (const item of result.result.data) await pc.post('/trpc/extraction.reject', { data: { id: item.review.id } });
+}
+async function preview(pc: APIRequestContext) {
+  expect(
+    (
+      await pc.post('/trpc/extraction.preview', {
+        data: { kind: 'mail', source: 'mail-messages', id: 'fixture:1' },
+      })
+    ).ok(),
+  ).toBeTruthy();
+}
+async function openProposals(page: Page, route: string) {
+  if (route === 'desk') {
+    const dock = dockOf(page);
+    const chip = dock.getByRole('button', { name: /^Proposte:/ });
+    if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
+    await dock.getByRole('button', { name: 'Vedi tutte', exact: true }).click();
+  } else await page.getByRole('button', { name: /^Proposte:/ }).click();
 }
 async function notes(pc: APIRequestContext) {
   const result: { result: { data: { id: string; text: string; about: { id: string } | null }[] } } = await (
@@ -55,27 +79,20 @@ for (const [route, width, height] of [
       await dialog.dismiss();
     });
     try {
+      await clearPending(pc);
+      await preview(pc);
       await page.goto(`${PC_URL}/${route}`);
-      await page.getByRole('button', { name: 'Estrai record', exact: true }).click();
+      await openProposals(page, route);
       const dialog = page.getByRole('dialog', { name: 'Estrai record', exact: true });
-      await expect(dialog.getByRole('button', { name: 'Anteprima', exact: true })).toHaveCount(0);
-      await dialog.getByRole('textbox', { name: 'Cerca sorgente' }).fill('Fixture');
-      await dialog.getByRole('button', { name: 'Cerca', exact: true }).click();
-      await dialog.getByRole('button', { name: 'Fixture colloquio', exact: true }).click();
-      await expect(dialog.getByRole('button', { name: 'Fixture colloquio', exact: true })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-      await dialog.getByRole('button', { name: 'Anteprima', exact: true }).click();
       const note = dialog.getByRole('region', { name: 'Nota', exact: true });
       const event = dialog.getByRole('region', { name: 'Evento', exact: true });
       await expect(note.getByRole('status')).toHaveText('Da rivedere');
       expect(await notes(pc)).toHaveLength(0);
       expect(await events(pc)).toHaveLength(0);
-      await dialog.getByRole('button', { name: 'Leggi sorgente aggiornata' }).click();
-      await expect(dialog.getByRole('region', { name: 'Sorgente selezionata' })).toContainText(
-        '<script>alert("hostile")</script>',
-      );
+      await note.getByRole('link', { name: 'Apri record', exact: true }).first().click();
+      const source = page.getByRole('dialog', { name: 'Apri record', exact: true });
+      await expect(source).toContainText('<script>alert("hostile")</script>');
+      await source.getByRole('button', { name: 'Chiudi estrazione' }).click();
       expect(scripts).toBe(0);
       await withinViewport(dialog, width);
       await note.getByRole('button', { name: 'Modifica proposta' }).click();
@@ -94,13 +111,15 @@ for (const [route, width, height] of [
       await expect(live).toContainText('Porta documento rivisto');
       await withinViewport(live, width);
       await live.getByRole('button', { name: 'Chiudi estrazione' }).click();
-      await dialog.getByRole('button', { name: 'Anteprima', exact: true }).click();
+      await preview(pc);
       await expect(note.getByRole('status')).toHaveText('Eseguita');
       await expect(event.getByRole('status')).toHaveText('Rifiutata');
       expect(await notes(pc)).toHaveLength(1);
       // Changed source gets a fresh review; a second change while a hold is pending prevents every write.
       await fixture(pc, { changed: true });
-      await dialog.getByRole('button', { name: 'Anteprima', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Chiudi estrazione', exact: true }).first().click();
+      await preview(pc);
+      await openProposals(page, route);
       await expect(event.getByRole('status')).toHaveText('Da rivedere');
       await event.getByRole('button', { name: 'Conferma proposta' }).click();
       await fixture(pc);
@@ -110,7 +129,9 @@ for (const [route, width, height] of [
       await expect(event.getByRole('button', { name: 'Conferma proposta' })).toBeDisabled();
       expect(await events(pc)).toHaveLength(0);
       await fixture(pc, { changed: true });
-      await dialog.getByRole('button', { name: 'Anteprima', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Chiudi estrazione', exact: true }).first().click();
+      await preview(pc);
+      await openProposals(page, route);
       await expect(event.getByRole('button', { name: 'Conferma proposta' })).toBeEnabled();
       await event.getByRole('button', { name: 'Conferma proposta' }).click();
       await hold(page);
@@ -127,11 +148,36 @@ for (const [route, width, height] of [
       await page.close();
       for (const item of await notes(pc)) await pc.post('/trpc/notes.remove', { data: { id: item.id } });
       for (const item of await events(pc)) await pc.post('/trpc/calendar.remove', { data: { id: item.id } });
+      await clearPending(pc);
       await fixture(pc);
       await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
     }
   });
 }
+
+test('the compact proposal card limits rows to three and opens every pending review', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await clearPending(pc);
+    for (const version of ['dock-first', 'dock-second']) {
+      await fixture(pc, { version });
+      await preview(pc);
+    }
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: 'Proposte: 4', exact: true }).click();
+    await expect(dock.getByRole('button', { name: 'Scarta', exact: true })).toHaveCount(3);
+    await expect(dock.getByText('Altre 1 in attesa', { exact: true })).toBeVisible();
+    await dock.getByRole('button', { name: 'Vedi tutte', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Estrai record', exact: true });
+    await expect(dialog.getByRole('region')).toHaveCount(4);
+  } finally {
+    await page.close();
+    await clearPending(pc);
+    await fixture(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
 
 test('paired LAN deck cannot select, read, preview or confirm extraction', async ({ browser, pc }) => {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
@@ -149,7 +195,7 @@ test('paired LAN deck cannot select, read, preview or confirm extraction', async
     const page = await phone.newPage();
     await page.goto('/deck');
     await expect(page.getByRole('button', { name: /^Audio: Cuffie/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Estrai record' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Proposte:/ })).toHaveCount(0);
     const headers = { authorization: `Bearer ${token}` };
     const source = { kind: 'mail', source: 'mail-messages', id: 'fixture:1' };
     for (const path of ['source', 'reviews']) {
@@ -179,42 +225,26 @@ for (const viewport of [
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`floating extraction clears fill surfaces at ${viewport.width}x${viewport.height}`, async ({
+  test(`proposals use the dock without an extraction lane at ${viewport.width}x${viewport.height}`, async ({
     page,
     pc,
-  }, testInfo) => {
+  }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await fixture(pc);
+    await fixture(pc, { version: `geometry-${viewport.width}` });
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
     try {
+      await preview(pc);
       for (const path of ['/desk/devices', '/desk/settings/core']) {
         await page.goto(path);
-        const surface = page.locator('[data-page-surface]');
-        const orb = page.getByRole('button', { name: 'Estrai record', exact: true });
-        await expect(surface).toBeVisible();
-        await expect(orb).toBeVisible();
-        const frame = await surface.boundingBox();
-        const button = await orb.boundingBox();
-        expect(frame).not.toBeNull();
-        expect(button).not.toBeNull();
-        if (!frame || !button) throw new Error('Missing extraction geometry');
-        expect(button.width).toBe(2.75 * deskRem(viewport.width));
-        expect(button.height).toBe(2.75 * deskRem(viewport.width));
-        expect(button.x + button.width).toBeLessThanOrEqual(viewport.width);
-        expect(button.y + button.height).toBeLessThanOrEqual(viewport.height);
-        expect.soft(button.x - (frame.x + frame.width)).toBeGreaterThanOrEqual(deskRem(viewport.width));
-        await orb.focus();
-        await expect(orb).toBeFocused();
-        await orb.evaluate((button) => button.blur());
-        await page.mouse.move(0, 0);
-        await page.screenshot({
-          path: testInfo.outputPath(`${path.replaceAll('/', '-')}-${viewport.width}.png`),
-          animations: 'disabled',
-        });
-        await orb.click();
+        await expect(dockOf(page).getByRole('button', { name: /^Proposte:/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Estrai record', exact: true })).toHaveCount(0);
+        const right = await page.locator('[data-page-surface]').evaluate((node) => node.getBoundingClientRect().right);
+        expect(viewport.width - right).toBe(2 * deskRem(viewport.width));
+        await openProposals(page, 'desk');
         const dialog = page.getByRole('dialog', { name: 'Estrai record', exact: true });
         await expect(dialog).toBeVisible();
+        await withinViewport(dialog, viewport.width);
         await page.keyboard.press('Escape');
         await expect(dialog).not.toBeVisible();
       }
@@ -222,8 +252,6 @@ for (const viewport of [
       await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
     }
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Estrai record', exact: true })).toHaveCount(0);
-    const right = await page.locator('[data-page-surface]').evaluate((node) => node.getBoundingClientRect().right);
-    expect(viewport.width - right).toBe(2 * deskRem(viewport.width));
+    await expect(dockOf(page).getByRole('button', { name: /^Proposte:/ })).toHaveCount(0);
   });
 }

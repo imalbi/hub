@@ -11,7 +11,7 @@ Notes about one module live in `AGENTS.md` inside that module's folder (`src/mod
 ## Desk layers and scrolling
 
 - The desk content scroller (`shell/desk.tsx`) is `relative` on purpose: it is the containing block of every absolutely placed node in a page (the `sr-only` live regions of steppers, rows, inspector). Without it they were placed against the body and a long page grew a second, document-level scrollbar (step 33, guarded in `settings.spec.ts`).
-- The desk has no visible title row: `shell/desk.tsx` renders an `sr-only` h1 and the `ActivityBall`. The ball starts top left and can be dragged; the rail centres below `ball-clear`. Fill zones own their scroll regions: pass height through flex children with `min-h-0`, and give lists `min-h-0 flex-1 overflow-y-auto overscroll-contain` with the bottom gutter inside.
+- The desk has no visible title row: `shell/desk.tsx` renders an `sr-only` h1, `DeskRail` (full height, zones on top, status dot at bottom), and `DeskDock` (search, voice, live activities, media player). Fill zones own their scroll regions: pass height through flex children with `min-h-0`, and give lists `min-h-0 flex-1 overflow-y-auto overscroll-contain` with the bottom gutter inside.
 
 - Plain desk pages scroll the inner scroller of `PageSurface`; the rounded outer frame clips its native scrollbar (default width, owner 2026-11-17). Its opaque sticky band holds the tabs and optional page controls. Fill pages with independent panes keep their own scroll regions. Impostazioni action rows remain sticky within their own pane; a sticky element lasts only as long as its parent, and the side aside sticks below the actions.
 
@@ -25,7 +25,7 @@ Notes about one module live in `AGENTS.md` inside that module's folder (`src/mod
 src/
   main.tsx, index.css, routeTree.gen.ts
   routes/      file routes only: compose shell and module components, no logic of their own
-  shell/       the frame around modules: desk.tsx (DeskShell), rail, zones.ts, zone-page.tsx, zone-sections.ts, widgets.ts, widget-board.tsx (Panoramica), command-palette.tsx, header-slot.tsx, backdrop, activity (the ball), deck-frame, pages.ts, deck-pages.tsx, use-layout
+  shell/       the frame around modules: desk.tsx (DeskShell), rail, zones.ts, zone-page.tsx, zone-sections.ts, widgets.ts, widget-board.tsx (Panoramica), command-palette.tsx, header-slot.tsx, backdrop, dock.tsx + dock-items.tsx (DeskDock), media-dock-slot.tsx, deck-frame, pages.ts, deck-pages.tsx, use-layout
   theme/       theme.tsx (ThemeProvider), themes.ts, contrast.ts (+ test), theme-panel.tsx (Aspetto picker and editor)
   lib/         trpc.ts, auth.ts, auth-link.ts, use-now.ts, widget-size.ts, zone-search.ts: client plumbing used everywhere
   components/  flat list of shared primitives (panel, tile, registry-button, zone-tabs, page-grid); ui/ = Hairline sources
@@ -181,7 +181,7 @@ Tailwind v4 through `@tailwindcss/vite`, no config file. All tokens live in `src
 - `Tile` has `disabled` for an action that cannot run now (as `pending` does, without the busy state).
 - `Tile` without `onPress` is a status tile: a `role="group"` named like the button would be, same look, no press state (used for read-only count tiles). Never pass a no-op `onPress` to keep a tile a button.
 
-- **Module activities.** `ModuleUI.activities` is a hook or a list of hooks (`ModuleActivityHook`, returns `{ id, label, detail, progress?, href }` or null). Chosen so the shell knows whether anything runs without rendering a page: `ActivityBall` mounts one headless `Probe` per hook (so the list may change when a module is switched on or off), the probe calls the hook and reports its result up by id (compared by JSON, so a fresh object each render does not loop). The prop that holds the hook is not named `use`: the React Compiler treats that name as React's `use`, may skip the call and then React sees the hook order change (found as "Cannot read properties of null (reading 'inst')" in the private pass).
+- **Module activities.** `ModuleUI.activities` is a hook or a list of hooks (`ModuleActivityHook`, returns `{ id, label, detail, progress?, href }` or null). Chosen so the shell knows whether anything runs without rendering a page: `DeskDock` (`useDockItems` in `shell/dock-items.tsx`) mounts one headless `Probe` per hook (so the list may change when a module is switched on or off), the probe calls the hook and reports its result up by id (compared by JSON, so a fresh object each render does not loop). The prop that holds the hook is not named `use`: the React Compiler treats that name as React's `use`, may skip the call and then React sees the hook order change (found as "Cannot read properties of null (reading 'inst')" in the private pass).
 
 ## Modules that are off
 

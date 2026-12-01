@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { activeTab, tabParam } from '../lib/zone-search.ts';
 import { m } from '../paraglide/messages.js';
 import { TabBarRowSlot, TabBarSlot } from '../shell/header-slot.tsx';
+import { useSlotContent } from '../shell/media-dock-slot.tsx';
 import { PageSurface } from '../shell/page-surface.tsx';
 import { LiquidTabs } from './ui/liquid-tabs.tsx';
 import { Crossfade } from './ui/crossfade.tsx';
@@ -30,6 +31,7 @@ export function ZoneTabs({
   const id = useId();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [row, setRow] = useState<HTMLElement | null>(null);
+  const hasRow = useSlotContent(row);
   const pendingFocus = useRef<string | null>(null);
   const navigate = useNavigate();
   const { tab } = useSearch({ strict: false });
@@ -57,35 +59,34 @@ export function ZoneTabs({
       role="tabpanel"
       id={`${id}-panel`}
       aria-labelledby={`${id}-tab-${active.id}`}
-      bar={
-        <div className="flex flex-col gap-lg">
-          <div className="flex items-center gap-md">
-            <LiquidTabs
-              id={id}
-              label={m.zone_tabs()}
-              size="md"
-              tabs={tabs.map(({ id: value, label, count }) => ({
-                value,
-                label,
-                count,
-                id: `${id}-tab-${value}`,
-                panelId: `${id}-panel`,
-              }))}
-              value={active.id}
-              onValueChange={(next) => {
-                pendingFocus.current = document.activeElement?.getAttribute('role') === 'tab' ? next : null;
-                void navigate({
-                  to: '.',
-                  search: (previous: Record<string, unknown>) => ({ ...previous, tab: tabParam(ids, next) }),
-                  replace: true,
-                });
-              }}
-            />
-            <div ref={setSlot} className="flex flex-1 items-center gap-md" />
-          </div>
-          <div ref={setRow} className="empty:hidden" />
-        </div>
+      island={
+        <>
+          <LiquidTabs
+            id={id}
+            label={m.zone_tabs()}
+            size="md"
+            tabs={tabs.map(({ id: value, label, count }) => ({
+              value,
+              label,
+              count,
+              id: `${id}-tab-${value}`,
+              panelId: `${id}-panel`,
+            }))}
+            value={active.id}
+            onValueChange={(next) => {
+              pendingFocus.current = document.activeElement?.getAttribute('role') === 'tab' ? next : null;
+              void navigate({
+                to: '.',
+                search: (previous: Record<string, unknown>) => ({ ...previous, tab: tabParam(ids, next) }),
+                replace: true,
+              });
+            }}
+          />
+          <div ref={setSlot} className="ml-auto flex min-w-0 flex-1 items-center gap-sm empty:hidden" />
+        </>
       }
+      barVisible={hasRow}
+      bar={<div ref={setRow} className="empty:hidden" />}
     >
       <TabBarSlot value={slot}>
         <TabBarRowSlot value={row}>

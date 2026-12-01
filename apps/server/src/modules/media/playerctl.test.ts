@@ -21,6 +21,7 @@ void test('only a validated YouTube Music watch URL yields artwork', () => {
 
 void test('parses a playing track', () => {
   assert.deepEqual(parseMediaState({ stdout: 'Playing\tSome Artist\tSome Title\n', stderr: '', code: 0 }), {
+    playerName: null,
     status: 'Playing',
     artist: 'Some Artist',
     title: 'Some Title',
@@ -31,6 +32,7 @@ void test('parses a playing track', () => {
 
 void test('parses a paused track and keeps tabs inside the title', () => {
   assert.deepEqual(parseMediaState({ stdout: 'Paused\tArtist\tPart 1\tPart 2\n', stderr: '', code: 0 }), {
+    playerName: null,
     status: 'Paused',
     artist: 'Artist',
     title: 'Part 1\tPart 2',
@@ -62,5 +64,17 @@ void test('empty art and invalid lengths remain null without losing a valid trac
     assert.equal(state?.title, 'Title');
     assert.equal(state?.lengthMs, null);
     assert.equal(state?.artKey, null);
+  }
+});
+
+void test('metadata exposes the selected player name without consuming title tabs', () => {
+  for (const playerName of ['chromium.instance123', 'firefox', 'brave', 'mpv', 'spotify']) {
+    const state = parseMediaState({
+      stdout: `${playerName}\tPlaying\tArtist\tPart 1\tPart 2\t\t213000000\n`,
+      stderr: '',
+      code: 0,
+    });
+    assert.equal(state?.playerName, playerName);
+    assert.equal(state?.title, 'Part 1\tPart 2');
   }
 });

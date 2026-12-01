@@ -689,7 +689,7 @@ for (const viewport of [
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`settings section track reaches the outer frame at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test(`settings section track leaves the dock clearance at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/desk/settings/appearance');
     await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
@@ -706,14 +706,17 @@ for (const viewport of [
         right: outer.right - inner.right - frame.clientLeft,
         clip: style.clipPath,
         radius: style.borderTopRightRadius,
+        framePaddingBottom: parseFloat(style.paddingBottom),
         paddingTop: parseFloat(content.paddingTop),
         paddingBottom: parseFloat(content.paddingBottom),
         paddingRight: parseFloat(content.paddingRight),
       };
     });
-    for (const [edge, gap] of Object.entries({ top: geometry.top, bottom: geometry.bottom, right: geometry.right }))
+    for (const [edge, gap] of Object.entries({ top: geometry.top, right: geometry.right }))
       expect.soft(Math.abs(gap), `${edge}: ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(1);
-    expect.soft(geometry.clip).toBe(`inset(0px round ${geometry.radius})`);
+    expect.soft(Math.abs(geometry.bottom - geometry.framePaddingBottom)).toBeLessThanOrEqual(1);
+    expect.soft(geometry.framePaddingBottom).toBeGreaterThan(0);
+    expect.soft(geometry.clip).toBe('none');
     const rem = deskRem(viewport.width);
     expect.soft(geometry.paddingTop).toBe(1.5 * rem);
     expect.soft(geometry.paddingBottom).toBe(1.5 * rem);

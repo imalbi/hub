@@ -3,8 +3,6 @@ import { EASE_THROW, useInteractionReducedMotion } from '../components/ui/ui-int
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
 import { useConnectionLost } from '../lib/trpc.ts';
-import { DeskVoice } from './voice.tsx';
-import { DeskCommandPalette } from './command-palette.tsx';
 
 function Separator() {
   return <span aria-hidden className="h-px w-xl bg-border" />;
@@ -19,13 +17,8 @@ export function DeskRail({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label={m.desk_zones()}
-      className="desk-rail desk-glass fixed top-ball-clear bottom-0 left-xl z-40 my-auto flex h-fit w-desk-rail flex-col items-center gap-xs rounded-full border py-xs"
+      className="desk-rail desk-glass fixed top-xl bottom-dock-bottom left-xl z-40 flex w-desk-rail flex-col items-center gap-xs rounded-full border py-xs"
     >
-      <DeskCommandPalette />
-      <span aria-hidden className="-mt-xs text-caption whitespace-nowrap text-muted-foreground">
-        Ctrl K
-      </span>
-      <Separator />
       <div className="relative flex flex-col items-center gap-xs">
         <span
           data-rail-indicator
@@ -58,12 +51,12 @@ export function DeskRail({ pathname }: { pathname: string }) {
           </Link>
         ))}
       </div>
-      <DeskVoice />
+      <span aria-hidden className="flex-1" />
       <Separator />
       <output
         aria-label={lost ? m.connection_lost() : m.connection_ready()}
         title={lost ? m.connection_lost() : m.connection_ready()}
-        className="flex size-touch items-center justify-center"
+        className="flex size-touch shrink-0 items-center justify-center"
       >
         <span className="relative flex size-xs">
           {!lost && (

@@ -17,14 +17,12 @@ test('a running job streams output and stops after a hold', async ({ page, reque
   await expect(page.getByText('Cambia uscita audio').first()).toBeVisible();
   await expect(page.getByText('Riga 3')).toBeVisible();
   await expect(page.getByText(/Durata: \d+ s/).first()).toBeVisible();
-  // The activity ball counts the job (and the playing fake track).
-  const ball = page.getByRole('button', { name: /^Attività in corso: .*1 job/ });
-  await expect(ball).toBeVisible();
+  const dock = page.getByRole('complementary', { name: /^Dock: .*1 job/ });
+  await expect(dock).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(ball).toHaveScreenshot('jobs-activity-ball.png', { animations: 'disabled' });
-  await ball.click();
-  const activity = page.getByRole('dialog', { name: 'Attività in corso' });
-  await expect(activity.getByRole('button', { name: 'Apri Cambia uscita audio' })).toBeVisible();
+  await expect(dock).toHaveScreenshot('jobs-activity-dock.png', { animations: 'disabled' });
+  await dock.getByRole('button', { name: 'Cambia uscita audio', exact: true }).click();
+  await expect(dock.getByRole('button', { name: 'Apri', exact: true })).toBeVisible();
   await expect(page.getByText('audio.cycleOutput', { exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   const cancel = page.getByRole('button', { name: 'Tieni premuto per annullare job' });
