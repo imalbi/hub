@@ -455,9 +455,48 @@ html[data-layout='desk'] ::selection {
   background: var(--accent);
   color: var(--background);
 }
-/* A transparent track keeps inset gutters on the pane surface, including nested scrollers. */
-html[data-layout='desk'] * {
-  scrollbar-color: var(--muted-foreground) transparent;
+/* One desk scrollbar (owner, 2026-12-01: "farle bene"): a slim pill floating in a transparent
+   track, faint at rest, clearer while the pane is hovered, solid while grabbed. Chrome draws it
+   from the ::-webkit-scrollbar parts, which it ignores on any element that sets scrollbar-color
+   or scrollbar-width, so neither may be set on desk scrollers. Sizes are rem: the pill scales
+   with the fluid root. Other engines get the standard thin fallback. */
+/* 0.625rem is 15px at the 150% root: the reserved gutter keeps the width of the native bar it
+   replaced, so page layouts at 1920 and 4K do not move. */
+html[data-layout='desk'] ::-webkit-scrollbar {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+html[data-layout='desk'] ::-webkit-scrollbar-track,
+html[data-layout='desk'] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Keeps the pill clear of the rounded corners of the frame that clips the scroller. */
+html[data-layout='desk'] ::-webkit-scrollbar-track {
+  margin-block: 0.5rem;
+}
+html[data-layout='desk'] ::-webkit-scrollbar-button {
+  display: none;
+}
+html[data-layout='desk'] ::-webkit-scrollbar-thumb {
+  min-height: 2.5rem;
+  border: 0.125rem solid transparent;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--muted-foreground) 22%, transparent);
+  background-clip: padding-box;
+}
+html[data-layout='desk'] :hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+}
+html[data-layout='desk'] ::-webkit-scrollbar-thumb:hover,
+html[data-layout='desk'] ::-webkit-scrollbar-thumb:active {
+  border-width: 0.0625rem;
+  background-color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  html[data-layout='desk'] * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-layout='desk'] *,
