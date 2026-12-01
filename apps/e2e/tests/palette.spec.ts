@@ -4,6 +4,7 @@ import { createFakeDesktop } from '../../server/src/testing/fake-desktop.ts';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { restoreDesktop } from './desktop.ts';
+import { dockOf } from './dock.ts';
 import { SERVER_URL } from './hosts.ts';
 import { contrastRatio } from './contrast.ts';
 import { themeSettled } from './themes.ts';
@@ -12,19 +13,20 @@ process.env.NODE_ENV = 'test';
 
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
-test('the dock button opens the palette, shows Ctrl K beside it and Escape returns focus to it', async ({ page }) => {
+test('the dock button expands the dock, shows Ctrl K beside it and Escape returns focus to it', async ({ page }) => {
   await page.goto('/desk/media');
   const rail = page.getByRole('navigation', { name: 'Zone' });
-  const dock = page.getByRole('complementary', { name: /^Dock:/ });
+  const dock = dockOf(page);
   const trigger = dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
   await expect(rail.getByRole('button')).toHaveCount(0);
   await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+k Meta+k');
   await trigger.click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await expect(palette).toBeVisible();
-  await expect(palette.getByRole('combobox', { name: 'Cerca azioni' })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Comandi' })).toHaveCount(0);
+  const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await expect(field).toBeVisible();
+  await expect(field).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(palette).not.toBeVisible();
+  await expect(field).not.toBeVisible();
   await expect(trigger).toBeFocused();
 });
 
@@ -34,11 +36,11 @@ test('query tools stay out of the command palette', async ({ page, pc }) => {
     registry.some((item: { path: string; kind: string }) => item.path === 'jobs.output' && item.kind === 'query'),
   ).toBe(true);
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Leggi output job');
-  await expect(palette.getByRole('status')).toContainText('Nessun risultato');
-  await expect(palette.getByRole('option', { name: /Leggi output job/ })).toHaveCount(0);
+  const dock = dockOf(page);
+  await dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('Leggi output job');
+  await expect(dock.getByRole('status')).toContainText('Nessun risultato');
+  await expect(dock.getByRole('option', { name: /Leggi output job/ })).toHaveCount(0);
 });
 
 test.afterEach(async ({ pc }) => {
@@ -51,10 +53,11 @@ test('Ctrl+K searches the registry, arrows and Enter run an action and Escape re
   const origin = page.getByRole('button', { name: 'Modifica', exact: true });
   await origin.focus();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await expect(palette).toBeVisible();
-  const search = palette.getByRole('combobox', { name: 'Cerca azioni' });
+  const palette = dockOf(page);
+  const search = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await expect(search).toBeVisible();
   await expect(search).toBeFocused();
+  await search.fill('a');
   await expect(palette.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
   const total = await palette.getByRole('option').count();
   const initial = await palette.getByRole('option', { selected: true }).getAttribute('id');
@@ -70,16 +73,17 @@ test('Ctrl+K searches the registry, arrows and Enter run an action and Escape re
   await expect(search).not.toHaveAttribute('aria-activedescendant', active ?? '');
   await page.keyboard.press('ArrowUp');
   await expect(search).toHaveAttribute('aria-activedescendant', active ?? '');
-  await search.fill('');
+  await search.fill('a');
   await expect(palette.getByRole('option')).toHaveCount(total);
   const cleared = await palette.getByRole('option', { selected: true }).getAttribute('id');
   await expect(search).toHaveAttribute('aria-activedescendant', cleared ?? '');
   await search.fill('Toggle play/pause');
   await page.keyboard.press('Enter');
   await expect.poll(async () => await (await pc.get('/trpc/media.state')).text()).toContain('Paused');
-  await expect(palette).not.toBeVisible();
+  await expect(search).not.toBeVisible();
   await expect(origin).toBeFocused();
   await page.keyboard.press('Control+k');
+  await search.fill('pausa');
   await expect(palette.getByRole('group', { name: 'Azioni' }).getByRole('option').first()).toContainText(
     'Riproduci o metti in pausa',
   );
@@ -87,15 +91,16 @@ test('Ctrl+K searches the registry, arrows and Enter run an action and Escape re
   await expect(palette.getByRole('status')).toContainText('Nessun risultato');
   await expect(search).not.toHaveAttribute('aria-activedescendant');
   await page.keyboard.press('Escape');
-  await expect(palette).not.toBeVisible();
+  await expect(search).not.toBeVisible();
 });
 
 test('schema forms reject empty input, submit valid values and show generic failures', async ({ page, pc }) => {
   await page.goto('/desk');
   await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Seleziona uscita audio');
+  const palette = dockOf(page);
+  const search = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await search.fill('Seleziona uscita audio');
   await expect(palette.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await palette.getByRole('button', { name: 'Esegui', exact: true }).click();
@@ -116,15 +121,16 @@ test('schema forms reject empty input, submit valid values and show generic fail
   await page.keyboard.press('Escape');
   await expect(palette.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(palette).not.toBeVisible();
+  await expect(search).not.toBeVisible();
 });
 
 test('danger needs a hold', async ({ page }) => {
   await page.goto('/desk');
   await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Spegni PC');
+  const palette = dockOf(page);
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await field.fill('Spegni PC');
   await expect(palette.getByRole('option', { name: /Spegni PC/ })).toBeVisible();
   await page.keyboard.press('Enter');
   const hold = palette.getByRole('button', { name: 'Tieni premuto per Spegni PC' });
@@ -147,9 +153,9 @@ test('danger needs a hold', async ({ page }) => {
   // Escape leaves the page first (the list is back, the search editable), a second one closes.
   await page.keyboard.press('Escape');
   await expect(palette.getByRole('option', { name: /Spegni PC/ })).toBeVisible();
-  await expect(palette).toBeVisible();
+  await expect(field).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(palette).not.toBeVisible();
+  await expect(field).not.toBeVisible();
 });
 
 // Step 64 reverses step 24 on purpose: an action whose schema the palette cannot draw has no way to run from there, so it is not listed.
@@ -157,11 +163,13 @@ test('an action with an unsupported schema is not listed, and no row says it can
   await page.goto('/desk');
   await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const palette = dockOf(page);
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await field.fill('Pomodoro');
   await expect(palette.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
   await expect(palette.getByRole('option', { name: /Salva disposizione widget/ })).toHaveCount(0);
   await expect(palette.getByText('Dati non supportati')).toHaveCount(0);
-  await palette.getByRole('combobox').fill('Salva disposizione widget');
+  await field.fill('Salva disposizione widget');
   await expect(palette.getByRole('status')).toContainText('Nessun risultato');
   await expect(palette.getByRole('option', { name: /Salva disposizione widget/ })).toHaveCount(0);
 });
@@ -170,8 +178,8 @@ test('a schema enum offers the registered workspace values and submits one valid
   await page.goto('/desk');
   await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Apri spazio di lavoro');
+  const palette = dockOf(page);
+  await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('Apri spazio di lavoro');
   await expect(palette.getByRole('option', { name: /Apri spazio di lavoro/ })).toBeVisible();
   await page.keyboard.press('Enter');
   // A required choice left empty does not run the action.
@@ -182,9 +190,8 @@ test('a schema enum offers the registered workspace values and submits one valid
   await palette.getByRole('button', { name: 'Esegui', exact: true }).click();
   await expect(palette.getByText('Scelta obbligatoria')).toBeVisible();
   expect(ran).toBe(false);
-  // The list is a Select inside the modal dialog, so it must be reachable from the dialog itself.
   await palette.getByRole('button', { name: 'name: Scegli un valore', exact: true }).click();
-  const names = palette.getByRole('listbox', { name: 'name' });
+  const names = page.getByRole('listbox', { name: 'name' });
   await expect(names.getByRole('option')).toHaveText(['communication', 'music', 'hub']);
   await names.getByRole('option', { name: 'music' }).click();
   await expect(palette.getByRole('button', { name: 'name: music', exact: true })).toBeVisible();
@@ -196,7 +203,9 @@ test('a schema enum offers the registered workspace values and submits one valid
 
 const pill = (page: Page) => page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
 
-test('the trigger sits in the dock on every desk zone and the palette opens centred near the top', async ({ page }) => {
+test('the trigger sits in the dock on every desk zone and expands the dock with the field centred', async ({
+  page,
+}) => {
   const view = page.viewportSize();
   if (!view) throw new Error('no viewport');
   for (const path of ['/desk', '/desk', '/desk/settings']) {
@@ -207,13 +216,14 @@ test('the trigger sits in the dock on every desk zone and the palette opens cent
     expect(box.x).toBeGreaterThanOrEqual(rail.x);
     expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width);
     await pill(page).click();
-    await expect(page.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+    const field = dockOf(page).getByRole('combobox', { name: 'Chiedi o esegui' });
+    await expect(field).toBeVisible();
     await expect
       .poll(async () => {
-        const field = await page.getByRole('dialog', { name: 'Comandi' }).locator('input').boundingBox();
-        return field ? Math.abs(field.x + field.width / 2 - view.width / 2) : Infinity;
+        const dockBox = await dockOf(page).locator('> div').first().boundingBox();
+        return dockBox ? Math.abs(dockBox.x + dockBox.width / 2 - view.width / 2) : Infinity;
       })
-      .toBeLessThan(view.width * 0.1);
+      .toBeLessThan(view.width * 0.15);
     await page.keyboard.press('Escape');
   }
 });
@@ -233,18 +243,19 @@ for (const size of [
       await themeSettled(page);
       expect(await contrastRatio(pill(page))).toBeGreaterThanOrEqual(4.5);
       await pill(page).click();
-      const field = page.getByRole('dialog', { name: 'Comandi' }).getByRole('combobox');
+      const dock = dockOf(page);
+      const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
       await expect(field).toBeFocused();
-      // Wait for the grow to finish: the list shows every row and the panel stops moving.
-      await expect(page.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+      await field.fill('a');
+      await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
       await expect
         .poll(async () => {
-          const box = await page.getByRole('dialog', { name: 'Comandi' }).locator('input').boundingBox();
+          const box = await field.boundingBox();
           return box ? box.width : 0;
         })
         .toBeGreaterThan(size.width * 0.1);
       // The list scrolls inside the panel, so the field and the first row stand for "not clipped".
-      const first = page.getByRole('group', { name: 'Vai a' }).getByRole('option').first();
+      const first = dock.getByRole('group', { name: 'Vai a' }).getByRole('option').first();
       await expect
         .poll(async () => {
           const box = await first.boundingBox();
@@ -261,59 +272,49 @@ for (const size of [
     });
   }
 
-test('the pill and Ctrl+K open the palette, Escape closes it and focus returns to the pill', async ({ page }) => {
+test('the pill and Ctrl+K expand the dock, Escape folds it and focus returns to the pill', async ({ page }) => {
   await page.goto('/desk');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const dock = dockOf(page);
+  const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
   await expect(pill(page)).toBeVisible();
   await pill(page).click();
-  await expect(palette).toBeVisible();
-  await expect(palette.getByRole('combobox')).toBeFocused();
+  await expect(field).toBeVisible();
+  await expect(field).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(palette).not.toBeVisible();
+  await expect(field).not.toBeVisible();
   await expect(pill(page)).toBeFocused();
   await pill(page).focus();
   await page.keyboard.press('Control+k');
-  await expect(palette).toBeVisible();
+  await expect(field).toBeVisible();
   await page.keyboard.press('Control+k');
-  await expect(palette).not.toBeVisible();
+  await expect(field).not.toBeVisible();
   await expect(pill(page)).toBeFocused();
 });
 
-test('a click outside the palette closes it, a click inside does not', async ({ page }) => {
+test('a click inside the expanded dock keeps it open', async ({ page }) => {
   await page.goto('/desk');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const dock = dockOf(page);
+  const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
   await pill(page).click();
-  await expect(palette.getByRole('combobox')).toBeVisible();
-  await palette.getByRole('combobox').click();
-  await expect(palette.getByRole('combobox')).toBeVisible();
-  // The bottom left corner is veil: the palette hangs from the top center.
-  await page.mouse.click(10, (page.viewportSize()?.height ?? 600) - 10);
-  await expect(palette).not.toBeVisible();
+  await expect(field).toBeVisible();
+  await field.click();
+  await expect(field).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(field).not.toBeVisible();
 });
 
-test('opening grows the palette out of the pill, and with reduced motion it just appears', async ({ page }) => {
-  // Animations running inside the dialog a few frames after the click (the grow is a set of CSS transitions).
-  const running = () =>
-    page.evaluate(async () => {
-      document.querySelector<HTMLElement>('button[aria-haspopup="dialog"]')?.click();
-      for (let frame = 0; frame < 4; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
-      return document.querySelector('dialog')?.getAnimations({ subtree: true }).length ?? -1;
-    });
+test('with reduced motion the expanded dock runs no animations', async ({ page }) => {
   await page.goto('/desk');
-  await expect(pill(page)).toBeVisible();
-  expect(await running()).toBeGreaterThan(0);
-  await expect(page.getByRole('dialog', { name: 'Comandi' }).getByRole('combobox')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('dialog')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  expect(await running()).toBe(0);
-  // The page change is a script animation, which the global reduced-motion CSS does not reach: the component itself must skip it.
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Seleziona uscita audio');
-  await expect(palette.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
+  await pill(page).click();
+  const dock = dockOf(page);
+  const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await expect(field).toBeFocused();
+  await field.fill('Seleziona uscita audio');
+  await expect(dock.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(palette.getByLabel('label', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => document.querySelector('dialog')?.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(dock.getByLabel('label', { exact: true })).toBeVisible();
+  expect(await dock.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
 });
 
 test('a loading registry and a failing one are announced in the list', async ({ page }) => {
@@ -333,8 +334,8 @@ test('a loading registry and a failing one are announced in the list', async ({ 
     await page.goto('/desk');
     await expect(pill(page)).toBeVisible();
     await page.keyboard.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Comandi' });
-    await palette.getByRole('combobox').fill('zzzz');
+    const palette = dockOf(page);
+    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('zzzz');
     await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toBeVisible();
     release?.();
     // The query retries with a back-off before it gives up.
@@ -358,16 +359,17 @@ test('the command palette holds its position while actions load', async ({ page 
   await page.goto('/desk');
   await expect(pill(page)).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('zzzz');
+  const palette = dockOf(page);
+  await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('zzzz');
   await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toBeVisible();
-  const before = await palette.boundingBox();
+  const panel = palette.locator('> div').first();
+  const before = await panel.boundingBox();
   release();
   await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toHaveCount(0);
-  const after = await palette.boundingBox();
+  const after = await panel.boundingBox();
   if (!before || !after) throw new Error('Palette must remain laid out');
   expect(Math.abs(before.x - after.x)).toBeLessThanOrEqual(8);
-  expect(Math.abs(before.y - after.y)).toBeLessThanOrEqual(8);
+  expect(Math.abs(before.y + before.height - (after.y + after.height))).toBeLessThanOrEqual(8);
   expect(Math.abs(before.width - after.width)).toBeLessThanOrEqual(8);
 });
 
@@ -381,25 +383,27 @@ test('a failing action shows the generic error and keeps the palette open', asyn
   await page.goto('/desk');
   await expect(pill(page)).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Traccia successiva');
+  const palette = dockOf(page);
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await field.fill('Traccia successiva');
   await expect(palette.getByRole('option', { name: /Traccia successiva/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(palette.getByText('Azione non riuscita. Riprova.')).toBeVisible();
   await expect(palette).not.toContainText('secret detail');
-  await expect(palette.getByRole('combobox')).toBeVisible();
+  await expect(field).toBeVisible();
 });
 
 test('Backspace on an empty search leaves an action form for the list', async ({ page }) => {
   await page.goto('/desk');
   await expect(pill(page)).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('Seleziona uscita audio');
+  const palette = dockOf(page);
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await field.fill('Seleziona uscita audio');
   await expect(palette.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(palette.getByLabel('label', { exact: true })).toBeFocused();
-  await palette.getByRole('combobox').focus();
+  await field.focus();
   await page.keyboard.press('Backspace');
   await expect(palette.getByLabel('label', { exact: true })).toHaveCount(0);
   await expect(palette.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
@@ -411,14 +415,24 @@ test('Vai a lists the rail zones above the actions and navigates', async ({ page
   // A full page load would drop this marker.
   await page.evaluate(() => Object.assign(window, { navigationMarker: true }));
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const palette = dockOf(page);
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await field.fill('a');
   const goto = palette.getByRole('group', { name: 'Vai a' });
-  const names = ['Panoramica', 'Media', 'Sistema', 'Dispositivi'];
+  const names = ['Panoramica', 'Media', 'Sistema'];
   if (examples) names.push('Lavoro');
-  names.push('Calendario');
-  if (examples) names.push('Esempio');
-  names.push('Impostazioni');
+  names.push('Calendario', 'Impostazioni');
   await expect(goto.getByRole('option')).toHaveText(names);
+  // The inline field lists nothing until typed and no letter matches every zone: "i" covers the ones "a" leaves out.
+  await field.fill('i');
+  const withI = ['Panoramica', 'Media', 'Sistema', 'Dispositivi', 'Calendario'];
+  if (examples) withI.push('Esempio');
+  withI.push('Impostazioni');
+  // A prefix match ranks first, so this checks the set; "a" above checks the rail order.
+  await expect
+    .poll(async () => (await goto.getByRole('option').allTextContents()).toSorted())
+    .toEqual(withI.toSorted());
+  await field.fill('a');
   const firstAction = palette.getByRole('group', { name: 'Azioni' }).getByRole('option').first();
   await expect
     .poll(async () => {
@@ -427,10 +441,10 @@ test('Vai a lists the rail zones above the actions and navigates', async ({ page
       return first !== null && action !== null && first.y < action.y;
     })
     .toBe(true);
-  await palette.getByRole('combobox').fill('Impostazioni');
+  await field.fill('Impostazioni');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/desk\/settings\/appearance$/);
-  await expect(palette).not.toBeVisible();
+  await expect(field).not.toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeVisible();
   expect(await page.evaluate(() => 'navigationMarker' in window)).toBe(true);
 });
@@ -444,8 +458,8 @@ test('integer range and boolean forms run through registry discovery', async ({ 
     await page.goto('/desk');
     await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
     await page.keyboard.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Comandi' });
-    await palette.getByRole('combobox').fill('Configura Pomodoro');
+    const palette = dockOf(page);
+    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('Configura Pomodoro');
     await expect(palette.getByRole('option', { name: /Configura Pomodoro/ })).toBeVisible();
     await page.keyboard.press('Enter');
     await palette.getByLabel('focusMinutes', { exact: true }).fill('0.1');
@@ -454,7 +468,7 @@ test('integer range and boolean forms run through registry discovery', async ({ 
     const longBreakEvery = palette.getByLabel('longBreakEvery', { exact: true });
     await longBreakEvery.fill('101');
     await palette.getByRole('button', { name: 'sound: Scegli un valore', exact: true }).click();
-    await palette.getByRole('listbox', { name: 'sound' }).getByRole('option', { name: 'No', exact: true }).click();
+    await page.getByRole('listbox', { name: 'sound' }).getByRole('option', { name: 'No', exact: true }).click();
     await palette.getByRole('button', { name: 'Esegui', exact: true }).click();
     expect(configured).toBe(false);
     await longBreakEvery.fill('3');
@@ -481,8 +495,8 @@ test('two characters find the example greetings under Saluti, one character find
   await page.goto('/desk');
   await expect(pill(page)).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  const field = palette.getByRole('combobox');
+  const palette = dockOf(page);
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
   const saluti = palette.getByRole('group', { name: /Saluti/ });
   await expect(field).toBeFocused();
   await field.fill('b');
@@ -504,9 +518,9 @@ test('two characters find the example greetings under Saluti, one character find
 
 test('assistant is absent when off and appears last for two words, then runs an audio action', async ({ page, pc }) => {
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  const field = palette.getByRole('combobox');
+  const palette = dockOf(page);
+  await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
   await field.fill('metti le cuffie');
   await expect(palette.getByRole('option', { name: /Chiedi a Hub/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -516,7 +530,7 @@ test('assistant is absent when off and appears last for two words, then runs an 
     await pc.post('/trpc/audio.setOutput', { data: { label: 'Casse' } });
     // Opening the palette loads the model while the sentence is typed.
     const warm = page.waitForRequest((request) => request.url().includes('/trpc/assistant.warm'));
-    await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
     await warm;
     await field.fill('cuffie');
     await expect(palette.getByRole('option', { name: /Chiedi a Hub/ })).toHaveCount(0);
@@ -539,9 +553,9 @@ test('assistant danger action requires the hold dialog', async ({ page, pc }) =>
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   try {
     await page.goto('/desk');
-    await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-    const palette = page.getByRole('dialog', { name: 'Comandi' });
-    await palette.getByRole('combobox').fill('spegni il pc');
+    const palette = dockOf(page);
+    await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('spegni il pc');
     await palette.getByRole('option', { name: 'Chiedi a Hub: «spegni il pc»' }).click();
     const confirmation = page.getByRole('dialog', { name: 'Richiesta di conferma' });
     await expect(confirmation).toBeVisible();
@@ -560,9 +574,9 @@ test('assistant asks before acting and resumes the original compound request onc
   try {
     await pc.post('/trpc/audio.setOutput', { data: { label: 'Casse' } });
     await page.goto('/desk');
-    await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-    const palette = page.getByRole('dialog', { name: 'Comandi' });
-    await palette.getByRole('combobox').fill('prepara la scrivania');
+    const palette = dockOf(page);
+    await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('prepara la scrivania');
     await palette.getByRole('option', { name: 'Chiedi a Hub: «prepara la scrivania»' }).click();
     const reply = palette.getByRole('textbox', { name: 'Risposta' });
     await expect(reply).toBeFocused();
@@ -593,8 +607,8 @@ test('assistant clarification can be interrupted without showing a late success'
     await page.goto('/desk');
     await expect(pill(page)).toBeVisible();
     await page.keyboard.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Comandi' });
-    await palette.getByRole('combobox').fill('prepara la scrivania');
+    const palette = dockOf(page);
+    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('prepara la scrivania');
     await palette.getByRole('option', { name: 'Chiedi a Hub: «prepara la scrivania»' }).click();
     await expect(palette.getByRole('textbox', { name: 'Risposta' })).toBeFocused();
     await page.route('**/trpc/assistant.ask*', async (route) => {
@@ -625,15 +639,16 @@ test('webcam is a non-route palette target with no registry or desktop action', 
   const before = (await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls;
   const registry = (await (await pc.get('/trpc/registry.list')).json()).result.data;
   expect(registry.some((action: { path: string }) => action.path.includes('webcam'))).toBe(false);
-  const trigger = page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
+  const dock = dockOf(page);
+  const trigger = dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
   for (let attempt = 0; attempt < 2; attempt++) {
     await trigger.click();
-    const palette = page.getByRole('dialog', { name: 'Comandi' });
-    await palette.getByRole('combobox').fill('webcam');
-    await palette.getByRole('option', { name: 'Anteprima webcam', exact: true }).click();
+    const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+    await field.fill('webcam');
+    await dock.getByRole('option', { name: 'Anteprima webcam', exact: true }).click();
     const preview = page.getByRole('dialog', { name: 'Anteprima webcam' });
     await expect(preview.locator('video')).toBeVisible();
-    await expect(palette).not.toBeVisible();
+    await expect(field).not.toBeVisible();
     expect(await page.locator('dialog[open]').count()).toBe(1);
     expect(page.url()).toBe(url);
     const tracks = await preview
@@ -681,10 +696,12 @@ for (const configuration of ['missing', 'empty']) {
         });
       });
       await page.goto('/desk');
-      await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-      const palette = page.getByRole('dialog', { name: 'Comandi' });
+      const palette = dockOf(page);
+      await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+      const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+      await field.fill('Blocca');
       await expect(palette.getByRole('option', { name: /^Blocca schermo/ })).toBeVisible();
-      await palette.getByRole('combobox').fill('monitor');
+      await field.fill('monitor');
       await expect(palette.getByRole('option', { name: /^Accendi o spegni monitor|^Orienta monitor/ })).toHaveCount(0);
       await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toHaveCount(0);
     } finally {
@@ -695,9 +712,9 @@ for (const configuration of ['missing', 'empty']) {
 
 test('one volume command retains its form and theme commands belong to Aspetto', async ({ page }) => {
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  const search = palette.getByRole('combobox');
+  const palette = dockOf(page);
+  await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  const search = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
   await search.fill('volume');
   await expect(palette.getByRole('option', { name: /(?:Imposta|Regola) volume/ })).toHaveCount(1);
   await palette.getByRole('option', { name: /Imposta volume/ }).click();
@@ -705,4 +722,45 @@ test('one volume command retains its form and theme commands belong to Aspetto',
   await page.keyboard.press('Escape');
   await search.fill('tema');
   await expect(palette.getByRole('group', { name: 'Aspetto', exact: true }).getByRole('option')).not.toHaveCount(0);
+});
+
+test('dock search and Proposte chip share the expanded dock with proposals below the field', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  for (const version of ['dock-first', 'dock-second']) {
+    await pc.post(`${SERVER_URL}/__fake/extraction`, { data: { version } });
+    await pc.post('/trpc/extraction.preview', {
+      data: { kind: 'mail', source: 'mail-messages', id: 'fixture:1' },
+    });
+  }
+  try {
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    const searchTrigger = dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
+    await searchTrigger.click();
+    const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+    await expect(field).toBeVisible();
+    const viewAll = dock.getByRole('button', { name: 'Vedi tutte', exact: true });
+    await expect(viewAll).toBeVisible();
+    await expect(dock.getByText(/Altre \d+ in attesa/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(field).not.toBeVisible();
+    await expect(searchTrigger).toBeFocused();
+
+    const proposalsChip = dock.getByRole('button', { name: /^Proposte:/ });
+    await proposalsChip.click();
+    await expect(field).toBeVisible();
+    await expect(viewAll).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(field).not.toBeVisible();
+    await expect(proposalsChip).toBeFocused();
+  } finally {
+    const pending: { result?: { data?: { review: { id: string } }[] } } = await (
+      await pc.get('/trpc/extraction.pending')
+    ).json();
+    for (const item of pending.result?.data ?? []) {
+      await pc.post('/trpc/extraction.reject', { data: { id: item.review.id } });
+    }
+    await pc.post(`${SERVER_URL}/__fake/extraction`, { data: {} });
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
 });

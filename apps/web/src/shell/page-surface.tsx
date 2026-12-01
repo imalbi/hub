@@ -93,7 +93,8 @@ export function PageSurface({
             ref={scrolls ? undefined : surface}
             data-page-surface
             // Chromium needs clip-path only on scrolling surfaces to clip the scrollbar (step 75).
-            className={`relative mb-3xl pb-dock-clear ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${island ? 'pt-frame-clear' : ''}`}`}
+            // A scrolling surface clears the dock inside its scroller, so content runs to the bottom edge.
+            className={`relative mb-3xl ${scrolls ? '' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${island ? 'pt-frame-clear' : ''}`}`}
           >
             {scrolls ? (
               <div
@@ -101,7 +102,7 @@ export function PageSurface({
                 data-page-scroller
                 data-has-island={island ? '' : undefined}
                 onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg ${hasBand ? 'gap-0 pt-0' : `gap-lg ${island ? 'pt-frame-clear' : ''}`} `}
+                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-clear ${hasBand ? 'gap-0 pt-0' : `gap-lg ${island ? 'pt-frame-clear' : ''}`} `}
               >
                 {content}
               </div>

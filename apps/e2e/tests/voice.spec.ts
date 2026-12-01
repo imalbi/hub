@@ -1,3 +1,4 @@
+import { dockOf, paletteField } from './dock.ts';
 import { expect, test } from './fixtures.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
 import { voiceEnabled } from './voice.ts';
@@ -46,12 +47,13 @@ test('shortcut cancels, mute blocks submission, and focus and repeat guards prev
   await expect(dialog.getByRole('button', { name: 'Invia richiesta' })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Inizia ascolto' })).toBeDisabled();
   await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').focus();
+  const field = paletteField(dockOf(page));
+  await field.focus();
   await page.keyboard.press('Control+Shift+Space');
   await expect(dialog).not.toBeVisible();
-  await expect(palette).toBeVisible();
+  await expect(field).toBeVisible();
 });
 
 test('missing runtime has a sanitized error and text requires explicit submit', async ({ page, pc }) => {
