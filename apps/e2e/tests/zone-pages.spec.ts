@@ -598,7 +598,7 @@ for (const viewport of [
           };
         });
         expect(widths.short).toBe(widths.tall);
-        expect(widths.gutter).toBe(15);
+        expect(widths.gutter).toBe(0.625 * deskRem(viewport.width));
         expect(widths.overflows).toBe(true);
         expect(widths.topCornerOutside).toBe(path !== '/desk/calendar');
         expect(widths.bottomCornerOutside).toBe(path !== '/desk/calendar');

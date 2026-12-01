@@ -791,7 +791,7 @@ for (const viewport of [
   });
 }
 
-test('Desk scrollbar tokens keep transparent tracks and contrast across palettes', async ({ page }) => {
+test('Desk scrollbar pill stays styleable and readable across palettes', async ({ page }) => {
   await page.goto('/desk/settings/appearance');
   await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
   const radio = page.getByRole('radio', { name: 'Scuro', exact: true });
@@ -803,15 +803,19 @@ test('Desk scrollbar tokens keep transparent tracks and contrast across palettes
   const section = page.locator('main section.overflow-y-auto');
   for (const theme of ['ink', 'paper', 'moss', 'stone', 'night', 'ember', 'lagoon']) {
     await page.evaluate((id) => document.documentElement.setAttribute('data-theme', id), theme);
-    const colors = await section.evaluate((pane) => {
+    // Chrome drops the ::-webkit-scrollbar pill on any scroller that sets scrollbar-color or -width.
+    const standard = await section.evaluate((pane) => {
+      const style = getComputedStyle(pane);
+      return { color: style.scrollbarColor, width: style.scrollbarWidth };
+    });
+    expect(standard, theme).toEqual({ color: 'auto', width: 'auto' });
+    // The grabbed pill (70% of muted-foreground, index.css) must read against the pane.
+    await section.evaluate((pane) => {
       const probe = document.createElement('span');
       probe.dataset.scrollbarProbe = '';
-      probe.style.cssText = 'color:var(--muted-foreground);scrollbar-color:var(--muted-foreground) transparent';
+      probe.style.color = 'color-mix(in oklab, var(--muted-foreground) 70%, transparent)';
       pane.append(probe);
-      return { actual: getComputedStyle(pane).scrollbarColor, expected: getComputedStyle(probe).scrollbarColor };
     });
-    expect(colors.actual, theme).toBe(colors.expected);
-    expect(colors.actual, theme).toMatch(/rgba\(0, 0, 0, 0\)$/);
     expect(await contrastRatio(section.locator('[data-scrollbar-probe]')), theme).toBeGreaterThanOrEqual(3);
     await section.locator('[data-scrollbar-probe]').evaluate((probe) => probe.remove());
   }
