@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type APIRequestContext, type Page, type Locator } from './fixtures.ts';
 import { DECK_STATE, PC_URL, PHONE_URL, SERVER_URL } from './hosts.ts';
+import { deskRem } from './desk-scale.ts';
 
 const day = '2026-12-02';
 async function fixture(pc: APIRequestContext, data = {}) {
@@ -198,11 +199,11 @@ for (const viewport of [
         expect(frame).not.toBeNull();
         expect(button).not.toBeNull();
         if (!frame || !button) throw new Error('Missing extraction geometry');
-        expect(button.width).toBe(66);
-        expect(button.height).toBe(66);
+        expect(button.width).toBe(2.75 * deskRem(viewport.width));
+        expect(button.height).toBe(2.75 * deskRem(viewport.width));
         expect(button.x + button.width).toBeLessThanOrEqual(viewport.width);
         expect(button.y + button.height).toBeLessThanOrEqual(viewport.height);
-        expect.soft(button.x - (frame.x + frame.width)).toBeGreaterThanOrEqual(24);
+        expect.soft(button.x - (frame.x + frame.width)).toBeGreaterThanOrEqual(deskRem(viewport.width));
         await orb.focus();
         await expect(orb).toBeFocused();
         await orb.evaluate((button) => button.blur());
@@ -223,6 +224,6 @@ for (const viewport of [
     await page.reload();
     await expect(page.getByRole('button', { name: 'Estrai record', exact: true })).toHaveCount(0);
     const right = await page.locator('[data-page-surface]').evaluate((node) => node.getBoundingClientRect().right);
-    expect(viewport.width - right).toBe(48);
+    expect(viewport.width - right).toBe(2 * deskRem(viewport.width));
   });
 }

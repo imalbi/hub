@@ -15,6 +15,13 @@ declare module 'sherpa-onnx-node' {
     decode(stream: OfflineStream): void;
     getResult(stream: OfflineStream): { text: string };
   }
+  export class KeywordSpotter {
+    constructor(config: Record<string, unknown>);
+    createStream(): OfflineStream;
+    isReady(stream: OfflineStream): boolean;
+    decode(stream: OfflineStream): void;
+    getResult(stream: OfflineStream): { keyword: string };
+  }
   export class OfflineTts {
     constructor(config: Record<string, unknown>);
     generate(input: { text: string; sid: number; speed: number }): { samples: Float32Array; sampleRate: number };
@@ -22,6 +29,7 @@ declare module 'sherpa-onnx-node' {
   const sherpa: {
     Vad: typeof Vad;
     OfflineRecognizer: typeof OfflineRecognizer;
+    KeywordSpotter: typeof KeywordSpotter;
     OfflineTts: typeof OfflineTts;
   };
   export default sherpa;

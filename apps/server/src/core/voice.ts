@@ -13,7 +13,8 @@ export type VoiceSession = {
 };
 export type VoiceDeps = {
   session: (config: VoiceConfig, signal: AbortSignal) => Promise<VoiceSession>;
-  capture: (source: string, signal: AbortSignal) => AsyncIterable<Uint8Array>;
+  wake?: (config: VoiceConfig, signal: AbortSignal) => Promise<Pick<VoiceSession, 'accept' | 'close'>>;
+  capture: (source: string, signal: AbortSignal, continuous?: boolean) => AsyncIterable<Uint8Array>;
   play: (samples: Float32Array, sampleRate: number, signal: AbortSignal) => Promise<void>;
 };
 type Phase = 'disabled' | 'idle' | 'capturing' | 'transcribing' | 'thinking' | 'speaking' | 'muted' | 'error';
@@ -60,6 +61,8 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
   };
   let active: { controller: AbortController; capture: AbortController; task: Promise<void> } | undefined;
   let closed = false;
+  let wakeAsk: Ask | undefined;
+  let wake: { controller: AbortController; task: Promise<void> } | undefined;
   const live = createLiveHub(async () => state, null);
   function update(value: Partial<VoiceState>) {
     state = { ...state, ...value };
@@ -69,7 +72,53 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
     return state.muted ? 'muted' : enabled ? 'idle' : 'disabled';
   }
 
-  async function turn(text: string | undefined, ask: Ask, controller: AbortController, capture: AbortController) {
+  function listen(ask: Ask) {
+    wakeAsk = ask;
+    if (closed || !enabled || !config.voice?.wake?.enabled || state.muted || active || wake) return;
+    const controller = new AbortController();
+    const task = detect(controller).then((hit) => {
+      wake = undefined;
+      if (hit && !closed && !controller.signal.aborted && !state.muted && !active) start(ask);
+    });
+    wake = { controller, task };
+  }
+  async function detect(controller: AbortController) {
+    let session: Pick<VoiceSession, 'accept' | 'close'> | undefined;
+    let hit = false;
+    try {
+      if (!config.voice || !deps.wake) throw new Error('Wake detector unavailable');
+      session = await deps.wake(config.voice, controller.signal);
+      controller.signal.throwIfAborted();
+      for await (const pcm of deps.capture(config.voice.input, controller.signal, true)) {
+        controller.signal.throwIfAborted();
+        if (pcm.byteLength > 65536) throw new Error('Wake frame too large');
+        if (await session.accept(pcm)) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) controller.signal.throwIfAborted();
+      if (!hit) throw new Error('Wake capture ended');
+    } catch {
+      if (!controller.signal.aborted) update({ phase: 'error', error: 'audio' });
+    } finally {
+      try {
+        await session?.close();
+      } catch {
+        hit = false;
+        if (!controller.signal.aborted) update({ phase: 'error', error: 'audio' });
+      }
+    }
+    return hit;
+  }
+
+  async function turn(
+    text: string | undefined,
+    ask: Ask,
+    controller: AbortController,
+    capture: AbortController,
+    previousWake?: Promise<void>,
+  ) {
     const record = history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
     let stopStage = text === undefined ? record?.time('captureMs') : undefined;
     let session: VoiceSession | undefined;
@@ -78,6 +127,9 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
     const deadline = setTimeout(() => controller.abort(), 120_000);
     deadline.unref();
     try {
+      // Close the detector and its PipeWire child before another turn owns the microphone.
+      await previousWake;
+      signal.throwIfAborted();
       if (text === undefined) {
         if (!config.voice) throw new Error('Voice disabled');
         session = await deps.session(config.voice, signal);
@@ -154,24 +206,31 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
     if (active) throw new TRPCError({ code: 'CONFLICT' });
     const controller = new AbortController();
     const capture = new AbortController();
+    const previousWake = wake;
+    previousWake?.controller.abort();
     controller.signal.addEventListener('abort', () => capture.abort(), { once: true });
     update({ phase: text === undefined ? 'capturing' : 'thinking', text: text ?? '', answer: null, error: null });
-    const task = turn(text, ask, controller, capture).finally(() => {
+    const task = turn(text, ask, controller, capture, previousWake?.task).finally(() => {
       active = undefined;
+      if (wakeAsk) listen(wakeAsk);
     });
     active = { controller, capture, task };
     return state;
   }
   async function cancel() {
+    const previousWake = wake;
+    previousWake?.controller.abort();
     active?.controller.abort();
-    await active?.task;
+    await Promise.all([active?.task, previousWake?.task]);
     update({ phase: resting() });
+    if (wakeAsk) listen(wakeAsk);
     return state;
   }
   return {
     state: () => state,
     subscribe: (signal?: AbortSignal) => live.subscribe(signal),
     start,
+    listen,
     stop: () => {
       active?.capture.abort();
       return state;

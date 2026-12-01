@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
+import { deskRem } from './desk-scale.ts';
 
 test('a running job streams output and stops after a hold', async ({ page, request }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
@@ -70,7 +71,7 @@ for (const viewport of [
       await page.goto('/desk/system?tab=jobs');
       const list = page.getByRole('region', { name: 'Job', exact: true });
       await expect(list).toHaveCSS('scrollbar-gutter', 'stable');
-      await expect(list).toHaveCSS('padding-right', '12px');
+      await expect(list).toHaveCSS('padding-right', `${0.5 * deskRem(viewport.width)}px`);
     } finally {
       expect((await request.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } })).ok()).toBe(true);
       await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });

@@ -435,10 +435,11 @@ html[data-backdrop='cover'] .desk-backdrop img {
 .desk-main:has([data-extraction-floating]) {
   padding-right: var(--spacing-extraction-clear);
 }
-/* Keep nine zones below the activity ball without shrinking targets below 44px. */
+/* Keep nine zones below the activity ball without shrinking targets below 44px; the px floor
+   matters once the fluid root drops under 150% (plan 161 C4). */
 @media (width >= 64rem) and (height < 66rem) {
   .desk-rail {
-    --spacing-touch: var(--spacing-xl);
+    --spacing-touch: max(var(--spacing-xl), 44px);
   }
 }
 .media-transport {
@@ -468,9 +469,12 @@ html[data-layout='desk'] * {
   }
 }
 
-/* The desk runs on a 3840px wide viewport at scale 1; one root size scales every token. */
+/* The desk runs on a 3840px wide viewport at scale 1; one root size scales every token.
+   150% from 1920px up, sliding to 100% at 1440px so a narrow window keeps the 4K proportions
+   instead of showing 4K-sized controls (plan 161 C4, level 1). */
 html[data-layout='desk'] {
-  font-size: 150%;
+  /* round(): a fractional root (16.0001px seen in Chromium) leaks into every built size. */
+  font-size: clamp(100%, round(calc(100% + (100vw - 1440px) / 60), 1px), 150%);
 }
 
 body {

@@ -32,3 +32,28 @@ Spoken status comes from actual action results, with at most three short labels.
 For an optional global **Super+Shift+V** trigger, preview `pnpm desktop:install --voice-shortcut`. It requires `curl`, the default loopback port 4180 and a running backend. Only the owner applies desktop changes with `--apply`. This trigger can start a turn with the dashboard closed; it does not open the dialog. Start from the Desk when visual feedback or confirmation is needed.
 
 Always-on wake detection, room false-wake tests and real microphone/playback accuracy are a separate qualification. Synthetic model round trips and fixture tests do not certify physical audio quality or latency.
+
+## Optional wake detection
+
+Wake detection is a separate opt-in, disabled when `voice.wake` is absent or `enabled` is false. With the assistant and voice enabled, the backend starts detection without a browser connection. An accepted keyword starts the same bounded voice turn as the button. Detection releases the microphone before capture and stays stopped throughout transcription, actions and playback. It recreates its worker and recorder after the turn, discarding prior audio. Mute stops both; unmute starts a fresh detector. Startup or detector failures show the existing generic audio error and do not retry continuously; toggle mute after correcting the external model files, or restart the backend.
+
+The pinned runtime expects the int8 [GigaSpeech 3.3M keyword model](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/) in another external directory: `encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx`, `decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx`, `joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx` and `tokens.txt`. Provision these explicitly yourself; `voice:models` installs only the manual voice models and startup never downloads anything. <!-- guard-private: allow Public upstream model filenames -->
+
+That directory also needs a `keywords.txt` prepared with upstream BPE tokenization for the selected phrase. Each selected line contains model tokens followed by `@HeyMycroft` (or an alias matching your configured phrase, ignoring spaces and case). The shipped example keywords alone do not provide Hey Mycroft. Follow the model's upstream keyword preparation instructions rather than splitting arbitrary text into characters. Hub accepts only matching lines whose tokens exist in `tokens.txt`, selects at most 16 pronunciations and refuses per-line score/threshold overrides. Missing or invalid phrase data fails closed before microphone capture. A private temporary file contains only the selected tokens and is removed when its worker closes.
+
+Merge this additional object into `voice` in the local configuration:
+
+```json
+{
+  "wake": {
+    "enabled": true,
+    "modelDir": "/path/to/external/wake-models",
+    "phrase": "Hey Mycroft",
+    "threshold": 0.25
+  }
+}
+```
+
+`phrase` defaults to `Hey Mycroft`; `threshold` defaults to `0.25`, between `0` and `1`. Raising the threshold requires stronger keyword evidence. A changed phrase requires its matching upstream-encoded keyword line. Configuration changes take effect on an owner-initiated backend restart. Wake detection does not bypass Sentinel, sensitive-action confirmation or the action registry. It provides no barge-in or continuous conversation.
+
+The backend lifecycle is covered with fake audio. The configured phrase, latency, CPU/RAM use, microphone distance and false wakes still require owner-present physical qualification: 20 keyword attempts, 10 Italian requests and 30 minutes of ordinary room/playback audio. Do not enable unattended capture based on fixture results alone.

@@ -2,6 +2,7 @@ import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { SERVER_PORT } from './hosts.ts';
 import { contrastRatio } from './contrast.ts';
+import { deskRem } from './desk-scale.ts';
 
 // Switching a module on or off restarts the fake server in place (`testing/fake.ts`): it is down for a moment and the
 // socket reconnects with a back-off, so waiting for it is slower than any other assertion here.
@@ -713,9 +714,10 @@ for (const viewport of [
     for (const [edge, gap] of Object.entries({ top: geometry.top, bottom: geometry.bottom, right: geometry.right }))
       expect.soft(Math.abs(gap), `${edge}: ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(1);
     expect.soft(geometry.clip).toBe(`inset(0px round ${geometry.radius})`);
-    expect.soft(geometry.paddingTop).toBe(36);
-    expect.soft(geometry.paddingBottom).toBe(36);
-    expect.soft(geometry.paddingRight).toBeGreaterThanOrEqual(12);
+    const rem = deskRem(viewport.width);
+    expect.soft(geometry.paddingTop).toBe(1.5 * rem);
+    expect.soft(geometry.paddingBottom).toBe(1.5 * rem);
+    expect.soft(geometry.paddingRight).toBeGreaterThanOrEqual(0.5 * rem);
   });
 
   test(`settings long draft and navigation scroll independently at ${viewport.width}x${viewport.height}`, async ({
