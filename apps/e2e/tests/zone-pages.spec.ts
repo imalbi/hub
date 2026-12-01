@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { answerQueries } from './desktop.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
 import { chooseTheme } from './themes.ts';
+import { deskRem } from './desk-scale.ts';
 
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
@@ -501,8 +502,8 @@ for (const viewport of [
         gap: group ? getComputedStyle(group).rowGap : '',
       };
     });
-    expect(geometry.root).toBe('24px');
-    expect.soft(geometry.top).toBeGreaterThanOrEqual(126);
+    expect(geometry.root).toBe(`${deskRem(viewport.width)}px`);
+    expect.soft(geometry.top).toBeGreaterThanOrEqual(5.25 * deskRem(viewport.width));
     expect.soft(geometry.bottom).toBeLessThanOrEqual(viewport.height);
     expect.soft(geometry.statusBottom).toBeLessThanOrEqual(viewport.height);
     for (const height of geometry.targets) expect(height).toBeGreaterThanOrEqual(44);
@@ -568,15 +569,16 @@ for (const viewport of [
 
         expect.soft(geometry.gutter).toBe('stable');
         expect.soft(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
-        expect.soft(geometry.radius).toBe(path === '/desk/calendar' || geometry.settingsSection ? 0 : 30);
+        const rem = deskRem(viewport.width);
+        expect.soft(geometry.radius).toBe(path === '/desk/calendar' || geometry.settingsSection ? 0 : 1.25 * rem);
         expect
           .soft(geometry.clip)
-          .toBe(path === '/desk/calendar' || geometry.settingsSection ? 'none' : 'inset(0px round 30px)');
+          .toBe(path === '/desk/calendar' || geometry.settingsSection ? 'none' : `inset(0px round ${1.25 * rem}px)`);
         if (geometry.settingsSection) {
-          expect(geometry.clipRadius).toBe(48);
-          expect(geometry.frameClip).toBe('inset(0px round 48px)');
+          expect(geometry.clipRadius).toBe(2 * rem);
+          expect(geometry.frameClip).toBe(`inset(0px round ${2 * rem}px)`);
         }
-        expect.soft(geometry.right).toBe(path === '/desk/devices' || geometry.settingsSection ? 36 : 12);
+        expect.soft(geometry.right).toBe(path === '/desk/devices' || geometry.settingsSection ? 1.5 * rem : 0.5 * rem);
         const widths = await pane.evaluate((element) => {
           const probe = document.createElement('div');
           probe.style.cssText = 'height:1px;flex-shrink:0';

@@ -76,7 +76,7 @@ Tailwind v4 through `@tailwindcss/vite`, no config file. All tokens live in `src
 - **Type roles**, each with its own line height, tracking and weight: `text-caption`, `text-label`, `text-body`, `text-title`, `text-heading`, `text-display`, `text-hero` (major third scale). Pick a role; never set `leading-*`, `tracking-*` or `font-*` weight by hand to fake a new one. Numbers that change use `tabular-nums`.
 - **Radii** `sm md lg xl full`: a shape inside another steps down one level so corners stay concentric (panel `xl`, card inside `lg`, control inside `md`).
 - **Colors** only through semantic tokens with shadcn names (`bg-background`, `bg-surface`, `text-muted-foreground`, `border-border`, `bg-primary`, `text-accent`...). Themes are value sets on `[data-theme]`; see "Themes".
-- **Desk scaling**: `html[data-layout="desk"]` raises the root font size to 150% for the 3840px viewport at scale 1; everything is in rem, so the whole system scales together. Tune that one number after looking at the real monitor, never individual sizes.
+- **Desk scaling**: `html[data-layout="desk"]` sets a fluid root, `clamp(100%, round(calc(100% + (100vw - 1440px) / 60), 1px), 150%)` (rounded to whole px: unrounded, Chromium gave 16.0001px and every built size carried the fraction): 150% from 1920px wide up (the 3840px desk at scale 1 and the 1920 e2e pass), sliding to 100% at 1440px so a narrow window keeps the 4K proportions (plan 161 C4, level 1). Everything is in rem, so the whole system scales together. Tune that one rule after looking at the real monitor, never individual sizes. A fixed px floor is needed only where a rem size must not drop under a hard minimum (the compact rail keeps `max(var(--spacing-xl), 44px)`).
 - **No arbitrary values**: `p-[13px]`, `text-[#fff]` and friends are rejected by `pnpm --filter @hub/web lint:tokens` (part of `pnpm lint`). A missing value becomes a new token with a reason, not a one-off. The vendored shadcn/Hairline components in `src/components/ui/` are excluded from the guard; map their sizes onto these tokens.
 - **Private modules and Tailwind.** Source detection covers `apps/web` only, so `index.css` names the private root with an `@source` (a discovery point, see the root `AGENTS.md`); without it a utility used only by a private module's `ui.tsx` generates no CSS and fails silently (`w-touch` squeezed the Lavoro icon buttons to their icon until 16g2). A clone without the folder builds unchanged. <!-- guard-private: allow Repository-local module directory -->
 - Font: Urbanist (variable, OFL, self-hosted via `@fontsource-variable/urbanist`), provisional until the font decision in the design doc is closed.
@@ -149,7 +149,7 @@ Tailwind v4 through `@tailwindcss/vite`, no config file. All tokens live in `src
 
 ## Comparing with a board
 
-- Rem scale: the desk root is 150%, so `1rem` is 24px built. The older boards (O2, B47, AltC) were drawn in unscaled px, so built is 1.5x theirs (rail button 66 vs 44); the 47c board (`Main.dc.html`, tabs inside, ball, panel) is drawn in built px at 1920 already: compare it 1:1. Say which kind a board is before comparing numbers.
+- Rem scale: the desk root is 150% from 1920px wide up, so `1rem` is 24px built there (16px at 1440). The older boards (O2, B47, AltC) were drawn in unscaled px, so built is 1.5x theirs (rail button 66 vs 44); the 47c board (`Main.dc.html`, tabs inside, ball, panel) is drawn in built px at 1920 already: compare it 1:1. Say which kind a board is before comparing numbers.
 
 ## Desk zones and panels
 

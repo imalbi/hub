@@ -13,6 +13,7 @@ import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
 import { createVoiceRouter } from './core/voice-router.ts';
+import type { Context } from './core/trpc.ts';
 import { createConfirmations } from './core/confirmations.ts';
 import { createConfirmationsRouter } from './core/confirmations-router.ts';
 import { agentsRouter } from './core/agents-router.ts';
@@ -47,6 +48,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     catalog,
     gate = llmGate,
     voiceDeps = voiceRuntime,
+    voiceContext,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -59,6 +61,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     catalog?: CatalogService;
     gate?: typeof llmGate;
     voiceDeps?: VoiceDeps;
+    voiceContext?: Context;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -157,6 +160,10 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const assistant = createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate, history);
   const voice = createVoice(coreConfigSchema.parse(config), voiceDeps, history);
   onClose(() => voice.close());
+  if (voiceContext)
+    voice.listen((text, signal, assistantTurn) =>
+      assistant.createCaller({ ...voiceContext, assistantTurn }, { signal }).ask({ text }),
+    );
   return router({
     ...app._def.record,
     assistant,

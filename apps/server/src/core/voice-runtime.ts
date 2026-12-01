@@ -1,20 +1,56 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { access } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import { envWithNodeBin } from './exec.ts';
 import { voiceModels } from './voice-models.ts';
+import { selectWakeKeyword, wakeModels } from './voice-keywords.ts';
 import type { VoiceDeps, VoiceSession } from './voice.ts';
 
-async function session(config: Parameters<VoiceDeps['session']>[0], signal: AbortSignal): Promise<VoiceSession> {
-  await Promise.all(Object.values(voiceModels(config.modelDir)).map((file) => access(file)));
-  signal.throwIfAborted();
-  const worker = new Worker(new URL('./voice-worker.ts', import.meta.url), {
-    workerData: { modelDir: config.modelDir },
-    stdout: true,
-    stderr: true,
-  });
+async function session(
+  config: Parameters<VoiceDeps['session']>[0],
+  signal: AbortSignal,
+  wake = false,
+): Promise<VoiceSession> {
+  let temp: string | undefined;
+  let workerData: { modelDir: string; keywordsFile?: string; threshold?: number } = { modelDir: config.modelDir };
+  if (wake) {
+    if (!config.wake) throw new Error('Wake disabled');
+    const paths = wakeModels(config.wake.modelDir);
+    await Promise.all(Object.values(paths).map((file) => access(file)));
+    const [keywords, tokens] = await Promise.all([
+      readFile(join(config.wake.modelDir, 'keywords.txt'), 'utf8'),
+      readFile(paths.tokens, 'utf8'),
+    ]);
+    const selected = selectWakeKeyword(keywords, config.wake.phrase, tokens);
+    signal.throwIfAborted();
+    temp = await mkdtemp(join(tmpdir(), 'hub-wake-'));
+    try {
+      const keywordsFile = join(temp, 'keywords.txt');
+      await writeFile(keywordsFile, selected, { mode: 0o600 });
+      workerData = { modelDir: config.wake.modelDir, keywordsFile, threshold: config.wake.threshold };
+    } catch (error) {
+      await rm(temp, { recursive: true, force: true });
+      throw error;
+    }
+  } else {
+    await Promise.all(Object.values(voiceModels(config.modelDir)).map((file) => access(file)));
+    signal.throwIfAborted();
+  }
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL(wake ? './voice-wake-worker.ts' : './voice-worker.ts', import.meta.url), {
+      workerData,
+      stdout: true,
+      stderr: true,
+    });
+  } catch {
+    if (temp) await rm(temp, { recursive: true, force: true });
+    throw new Error('Voice worker unavailable');
+  }
   // Native diagnostics may include paths or input. Only bounded domain errors leave this worker.
   worker.stdout.resume();
   worker.stderr.resume();
@@ -54,6 +90,7 @@ async function session(config: Parameters<VoiceDeps['session']>[0], signal: Abor
     signal.removeEventListener('abort', abort);
     if (!ended) await worker.terminate();
     await exited;
+    if (temp) await rm(temp, { recursive: true, force: true });
   }
   try {
     z.object({ ready: z.literal(true) }).parse(await receive());
@@ -118,7 +155,8 @@ function audioProcess(bin: 'pw-record' | 'pw-play', args: string[], signal: Abor
 export function createVoiceRuntime(spawnAudio: AudioSpawn = defaultAudioSpawn): VoiceDeps {
   return {
     session,
-    capture: async function* (source, signal) {
+    wake: (config, signal) => session(config, signal, true),
+    capture: async function* (source, signal, continuous = false) {
       const process = audioProcess(
         'pw-record',
         [
@@ -131,8 +169,7 @@ export function createVoiceRuntime(spawnAudio: AudioSpawn = defaultAudioSpawn): 
           '1',
           '--target',
           source,
-          '--sample-count',
-          '480000',
+          ...(continuous ? [] : ['--sample-count', '480000']),
           '-',
         ],
         signal,

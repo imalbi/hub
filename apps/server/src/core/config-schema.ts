@@ -12,6 +12,14 @@ export const coreConfigSchema = z.object({
         .min(1)
         .max(256)
         .refine((value) => !value.includes('\0')),
+      wake: z
+        .strictObject({
+          enabled: z.boolean().default(false),
+          modelDir: z.string().trim().min(1).meta({ manual: true }),
+          phrase: z.string().trim().min(1).max(80).default('Hey Mycroft'),
+          threshold: z.number().min(0).max(1).default(0.25),
+        })
+        .optional(),
     })
     .optional(),
   assistant: z

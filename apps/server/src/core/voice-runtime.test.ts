@@ -81,3 +81,16 @@ void test('missing models reject worker initialization without starting audio', 
     ),
   );
 });
+void test('continuous wake capture keeps fixed PCM arguments without the utterance sample cap', async () => {
+  let args: string[] = [];
+  const runtime = createVoiceRuntime((_bin, options) => {
+    args = options;
+    return spawn(process.execPath, ['-e', 'process.stdout.write(Buffer.alloc(4))'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  });
+  for await (const pcm of runtime.capture('fixture-source', new AbortController().signal, true))
+    assert.equal(pcm.byteLength, 4);
+  assert.equal(args.includes('--sample-count'), false);
+  assert.deepEqual(args.slice(-3), ['--target', 'fixture-source', '-']);
+});
