@@ -128,20 +128,30 @@ test('widgets on the same row have the same height, two small ones fill a medium
   expect(audio.x + audio.width - server.x).toBeCloseTo(pomodoro.width, 0);
 });
 
-test('Modifica is inside the surface above the first widget', async ({ page }) => {
+test('Modifica is in the top island straddling the surface above the first widget', async ({ page }) => {
   const surface = page.locator('[data-page-surface]');
+  const island = page.locator('[data-page-island]');
   await expect(surface).toHaveCount(1);
+  await expect(island).toHaveCount(1);
   const outer = await surface.boundingBox();
+  const islandBox = await island.boundingBox();
   const button = await page.getByRole('button', { name: 'Modifica', exact: true }).boundingBox();
+  const ruler = await page.locator('[data-day-ruler]').boundingBox();
   const first = await page.locator('[data-widget]').first().boundingBox();
   expect(
     outer &&
+      islandBox &&
       button &&
+      ruler &&
       first &&
-      button.x >= outer.x &&
-      button.x + button.width <= outer.x + outer.width &&
-      button.y >= outer.y &&
-      button.y + button.height <= first.y,
+      islandBox.y < outer.y &&
+      islandBox.y + islandBox.height > outer.y &&
+      button.x >= islandBox.x &&
+      button.x + button.width <= islandBox.x + islandBox.width &&
+      button.y >= islandBox.y &&
+      button.y + button.height <= islandBox.y + islandBox.height &&
+      ruler.y >= outer.y &&
+      ruler.y + ruler.height <= first.y,
   ).toBe(true);
   await expect(surface.locator('[data-panel] [data-panel]')).toHaveCount(0);
 });
@@ -222,6 +232,8 @@ test('Sposta dopo moves a widget without dragging, for the keyboard', async ({ p
 test('dragging a widget in edit mode rearranges the board and is saved', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.getByRole('button', { name: 'Modifica' }).click();
+  // The island and edit hint push this row below the initial viewport.
+  await cell(page, 'pomodoro').scrollIntoViewIfNeeded();
   const from = await box(page, 'pomodoro');
   const to = await box(page, 'audio');
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);

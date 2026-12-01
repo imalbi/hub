@@ -41,10 +41,12 @@ export function PlayerBar({
   artist,
   actions,
   className = '',
+  embedded = false,
 }: {
   artist?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  embedded?: boolean;
 }) {
   const media = useMedia();
   const length = media.state?.lengthMs;
@@ -53,7 +55,7 @@ export function PlayerBar({
   return (
     <section
       aria-label={m.media_player()}
-      className={`desk-glass flex shrink-0 items-center gap-lg rounded-full border px-lg py-sm ${className}`}
+      className={`flex min-w-0 flex-1 items-center gap-lg ${embedded ? '' : 'desk-glass shrink-0 rounded-full border px-lg py-sm'} ${className}`}
     >
       <Transport compact />
       <Cover named className="size-2xl rounded-full" />

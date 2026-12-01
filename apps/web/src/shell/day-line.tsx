@@ -15,7 +15,60 @@ type Report = { summary?: string | null };
 const date = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 
-export function DayLine({ heading = false, actions }: { heading?: boolean; actions?: ReactNode }) {
+export function DaySummary({ actions }: { actions?: ReactNode }) {
+  const now = useNow('clock');
+  const trpc = useTRPC();
+  const queries = useQueryClient();
+  const sessions = useQuery(trpc.pomodoro.today.queryOptions());
+  useSubscription({
+    ...trpc.pomodoro.onState.subscriptionOptions(),
+    onData: () => void queries.invalidateQueries({ queryKey: trpc.pomodoro.today.queryKey() }),
+  });
+  const modules = useLiveModuleUIs();
+  const [reported, setReported] = useState<Record<string, Report>>({});
+  const report = useCallback((id: string, value: Report | null) => {
+    setReported((old) => {
+      if (JSON.stringify(old[id] ?? null) === JSON.stringify(value)) return old;
+      const next = { ...old };
+      if (value) next[id] = value;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  const summaries = modules.filter((module) => module.daySummary);
+  const reports = summaries.map((module) => reported[`${module.name}-summary`]).filter((entry) => entry !== undefined);
+  const blocks = sessions.data ?? [];
+  const totalMinutes = Math.round(
+    blocks.reduce((sum, session) => sum + session.endedAt - session.startedAt, 0) / 60000,
+  );
+  return (
+    <>
+      {summaries.map(
+        (module) =>
+          module.daySummary && (
+            <SummaryProbe
+              key={module.name}
+              id={`${module.name}-summary`}
+              useSummary={module.daySummary}
+              report={report}
+            />
+          ),
+      )}
+      <span className="pl-md text-label text-muted-foreground">{date.format(now)}</span>
+      <div className="ml-auto flex min-w-0 items-center gap-sm">
+        <span className="truncate text-caption text-muted-foreground">
+          {[
+            m.day_focus_summary({ count: blocks.length, minutes: totalMinutes }),
+            ...reports.map((entry) => entry.summary).filter(Boolean),
+          ].join(' · ')}
+        </span>
+        {actions}
+      </div>
+    </>
+  );
+}
+
+export function DayLine() {
   const now = useNow('clock');
   const day = localDay(new Date(now));
   const range = { from: day, to: day };
@@ -62,49 +115,10 @@ export function DayLine({ heading = false, actions }: { heading?: boolean; actio
     ...trpc.pomodoro.onState.subscriptionOptions(),
     onData: () => void queries.invalidateQueries({ queryKey: trpc.pomodoro.today.queryKey() }),
   });
-  const modules = useLiveModuleUIs();
-  const [reported, setReported] = useState<Record<string, Report>>({});
-  const report = useCallback((id: string, value: Report | null) => {
-    setReported((old) => {
-      if (JSON.stringify(old[id] ?? null) === JSON.stringify(value)) return old;
-      const next = { ...old };
-      if (value) next[id] = value;
-      else delete next[id];
-      return next;
-    });
-  }, []);
-  const summaries = modules.filter((module) => module.daySummary);
-  const reports = summaries.map((module) => reported[`${module.name}-summary`]).filter((entry) => entry !== undefined);
   const blocks = sessions.data ?? [];
-  const totalMinutes = Math.round(
-    blocks.reduce((sum, session) => sum + session.endedAt - session.startedAt, 0) / 60000,
-  );
   return (
     <section aria-label={m.day_line()} className="flex min-w-0 flex-col gap-sm">
       {contributions.sources}
-      {summaries.map(
-        (module) =>
-          module.daySummary && (
-            <SummaryProbe
-              key={module.name}
-              id={`${module.name}-summary`}
-              useSummary={module.daySummary}
-              report={report}
-            />
-          ),
-      )}
-      {heading && (
-        <div className="flex items-center justify-between gap-md text-muted-foreground">
-          <span className="text-caps">{date.format(now)}</span>
-          <span className="ml-auto text-caps">
-            {[
-              m.day_focus_summary({ count: blocks.length, minutes: totalMinutes }),
-              ...reports.map((entry) => entry.summary).filter(Boolean),
-            ].join(' · ')}
-          </span>
-          {actions}
-        </div>
-      )}
       <div ref={ruler} className="day-ruler" data-day-ruler>
         {blocks.map((session) => (
           <span

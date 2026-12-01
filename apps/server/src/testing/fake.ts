@@ -98,7 +98,7 @@ const dbPath = join(storageDir, 'hub-e2e.db');
 const restartDelayMs = Number(process.env.HUB_E2E_RESTART_MS ?? 1500);
 let jobs: ReturnType<typeof createJobRunner> | undefined;
 const systemCalls: string[][] = [];
-const player = { gone: false };
+const player = { gone: false, name: 'spotify' };
 const monitors = fakeMonitors();
 const monitorTransforms: Record<string, number> = {};
 const catalog = createFakeCatalog();
@@ -267,9 +267,10 @@ function hooks(server: typeof app) {
   });
   // No player at all (as when nothing was ever started), or back to the first track: the activity ball follows it.
   server.post('/__fake/player', (request, reply) => {
-    const body = z.object({ gone: z.boolean() }).safeParse(request.body);
+    const body = z.object({ gone: z.boolean(), name: z.string().min(1).max(100).optional() }).safeParse(request.body);
     if (!body.success) return reply.code(400).send();
     player.gone = body.data.gone;
+    player.name = body.data.name ?? 'spotify';
     return { gone: player.gone };
   });
   // The owner's keyboard shortcut: the monitor changes without Hub being asked, and the poll has to notice.

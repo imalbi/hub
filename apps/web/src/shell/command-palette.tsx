@@ -99,7 +99,7 @@ function useRecordItems(query: string, open: boolean): CommandItem[] {
 }
 
 /** The desk's command palette: the magnifier at the top of the rail, which grows into Vai a plus every registry action. */
-export function DeskCommandPalette() {
+export function DeskCommandPalette({ compact = false }: { compact?: boolean }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
@@ -221,7 +221,7 @@ export function DeskCommandPalette() {
     <>
       <WebcamDialog open={webcamOpen} onOpenChange={setWebcamOpen} />
       <CommandPalette
-        trigger="rail"
+        trigger={compact ? 'dock-icon' : 'dock'}
         items={items}
         loading={registry.isPending}
         onOpenChange={setOpen}
@@ -238,7 +238,7 @@ export function DeskCommandPalette() {
           dialog: m.palette_title(),
           search: m.palette_search(),
           list: m.palette_title(),
-          triggerLabel: m.palette_trigger(),
+          triggerLabel: m.dock_search(),
           triggerName: m.palette_open(),
           escape: m.palette_escape(),
           move: m.palette_move(),

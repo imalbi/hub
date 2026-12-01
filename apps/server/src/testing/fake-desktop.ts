@@ -50,7 +50,7 @@ export function createFakeDesktop({
   sounds?: string[];
   system?: string[][];
   /** Set `gone` to make every playerctl read answer "No players found" (the e2e hook `/__fake/player`). */
-  player?: { gone: boolean };
+  player?: { gone: boolean; name?: string };
   /** Disabled flag per output name, answered as `hyprctl monitors all -j` and flipped by `fake-monitor-<output>` (the e2e hook `/__fake/monitor` sets it too). */
   monitors?: Record<string, boolean>;
   monitorTransforms?: Record<string, number>;
@@ -169,7 +169,9 @@ export function createFakeDesktop({
     if (bin === 'playerctl' && player.gone && (command === 'metadata' || command === 'position'))
       return Promise.resolve({ stdout: '', stderr: 'No players found', code: 1 });
     if (bin === 'playerctl' && command === 'metadata')
-      return Promise.resolve(ok(`${status}\tArtist\t${titles[track]}\t${artUrl}\t213000000\n`));
+      return Promise.resolve(
+        ok(`${player.name ?? 'spotify'}\t${status}\tArtist\t${titles[track]}\t${artUrl}\t213000000\n`),
+      );
     if (bin === 'playerctl' && command === 'position') {
       if (target !== undefined && Number.isFinite(Number(target)) && Number(target) >= 0) position = Number(target);
       return Promise.resolve(ok(`${position}\n`));

@@ -2,7 +2,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { restoreDesktop } from './desktop.ts';
 import { expect, test } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
-import { ballOf } from './ball.ts';
+import { dockOf } from './dock.ts';
 import { chooseTheme, createFrom, restoreScheme, themeSettled, writeScheme } from './themes.ts';
 import { contrastRatio, glassRatios, worstCoverRatios } from './contrast.ts';
 
@@ -297,15 +297,12 @@ test('Angoli scales the surface and panel radius, leaves pills alone and persist
   await page.getByRole('toolbar', { name: 'Angoli' }).getByRole('button', { name: 'Standard' }).click();
 });
 
-test('Vetro off removes the blur from the rail, the player and the activity ball with its panel, and persists', async ({
-  page,
-}) => {
+test('Vetro off removes the blur from the rail and dock, and persists', async ({ page }) => {
   await page.goto('/desk/media');
   const rail = page.getByRole('navigation', { name: 'Zone' });
-  const player = page.getByRole('region', { name: 'Player musicale' });
-  await expect(player).toBeVisible();
-  await expect(ballOf(page)).toBeVisible();
-  const blurred = async () => [await blurOf(rail), await blurOf(player), await blurOf(ballOf(page))];
+  await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+  await expect(dockOf(page).locator(':scope > div').first()).toBeVisible();
+  const blurred = async () => [await blurOf(rail), await blurOf(dockOf(page).locator(':scope > div').first())];
   expect((await blurred()).every((filter) => filter.startsWith('blur('))).toBe(true);
 
   await page.goto('/desk/settings/appearance');
@@ -314,10 +311,10 @@ test('Vetro off removes the blur from the rail, the player and the activity ball
   await page.reload();
   await expect(page.getByRole('switch', { name: 'Vetro' })).toHaveAttribute('aria-checked', 'false');
   await page.goto('/desk/media');
-  await expect(player).toBeVisible();
-  expect(await blurred()).toEqual(['none', 'none', 'none']);
-  await ballOf(page).click();
-  expect(await blurOf(page.getByRole('dialog', { name: 'Attività in corso' }))).toBe('none');
+  await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+  expect(await blurred()).toEqual(['none', 'none']);
+  await page.keyboard.press('Escape');
+  expect(await blurOf(dockOf(page).locator(':scope > div').first())).toBe('none');
   await page.keyboard.press('Escape');
 
   await page.goto('/desk/settings/appearance');
@@ -350,23 +347,17 @@ async function openMedia(page: Page, theme: string) {
   await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
 }
 
-test('Vetro frosts the rail, the player, the ball and its panel on dark and light themes alike, and off removes it', async ({
-  page,
-  pc,
-}) => {
+test('Vetro frosts the rail and dock on dark and light themes alike, and off removes it', async ({ page, pc }) => {
   const saved = await pc.post('/trpc/theme.save', {
     data: { name: 'Lilla', base: 'paper', values: lightCustom },
     headers: json,
   });
   expect(saved.ok()).toBe(true);
   const rail = page.getByRole('navigation', { name: 'Zone' });
-  const player = page.getByRole('region', { name: 'Player musicale' });
-  const panel = page.getByRole('dialog', { name: 'Attività in corso' });
   try {
     for (const theme of ['Scuro', 'Chiaro', 'Pietra', 'Lilla']) {
       await openMedia(page, theme);
-      await ballOf(page).click();
-      for (const surface of [rail, player, ballOf(page), panel])
+      for (const surface of [rail, dockOf(page).locator(':scope > div').first()])
         expect(await blurOf(surface), `${theme} on`).toMatch(/^blur\(/);
       await page.keyboard.press('Escape');
     }
@@ -374,8 +365,7 @@ test('Vetro frosts the rail, the player, the ball and its panel on dark and ligh
     await page.getByRole('switch', { name: 'Vetro' }).click();
     for (const theme of ['Chiaro', 'Pietra', 'Lilla']) {
       await openMedia(page, theme);
-      await ballOf(page).click();
-      for (const surface of [rail, player, ballOf(page), panel])
+      for (const surface of [rail, dockOf(page).locator(':scope > div').first()])
         expect(await blurOf(surface), `${theme} off`).toBe('none');
       await page.keyboard.press('Escape');
     }

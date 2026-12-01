@@ -12,11 +12,13 @@ process.env.NODE_ENV = 'test';
 
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
-test('the rail button opens the palette, says Ctrl K under it and Escape returns focus to it', async ({ page }) => {
+test('the dock button opens the palette, shows Ctrl K beside it and Escape returns focus to it', async ({ page }) => {
   await page.goto('/desk/media');
   const rail = page.getByRole('navigation', { name: 'Zone' });
-  const trigger = rail.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
-  await expect(rail.getByText('Ctrl K', { exact: true })).toBeVisible();
+  const dock = page.getByRole('complementary', { name: /^Dock:/ });
+  const trigger = dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
+  await expect(rail.getByRole('button')).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+k Meta+k');
   await trigger.click();
   const palette = page.getByRole('dialog', { name: 'Comandi' });
   await expect(palette).toBeVisible();
@@ -194,13 +196,13 @@ test('a schema enum offers the registered workspace values and submits one valid
 
 const pill = (page: Page) => page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
 
-test('the trigger sits in the rail on every desk zone and the palette opens centred near the top', async ({ page }) => {
+test('the trigger sits in the dock on every desk zone and the palette opens centred near the top', async ({ page }) => {
   const view = page.viewportSize();
   if (!view) throw new Error('no viewport');
   for (const path of ['/desk', '/desk', '/desk/settings']) {
     await page.goto(path);
     const box = await pill(page).boundingBox();
-    const rail = await page.getByRole('navigation', { name: 'Zone' }).boundingBox();
+    const rail = await page.locator('[data-desk-dock] > div').boundingBox();
     if (!box || !rail) throw new Error('missing box');
     expect(box.x).toBeGreaterThanOrEqual(rail.x);
     expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width);
@@ -243,6 +245,12 @@ for (const size of [
         .toBeGreaterThan(size.width * 0.1);
       // The list scrolls inside the panel, so the field and the first row stand for "not clipped".
       const first = page.getByRole('group', { name: 'Vai a' }).getByRole('option').first();
+      await expect
+        .poll(async () => {
+          const box = await first.boundingBox();
+          return box ? box.y + box.height : Infinity;
+        })
+        .toBeLessThanOrEqual(size.height);
       for (const box of [await field.boundingBox(), await first.boundingBox()]) {
         if (!box) throw new Error('missing box');
         expect(box.x).toBeGreaterThanOrEqual(0);

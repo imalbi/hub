@@ -6,7 +6,9 @@ export const SurfaceScroller = createContext<React.RefObject<HTMLDivElement | nu
 export function PageSurface({
   fill = false,
   float = false,
+  island,
   bar,
+  barVisible = true,
   dayLine,
   scrollKey,
   className = '',
@@ -14,7 +16,9 @@ export function PageSurface({
 }: {
   fill?: boolean;
   float?: boolean;
+  island?: ReactNode;
   bar?: ReactNode;
+  barVisible?: boolean;
   dayLine?: ReactNode;
   scrollKey?: string;
 } & ComponentProps<'div'>) {
@@ -25,27 +29,46 @@ export function PageSurface({
   useLayoutEffect(() => {
     if (scrollKey !== undefined) surface.current?.scrollTo(0, 0);
   }, [scrollKey]);
+  const hasIsland = Boolean(island);
+  const hasBand = Boolean(bar) && barVisible;
   useLayoutEffect(() => {
     const element = surface.current;
     const header = band.current;
-    if (!element || !header || !scrolls) return;
-    const observer = new ResizeObserver(() =>
-      element.style.setProperty('scroll-padding-top', `${header.offsetHeight}px`),
-    );
+    if (!element || !scrolls) return;
+    const update = () => {
+      if (hasBand && header && header.offsetHeight > 0) {
+        element.style.setProperty('scroll-padding-top', `${header.offsetHeight}px`);
+      } else if (hasIsland) {
+        element.style.setProperty('scroll-padding-top', 'var(--spacing-frame-clear)');
+      } else {
+        element.style.removeProperty('scroll-padding-top');
+      }
+    };
+    update();
+    if (!header) return;
+    const observer = new ResizeObserver(update);
     observer.observe(header);
     return () => observer.disconnect();
-  }, [scrolls]);
+  }, [scrolls, hasIsland, hasBand]);
   const content = (
     <>
       {bar && (
         <div
           ref={band}
-          data-surface-band
+          data-surface-band={hasBand ? '' : undefined}
           data-scrolled={scrolled}
-          className={scrolls ? 'sticky top-0 z-20 shrink-0 bg-surface pt-lg pb-lg' : 'shrink-0'}
+          className={
+            !hasBand
+              ? 'contents'
+              : scrolls
+                ? `sticky top-0 z-20 shrink-0 bg-surface pb-lg ${island ? 'pt-frame-clear' : 'pt-lg'}`
+                : 'shrink-0'
+          }
         >
           {bar}
-          {scrolls && scrolled && <div aria-hidden className="absolute inset-x-0 bottom-0 border-b border-border" />}
+          {hasBand && scrolls && scrolled && (
+            <div aria-hidden className="absolute inset-x-0 bottom-0 border-b border-border" />
+          )}
         </div>
       )}
       {dayLine && <div className="shrink-0 pb-xl">{dayLine}</div>}
@@ -55,25 +78,37 @@ export function PageSurface({
   return (
     <SurfaceContext value>
       <SurfaceScroller value={surface}>
-        <div
-          ref={scrolls ? undefined : surface}
-          data-page-surface
-          // Chromium does not cut a child's scrollbar at the parent's rounded overflow clip; clip-path does (owner, step 75).
-          style={scrolls ? { clipPath: 'inset(0 round var(--radius-xl))' } : undefined}
-          className={`relative ${float ? 'mb-3xl' : 'mb-xl'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '' : 'gap-lg p-lg'}`}
-        >
-          {scrolls ? (
-            <div
-              ref={surface}
-              data-page-scroller
-              onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-              className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg ${bar ? 'gap-0 pt-0' : 'gap-lg'}`}
-            >
-              {content}
+        <div className={`relative flex min-h-0 flex-1 flex-col ${island ? 'pt-frame-overlap' : ''}`}>
+          {island && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center">
+              <div
+                data-page-island
+                className="desk-glass pointer-events-auto flex w-5/6 items-center gap-md rounded-full border p-xs"
+              >
+                {island}
+              </div>
             </div>
-          ) : (
-            content
           )}
+          <div
+            ref={scrolls ? undefined : surface}
+            data-page-surface
+            // Chromium needs clip-path only on scrolling surfaces to clip the scrollbar (step 75).
+            className={`relative mb-3xl pb-dock-clear ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${island ? 'pt-frame-clear' : ''}`}`}
+          >
+            {scrolls ? (
+              <div
+                ref={surface}
+                data-page-scroller
+                data-has-island={island ? '' : undefined}
+                onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg ${hasBand ? 'gap-0 pt-0' : `gap-lg ${island ? 'pt-frame-clear' : ''}`} `}
+              >
+                {content}
+              </div>
+            ) : (
+              content
+            )}
+          </div>
         </div>
       </SurfaceScroller>
     </SurfaceContext>

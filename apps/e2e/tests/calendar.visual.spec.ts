@@ -31,6 +31,8 @@ for (const size of sizes) {
     await page.mouse.move(0, 0);
     await expect(page.locator('[data-page-surface]')).toHaveScreenshot(`calendar-month${size.name}${suffix}.png`, {
       animations: 'disabled',
+      // The dock straddles the surface's bottom edge and its cover loads late; the dock has its own specs.
+      mask: [page.locator('[data-desk-dock]')],
     });
   });
 }

@@ -24,12 +24,12 @@ for (const initial of [null, { key: 'other-track', dataUrl: 'data:image/png;base
   });
 }
 
-test('the ball shows a countdown that ticks while its name stays one short sentence', async ({ page }) => {
+test('the dock shows a countdown that ticks while its name stays one short sentence', async ({ page }) => {
   const now = new Date('2026-11-04T12:00:00Z');
   await page.clock.install({ time: now });
   await freezePomodoro(page, { ...pausedPomodoro, pausedRemainingMs: null, endsAt: now.getTime() + 750_000 });
   await page.goto('/desk');
-  const ball = page.getByRole('button', { name: /^Attività in corso: concentrazione, / });
+  const ball = page.getByRole('complementary', { name: /^Dock: .*concentrazione, / });
   await expect(ball).toBeVisible();
   const before = await ball.innerText();
   await page.clock.fastForward(1000);
@@ -69,7 +69,10 @@ test('Media exposes the cover and floating player controls drive the fake track'
   await player.getByRole('button', { name: 'Metti in pausa la musica' }).click();
   await expect(player.getByRole('button', { name: 'Riproduci musica' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Panoramica' }).click();
-  await expect(page.getByRole('img', { name: 'Copertina di Title', exact: true })).toBeVisible();
+  const dock = page.getByRole('complementary', { name: /^Dock:/ });
+  await dock.getByRole('button', { name: 'Title', exact: true }).click();
+  // Panoramica's Media widget shows the same cover: check the one in the dock's card.
+  await expect(dock.getByRole('img', { name: 'Copertina di Title', exact: true })).toBeVisible();
 });
 
 test('the rail is one pill: trigger, zones and status dot inside, indicator on the current zone', async ({ page }) => {
@@ -80,11 +83,7 @@ test('the rail is one pill: trigger, zones and status dot inside, indicator on t
   const rail = page.getByRole('navigation', { name: 'Zone' });
   const railBox = await rail.boundingBox();
   if (!railBox) throw new Error('no rail box');
-  // Centred in the room below the activity ball's default spot (owner 2026-11-14), not on the whole window.
-  const top = await rail.evaluate((nav) => Number.parseFloat(getComputedStyle(nav).top));
-  expect(top).toBeGreaterThan(0);
-  expect(Math.abs(railBox.y + railBox.height / 2 - (top + view.height) / 2)).toBeLessThan(2);
-  const trigger = rail.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' });
+  await expect(rail.getByRole('button')).toHaveCount(0);
   const dot = rail.getByRole('status', { name: 'Connesso', exact: true });
   const links = rail.getByRole('link');
   const inside = async (locator: Locator) => {
@@ -94,11 +93,10 @@ test('the rail is one pill: trigger, zones and status dot inside, indicator on t
     expect(box.y + box.height).toBeLessThanOrEqual(railBox.y + railBox.height);
     return box;
   };
-  const triggerBox = await inside(trigger);
   const dotBox = await inside(dot);
   const firstBox = await inside(links.first());
   const lastBox = await inside(links.last());
-  expect(triggerBox.y).toBeLessThan(firstBox.y);
+  expect(firstBox.y).toBeLessThan(lastBox.y);
   expect(lastBox.y).toBeLessThan(dotBox.y);
   const indicator = rail.locator('[data-rail-indicator]');
   for (const link of [links.first(), links.last()]) {
@@ -122,7 +120,8 @@ test('rail selection moves, glass stays on in a light theme and reduced motion s
   const before = await indicator.evaluate((element) => getComputedStyle(element).transform);
   await expect(rail).not.toHaveCSS('backdrop-filter', 'none');
   const player = page.getByRole('region', { name: 'Player musicale' });
-  await expect(player).not.toHaveCSS('backdrop-filter', 'none');
+  const dockGlass = page.locator('[data-desk-dock] > div').first();
+  await expect(dockGlass).not.toHaveCSS('backdrop-filter', 'none');
   await rail.getByRole('link', { name: 'Impostazioni' }).click();
   await expect.poll(() => indicator.evaluate((element) => getComputedStyle(element).transform)).not.toBe(before);
   // Aspetto is a page under the settings list now, so the theme is chosen one step further in.
@@ -130,7 +129,7 @@ test('rail selection moves, glass stays on in a light theme and reduced motion s
   await chooseTheme(page, 'Chiaro');
   await expect(rail).toHaveCSS('backdrop-filter', /^blur\(/);
   await rail.getByRole('link', { name: 'Media', exact: true }).click();
-  await expect(player).toHaveCSS('backdrop-filter', /^blur\(/);
+  await expect(dockGlass).toHaveCSS('backdrop-filter', /^blur\(/);
   await expect(indicator).toHaveCSS('transition-duration', '0s');
   await player.getByRole('button', { name: 'Metti in pausa la musica' }).click();
   await expect(player.getByRole('button', { name: 'Riproduci musica' })).toBeVisible();

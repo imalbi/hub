@@ -30,7 +30,7 @@ export function SettingsLayout() {
   return (
     <div
       data-fill
-      className="col-span-12 flex h-full min-h-0 flex-col gap-lg [&>[data-page-surface]]:p-0 [&>[data-page-surface]]:[clip-path:inset(0_round_var(--radius-xl))]"
+      className="col-span-12 flex h-full min-h-0 flex-col gap-lg [&_[data-page-surface]]:p-0 [&_[data-page-surface]]:pb-dock-clear"
     >
       <PageSurface fill className="flex-row gap-lg">
         <nav

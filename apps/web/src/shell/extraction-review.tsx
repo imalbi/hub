@@ -36,10 +36,14 @@ export function ExtractionReview({
   item,
   replace,
   refresh,
+  compact = false,
+  onOpen,
 }: {
   item: Item;
   replace: (old: string, next: string) => void;
   refresh: () => void;
+  compact?: boolean;
+  onOpen?: () => void;
 }) {
   const { review, state, stale } = item;
   const trpc = useTRPC();
@@ -64,6 +68,44 @@ export function ExtractionReview({
       : review.kind === 'calendar'
         ? m.extraction_calendar()
         : m.extraction_job();
+  if (compact)
+    return (
+      <section
+        aria-label={label}
+        className="flex min-w-0 items-center gap-md border-b border-dashed border-border py-xs last:border-0"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-label font-semibold">
+            {typeof review.input[field] === 'string' ? review.input[field] : label}
+          </p>
+          <p className="truncate text-caption text-muted-foreground">
+            {label} · {review.source.title ?? review.source.source}
+          </p>
+          {stale && <p role="alert">{m.extraction_stale()}</p>}
+          {review.blocked && <p role="alert">{m.extraction_blocked()}</p>}
+        </div>
+        <button
+          type="button"
+          className={extractionButton}
+          disabled={busy || !ready || !!review.blocked}
+          onClick={() => request.mutate({ id: review.id })}
+        >
+          {m.dock_confirm()}
+        </button>
+        <button
+          type="button"
+          className={extractionButton}
+          disabled={busy}
+          onClick={() => reject.mutate({ id: review.id })}
+        >
+          {m.dock_discard()}
+        </button>
+        <button type="button" className={extractionButton} onClick={onOpen}>
+          {m.dock_open()}
+        </button>
+        {(reject.error || request.error) && <p role="alert">{m.extraction_error()}</p>}
+      </section>
+    );
   return (
     <section aria-label={label} className="flex min-w-0 flex-col gap-sm rounded-lg border border-border p-md">
       <h3 className="text-title">{label}</h3>

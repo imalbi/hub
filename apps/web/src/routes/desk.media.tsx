@@ -1,7 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { zoneSearch } from '../lib/zone-search.ts';
-import { AudioButton } from '../modules/media/audio-button.tsx';
-import { PlayerBar } from '../modules/media/player-bar.tsx';
 import { m } from '../paraglide/messages.js';
 import { ZonePage } from '../shell/zone-page.tsx';
 
@@ -9,9 +7,8 @@ export const Route = createFileRoute('/desk/media')({ validateSearch: zoneSearch
 
 function MediaTab() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col justify-end">
-      <PlayerBar actions={<AudioButton />} />
-    </div>
+    // The player lives in the dock (Media mode, plan 162 A.4); the catalog Music zone fills the page.
+    <div className="flex min-h-0 flex-1 flex-col" />
   );
 }
 

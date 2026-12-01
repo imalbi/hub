@@ -1,3 +1,4 @@
+import { dockOf } from './dock.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { freezePomodoro, pausedPomodoro } from './pomodoro-visual.ts';
 import { chooseTheme, createFrom } from './themes.ts';
@@ -133,7 +134,7 @@ for (const zone of [
       await expect(page.getByRole('group', { name: 'Monitor verticale' })).toContainText('Spento');
     if (zone.name === 'Dispositivi') await expect(page.getByText('Ultimo accesso: 5 min fa')).toBeVisible();
     if (zone.name === 'Media') {
-      await expect(page.getByRole('img', { name: 'Copertina di Title' })).toBeVisible();
+      await expect(dockOf(page).getByRole('img', { name: 'Copertina di Title' }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Audio: Cuffie' })).toBeVisible();
     }
     await page.mouse.move(0, 0);
@@ -187,8 +188,8 @@ test('Media in paper frosts the floating controls and matches the baseline', asy
   await page.goto('/desk/settings/appearance');
   await chooseTheme(page, 'Chiaro');
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Media', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Copertina di Title' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Player musicale' })).toHaveCSS('backdrop-filter', /^blur\(/);
+  await expect(dockOf(page).getByRole('img', { name: 'Copertina di Title' }).first()).toBeVisible();
+  await expect(dockOf(page).locator(':scope > div').first()).toHaveCSS('backdrop-filter', /^blur\(/);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot('desk-media-paper.png', { animations: 'disabled' });
 });
@@ -215,9 +216,12 @@ test('the theme editor flags unreadable text and matches the baseline', async ({
   await page.goto('/desk/settings/appearance');
   await createFrom(page, 'Pietra');
   const editor = page.getByRole('form', { name: 'Nuovo tema' });
-  await editor.getByRole('slider', { name: 'Contrasto', exact: true }).focus();
+  const contrast = editor.getByRole('slider', { name: 'Contrasto', exact: true });
+  await contrast.focus();
   await page.keyboard.press('Home');
   await expect(editor.getByText(/serve almeno 4,5:1$/).first()).toBeVisible();
+  // The value bubble hides 700 ms after the key: the shot raced it. Blur ends it at once.
+  await contrast.blur();
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot('desk-theme-editor.png', { animations: 'disabled' });
 });

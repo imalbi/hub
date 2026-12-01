@@ -1,7 +1,6 @@
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
-import { Extraction } from './extraction.tsx';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ThemeProvider } from '../theme/theme.tsx';
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
@@ -9,7 +8,8 @@ import { useLayout } from './use-layout.ts';
 import { DeskRail } from './rail.tsx';
 import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
-import { ActivityBall } from './activity.tsx';
+import { DeskDock } from './dock.tsx';
+import { MediaDockSlot } from './media-dock-slot.tsx';
 import { RestartScreen } from '../settings/restart-screen.tsx';
 import { AgentConfirmation } from './agent-confirmation.tsx';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
@@ -19,9 +19,10 @@ import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
 import { NoteUndoToast } from '../modules/notes/undo-toast.tsx';
 
-/** The desk frame: theme, backdrop, rail (zones, palette, status), the activity ball, the top-right page actions, keys 1-9, N for a post-it and the zone grid the child routes render into. */
+/** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
 export function DeskShell() {
   useLayout('desk');
+  const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
   const zones = useZones();
   const location = useLocation();
   const navigate = useNavigate();
@@ -60,23 +61,24 @@ export function DeskShell() {
     <RecordSourcesContext.Provider value={recordSources}>
       <ThemeProvider remote>
         <MediaProvider>
-          <RestartScreen />
-          <AgentConfirmation />
-          {notesOn && <NoteCapture />}
-          {notesOn && <NoteUndoToast />}
-          <DeskBackdrop media={location.pathname === '/desk/media'} />
-          <DeskRail pathname={location.pathname} />
-          <ActivityBall />
-          <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
-            <Extraction floating />
-            <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
-            {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
-            <div className="relative min-h-0 flex-1 overflow-hidden pr-xl">
-              <div className="grid h-full grid-cols-12 items-start gap-lg">
-                <Outlet />
+          <MediaDockSlot value={mediaSlot}>
+            <RestartScreen />
+            <AgentConfirmation />
+            {notesOn && <NoteCapture />}
+            {notesOn && <NoteUndoToast />}
+            <DeskBackdrop media={location.pathname === '/desk/media'} />
+            <DeskRail pathname={location.pathname} />
+            <DeskDock mediaSlot={mediaSlot} onMediaSlot={setMediaSlot} />
+            <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
+              <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
+              {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
+              <div className="relative min-h-0 flex-1 overflow-hidden pr-xl">
+                <div className="grid h-full grid-cols-12 items-start gap-lg">
+                  <Outlet />
+                </div>
               </div>
-            </div>
-          </main>
+            </main>
+          </MediaDockSlot>
         </MediaProvider>
       </ThemeProvider>
     </RecordSourcesContext.Provider>

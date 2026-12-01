@@ -2,12 +2,11 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { restoreDesktop } from './desktop.ts';
 import { SERVER_URL } from './hosts.ts';
-import { ballOf, underBall } from './ball.ts';
+import { dockOf, underDock } from './dock.ts';
+import { deskRem } from './desk-scale.ts';
 
-// The fake player is always playing or paused, so each test removes it first to see the idle desk.
-const player = (request: APIRequestContext, gone: boolean) =>
-  request.post(`${SERVER_URL}/__fake/player`, { data: { gone } });
-
+const player = (request: APIRequestContext, gone: boolean, name = 'spotify') =>
+  request.post(`${SERVER_URL}/__fake/player`, { data: { gone, name } });
 let jobId: string | undefined;
 test.afterEach(async ({ pc, request }) => {
   await pc.post('/trpc/pomodoro.stop', { data: {} });
@@ -16,78 +15,46 @@ test.afterEach(async ({ pc, request }) => {
   await player(request, false);
   await restoreDesktop(pc);
 });
-
 async function startJob(request: APIRequestContext) {
   jobId = (await (await request.post(`${SERVER_URL}/__fake/jobs`)).json()).jobId;
 }
 
-test('the ball exists only while something runs, and its name says what', async ({ page, pc, request }) => {
+test('the dock always offers search and names only active activities', async ({ page, pc, request }) => {
   await player(request, true);
-  await page.goto('/desk/media');
-  await expect(page.getByRole('navigation', { name: 'Zone' })).toBeVisible();
-  await expect(ballOf(page)).toHaveCount(0);
+  await page.goto('/desk');
+  const dock = dockOf(page);
+  await expect(dock).toHaveAccessibleName('Dock: Nessuna attività in corso');
+  await expect(dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' })).toBeVisible();
   await pc.post('/trpc/pomodoro.start', { data: {} });
-  await expect(ballOf(page)).toHaveAccessibleName(/^Attività in corso: concentrazione, \d\d:\d\d$/);
+  await expect(dock).toHaveAccessibleName(/^Dock: concentrazione, \d\d:\d\d$/);
   await pc.post('/trpc/pomodoro.stop', { data: {} });
-  await expect(ballOf(page)).toHaveCount(0);
   await startJob(request);
-  await expect(ballOf(page)).toHaveAccessibleName('Attività in corso: 1 job');
+  await expect(dock).toHaveAccessibleName('Dock: 1 job');
   await pc.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } });
-  await expect(ballOf(page)).toHaveCount(0);
-  // A playing track counts, and so does a paused one; with no player it goes away again.
+  await expect(dock).toHaveAccessibleName('Dock: Nessuna attività in corso');
   await player(request, false);
-  await expect(ballOf(page)).toHaveAccessibleName('Attività in corso: Title');
+  await expect(dock).toHaveAccessibleName('Dock: Title');
   await pc.post('/trpc/media.playPause');
-  await expect(ballOf(page)).toHaveAccessibleName('Attività in corso: Title');
+  await expect(dock).toHaveAccessibleName('Dock: Title');
   await player(request, true);
-  await expect(ballOf(page)).toHaveCount(0);
+  await expect(dock).toHaveAccessibleName('Dock: Nessuna attività in corso');
 });
 
-test('two running jobs are counted once in the name, each is its own row', async ({ page, pc, request }) => {
+test('two running jobs count once in the name and each has a chip', async ({ page, pc, request }) => {
   await player(request, true);
-  await page.goto('/desk/media');
+  await page.goto('/desk');
   await startJob(request);
   const first = jobId;
   await startJob(request);
   try {
-    const ball = ballOf(page);
-    await expect(ball).toHaveAccessibleName('Attività in corso: 2 job');
-    await ball.click();
-    const panel = page.getByRole('dialog', { name: 'Attività in corso' });
-    await expect(panel.getByText('In corso', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('listitem')).toHaveCount(2);
+    await expect(dockOf(page)).toHaveAccessibleName('Dock: 2 job');
+    await expect(dockOf(page).getByRole('button', { name: 'fake.job', exact: true })).toHaveCount(2);
   } finally {
     await pc.post('/trpc/jobs.cancel', { data: { jobId: first, confirmed: true } });
   }
 });
 
-test('the badge counts what runs, and the panel lists exactly those rows', async ({ page, pc, request }) => {
-  await page.goto('/desk/media');
-  await pc.post('/trpc/pomodoro.start', { data: {} });
-  await startJob(request);
-  const ball = ballOf(page);
-  await expect(ball).toHaveAccessibleName(/^Attività in corso: concentrazione, \d\d:\d\d, 1 job, Title$/);
-  await expect(ball).toHaveText(/3/);
-  await expect(ball).toHaveAttribute('aria-expanded', 'false');
-  await ball.click();
-  await expect(ball).toHaveAttribute('aria-expanded', 'true');
-  const panel = page.getByRole('dialog', { name: 'Attività in corso' });
-  await expect(panel.getByRole('listitem')).toHaveCount(3);
-  await expect(panel.getByRole('button', { name: 'Apri Pomodoro' })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Apri fake.job' })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Apri Title' })).toBeVisible();
-  // Escape closes it and returns focus to the ball.
-  await page.keyboard.press('Escape');
-  await expect(panel).toHaveCount(0);
-  await expect(ball).toBeFocused();
-  // So does a click outside.
-  await ball.click();
-  await expect(panel).toBeVisible();
-  await page.mouse.click(300, 600);
-  await expect(panel).toHaveCount(0);
-});
-
-test('controls in a row act without navigating; the row itself goes to its page and closes the panel', async ({
+test('chips switch cards, Escape folds and returns focus, controls act without navigation', async ({
   page,
   pc,
   request,
@@ -95,37 +62,51 @@ test('controls in a row act without navigating; the row itself goes to its page 
   await page.goto('/desk/devices');
   await pc.post('/trpc/pomodoro.start', { data: {} });
   await startJob(request);
-  const ball = ballOf(page);
-  const panel = page.getByRole('dialog', { name: 'Attività in corso' });
-  await ball.click();
-  // Pomodoro: pause acts here, the page stays.
-  await panel.getByRole('button', { name: 'Metti in pausa', exact: true }).click();
-  await expect(ball).toHaveAccessibleName(/concentrazione in pausa/);
-  await expect(panel.getByRole('button', { name: 'Riprendi', exact: true })).toBeVisible();
-  // Music: next changes the track and does not navigate.
-  await panel.getByRole('button', { name: 'Brano successivo' }).click();
-  await expect(panel.getByRole('button', { name: 'Apri Second Title' })).toBeVisible();
+  const dock = dockOf(page);
+  await expect(dock).toHaveAccessibleName(/^Dock: Title, concentrazione, \d\d:\d\d, 1 job$/);
+  const timer = dock.getByRole('button', { name: 'Pomodoro', exact: true });
+  await timer.click();
+  await expect(timer).toHaveAttribute('aria-expanded', 'true');
+  await dock.getByRole('button', { name: 'Metti in pausa', exact: true }).click();
+  await expect(dock).toHaveAccessibleName(/concentrazione in pausa/);
+  await expect(dock.getByRole('button', { name: 'Riprendi', exact: true })).toBeVisible();
+  await dock.getByRole('button', { name: 'Title', exact: true }).click();
+  await expect(timer).toHaveAttribute('aria-expanded', 'false');
+  await dock.getByRole('button', { name: 'Brano successivo' }).click();
+  await expect(dock.getByRole('button', { name: 'Second Title', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/desk\/devices$/);
-  const rows: Array<[string, RegExp]> = [
-    ['Apri Pomodoro', /\/desk$/],
-    ['Apri fake.job', /\/desk\/system\?tab=jobs$/],
-    ['Apri Second Title', /\/desk\/media$/],
+  await page.keyboard.press('Escape');
+  await expect(dock.getByRole('button', { name: 'Second Title', exact: true })).toBeFocused();
+  const destinations: Array<[string, RegExp]> = [
+    ['Pomodoro', /\/desk$/],
+    ['fake.job', /\/desk\/system\?tab=jobs$/],
   ];
-  for (const [name, url] of rows) {
+  for (const [name, url] of destinations) {
     await page.goto('/desk/devices');
-    await ball.click();
-    await panel.getByRole('button', { name }).click();
+    await dock.getByRole('button', { name, exact: true }).click();
+    await dock.getByRole('button', { name: 'Apri', exact: true }).click();
     await expect(page).toHaveURL(url);
-    await expect(panel).toHaveCount(0);
   }
 });
 
-// Every focusable thing on a page, minus the ball itself, must stay clear of the ball's box.
+for (const name of ['chromium.instance123', 'firefox', 'brave']) {
+  test(`${name} never lights the music chip but Media still opens its controls`, async ({ page, request }) => {
+    await player(request, false, name);
+    await page.goto('/desk');
+    await expect(dockOf(page)).toHaveAccessibleName('Dock: Nessuna attività in corso');
+    await expect(dockOf(page).getByRole('button', { name: 'Title', exact: true })).toHaveCount(0);
+    await page.goto('/desk/media');
+    await expect(dockOf(page).getByRole('button', { name: 'Brano successivo' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Brano successivo' })).toHaveCount(1);
+  });
+}
+
 for (const view of [
+  { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`the ball covers no control on any page at ${view.width}x${view.height}`, async ({ page, pc }) => {
+  test(`dock clears controls and rail aligns with island and dock at ${view.width}`, async ({ page, pc }) => {
     test.slow();
     await page.setViewportSize(view);
     await pc.post('/trpc/pomodoro.start', { data: {} });
@@ -138,78 +119,43 @@ for (const view of [
       '/desk/settings/appearance',
     ]) {
       await page.goto(path);
-      const ball = ballOf(page);
-      await expect(ball).toBeVisible();
-      await expect(page.getByRole('navigation', { name: 'Zone' })).toBeVisible();
-      expect(await underBall(page, ball), path).toEqual([]);
+      const dock = dockOf(page);
+      await expect(dock).toBeVisible();
+      expect(await underDock(page, dock), path).toEqual([]);
+      const rail = (await page.getByRole('navigation', { name: 'Zone' }).boundingBox())!;
+      const box = (await dock.boundingBox())!;
+      const rem = deskRem(view.width);
+      expect(Math.abs(rail.y / rem - 2)).toBeLessThanOrEqual(1 / rem);
+      expect(Math.abs((rail.y + rail.height - box.y - box.height) / rem)).toBeLessThanOrEqual(1 / rem);
+      const island = page.locator('[data-page-island]');
+      if (await island.count()) expect(Math.abs((await island.boundingBox())!.y - rail.y)).toBeLessThanOrEqual(1);
     }
   });
 }
 
-test('Modifica stays in the top right corner, on Panoramica only, whether the ball shows or not', async ({
-  page,
-  request,
-}) => {
+test('the handle restores the dock and keyboard search works while hidden', async ({ page }) => {
+  await page.goto('/desk');
+  const dock = dockOf(page);
+  await dock.getByRole('button', { name: 'Nascondi dock', exact: true }).click();
+  const handle = dock.getByRole('button', { name: /^Apri dock/ });
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dock.getByRole('button', { name: 'Nascondi dock', exact: true })).toBeFocused();
+  await dock.getByRole('button', { name: 'Nascondi dock', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Comandi' })).toBeVisible();
+});
+
+test('registered jobs use the Italian registry label and Modifica stays in place', async ({ page, request }) => {
   await player(request, true);
   await page.goto('/desk');
   const edit = page.getByRole('button', { name: 'Modifica', exact: true });
-  await expect(edit).toBeVisible();
   const idle = await edit.boundingBox();
-  await request.post(`${SERVER_URL}/__fake/jobs`).then(async (r) => (jobId = (await r.json()).jobId));
-  const ball = ballOf(page);
-  await expect(ball).toBeVisible();
-  const busy = await edit.boundingBox();
-  const ballBox = await ball.boundingBox();
-  expect(busy).toEqual(idle);
-  // Owner 2026-11-14: the ball starts top left, above the rail; Modifica keeps the right.
-  const rail = await page.getByRole('navigation', { name: 'Zone' }).boundingBox();
-  expect(ballBox!.x).toBeLessThan(rail!.x + rail!.width);
-  expect(ballBox!.y + ballBox!.height).toBeLessThanOrEqual(rail!.y);
-  expect(busy!.x).toBeGreaterThan(ballBox!.x + ballBox!.width);
-  await page.goto('/desk/media');
-  await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toHaveCount(0);
-});
-
-test('the ball is dragged anywhere, stays there after a reload, a drag does not open it and a double click puts it back', async ({
-  page,
-  request,
-}) => {
-  // The fake player is playing, so the ball shows.
-  await player(request, false);
-  await page.goto('/desk/media');
-  const ball = ballOf(page);
-  await expect(ball).toBeVisible();
-  const start = (await ball.boundingBox())!;
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(900, 600, { steps: 8 });
-  await page.mouse.up();
-  const moved = (await ball.boundingBox())!;
-  expect(Math.abs(moved.x + moved.width / 2 - 900)).toBeLessThan(2);
-  expect(Math.abs(moved.y + moved.height / 2 - 600)).toBeLessThan(2);
-  await expect(ball).toHaveAttribute('aria-expanded', 'false');
-  // Motion ends the drag a frame after the release: the spot is saved then.
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('hub.ball'))).not.toBeNull();
-  await page.reload();
-  await expect(ball).toBeVisible();
-  expect((await ball.boundingBox())!.x).toBeCloseTo(moved.x, 0);
-  // A plain click still opens the panel.
-  await ball.click();
-  await expect(ball).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await ball.dblclick();
-  await page.keyboard.press('Escape');
-  await expect.poll(async () => (await ball.boundingBox())!.x).toBeCloseTo(start.x, 0);
-  await page.evaluate(() => localStorage.removeItem('hub.ball'));
-});
-
-test('registered jobs show their Italian registry label in the activity panel', async ({ page, request }) => {
-  await player(request, true);
   jobId = (await (await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } })).json())
     .jobId;
+  await expect(dockOf(page).getByRole('button', { name: 'Cambia uscita audio', exact: true })).toBeVisible();
+  expect(await edit.boundingBox()).toEqual(idle);
+  await expect(dockOf(page).getByText('audio.cycleOutput', { exact: true })).toHaveCount(0);
   await page.goto('/desk/media');
-  await ballOf(page).click();
-  const panel = page.getByRole('dialog', { name: 'Attività in corso' });
-  await expect(panel.getByRole('button', { name: 'Apri Cambia uscita audio' })).toBeVisible();
-  await expect(panel.getByText('audio.cycleOutput', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toHaveCount(0);
 });

@@ -4,7 +4,8 @@ import { useRef, useState, useSyncExternalStore } from 'react';
 import ReactGridLayout, { bottom, useContainerWidth, verticalCompactor, type Layout } from 'react-grid-layout';
 import { ContentBoundary } from './content-boundary.tsx';
 import { WidgetContext } from './widget-context.ts';
-import { DayLine } from './day-line.tsx';
+import { DayLine, DaySummary } from './day-line.tsx';
+import { PageSurface } from './page-surface.tsx';
 import { SplitPill } from '../components/split-pill.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { smallestWidgetSize, widgetCells, type WidgetSize } from '../lib/widget-size.ts';
@@ -100,11 +101,10 @@ export function WidgetBoard() {
   const [rowHeight = 0, gap = 0] = useSyncExternalStore(subscribeToResize, readGridMetrics).split(' ').map(Number);
 
   return (
-    <section aria-label={m.widget_board()} className="flex flex-col gap-md">
-      <DayLine
-        heading
-        actions={
-          <div className="flex items-center justify-end gap-sm">
+    <PageSurface
+      island={
+        <DaySummary
+          actions={
             <SplitPill
               open={editing}
               label={editing ? m.widget_done() : m.widget_edit()}
@@ -124,138 +124,142 @@ export function WidgetBoard() {
                 },
               ]}
             />
-          </div>
-        }
-      />
-      {editing && <p className="text-caption text-muted-foreground">{m.widget_drag_hint()}</p>}
-      <div ref={containerRef} className={editing ? 'widget-board editing' : 'widget-board'}>
-        {mounted && (
-          <ReactGridLayout
-            layout={layout}
-            width={width}
-            gridConfig={{
-              cols: 12,
-              rowHeight,
-              margin: [gap, gap],
-              containerPadding: [0, 0],
-            }}
-            dragConfig={{ enabled: editing, cancel: '.widget-tools' }}
-            resizeConfig={{ enabled: false }}
-            onDragStop={(next) => commit(fromLayout(next))}
-          >
-            {items.map((item, index) => {
-              const widget = known.get(item.widget);
-              if (!widget) return null;
-              const Widget = widget.component;
-              const name = widget.label();
-              return (
-                <div key={item.widget} data-widget={item.widget} data-size={item.size} className="widget-cell">
-                  {/* While editing the widget is a picture to move: its own buttons must not take the press. */}
-                  <div className="h-full overflow-hidden rounded-lg" inert={editing}>
-                    <WidgetContext value>
-                      <ContentBoundary>
-                        <Widget size={item.size} />
-                      </ContentBoundary>
-                    </WidgetContext>
+          }
+        />
+      }
+    >
+      <section aria-label={m.widget_board()} className="flex flex-col gap-md">
+        <DayLine />
+        {editing && <p className="text-caption text-muted-foreground">{m.widget_drag_hint()}</p>}
+        <div ref={containerRef} className={editing ? 'widget-board editing' : 'widget-board'}>
+          {mounted && (
+            <ReactGridLayout
+              layout={layout}
+              width={width}
+              gridConfig={{
+                cols: 12,
+                rowHeight,
+                margin: [gap, gap],
+                containerPadding: [0, 0],
+              }}
+              dragConfig={{ enabled: editing, cancel: '.widget-tools' }}
+              resizeConfig={{ enabled: false }}
+              onDragStop={(next) => commit(fromLayout(next))}
+            >
+              {items.map((item, index) => {
+                const widget = known.get(item.widget);
+                if (!widget) return null;
+                const Widget = widget.component;
+                const name = widget.label();
+                return (
+                  <div key={item.widget} data-widget={item.widget} data-size={item.size} className="widget-cell">
+                    {/* While editing the widget is a picture to move: its own buttons must not take the press. */}
+                    <div className="h-full overflow-hidden rounded-lg" inert={editing}>
+                      <WidgetContext value>
+                        <ContentBoundary>
+                          <Widget size={item.size} />
+                        </ContentBoundary>
+                      </WidgetContext>
+                    </div>
+                    {editing && (
+                      <>
+                        <div className="widget-tools desk-glass absolute bottom-sm left-sm rounded-full border p-3xs">
+                          <fieldset className="flex">
+                            <legend className="sr-only">{m.widget_size_label({ name })}</legend>
+                            {widget.sizes.map((size) => (
+                              <label
+                                key={size}
+                                title={sizeLabel[size]()}
+                                className="relative flex size-touch cursor-pointer items-center justify-center rounded-full text-caption hover:bg-muted has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline has-focus-visible:outline-accent"
+                              >
+                                <input
+                                  type="radio"
+                                  name={`size-${item.widget}`}
+                                  checked={item.size === size}
+                                  onChange={() =>
+                                    commit(items.map((entry) => (entry === item ? { ...entry, size } : entry)))
+                                  }
+                                  className="sr-only"
+                                />
+                                {/* One letter fits on a small widget; the full name is the radio's accessible name. */}
+                                <span aria-hidden>{sizeLabel[size]().charAt(0)}</span>
+                                <span className="sr-only">{sizeLabel[size]()}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        </div>
+                        <div className="widget-tools desk-glass absolute top-sm right-sm flex items-center rounded-full border p-3xs">
+                          <ToolButton
+                            label={m.widget_move_before({ name })}
+                            disabled={index === 0}
+                            onClick={() => move(index, -1)}
+                          >
+                            <ArrowLeftIcon className="size-icon-sm" aria-hidden />
+                          </ToolButton>
+                          <ToolButton
+                            label={m.widget_move_after({ name })}
+                            disabled={index === items.length - 1}
+                            onClick={() => move(index, 1)}
+                          >
+                            <ArrowRightIcon className="size-icon-sm" aria-hidden />
+                          </ToolButton>
+                          <ToolButton
+                            label={m.widget_remove({ name })}
+                            onClick={() => commit(items.filter((entry) => entry !== item))}
+                          >
+                            <XIcon className="size-icon-sm" aria-hidden />
+                          </ToolButton>
+                        </div>
+                      </>
+                    )}
                   </div>
-                  {editing && (
-                    <>
-                      <div className="widget-tools desk-glass absolute bottom-sm left-sm rounded-full border p-3xs">
-                        <fieldset className="flex">
-                          <legend className="sr-only">{m.widget_size_label({ name })}</legend>
-                          {widget.sizes.map((size) => (
-                            <label
-                              key={size}
-                              title={sizeLabel[size]()}
-                              className="relative flex size-touch cursor-pointer items-center justify-center rounded-full text-caption hover:bg-muted has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline has-focus-visible:outline-accent"
-                            >
-                              <input
-                                type="radio"
-                                name={`size-${item.widget}`}
-                                checked={item.size === size}
-                                onChange={() =>
-                                  commit(items.map((entry) => (entry === item ? { ...entry, size } : entry)))
-                                }
-                                className="sr-only"
-                              />
-                              {/* One letter fits on a small widget; the full name is the radio's accessible name. */}
-                              <span aria-hidden>{sizeLabel[size]().charAt(0)}</span>
-                              <span className="sr-only">{sizeLabel[size]()}</span>
-                            </label>
-                          ))}
-                        </fieldset>
-                      </div>
-                      <div className="widget-tools desk-glass absolute top-sm right-sm flex items-center rounded-full border p-3xs">
-                        <ToolButton
-                          label={m.widget_move_before({ name })}
-                          disabled={index === 0}
-                          onClick={() => move(index, -1)}
-                        >
-                          <ArrowLeftIcon className="size-icon-sm" aria-hidden />
-                        </ToolButton>
-                        <ToolButton
-                          label={m.widget_move_after({ name })}
-                          disabled={index === items.length - 1}
-                          onClick={() => move(index, 1)}
-                        >
-                          <ArrowRightIcon className="size-icon-sm" aria-hidden />
-                        </ToolButton>
-                        <ToolButton
-                          label={m.widget_remove({ name })}
-                          onClick={() => commit(items.filter((entry) => entry !== item))}
-                        >
-                          <XIcon className="size-icon-sm" aria-hidden />
-                        </ToolButton>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </ReactGridLayout>
-        )}
-      </div>
-      {editing && missing.length > 0 && (
-        <div ref={missingRef} className="flex flex-col gap-sm rounded-lg border border-dashed border-border p-lg">
-          <div className="flex justify-between gap-sm">
-            <h2 className="text-label">{m.widget_add()}</h2>
-            <span className="text-caption text-muted-foreground">{m.widget_missing_hint()}</span>
-          </div>
-          <div className="flex flex-wrap gap-xs">
-            {missing.map((widget) => (
-              <button
-                key={widget.id}
-                type="button"
-                aria-label={m.widget_add_item({ name: widget.label() })}
-                onClick={() => {
-                  // Compact legacy bottom-row positions before appending within the server's row limit.
-                  const compacted = verticalCompactor.compact(layout, 12);
-                  commit([
-                    ...fromLayout(compacted),
-                    {
-                      widget: widget.id,
-                      size: smallestWidgetSize(widget.sizes),
-                      x: 0,
-                      y: bottom(compacted),
-                    },
-                  ]);
-                }}
-                className="flex min-h-touch items-center gap-xs rounded-full border border-dashed border-border px-md text-label hover:bg-muted focus-visible:outline focus-visible:outline-accent"
-              >
-                <PlusIcon className="size-icon-sm" aria-hidden />
-                {widget.label()}
-              </button>
-            ))}
-          </div>
-          <p className="text-caption text-muted-foreground">{m.widget_add_hint()}</p>
+                );
+              })}
+            </ReactGridLayout>
+          )}
         </div>
-      )}
-      {save.isError && (
-        <p role="alert" className="text-caption text-danger">
-          {m.widget_save_failed()}
-        </p>
-      )}
-    </section>
+        {editing && missing.length > 0 && (
+          <div ref={missingRef} className="flex flex-col gap-sm rounded-lg border border-dashed border-border p-lg">
+            <div className="flex justify-between gap-sm">
+              <h2 className="text-label">{m.widget_add()}</h2>
+              <span className="text-caption text-muted-foreground">{m.widget_missing_hint()}</span>
+            </div>
+            <div className="flex flex-wrap gap-xs">
+              {missing.map((widget) => (
+                <button
+                  key={widget.id}
+                  type="button"
+                  aria-label={m.widget_add_item({ name: widget.label() })}
+                  onClick={() => {
+                    // Compact legacy bottom-row positions before appending within the server's row limit.
+                    const compacted = verticalCompactor.compact(layout, 12);
+                    commit([
+                      ...fromLayout(compacted),
+                      {
+                        widget: widget.id,
+                        size: smallestWidgetSize(widget.sizes),
+                        x: 0,
+                        y: bottom(compacted),
+                      },
+                    ]);
+                  }}
+                  className="flex min-h-touch items-center gap-xs rounded-full border border-dashed border-border px-md text-label hover:bg-muted focus-visible:outline focus-visible:outline-accent"
+                >
+                  <PlusIcon className="size-icon-sm" aria-hidden />
+                  {widget.label()}
+                </button>
+              ))}
+            </div>
+            <p className="text-caption text-muted-foreground">{m.widget_add_hint()}</p>
+          </div>
+        )}
+        {save.isError && (
+          <p role="alert" className="text-caption text-danger">
+            {m.widget_save_failed()}
+          </p>
+        )}
+      </section>
+    </PageSurface>
   );
 }
 
