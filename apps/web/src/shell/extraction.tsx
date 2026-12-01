@@ -70,34 +70,39 @@ export function ProposalReviews({ compact = false }: { compact?: boolean }) {
   function refresh() {
     void cache.invalidateQueries({ queryKey: trpc.extraction.pending.queryKey() });
   }
+  const showBody = !compact || pending.length > 0 || error;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-xs">
-      {(compact ? pending.slice(0, 3) : pending).map((item) => (
-        <ExtractionReview
-          key={item.review.id}
-          item={item}
-          replace={refresh}
-          refresh={refresh}
-          compact={compact}
-          onOpen={() => setIds([item.review.id])}
-        />
-      ))}
-      {compact && (
-        <div className="flex items-center justify-between gap-md text-caption text-muted-foreground">
-          <span>{pending.length > 3 ? m.dock_more({ count: pending.length - 3 }) : ''}</span>
-          <button
-            type="button"
-            className={extractionButton}
-            onClick={() => {
-              setIds(pending.map((item) => item.review.id));
-              setAll(true);
-            }}
-          >
-            {m.dock_all()}
-          </button>
+    <>
+      {showBody && (
+        <div className="flex min-w-0 flex-1 flex-col gap-xs">
+          {(compact ? pending.slice(0, 3) : pending).map((item) => (
+            <ExtractionReview
+              key={item.review.id}
+              item={item}
+              replace={refresh}
+              refresh={refresh}
+              compact={compact}
+              onOpen={() => setIds([item.review.id])}
+            />
+          ))}
+          {compact && (
+            <div className="flex items-center justify-between gap-md text-caption text-muted-foreground">
+              <span>{pending.length > 3 ? m.dock_more({ count: pending.length - 3 }) : ''}</span>
+              <button
+                type="button"
+                className={extractionButton}
+                onClick={() => {
+                  setIds(pending.map((item) => item.review.id));
+                  setAll(true);
+                }}
+              >
+                {m.dock_all()}
+              </button>
+            </div>
+          )}
+          {error && <p role="alert">{m.extraction_error()}</p>}
         </div>
       )}
-      {error && <p role="alert">{m.extraction_error()}</p>}
       <Dialog
         open={all || ids.length > 0}
         onOpenChange={(value) => {
@@ -112,7 +117,7 @@ export function ProposalReviews({ compact = false }: { compact?: boolean }) {
       >
         <FullProposalReviews ids={ids} />
       </Dialog>
-    </div>
+    </>
   );
 }
 

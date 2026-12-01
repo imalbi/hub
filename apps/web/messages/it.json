@@ -533,6 +533,7 @@
   "assistant_history_failed": "Non riuscita",
   "assistant_history_skipped": "Saltata",
   "dock_search": "Cerca o esegui",
+  "dock_ask_or_run": "Chiedi o esegui",
   "dock_name": "Dock: {items}",
   "dock_idle": "Nessuna attività in corso",
   "dock_proposals": "Proposte: {count}",

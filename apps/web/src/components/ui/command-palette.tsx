@@ -114,10 +114,18 @@ export interface CommandPaletteProps {
   className?: string;
   /** Hub: `rail` is a round icon button (the caption under it is the caller's); the panel grows out of it but opens centred near the top of the screen. */
   trigger?: 'pill' | 'rail' | 'dock' | 'dock-icon';
+  /** Hub: render inline inside an expanded container (no modal dialog or trigger button). */
+  inline?: boolean;
+  /** Hub: controlled open state when `inline` is true. */
+  open?: boolean;
+  /** Hub: content shown under the field when the inline query is empty and at the root level. */
+  belowField?: React.ReactNode;
+  /** Hub: shortcut hint shown inside the right edge of the empty root field. */
+  shortcutHint?: React.ReactNode;
 }
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
-type Page = { title: string; items?: CommandItem[]; view?: CommandItem['view'] };
+type Page = { title: string; items?: CommandItem[]; view?: CommandItem['view']; query?: string };
 type Row = { item: CommandItem; marks: number[]; score: number };
 type Rect = { left: number; top: number; width: number; height: number; radius: number };
 type RunState = { id: string; state: 'pending' | 'done' | 'error' };
@@ -460,6 +468,10 @@ export function CommandPalette({
   emptyGroup,
   className = '',
   trigger = 'pill',
+  inline = false,
+  open: openProp = false,
+  belowField,
+  shortcutHint,
 }: CommandPaletteProps) {
   const rail = trigger === 'rail' || trigger === 'dock-icon';
   const dock = trigger === 'dock' || trigger === 'dock-icon';
@@ -492,11 +504,13 @@ export function CommandPalette({
   const leaveKey = React.useRef(0);
   // Bumped whenever a session starts or ends, so an answer that arrives late is ignored.
   const session = React.useRef(0);
+  const wasInlineOpen = React.useRef(false);
 
-  const isOpen = phase === 'open';
-  const mounted = phase !== 'closed';
+  const isOpen = inline ? openProp : phase === 'open';
+  const mounted = inline ? openProp : phase !== 'closed';
   const page = stack[stack.length - 1];
   const view = page?.view;
+  const showResults = !inline || Boolean(query.trim() || stack.length);
   const pageItems = page ? page.items : items;
   const rows = React.useMemo(() => (pageItems ? rank(pageItems, query) : []), [pageItems, query]);
   // Hub: the caller learns every query (records are asked for from it); '' when the palette starts over.
@@ -528,6 +542,16 @@ export function CommandPalette({
   const setOpen = React.useCallback(
     (next: boolean) => {
       window.clearTimeout(timer.current);
+      if (inline) {
+        if (!next) {
+          session.current++;
+          const openTarget = target.current;
+          target.current = undefined;
+          openTarget?.();
+        }
+        onOpenChange?.(next);
+        return;
+      }
       if (next) {
         target.current = undefined;
         freshStart();
@@ -546,18 +570,30 @@ export function CommandPalette({
       onOpenChange?.(next);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onOpenChange, reduced],
+    [inline, onOpenChange, reduced],
   );
+
+  React.useLayoutEffect(() => {
+    if (!inline) return;
+    if (openProp && !wasInlineOpen.current) {
+      target.current = undefined;
+      freshStart();
+      setUnit(remPx());
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    wasInlineOpen.current = openProp;
+  }, [inline, openProp]);
 
   // A native modal dialog: top layer, inert page, and a Select inside it portals into it.
   React.useLayoutEffect(() => {
+    if (inline) return;
     const dialog = dialogRef.current;
     if (mounted && dialog && !dialog.open) {
       dialog.showModal();
       // Typing right after the hotkey must land in the field, even while the panel is still growing.
       inputRef.current?.focus({ preventScroll: true });
     }
-  }, [mounted]);
+  }, [inline, mounted]);
 
   // Folding back takes DURATION, however it was closed.
   React.useEffect(() => {
@@ -595,7 +631,7 @@ export function CommandPalette({
 
   // The hotkey, from anywhere on the page.
   React.useEffect(() => {
-    if (!hotkey) return;
+    if (!hotkey || inline) return;
     const onKey = (e: KeyboardEvent) => {
       if (
         e.repeat ||
@@ -610,11 +646,24 @@ export function CommandPalette({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [hotkey, phase, setOpen]);
+  }, [hotkey, inline, phase, setOpen]);
+
+  // Inline mode has no <dialog> cancel event, so handle Escape globally even when a disabled field drops focus to body.
+  React.useEffect(() => {
+    if (!inline || !isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      if (stack.length) back();
+      else setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
 
   // The page behind stays where it is.
   React.useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || inline) return;
     const html = document.documentElement;
     const gap = window.innerWidth - html.clientWidth;
     const before = { overflow: html.style.overflow, paddingRight: html.style.paddingRight };
@@ -624,18 +673,21 @@ export function CommandPalette({
       html.style.overflow = before.overflow;
       html.style.paddingRight = before.paddingRight;
     };
-  }, [mounted]);
+  }, [inline, mounted]);
 
   // The list's height, so the panel can ease to fit the results.
   React.useLayoutEffect(() => {
     const el = innerRef.current;
-    if (!el) return;
+    if (!el || !showResults) {
+      setListHeight(0);
+      return;
+    }
     const measure = () => setListHeight((h) => (h === el.offsetHeight ? h : el.offsetHeight));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [mounted]);
+  }, [mounted, showResults]);
 
   // The highlight glides to the active row; the list scrolls only as far as it must.
   React.useLayoutEffect(() => {
@@ -670,16 +722,19 @@ export function CommandPalette({
     return () => window.clearTimeout(t);
   }, [leaving]);
 
-  const go = (dir: 1 | -1, next: Page[]) => {
+  const go = (dir: 1 | -1, next: Page[], nextQuery = '') => {
     if (!reduced) setLeaving((l) => [...l, { key: ++leaveKey.current, rows, dir }]);
     setEnterDir(dir);
     setStack(next);
-    setQuery('');
+    setQuery(nextQuery);
     setActive(0);
     setHighlight((h) => ({ ...h, ready: false }));
   };
 
-  const back = () => go(-1, stack.slice(0, -1));
+  const back = () => {
+    const prev = stack[stack.length - 1];
+    go(-1, stack.slice(0, -1), inline ? (prev?.query ?? '') : '');
+  };
 
   const choose = async (i: number) => {
     const row = rows[i];
@@ -691,8 +746,8 @@ export function CommandPalette({
       target.current = item.target;
       return setOpen(false);
     }
-    if (item.items) return go(1, [...stack, { title: item.label.replace(/…$/, ''), items: item.items }]);
-    if (item.view && !item.onSelect) return go(1, [...stack, { title: item.label, view: item.view }]);
+    if (item.items) return go(1, [...stack, { title: item.label.replace(/…$/, ''), items: item.items, query }]);
+    if (item.view && !item.onSelect) return go(1, [...stack, { title: item.label, view: item.view, query }]);
     const mine = session.current;
     const result = item.onSelect?.();
     if (!(result instanceof Promise)) return setOpen(false);
@@ -702,7 +757,7 @@ export function CommandPalette({
       if (session.current !== mine) return;
       if (item.view) {
         setRun(null);
-        return go(1, [...stack, { title: item.label, view: item.view }]);
+        return go(1, [...stack, { title: item.label, view: item.view, query }]);
       }
       setRun({ id: item.id, state: 'done' });
       timer.current = window.setTimeout(() => setOpen(false), reduced ? 0 : 520);
@@ -746,6 +801,7 @@ export function CommandPalette({
       }
       return;
     }
+    if (!showResults) return;
     const moves: Record<string, number> = {
       ArrowDown: current + 1,
       ArrowUp: current - 1,
@@ -788,6 +844,170 @@ export function CommandPalette({
   const panelHeight = (HEADER + FOOTER) * unit + (listVisible ? listVisible + LIST_PAD * unit : 0);
   const empty = !view && rows.length === 0;
   const listId = `${id}-list`;
+
+  const header = (
+    <div
+      className={
+        inline
+          ? 'flex h-touch w-full items-center gap-xs rounded-full bg-background px-md text-label shadow-[inset_0_0_0_1px_var(--border)]'
+          : 'flex shrink-0 items-center gap-xs border-b border-border px-md'
+      }
+      style={inline ? undefined : { height: `${HEADER}rem` }}
+    >
+      <MagnifyingGlassIcon
+        aria-hidden="true"
+        data-icon="magnifying-glass"
+        className="size-icon-sm shrink-0 text-muted-foreground"
+      />
+      {/* Where you are, as a chip that opens in when you go into a list or a page. */}
+      <span
+        className="grid shrink-0"
+        style={{
+          gridTemplateColumns: page ? '1fr' : '0fr',
+          opacity: page ? 1 : 0,
+          transition: reduced ? 'none' : `grid-template-columns 360ms ${EASE}, opacity 240ms ${EASE}`,
+        }}
+      >
+        <span className="min-w-0 overflow-hidden">
+          <span className="mr-3xs flex h-icon-lg items-center rounded-sm bg-muted px-xs text-caption whitespace-nowrap text-foreground">
+            <TextMorph>{page?.title ?? ''}</TextMorph>
+          </span>
+        </span>
+      </span>
+      <input
+        ref={inputRef}
+        value={query}
+        readOnly={Boolean(view)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+          setFailed(false);
+        }}
+        placeholder={view ? '' : page ? page.title : copy.search}
+        aria-label={copy.search}
+        role="combobox"
+        aria-expanded={showResults}
+        aria-controls={showResults && !view ? listId : undefined}
+        aria-activedescendant={showResults && !view && rows.length ? `${id}-opt-${current}` : undefined}
+        aria-autocomplete="list"
+        spellCheck={false}
+        className={`h-full min-w-0 flex-1 bg-transparent ${inline ? 'text-label' : 'text-body'} text-foreground outline-none placeholder:text-muted-foreground`}
+      />
+      {inline && !query && !stack.length && shortcutHint ? shortcutHint : <Kbd>{copy.escape}</Kbd>}
+    </div>
+  );
+
+  const list = (
+    <div
+      ref={listRef}
+      className="relative [scrollbar-width:none] overflow-y-auto overscroll-contain px-2xs [&::-webkit-scrollbar]:hidden"
+      style={{
+        height: listVisible ? listVisible + LIST_PAD * unit : 0,
+        transition: reduced || !isOpen ? 'none' : `height 300ms ${EASE}`,
+      }}
+    >
+      <div ref={innerRef} className="relative py-2xs">
+        {!empty && !view && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 rounded-md bg-muted"
+            style={{
+              top: 0,
+              height: `${rows[current]?.item.detail ? DETAIL_ROW : ROW}rem`,
+              transform: `translateY(${highlight.top}px)`,
+              transition: highlight.ready && !reduced ? `transform 200ms ${EASE}` : 'none',
+            }}
+          />
+        )}
+        {leaving.map((l) => (
+          <LeavingPane key={l.key} dir={l.dir}>
+            <Results rows={l.rows} run={null} reduced={reduced} />
+          </LeavingPane>
+        ))}
+        <div ref={paneRef} key={stack.length}>
+          {view ? (
+            <div className="p-sm">{view({ back })}</div>
+          ) : (
+            <Results
+              rows={rows}
+              run={run}
+              reduced={reduced}
+              listId={listId}
+              listLabel={copy.list}
+              optionId={(i) => `${id}-opt-${i}`}
+              active={current}
+              setActive={(i) => !run && setActive(i)}
+              choose={(i) => void choose(i)}
+              rowRefs={rowRefs}
+              query={query.trim()}
+              emptyGroup={page ? undefined : emptyGroup}
+              close={() => setOpen(false)}
+            />
+          )}
+        </div>
+        {empty && loading && <LoadingSkeleton label={emptyText(query.trim())} rows={1} className="w-full" />}
+        {empty && !loading && (
+          <output className="flex items-center px-sm text-label text-muted-foreground" style={{ height: `${ROW}rem` }}>
+            <TextMorph>{emptyText(query.trim())}</TextMorph>
+          </output>
+        )}
+      </div>
+    </div>
+  );
+
+  const footer = (
+    <div
+      className="flex shrink-0 items-center gap-md border-t border-border px-md text-caption text-muted-foreground"
+      style={{ height: `${FOOTER}rem` }}
+    >
+      <p aria-live="polite" className="min-w-0 truncate">
+        {run?.state === 'pending' ? copy.pending : failed ? copy.failed : ''}
+      </p>
+      <span className="ml-auto flex shrink-0 items-center gap-md">
+        {!view && (
+          <>
+            <span className="flex items-center gap-xs">
+              <Kbd>↑</Kbd>
+              <Kbd>↓</Kbd>
+              {copy.move}
+            </span>
+            <span className="flex items-center gap-xs">
+              <Kbd>↵</Kbd>
+              {copy.open}
+            </span>
+          </>
+        )}
+        {stack.length > 0 && (
+          <span className="flex items-center gap-xs whitespace-nowrap">
+            <Kbd>{view ? copy.escape : '⌫'}</Kbd>
+            {copy.back}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+
+  if (inline) {
+    if (!mounted) return null;
+    return (
+      /* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- container delegates Escape and arrow navigation for nested palette views */
+      <div
+        onKeyDownCapture={onKeyDownCapture}
+        onKeyDown={onKeyDown}
+        className={`flex min-w-0 flex-1 flex-col gap-xs py-2xs ${className}`}
+      >
+        {header}
+        {showResults ? (
+          <>
+            {list}
+            {footer}
+          </>
+        ) : (
+          belowField
+        )}
+      </div>
+    );
+  }
 
   const panel =
     mounted && final && shape ? (
@@ -854,140 +1074,9 @@ export function CommandPalette({
               transition: reduced ? 'none' : isOpen ? 'opacity 260ms ease-out 120ms' : 'opacity 100ms ease-out',
             }}
           >
-            <div
-              className="flex shrink-0 items-center gap-xs border-b border-border px-md"
-              style={{ height: `${HEADER}rem` }}
-            >
-              <MagnifyingGlassIcon
-                aria-hidden="true"
-                data-icon="magnifying-glass"
-                className="size-icon-sm shrink-0 text-muted-foreground"
-              />
-              {/* Where you are, as a chip that opens in when you go into a list or a page. */}
-              <span
-                className="grid shrink-0"
-                style={{
-                  gridTemplateColumns: page ? '1fr' : '0fr',
-                  opacity: page ? 1 : 0,
-                  transition: reduced ? 'none' : `grid-template-columns 360ms ${EASE}, opacity 240ms ${EASE}`,
-                }}
-              >
-                <span className="min-w-0 overflow-hidden">
-                  <span className="mr-3xs flex h-icon-lg items-center rounded-sm bg-muted px-xs text-caption whitespace-nowrap text-foreground">
-                    <TextMorph>{page?.title ?? ''}</TextMorph>
-                  </span>
-                </span>
-              </span>
-              <input
-                ref={inputRef}
-                value={query}
-                readOnly={Boolean(view)}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setActive(0);
-                  setFailed(false);
-                }}
-                placeholder={view ? '' : page ? page.title : copy.search}
-                aria-label={copy.search}
-                role="combobox"
-                aria-expanded="true"
-                aria-controls={view ? undefined : listId}
-                aria-activedescendant={!view && rows.length ? `${id}-opt-${current}` : undefined}
-                aria-autocomplete="list"
-                spellCheck={false}
-                className="h-full min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
-              />
-              <Kbd>{copy.escape}</Kbd>
-            </div>
-
-            <div
-              ref={listRef}
-              className="relative [scrollbar-width:none] overflow-y-auto overscroll-contain px-2xs [&::-webkit-scrollbar]:hidden"
-              style={{
-                height: listVisible ? listVisible + LIST_PAD * unit : 0,
-                transition: reduced || !isOpen ? 'none' : `height 300ms ${EASE}`,
-              }}
-            >
-              <div ref={innerRef} className="relative py-2xs">
-                {!empty && !view && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 rounded-md bg-muted"
-                    style={{
-                      top: 0,
-                      height: `${rows[current]?.item.detail ? DETAIL_ROW : ROW}rem`,
-                      transform: `translateY(${highlight.top}px)`,
-                      transition: highlight.ready && !reduced ? `transform 200ms ${EASE}` : 'none',
-                    }}
-                  />
-                )}
-                {leaving.map((l) => (
-                  <LeavingPane key={l.key} dir={l.dir}>
-                    <Results rows={l.rows} run={null} reduced={reduced} />
-                  </LeavingPane>
-                ))}
-                <div ref={paneRef} key={stack.length}>
-                  {view ? (
-                    <div className="p-sm">{view({ back })}</div>
-                  ) : (
-                    <Results
-                      rows={rows}
-                      run={run}
-                      reduced={reduced}
-                      listId={listId}
-                      listLabel={copy.list}
-                      optionId={(i) => `${id}-opt-${i}`}
-                      active={current}
-                      setActive={(i) => !run && setActive(i)}
-                      choose={(i) => void choose(i)}
-                      rowRefs={rowRefs}
-                      query={query.trim()}
-                      emptyGroup={page ? undefined : emptyGroup}
-                      close={() => setOpen(false)}
-                    />
-                  )}
-                </div>
-                {empty && loading && <LoadingSkeleton label={emptyText(query.trim())} rows={1} className="w-full" />}
-                {empty && !loading && (
-                  <output
-                    className="flex items-center px-sm text-label text-muted-foreground"
-                    style={{ height: `${ROW}rem` }}
-                  >
-                    <TextMorph>{emptyText(query.trim())}</TextMorph>
-                  </output>
-                )}
-              </div>
-            </div>
-
-            <div
-              className="flex shrink-0 items-center gap-md border-t border-border px-md text-caption text-muted-foreground"
-              style={{ height: `${FOOTER}rem` }}
-            >
-              <p aria-live="polite" className="min-w-0 truncate">
-                {run?.state === 'pending' ? copy.pending : failed ? copy.failed : ''}
-              </p>
-              <span className="ml-auto flex shrink-0 items-center gap-md">
-                {!view && (
-                  <>
-                    <span className="flex items-center gap-xs">
-                      <Kbd>↑</Kbd>
-                      <Kbd>↓</Kbd>
-                      {copy.move}
-                    </span>
-                    <span className="flex items-center gap-xs">
-                      <Kbd>↵</Kbd>
-                      {copy.open}
-                    </span>
-                  </>
-                )}
-                {stack.length > 0 && (
-                  <span className="flex items-center gap-xs whitespace-nowrap">
-                    <Kbd>{view ? copy.escape : '⌫'}</Kbd>
-                    {copy.back}
-                  </span>
-                )}
-              </span>
-            </div>
+            {header}
+            {list}
+            {footer}
           </div>
         </div>
       </dialog>

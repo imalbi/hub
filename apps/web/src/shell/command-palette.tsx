@@ -98,16 +98,34 @@ function useRecordItems(query: string, open: boolean): CommandItem[] {
   });
 }
 
-/** The desk's command palette: the magnifier at the top of the rail, which grows into Vai a plus every registry action. */
-export function DeskCommandPalette({ compact = false }: { compact?: boolean }) {
+/** The desk's command palette, rendered inline in the expanded dock. */
+export function DeskCommandPalette({
+  open,
+  onOpenChange,
+  belowField,
+  onTriggerFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  belowField?: React.ReactNode;
+  onTriggerFocus?: () => void;
+}) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [webcamOpen, setWebcamOpen] = useState(false);
+  const wasWebcamOpen = useRef(false);
   useEffect(() => router.subscribe('onBeforeNavigate', () => setWebcamOpen(false)), [router]);
+  useEffect(() => {
+    const closed = wasWebcamOpen.current && !webcamOpen && !open;
+    wasWebcamOpen.current = webcamOpen;
+    if (!closed) return undefined;
+    // Wait past Dialog's 220ms exit transition so the page is no longer inert when focus returns.
+    const timer = window.setTimeout(() => onTriggerFocus?.(), 240);
+    return () => window.clearTimeout(timer);
+  }, [webcamOpen, open, onTriggerFocus]);
   const isOn = useIsOn();
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);
@@ -221,10 +239,18 @@ export function DeskCommandPalette({ compact = false }: { compact?: boolean }) {
     <>
       <WebcamDialog open={webcamOpen} onOpenChange={setWebcamOpen} />
       <CommandPalette
-        trigger={compact ? 'dock-icon' : 'dock'}
+        inline
+        open={open}
+        hotkey=""
+        belowField={belowField}
+        shortcutHint={
+          <span aria-hidden="true" className="shrink-0 text-caption text-muted-foreground">
+            Ctrl K
+          </span>
+        }
         items={items}
         loading={registry.isPending}
-        onOpenChange={setOpen}
+        onOpenChange={onOpenChange}
         onQueryChange={setQuery}
         emptyGroup={
           assistant.data?.enabled && query.trim().split(/\s+/).length >= 2
@@ -236,7 +262,7 @@ export function DeskCommandPalette({ compact = false }: { compact?: boolean }) {
         }
         copy={{
           dialog: m.palette_title(),
-          search: m.palette_search(),
+          search: m.dock_ask_or_run(),
           list: m.palette_title(),
           triggerLabel: m.dock_search(),
           triggerName: m.palette_open(),

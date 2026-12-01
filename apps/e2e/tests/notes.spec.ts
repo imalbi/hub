@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { SERVER_PORT } from './hosts.ts';
+import { dockOf, paletteField } from './dock.ts';
 
 // The board with the Post-it widget under Oggi; Panoramica offers it, the default board does not hold it.
 const board = [
@@ -155,8 +156,9 @@ test('the palette adds a post-it, it edits in place and Stacca can be undone', a
   await showBoard(page, pc);
   await expect(page.getByRole('region', { name: 'Post-it', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox', { name: 'Cerca azioni' }).fill('Aggiungi post-it');
+  const palette = dockOf(page);
+  const field = paletteField(palette);
+  await field.fill('Aggiungi post-it');
   await palette.getByRole('option', { name: /Aggiungi post-it/ }).click();
   await palette.getByLabel('text').fill('Dal palette');
   await page.keyboard.press('Enter');
@@ -165,7 +167,7 @@ test('the palette adds a post-it, it edits in place and Stacca can be undone', a
   // Escape leaves the form page first, a second one closes the palette.
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect(palette).toHaveCount(0);
+  await expect(field).not.toBeVisible();
   await widget.getByRole('button', { name: 'Modifica post-it: Dal palette' }).click();
   await widget.getByRole('textbox', { name: 'Testo del post-it' }).fill('Dal palette, rivisto');
   await page.keyboard.press('Enter');

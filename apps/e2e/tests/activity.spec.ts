@@ -121,7 +121,21 @@ for (const view of [
       await page.goto(path);
       const dock = dockOf(page);
       await expect(dock).toBeVisible();
-      expect(await underDock(page, dock), path).toEqual([]);
+      // Scrolling content runs under the glass dock; at the end of each scroller every control must clear it.
+      // Rows that render late grow the scroller, so scroll again on each poll.
+      await expect
+        .poll(
+          async () => {
+            await page.evaluate(() => {
+              for (const el of document.querySelectorAll('*'))
+                if (el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY))
+                  el.scrollTop = el.scrollHeight;
+            });
+            return underDock(page, dock);
+          },
+          { message: path },
+        )
+        .toEqual([]);
       const rail = (await page.getByRole('navigation', { name: 'Zone' }).boundingBox())!;
       const box = (await dock.boundingBox())!;
       const rem = deskRem(view.width);
@@ -143,7 +157,8 @@ test('the handle restores the dock and keyboard search works while hidden', asyn
   await expect(dock.getByRole('button', { name: 'Nascondi dock', exact: true })).toBeFocused();
   await dock.getByRole('button', { name: 'Nascondi dock', exact: true }).click();
   await page.keyboard.press('ControlOrMeta+k');
-  await expect(page.getByRole('dialog', { name: 'Comandi' })).toBeVisible();
+  await expect(dock.getByRole('combobox', { name: 'Chiedi o esegui' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Comandi' })).toHaveCount(0);
 });
 
 test('registered jobs use the Italian registry label and Modifica stays in place', async ({ page, request }) => {

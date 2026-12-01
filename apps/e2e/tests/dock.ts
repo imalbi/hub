@@ -1,6 +1,17 @@
 import type { Locator, Page } from '@playwright/test';
+import { expect } from './fixtures.ts';
 
 export const dockOf = (page: Page) => page.getByRole('complementary', { name: /^Dock: / });
+
+export const paletteField = (dock: Locator) => dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+
+export async function openPalette(page: Page) {
+  const dock = dockOf(page);
+  await dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  const field = paletteField(dock);
+  await expect(field).toBeFocused();
+  return { dock, field };
+}
 
 /** The focusable controls whose box overlaps the dock's. */
 export async function underDock(page: Page, dock: Locator) {
