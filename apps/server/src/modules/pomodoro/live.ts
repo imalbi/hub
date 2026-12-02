@@ -65,6 +65,19 @@ export function createPomodoro(
   let deadline: NodeJS.Timeout | undefined;
   let closed = false;
   const hub = createLiveHub(() => Promise.resolve(state()), null);
+  const durationListeners = new Set<() => void>();
+
+  function durations(): Durations {
+    const { focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery } = settings;
+    return { focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery };
+  }
+
+  function subscribeDurations(listener: () => void) {
+    durationListeners.add(listener);
+    return () => {
+      durationListeners.delete(listener);
+    };
+  }
 
   function schedule() {
     clearTimeout(deadline);
@@ -165,6 +178,7 @@ export function createPomodoro(
     const row = { id: 1, ...next, updatedAt: new Date() };
     db.insert(pomodoroSettings).values(row).onConflictDoUpdate({ target: pomodoroSettings.id, set: row }).run();
     settings = next;
+    for (const listener of durationListeners) listener();
     void hub.notify();
   }
 
@@ -179,7 +193,7 @@ export function createPomodoro(
   }
 
   schedule();
-  return { state, today, act, configure, subscribe, close };
+  return { state, today, act, configure, subscribe, close, durations, subscribeDurations };
 }
 
 export type PomodoroLive = ReturnType<typeof createPomodoro>;

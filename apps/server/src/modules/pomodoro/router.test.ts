@@ -9,10 +9,51 @@ import { z } from 'zod';
 import { emptyConfig } from '../../core/config.ts';
 import { createFakeDesktop } from '../../testing/fake-desktop.ts';
 import { buildServer } from '../../server.ts';
+import { defineModule } from '../../core/module.ts';
+import { router } from '../../core/trpc.ts';
 
 process.env.NODE_ENV = 'test';
 const response = z.object({
   result: z.object({ data: z.object({ phase: z.string(), completedFocusToday: z.number() }) }),
+});
+
+void test('duration capability follows configure and notifies subscribers', async (t) => {
+  const changes: object[] = [];
+  let read = () => ({});
+  let unsubscribe = () => {};
+  const consumer = defineModule({
+    name: 'durationconsumer',
+    create({ capabilities }) {
+      const durations = capabilities.get('pomodoro-durations');
+      assert.ok(durations);
+      read = () => durations.get();
+      unsubscribe = durations.subscribe(() => changes.push(durations.get()));
+      return { router: router({}) };
+    },
+  });
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop(), testModules: [consumer] },
+    config: emptyConfig,
+  });
+  t.after(() => app.close());
+  await app.ready();
+  assert.deepEqual(read(), { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4 });
+  const next = { focusMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 20, longBreakEvery: 2 };
+  assert.equal(
+    (await app.inject({ method: 'POST', url: '/trpc/pomodoro.configure', payload: { ...next, sound: true } }))
+      .statusCode,
+    200,
+  );
+  assert.deepEqual(read(), next);
+  assert.deepEqual(changes, [next]);
+  unsubscribe();
+  await app.inject({
+    method: 'POST',
+    url: '/trpc/pomodoro.configure',
+    payload: { ...next, focusMinutes: 30, sound: true },
+  });
+  assert.deepEqual(changes, [next]);
 });
 
 void test('HTTP actions validate transitions and trust, complete to history, and restart idle with today preserved', async (t) => {
