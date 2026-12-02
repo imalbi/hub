@@ -2,7 +2,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { restoreDesktop } from './desktop.ts';
 import { SERVER_URL } from './hosts.ts';
-import { dockOf, underDock } from './dock.ts';
+import { dockAnimations, dockOf, settled, underDock } from './dock.ts';
 import { deskRem } from './desk-scale.ts';
 
 const player = (request: APIRequestContext, gone: boolean, name = 'spotify') =>
@@ -142,7 +142,7 @@ for (const view of [
       expect(Math.abs(rail.y / rem - 2)).toBeLessThanOrEqual(1 / rem);
       expect(Math.abs((rail.y + rail.height - box.y - box.height) / rem)).toBeLessThanOrEqual(1 / rem);
       const island = page.locator('[data-page-island]');
-      if (await island.count()) expect(Math.abs((await island.boundingBox())!.y - rail.y)).toBeLessThanOrEqual(1);
+      if (await island.isVisible()) expect(Math.abs((await island.boundingBox())!.y - rail.y)).toBeLessThanOrEqual(1);
     }
   });
 }
@@ -165,6 +165,8 @@ test('registered jobs use the Italian registry label and Modifica stays in place
   await player(request, true);
   await page.goto('/desk');
   const edit = page.getByRole('button', { name: 'Modifica', exact: true });
+  await expect(edit).toBeVisible();
+  await settled(page);
   const idle = await edit.boundingBox();
   jobId = (await (await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } })).json())
     .jobId;
@@ -173,4 +175,29 @@ test('registered jobs use the Italian registry label and Modifica stays in place
   await expect(dockOf(page).getByText('audio.cycleOutput', { exact: true })).toHaveCount(0);
   await page.goto('/desk/media');
   await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toHaveCount(0);
+});
+
+test('the dock morphs when it opens and folds', async ({ page }) => {
+  await page.goto('/desk');
+  const dock = dockOf(page);
+  await expect(dock).toBeVisible();
+  await page.keyboard.press('Control+k');
+  expect(await dockAnimations(page)).toBeGreaterThan(0);
+  await expect.poll(() => dockAnimations(page)).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(await dockAnimations(page)).toBeGreaterThan(0);
+});
+
+test('under reduced motion the dock opens, folds and hides without animations', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/desk');
+  const dock = dockOf(page);
+  await expect(dock).toBeVisible();
+  await page.keyboard.press('Control+k');
+  expect(await dockAnimations(page)).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(await dockAnimations(page)).toBe(0);
+  await dock.getByRole('button', { name: 'Nascondi dock' }).click();
+  expect(await dockAnimations(page)).toBe(0);
+  await expect(page.getByRole('button', { name: /^Apri dock/ })).toBeVisible();
 });

@@ -3,6 +3,7 @@ import { answerQueries } from './desktop.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
 import { chooseTheme } from './themes.ts';
 import { deskRem } from './desk-scale.ts';
+import { settled } from './dock.ts';
 
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
@@ -28,6 +29,7 @@ for (const { path, landmark } of surfacePages) {
   }) => {
     await page.goto(path);
     await expect(page.getByRole('region', { name: landmark.name }).first()).toBeVisible();
+    await settled(page);
     const surface = page.locator('[data-page-surface]');
     await expect(surface).toHaveCount(1);
     const look = await surface.evaluate((el) => {
@@ -59,8 +61,9 @@ for (const { path, landmark } of surfacePages) {
       expect(Math.abs(look.top - (mainTop + 1.875 * rem))).toBeLessThanOrEqual(1);
       const tabBox = await tabs.boundingBox();
       expect(tabBox!.x).toBeLessThan(frame!.x + frame!.width / 4);
-    } else if ((await island.count()) === 0) {
-      expect(look.top).toBe(mainTop);
+    } else {
+      // No tabs: the frame keeps the island's room anyway, so its top never moves between pages (owner, 2026-12-01).
+      expect(Math.abs(look.top - (mainTop + 1.875 * rem))).toBeLessThanOrEqual(1);
     }
     // The 1px line the boards draw around the surface (step 47b).
     await expect(surface).toHaveCSS('border-top-width', '1px');
@@ -83,14 +86,20 @@ for (const { path, landmark } of surfacePages) {
   });
 }
 
-test('every desk page starts its top frame at the top inset, with no spacer row', async ({ page }) => {
+test('every desk page puts its frame top in the same place, with the island at the top inset when shown', async ({
+  page,
+}) => {
   for (const { path, landmark } of pages) {
     await page.goto(path);
     await expect(page.getByRole(landmark.role, { name: landmark.name }).first()).toBeVisible();
+    await settled(page);
     const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
+    const rem = deskRem(page.viewportSize()!.width);
+    const frame = (await page.locator('[data-page-surface]').boundingBox())!;
+    expect(Math.abs(frame.y - (mainTop + 1.875 * rem)), path).toBeLessThanOrEqual(1);
     const island = page.locator('[data-page-island]');
-    const topFrame = (await island.count()) ? island : page.locator('[data-page-surface]');
-    expect(Math.abs((await topFrame.boundingBox())!.y - mainTop)).toBeLessThanOrEqual(1);
+    if (await island.isVisible())
+      expect(Math.abs((await island.boundingBox())!.y - mainTop), path).toBeLessThanOrEqual(1);
   }
 });
 
@@ -627,10 +636,10 @@ test('top island appears on multi-tab pages, hides on single-tab pages without a
   await expect(systemTab).toHaveAttribute('aria-selected', 'true');
 
   await page.goto('/desk/settings/appearance');
-  await expect(page.locator('[data-page-island]')).toHaveCount(0);
+  await expect(page.locator('[data-page-island]')).toBeHidden();
   const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
   const surface = await page.locator('[data-page-surface]').boundingBox();
-  expect(surface!.y).toBe(mainTop);
+  expect(Math.abs(surface!.y - (mainTop + 1.875 * deskRem(page.viewportSize()!.width)))).toBeLessThanOrEqual(1);
 });
 
 for (const viewport of [

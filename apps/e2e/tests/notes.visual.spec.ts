@@ -88,7 +88,7 @@ test.afterEach(async ({ pc }) => {
 });
 
 const sizes = [
-  { name: '', width: 1920, height: 1080 },
+  // One look per page, at 4K (owner, 2026-12-01): 1920 adds nothing a width-dependent geometry spec does not check.
   { name: '-4k', width: 3840, height: 2160 },
 ];
 for (const size of sizes) {
@@ -136,6 +136,7 @@ test('the capture card with the calendar open', async ({ page }) => {
 });
 
 test('Oggi, the widget and the capture card in paper', async ({ page }) => {
+  test.skip(exampleSuffix !== '', 'paper is photographed once, in the public pass');
   await page.goto('/desk/settings/appearance');
   await chooseTheme(page, 'Chiaro');
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Panoramica' }).click();
@@ -146,12 +147,9 @@ test('Oggi, the widget and the capture card in paper', async ({ page }) => {
     page.getByRole('region', { name: 'Post-it per oggi' }).getByText(/Oggi facciamo lo step 40/),
   ).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(page.getByRole('region', { name: 'Oggi', exact: true })).toHaveScreenshot(
-    `notes-oggi-paper${exampleSuffix}.png`,
-    {
-      animations: 'disabled',
-    },
-  );
+  await expect(page.getByRole('region', { name: 'Oggi', exact: true })).toHaveScreenshot('notes-oggi-paper.png', {
+    animations: 'disabled',
+  });
   await expect(page.getByRole('region', { name: 'Post-it', exact: true })).toHaveScreenshot('notes-widget-paper.png', {
     animations: 'disabled',
   });

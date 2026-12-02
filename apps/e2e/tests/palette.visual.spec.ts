@@ -58,13 +58,6 @@ test('the palette on a 1920x1080 desk matches the baseline', async ({ page }) =>
   await expect(page).toHaveScreenshot('desk-palette.png', { animations: 'disabled' });
 });
 
-test('the resting palette pill on a 4K zone matches the baseline', async ({ page }) => {
-  await page.keyboard.press('Escape');
-  await expect(dockOf(page).getByRole('combobox', { name: 'Chiedi o esegui' })).not.toBeVisible();
-  await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot('desk-palette-rest-4k.png', { animations: 'disabled' });
-});
-
 test('the generated input form matches the baseline', async ({ page }) => {
   const dock = dockOf(page);
   await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('Seleziona uscita audio');

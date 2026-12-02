@@ -16,6 +16,7 @@ import {
   type DayEntry,
   type Show,
 } from './days.ts';
+import { TabBarActions } from '../../shell/header-slot.tsx';
 import { NewEventButton, ViewSwitch, type Controls } from './header.tsx';
 import { kindName, whenText } from './kinds.ts';
 import { useEvents } from './use-calendar.tsx';
@@ -92,12 +93,14 @@ export function AgendaView({
     <>
       {sources}
       <section aria-label={m.calendar_upcoming()} className="flex min-h-0 min-w-0 flex-1 flex-col gap-xs">
-        <div className="flex items-center gap-sm pb-xs">
-          <h2 className="text-title">{m.calendar_upcoming()}</h2>
-          <div className="flex-1" />
-          <ViewSwitch view={controls.view} onView={controls.onView} />
-          <NewEventButton onNew={controls.onNew} />
-        </div>
+        <TabBarActions>
+          <div className="flex min-w-0 flex-1 items-center gap-sm pl-sm">
+            <h2 className="text-title">{m.calendar_upcoming()}</h2>
+            <div className="flex-1" />
+            <ViewSwitch view={controls.view} onView={controls.onView} />
+            <NewEventButton onNew={controls.onNew} />
+          </div>
+        </TabBarActions>
         <ol
           className={`flex min-h-0 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain pr-xs ${list.length ? 'flex-1' : ''}`}
         >

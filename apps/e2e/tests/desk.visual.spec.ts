@@ -194,24 +194,7 @@ test('Media in paper frosts the floating controls and matches the baseline', asy
   await expect(page).toHaveScreenshot('desk-media-paper.png', { animations: 'disabled' });
 });
 
-for (const theme of [
-  { name: 'Muschio', id: 'moss', file: 'desk-moss.png' },
-  { name: 'Pietra', id: 'stone', file: 'desk-stone.png' },
-  { name: 'Notte', id: 'night', file: 'desk-night.png' },
-  { name: 'Brace', id: 'ember', file: 'desk-ember.png' },
-  { name: 'Laguna', id: 'lagoon', file: 'desk-lagoon.png' },
-  { name: 'Caelestia', id: 'caelestia', file: 'desk-caelestia.png' },
-]) {
-  test(`the overview in ${theme.name} matches the baseline`, async ({ page }) => {
-    await page.goto('/desk/settings/appearance');
-    await chooseTheme(page, theme.name);
-    await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Panoramica' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme.id);
-    await page.mouse.move(0, 0);
-    await expect(page).toHaveScreenshot(theme.file, { animations: 'disabled' });
-  });
-}
-
+// Other built-in themes are checked by number (contrast in themes.spec.ts), not by picture: ink and paper stand for them.
 test('the theme editor flags unreadable text and matches the baseline', async ({ page }) => {
   await page.goto('/desk/settings/appearance');
   await createFrom(page, 'Pietra');

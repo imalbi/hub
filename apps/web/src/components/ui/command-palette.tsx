@@ -998,10 +998,10 @@ export function CommandPalette({
       >
         {header}
         {showResults ? (
-          <>
+          <div data-inline-list className="flex min-w-0 flex-col gap-xs">
             {list}
             {footer}
-          </>
+          </div>
         ) : (
           belowField
         )}

@@ -8,6 +8,10 @@ import { LogStream, type LogLine } from '../../components/ui/log-stream.tsx';
 import { useTRPC, useTRPCClient } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { useNow } from '../../lib/use-now.ts';
+import { AnimatedRow, AnimatedRows } from '../../components/animated-list.tsx';
+import { ProgressBar } from '../../components/progress-bar.tsx';
+import { StatusDot, type StatusTone } from '../../components/status-dot.tsx';
+import { barValue, daysAgo, groupByDay, jobDuration } from './job-days.ts';
 
 function useJobsSubscription() {
   const trpc = useTRPC();
@@ -26,6 +30,27 @@ const statusLabels: Record<string, () => string> = {
   timeout: m.jobs_status_timeout,
   cancelled: m.jobs_cancelled,
 };
+
+const statusTones: Record<string, StatusTone> = {
+  running: 'accent',
+  completed: 'success',
+  failed: 'danger',
+  timeout: 'danger',
+};
+
+function durationText(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return m.duration_seconds({ value: seconds });
+  if (seconds < 3600) return m.jobs_duration_minutes({ minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
+  return m.duration_hours_minutes({ hours: Math.floor(seconds / 3600), minutes: Math.floor((seconds % 3600) / 60) });
+}
+
+function dayHeading(startedAt: number, now: number) {
+  const back = daysAgo(startedAt, now);
+  const date = new Date(startedAt).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' });
+  if (back <= 0) return m.jobs_today();
+  return back === 1 ? m.jobs_yesterday({ date }) : date;
+}
 
 type Line = { id: number; at: number; stream: 'stdout' | 'stderr'; message: string };
 function toLog(line: Line): LogLine {
@@ -132,24 +157,57 @@ export function JobsPage() {
     <div className="flex min-h-0 flex-1 gap-lg pb-xl">
       <section
         aria-label={m.jobs_title()}
-        className="flex w-1/3 min-w-0 [scrollbar-gutter:stable] flex-col gap-sm overflow-y-auto pr-xs"
+        className="flex w-1/3 min-w-0 [scrollbar-gutter:stable] flex-col gap-lg overflow-y-auto pr-xs"
       >
-        {jobs.map((job) => (
-          <button
-            type="button"
-            key={job.id}
-            onClick={() => setSelected(job.id)}
-            aria-pressed={current?.id === job.id}
-            className="rounded-lg border border-border p-md text-left"
-          >
-            <span className="block">
-              {registry.data?.find((action) => action.path === job.action)?.label ?? job.action}
-            </span>
-            <span className="text-muted-foreground">
-              {statusLabels[job.status]?.()} · {new Date(job.startedAt).toLocaleString('it-IT')} ·{' '}
-              {m.jobs_duration({ seconds: Math.max(0, Math.floor(((job.endedAt ?? now) - job.startedAt) / 1000)) })}
-            </span>
-          </button>
+        {groupByDay(jobs, now).map((group) => (
+          <div key={group.key} className="flex flex-col gap-xs">
+            <h3 className="px-md text-caps text-muted-foreground uppercase">{dayHeading(group.startedAt, now)}</h3>
+            <ul className="flex flex-col rounded-lg border border-border p-2xs">
+              <AnimatedRows>
+                {group.jobs.map((job, index) => {
+                  const duration = jobDuration(job, now);
+                  const tone = statusTones[job.status] ?? 'muted';
+                  const state = job.status === 'completed' ? '' : statusLabels[job.status]?.();
+                  return (
+                    <AnimatedRow key={job.id} className={index === 0 ? '' : 'border-t border-dashed border-border'}>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(job.id)}
+                        aria-pressed={current?.id === job.id}
+                        className={`flex w-full cursor-pointer flex-col gap-xs rounded-md px-md py-sm text-left ${current?.id === job.id ? 'bg-muted' : ''}`}
+                      >
+                        <span className="flex items-center gap-sm">
+                          <StatusDot tone={tone} size="md" pulse={job.status === 'running'} />
+                          <span className="min-w-0 flex-1 truncate text-label">
+                            {registry.data?.find((action) => action.path === job.action)?.label ?? job.action}
+                          </span>
+                          {state && (
+                            <span
+                              className={`shrink-0 text-caption ${tone === 'accent' ? 'text-accent' : tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}
+                            >
+                              {state}
+                            </span>
+                          )}
+                          <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
+                            {new Date(job.startedAt).toLocaleTimeString('it-IT', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}{' '}
+                            · {durationText(duration)}
+                          </span>
+                        </span>
+                        <ProgressBar
+                          height="hairline"
+                          tone={tone === 'success' || tone === 'muted' ? 'muted' : tone}
+                          value={barValue(duration, group.longest)}
+                        />
+                      </button>
+                    </AnimatedRow>
+                  );
+                })}
+              </AnimatedRows>
+            </ul>
+          </div>
         ))}
       </section>
       <section aria-label={m.jobs_log_title()} className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">

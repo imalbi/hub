@@ -7,6 +7,7 @@ export function PageSurface({
   fill = false,
   float = false,
   island,
+  islandEmpty = false,
   bar,
   barVisible = true,
   dayLine,
@@ -17,6 +18,8 @@ export function PageSurface({
   fill?: boolean;
   float?: boolean;
   island?: ReactNode;
+  /** The island is mounted (its slot must exist for portals) but has nothing to show: it stays hidden. */
+  islandEmpty?: boolean;
   bar?: ReactNode;
   barVisible?: boolean;
   dayLine?: ReactNode;
@@ -29,7 +32,7 @@ export function PageSurface({
   useLayoutEffect(() => {
     if (scrollKey !== undefined) surface.current?.scrollTo(0, 0);
   }, [scrollKey]);
-  const hasIsland = Boolean(island);
+  const hasIsland = Boolean(island) && !islandEmpty;
   const hasBand = Boolean(bar) && barVisible;
   useLayoutEffect(() => {
     const element = surface.current;
@@ -61,7 +64,7 @@ export function PageSurface({
             !hasBand
               ? 'contents'
               : scrolls
-                ? `sticky top-0 z-20 shrink-0 bg-surface pb-lg ${island ? 'pt-frame-clear' : 'pt-lg'}`
+                ? `sticky top-0 z-20 shrink-0 bg-surface pb-lg ${hasIsland ? 'pt-frame-clear' : 'pt-lg'}`
                 : 'shrink-0'
           }
         >
@@ -78,12 +81,13 @@ export function PageSurface({
   return (
     <SurfaceContext value>
       <SurfaceScroller value={surface}>
-        <div className={`relative flex min-h-0 flex-1 flex-col ${island ? 'pt-frame-overlap' : ''}`}>
+        {/* Every page keeps the island's room, so the frame's top edge does not move between pages with and without one. */}
+        <div className="relative flex min-h-0 flex-1 flex-col pt-frame-overlap">
           {island && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center">
+            <div hidden={!hasIsland} className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center">
               <div
                 data-page-island
-                className="desk-glass pointer-events-auto flex w-5/6 items-center gap-md rounded-full border p-xs"
+                className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
               >
                 {island}
               </div>
@@ -94,15 +98,15 @@ export function PageSurface({
             data-page-surface
             // Chromium needs clip-path only on scrolling surfaces to clip the scrollbar (step 75).
             // A scrolling surface clears the dock inside its scroller, so content runs to the bottom edge.
-            className={`relative mb-3xl ${scrolls ? '' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${island ? 'pt-frame-clear' : ''}`}`}
+            className={`relative mb-3xl ${scrolls ? '' : float ? 'pb-dock-clear-player' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${hasIsland ? 'pt-frame-clear' : ''}`}`}
           >
             {scrolls ? (
               <div
                 ref={surface}
                 data-page-scroller
-                data-has-island={island ? '' : undefined}
+                data-has-island={hasIsland ? '' : undefined}
                 onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-clear ${hasBand ? 'gap-0 pt-0' : `gap-lg ${island ? 'pt-frame-clear' : ''}`} `}
+                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-clear ${hasBand ? 'gap-0 pt-0' : `gap-lg ${hasIsland ? 'pt-frame-clear' : ''}`} `}
               >
                 {content}
               </div>

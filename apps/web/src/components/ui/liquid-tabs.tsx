@@ -6,7 +6,6 @@
 import * as React from 'react';
 import { NumberRoll } from './number-roll.tsx';
 import {
-  INTERACTION_FOCUS,
   MATERIAL_RECESS,
   createSpring,
   rubberBand,
@@ -445,7 +444,8 @@ export function LiquidTabs({
                 },
                 onPointerLeave: () => setHovered(null),
                 onKeyDown,
-                className: `${cell} cursor-pointer text-transparent aria-disabled:cursor-default ${INTERACTION_FOCUS} [&_svg]:opacity-0`,
+                // Hub: an inset ring; the shared offset ring was cut by the row's scroller (overflow-y-clip).
+                className: `${cell} cursor-pointer text-transparent aria-disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:opacity-0`,
               };
               return tab.href ? (
                 <a

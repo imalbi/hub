@@ -1,0 +1,7 @@
+/* Applied only while Playwright captures a screenshot (expect.toHaveScreenshot.stylePath).
+   The dock's "Ctrl K" sits a fraction of a pixel from a rounding edge, and under the parallel e2e load its K moved by
+   1px in some captures while the same spec passed alone and in its shard run in sequence (2026-12-02, cause not
+   found). Hidden, not removed: the dock keeps its width. palette.spec.ts checks the shortcut itself. */
+.desk-dock kbd {
+  visibility: hidden;
+}

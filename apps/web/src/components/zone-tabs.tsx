@@ -32,6 +32,7 @@ export function ZoneTabs({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [row, setRow] = useState<HTMLElement | null>(null);
   const hasRow = useSlotContent(row);
+  const hasSlot = useSlotContent(slot);
   const pendingFocus = useRef<string | null>(null);
   const navigate = useNavigate();
   const { tab } = useSearch({ strict: false });
@@ -43,11 +44,17 @@ export function ZoneTabs({
     pendingFocus.current = null;
   }, [active?.id, id]);
   if (!active) return null;
-  // No bar: the surface starts at the top inset of the desk, with the content only.
+  // No tabs: the island holds only the slot, and shows once the page puts controls in it (TabBarActions).
   if (tabs.length === 1 && !always)
     return (
-      <PageSurface fill={fill} float={float} dayLine={dayLine}>
-        {active.content}
+      <PageSurface
+        fill={fill}
+        float={float}
+        dayLine={dayLine}
+        island={<div ref={setSlot} className="flex min-w-0 flex-1 items-center gap-sm" />}
+        islandEmpty={!hasSlot}
+      >
+        <TabBarSlot value={slot}>{active.content}</TabBarSlot>
       </PageSurface>
     );
   return (

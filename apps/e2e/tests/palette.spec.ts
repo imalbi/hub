@@ -4,7 +4,7 @@ import { createFakeDesktop } from '../../server/src/testing/fake-desktop.ts';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { restoreDesktop } from './desktop.ts';
-import { dockOf } from './dock.ts';
+import { dockOf, settled } from './dock.ts';
 import { SERVER_URL } from './hosts.ts';
 import { contrastRatio } from './contrast.ts';
 import { themeSettled } from './themes.ts';
@@ -363,6 +363,7 @@ test('the command palette holds its position while actions load', async ({ page 
   await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('zzzz');
   await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toBeVisible();
   const panel = palette.locator('> div').first();
+  await settled(page);
   const before = await panel.boundingBox();
   release();
   await expect(palette.getByRole('status', { name: 'Caricamento azioni' })).toHaveCount(0);
