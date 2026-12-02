@@ -15,7 +15,10 @@ test('a running job streams output and stops after a hold', async ({ page, reque
   expect(centerX).toBeGreaterThan(3840 * 0.4);
   expect(centerX).toBeLessThan(3840 * 0.6);
   await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
-  await expect(page.getByText('Cambia uscita audio').first()).toBeVisible();
+  // The dock chip carries the same label, folded once the dock holds more than one chip.
+  await expect(
+    page.getByRole('region', { name: 'Job', exact: true }).getByText('Cambia uscita audio').first(),
+  ).toBeVisible();
   await expect(page.getByText('Riga 3')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Oggi' })).toBeVisible();
   const row = page.getByRole('button', { name: /^Cambia uscita audio In esecuzione/ });
