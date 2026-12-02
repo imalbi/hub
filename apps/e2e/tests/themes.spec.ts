@@ -487,3 +487,67 @@ test('the Caelestia theme follows the scheme file live and falls back when its t
     restoreScheme();
   }
 });
+
+const darkCustom = {
+  mode: 'dark',
+  colors: {
+    background: '#101418',
+    foreground: '#e0e3e8',
+    surface: '#1c2024',
+    surfaceRaised: '#262a2f',
+    muted: '#31353a',
+    mutedForeground: '#c0c7cd',
+    border: '#ffffff1a',
+    primary: '#e0e3e8',
+    primaryForeground: '#101418',
+    accent: '#8ecff2',
+    success: '#7dd69a',
+    danger: '#ffb4ab',
+  },
+};
+
+test('the tab bar recess shadow follows the Hub theme mode instead of the OS color scheme', async ({ page, pc }) => {
+  const lightShadow = /rgba\(0, 0, 0, 0\.09\).*rgba\(255, 255, 255, 0\.7\)/;
+  const darkShadow = /rgba\(0, 0, 0, 0\.45\).*rgba\(255, 255, 255, 0\.07\)/;
+  const recessOf = () =>
+    page.getByRole('tablist', { name: 'Sezioni' }).evaluate((tablist) => {
+      const container = tablist.parentElement?.parentElement;
+      return container ? getComputedStyle(container).boxShadow : '';
+    });
+
+  const savedLight = await pc.post('/trpc/theme.save', {
+    data: { name: 'Lilla', base: 'paper', values: lightCustom },
+    headers: json,
+  });
+  const savedDark = await pc.post('/trpc/theme.save', {
+    data: { name: 'Notturno', base: 'ink', values: darkCustom },
+    headers: json,
+  });
+  expect(savedLight.ok()).toBe(true);
+  expect(savedDark.ok()).toBe(true);
+
+  const cases = [
+    { name: 'Scuro', os: 'light', expected: darkShadow },
+    { name: 'Chiaro', os: 'dark', expected: lightShadow },
+    { name: 'Muschio', os: 'light', expected: darkShadow },
+    { name: 'Pietra', os: 'dark', expected: lightShadow },
+    { name: 'Lilla', os: 'dark', expected: lightShadow },
+    { name: 'Notturno', os: 'light', expected: darkShadow },
+  ] as const;
+
+  try {
+    for (const entry of cases) {
+      await page.emulateMedia({ colorScheme: entry.os });
+      await page.goto('/desk/settings/appearance');
+      await chooseTheme(page, entry.name);
+      await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Sistema', exact: true }).click();
+      await expect(page.getByRole('tablist', { name: 'Sezioni' })).toBeVisible();
+      await expect.poll(recessOf, { message: `${entry.name} with OS ${entry.os}` }).toMatch(entry.expected);
+    }
+  } finally {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/desk/settings/appearance');
+    await chooseTheme(page, 'Scuro');
+    await deleteCustomThemes(pc);
+  }
+});

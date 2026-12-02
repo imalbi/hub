@@ -5,7 +5,9 @@ import { contrastFailures } from './contrast.ts';
 import { builtInThemes, caelestiaId, customId, themeCss, type CustomTheme, type ThemeValues } from './themes.ts';
 
 const storageKey = 'hub.theme';
-const builtInIds: ReadonlySet<string> = new Set(builtInThemes.map((theme) => theme.id));
+const builtInModes: ReadonlyMap<string, ThemeValues['mode']> = new Map(
+  builtInThemes.map((theme) => [theme.id, theme.mode]),
+);
 
 function readStored() {
   try {
@@ -101,7 +103,7 @@ export function ThemeProvider({
 
   // What actually lands on <html>: a theme that cannot be drawn falls back to a fixed one of the same mode.
   function resolve(id: string) {
-    if (builtInIds.has(id) || id === 'draft') return id;
+    if (builtInModes.has(id) || id === 'draft') return id;
     if (id === caelestiaId) {
       if (caelestiaStatus === 'ok') return id;
       return caelestia?.mode === 'light' ? 'paper' : 'ink';
@@ -112,13 +114,23 @@ export function ThemeProvider({
   }
 
   const applied = resolve(preview ?? theme);
+  const mode: ThemeValues['mode'] =
+    builtInModes.get(applied) ??
+    (applied === 'draft'
+      ? draft?.mode
+      : applied === caelestiaId
+        ? caelestia?.mode
+        : custom?.find((item) => customId(item.id) === applied)?.values.mode) ??
+    'dark';
   useLayoutEffect(() => {
     // The colors glide to the new theme by themselves (registered properties in index.css), so this is a plain switch.
     document.documentElement.dataset.theme = applied;
-  }, [applied]);
+    document.documentElement.dataset.themeMode = mode;
+  }, [applied, mode]);
   useLayoutEffect(
     () => () => {
       document.documentElement.dataset.theme = 'ink';
+      document.documentElement.dataset.themeMode = 'dark';
     },
     [],
   );

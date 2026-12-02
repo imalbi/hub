@@ -6,6 +6,9 @@
 @source '../../../modules.local'; /* guard-private: allow Repository-local module directory */
 @source '../../../modules.installed';
 
+/* Tailwind's dark: variant follows Hub's active theme mode instead of OS prefers-color-scheme. */
+@custom-variant dark (&:where([data-theme-mode='dark'], [data-theme-mode='dark'] *));
+
 /*
  * Design tokens. Every size in the UI comes from a named step below; Tailwind's open numeric
  * scales are switched off so p-7 or text-[13px] cannot sneak in. Sizes are in rem, so the desk
