@@ -9,7 +9,6 @@ const suffix = process.env.HUB_EXAMPLE_MODULES === '1' ? '-example' : '';
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await freezePomodoro(page);
   await page.clock.setFixedTime(NOW);
   // Whether a `.bak` exists depends on which spec of this process saved before: the restore row is not under test here.

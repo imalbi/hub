@@ -3,7 +3,6 @@ import { briefBullets, mockBrief, placeBrief } from './brief-data.ts';
 
 test('J5: brief widget at 4K matches its dedicated baseline', async ({ page, pc }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockBrief(page);
   await placeBrief(pc);
   try {

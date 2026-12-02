@@ -8,7 +8,6 @@ const NOW = new Date(2026, 10, 15, 10, 0);
 const suffix = process.env.HUB_EXAMPLE_MODULES === '1' ? '-example' : '';
 
 test.beforeEach(async ({ page, pc }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.setFixedTime(NOW);
   await answerQueries(page, { health: { ok: true, uptime: 42 } });
   await seed(pc);

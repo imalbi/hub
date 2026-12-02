@@ -68,6 +68,8 @@ test('settled timer digits share the same text top at the desk scale', async ({ 
 });
 
 test('a changing digit shows its strip only until the roll settles', async ({ page }) => {
+  // Asserts the motion itself: opt out of the config's reduced motion.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Avvia', exact: true }).click();
   const timer = page.getByRole('timer', { name: 'Tempo rimanente' });
@@ -98,7 +100,6 @@ test('a changing digit shows its strip only until the roll settles', async ({ pa
 });
 
 test('reduced motion keeps the digits in flow after a value changes', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Avvia', exact: true }).click();
   const timer = page.getByRole('timer', { name: 'Tempo rimanente' });
@@ -156,6 +157,8 @@ test('the timer shows its first real value without rolling in from 00:00', async
 });
 
 test('a later change still rolls the digits', async ({ page, pc }) => {
+  // Asserts the motion itself: opt out of the config's reduced motion.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await pc.post('/trpc/pomodoro.start', { data: {} });
   const frames = await recordTimerFrames(page);
   await page.goto('/desk');

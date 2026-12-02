@@ -47,6 +47,7 @@ export function DeskDock({
   const lastTrigger = useRef<HTMLElement | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const handleButton = useRef<HTMLButtonElement>(null);
   const id = selection.pathname === pathname ? selection.id : mediaPage ? 'music' : '';
   const selected = items.find((item) => item.id === id);
@@ -80,7 +81,7 @@ export function DeskDock({
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (handle) {
         setHandle(false);
-        requestAnimationFrame(() => restore.current?.focus());
+        requestAnimationFrame(showAndFocus);
       } else if (expanded && !searchOpen) {
         setSelection({ pathname, id: '' });
         restoreFocus(lastTrigger.current, searchButton);
@@ -95,6 +96,11 @@ export function DeskDock({
   ];
   const name = m.dock_name({ items: summaries.join(', ') || m.dock_idle() });
   const transition = useDockTransition();
+  // Motion sets visibility back on its next frame; focus() on a still hidden button is a no-op, so show it first.
+  function showAndFocus() {
+    panel.current?.style.setProperty('visibility', 'visible');
+    restore.current?.focus();
+  }
   const music = items.find((item) => item.id === 'music');
   const others = items.filter((item) => item.id !== 'music' && item.id !== 'pomodoro');
   return (
@@ -107,6 +113,7 @@ export function DeskDock({
         className="pointer-events-none fixed right-xl bottom-dock-bottom left-desk-inset z-40 flex justify-center"
       >
         <motion.div
+          ref={panel}
           inert={handle}
           initial={false}
           animate={
@@ -316,7 +323,7 @@ export function DeskDock({
               className="desk-glass pointer-events-auto fixed bottom-0 flex h-md w-3xl items-center justify-center rounded-t-xl border border-b-0 focus-visible:outline-2 focus-visible:outline-ring"
               onClick={() => {
                 setHandle(false);
-                requestAnimationFrame(() => restore.current?.focus());
+                requestAnimationFrame(showAndFocus);
               }}
             >
               <DotsThreeIcon className="size-icon" aria-hidden />

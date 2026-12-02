@@ -21,7 +21,6 @@ test('history separates intent, clarification and outcomes with real timings and
   page,
 }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await answerQueries(page, {
     'agents.list': [],
     'agents.localCalls': [],

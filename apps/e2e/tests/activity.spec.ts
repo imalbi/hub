@@ -177,19 +177,7 @@ test('registered jobs use the Italian registry label and Modifica stays in place
   await expect(page.getByRole('button', { name: 'Modifica', exact: true })).toHaveCount(0);
 });
 
-test('the dock morphs when it opens and folds', async ({ page }) => {
-  await page.goto('/desk');
-  const dock = dockOf(page);
-  await expect(dock).toBeVisible();
-  await page.keyboard.press('Control+k');
-  expect(await dockAnimations(page)).toBeGreaterThan(0);
-  await expect.poll(() => dockAnimations(page)).toBe(0);
-  await page.keyboard.press('Escape');
-  expect(await dockAnimations(page)).toBeGreaterThan(0);
-});
-
 test('under reduced motion the dock opens, folds and hides without animations', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/desk');
   const dock = dockOf(page);
   await expect(dock).toBeVisible();

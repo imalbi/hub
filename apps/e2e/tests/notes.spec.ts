@@ -68,6 +68,8 @@ test('Esc closes the card without saving and the widget button opens it', async 
 });
 
 test('removing the last due note animates it out in Oggi and Post-it', async ({ page, pc }) => {
+  // Asserts the motion itself: opt out of the config's reduced motion.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await showBoard(page, pc);
   const widget = page.getByRole('region', { name: 'Post-it', exact: true });
   await expect(widget).toBeVisible();
@@ -135,7 +137,6 @@ test('removing the last due note animates it out in Oggi and Post-it', async ({ 
 });
 
 test('reduced motion shows and removes a post-it at rest', async ({ page, pc }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await showBoard(page, pc);
   const widget = page.getByRole('region', { name: 'Post-it', exact: true });
   await widget.getByRole('button', { name: 'Aggiungi' }).click();
@@ -190,7 +191,6 @@ test('a note an agent leaves for tomorrow opens Oggi when the day changes, and s
   });
   expect(await sent.text()).toContain('"id"');
   expect(sent.ok()).toBe(true);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await showBoard(page, pc);
   const oggi = page.getByRole('region', { name: 'Oggi', exact: true });
   const widget = page.getByRole('region', { name: 'Post-it', exact: true });

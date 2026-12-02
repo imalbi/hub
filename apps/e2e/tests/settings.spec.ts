@@ -465,7 +465,6 @@ if (example) {
   for (const width of [1440, 1920, 3840]) {
     test(`word-map chips share control typography and row height at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1920 ? 1080 : 900 });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/desk/settings/hello');
       await page.getByRole('button', { name: 'Aggiungi: Categorie' }).click();
       const key = page.getByRole('textbox', { name: 'Categorie: chiave, riga 1' });
@@ -635,7 +634,6 @@ for (const viewport of [
 ]) {
   test(`settings sections fit horizontally at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/desk/settings/appearance');
     const navigation = page.getByRole('navigation', { name: 'Sezioni' });
     await expect(navigation.getByRole('link', { name: 'Temi Attivo', exact: true })).toBeVisible();
@@ -728,7 +726,6 @@ for (const viewport of [
     pc,
   }, testInfo) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/desk/settings/audio');
     const section = page.locator('main section.overflow-y-auto');
     const nav = page.getByRole('navigation', { name: 'Sezioni' });

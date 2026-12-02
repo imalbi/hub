@@ -325,7 +325,6 @@ test('surface reserves its gutter when content does not overflow', async ({ page
 for (const width of [1920, 3840]) {
   test(`Dispositivi shows last access, peer IP and pairing expiry at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 3840 ? 2160 : 1080 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.setFixedTime(new Date('2026-11-25T12:00:00Z'));
     await answerQueries(page, {
       'devices.list': [
@@ -363,7 +362,6 @@ for (const viewport of [
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const { path, landmark } of [
       ...surfacePages,
       { path: '/desk/calendar', landmark: { role: 'toolbar', name: 'Vista' } },
@@ -476,7 +474,6 @@ for (const viewport of [
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/desk/devices');
     const rail = page.getByRole('navigation', { name: 'Zone', exact: true });
     const status = rail.getByRole('status', { name: 'Connesso', exact: true });
@@ -540,7 +537,6 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const path of ['/desk/settings/appearance', '/desk/devices', '/desk/calendar']) {
       await page.goto(path);
       const surface = page.locator('[data-page-surface]');

@@ -187,7 +187,8 @@ export function PillSelect({
         options.findIndex((o) => o.value === value),
       ),
     );
-    setPhase(reduced ? 'open' : 'opening');
+    // Also under reduced motion: opening at once armed the close-on-scroll listener inside the click that opened it.
+    setPhase('opening');
   };
 
   const close = React.useCallback(

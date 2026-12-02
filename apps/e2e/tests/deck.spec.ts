@@ -382,7 +382,6 @@ test('both pages and the player fit on the phone screen', async ({ page }) => {
 });
 
 test('two monitors precede the module tiles and the holds start a new row', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.routeWebSocket(/\/trpc/, (socket) => {
     const server = socket.connectToServer();
     const monitorIds = new Set<unknown>();
@@ -566,7 +565,6 @@ test('returning to a visible page replaces the transport and keeps subscriptions
 });
 
 test('shared scrolling leaves Deck geometry at 375x812 intact', async ({ page }, testInfo) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.getByRole('region', { name: 'Scrivania', exact: true })).toBeVisible();
   await expect
     .poll(() =>

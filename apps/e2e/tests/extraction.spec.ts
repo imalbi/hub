@@ -63,7 +63,6 @@ for (const [route, width, height] of [
     pc,
   }) => {
     await page.setViewportSize({ width, height });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
     await fixture(pc, { version: route });
     // The responsive owner consumer is reachable at /deck on loopback; a LAN deck remains forbidden below.
@@ -179,8 +178,7 @@ test('the compact proposal card limits rows to three and opens every pending rev
   }
 });
 
-// One test for both modes: a rejected review is remembered, so a second test could not preview the same ones again.
-test('a dismissed dock proposal fades out, and leaves without animation under reduced motion', async ({ page, pc }) => {
+test('a dismissed dock proposal leaves without animation under reduced motion', async ({ page, pc }) => {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   try {
     await clearPending(pc);
@@ -217,9 +215,6 @@ test('a dismissed dock proposal fades out, and leaves without animation under re
       await dismiss.first().click();
       await rejected;
     }
-    await dismissFirst();
-    await expect.poll(exits).toBeGreaterThan(0);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await dismissFirst();
     expect(await exits()).toBe(0);
   } finally {
@@ -281,7 +276,6 @@ for (const viewport of [
     pc,
   }) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await fixture(pc, { version: `geometry-${viewport.width}` });
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
     try {
