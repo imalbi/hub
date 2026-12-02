@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { SERVER_PORT } from './hosts.ts';
-import { dockOf, paletteField } from './dock.ts';
+import { animatedIn, animationsIn, dockOf, openPalette, paletteField, watchAnimations } from './dock.ts';
 
 // The board with the Post-it widget under Oggi; Panoramica offers it, the default board does not hold it.
 const board = [
@@ -177,6 +177,67 @@ test('the palette adds a post-it, it edits in place and Stacca can be undone', a
   await expect(widget.getByText('Dal palette, rivisto')).toHaveCount(0);
   await page.getByRole('button', { name: /^Annulla/ }).click();
   await expect(widget.getByText('Dal palette, rivisto')).toBeVisible();
+});
+
+test('toast sits above closed and open dock at 1920 and 3840, stays still under reduced motion, and dismisses via Escape or close button', async ({
+  page,
+  pc,
+}) => {
+  await pc.post('/trpc/notes.add', { data: { text: 'Controllare toast', forDay: '2026-11-14' }, headers: json });
+  await showBoard(page, pc);
+  const widget = page.getByRole('region', { name: 'Post-it', exact: true });
+  await expect(widget.getByText('Controllare toast')).toBeVisible();
+
+  await watchAnimations(page);
+  await widget.getByRole('button', { name: 'Stacca post-it: Controllare toast' }).click();
+
+  const region = page.getByRole('region', { name: 'Notifiche (Alt+T)' });
+  const item = region.getByRole('status');
+  await expect(item).toBeVisible();
+  await expect(item).toContainText('Post-it staccato');
+  await expect(item.getByRole('button', { name: 'Annulla: Controllare toast' })).toBeVisible();
+  expect(await animationsIn(page, '[data-toast-region]')).toBe(0);
+  expect(await animatedIn(page, '[data-toast-region]')).toBe(0);
+
+  const dockPanel = dockOf(page).locator(':scope > div');
+  for (const viewport of [
+    { width: 1920, height: 1080 },
+    { width: 3840, height: 2160 },
+  ]) {
+    await page.setViewportSize(viewport);
+    // Closed dock: toast bottom edge stays strictly above dock top edge.
+    await expect
+      .poll(async () => {
+        const toastBox = await item.boundingBox();
+        const dockBox = await dockPanel.boundingBox();
+        return toastBox && dockBox ? dockBox.y - (toastBox.y + toastBox.height) : -1;
+      })
+      .toBeGreaterThan(0);
+
+    // Open dock (palette expanded): toast shifts up and never overlaps the dock.
+    await openPalette(page);
+    await expect
+      .poll(async () => {
+        const toastBox = await item.boundingBox();
+        const dockBox = await dockPanel.boundingBox();
+        return toastBox && dockBox ? dockBox.y - (toastBox.y + toastBox.height) : -1;
+      })
+      .toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await expect(paletteField(dockOf(page))).toBeHidden();
+  }
+
+  // Close button dismisses the toast.
+  await item.getByRole('button', { name: 'Chiudi notifica' }).click();
+  await expect(item).toHaveCount(0);
+
+  // Add another note, remove it, and verify Escape dismisses the toast.
+  await pc.post('/trpc/notes.add', { data: { text: 'Chiudi con Esc', forDay: '2026-11-14' }, headers: json });
+  await expect(widget.getByText('Chiudi con Esc')).toBeVisible();
+  await widget.getByRole('button', { name: 'Stacca post-it: Chiudi con Esc' }).click();
+  await expect(item).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(item).toHaveCount(0);
 });
 
 test('a note an agent leaves for tomorrow opens Oggi when the day changes, and stays after', async ({ page, pc }) => {

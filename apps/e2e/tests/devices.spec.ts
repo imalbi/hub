@@ -126,6 +126,11 @@ test('the token form is in a closed disclosure; a token is shown once, its calls
   page,
   pc,
 }) => {
+  // A failed first attempt leaves its agent behind; the retry starts clean.
+  const listed: { result: { data: { id: number; name: string }[] } } = await (await pc.get('/trpc/agents.list')).json();
+  for (const agent of listed.result.data)
+    if (agent.name === 'Agente di prova')
+      await pc.post('/trpc/agents.revoke', { data: { id: agent.id, confirmed: true } });
   // The local row is covered by its own test; the shot must not depend on the calls other specs made.
   await answerQueries(page, { 'agents.localCalls': [], 'agents.localCallsToday': 0 });
   await page.goto('/desk/devices');

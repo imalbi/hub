@@ -1,8 +1,11 @@
 import { useMutation } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { toast } from '../../components/ui/toast-stack.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
-import { showUndo } from './store.ts';
+import { m } from '../../paraglide/messages.js';
 import type { Note } from './days.ts';
+
+const UNDO_MS = 8000;
 
 /** The open post-its, live: every page that shows them stays in step without a refetch. */
 export function useNotes() {
@@ -19,11 +22,19 @@ export function useNoteActions() {
     edit: (note: Note, text: string) => edit.mutateAsync({ id: note.id, text }),
     remove: async (note: Note) => {
       await remove.mutateAsync({ id: note.id });
-      showUndo({ id: note.id, text: note.text });
+      toast(m.notes_removed(), {
+        id: 'notes-undo',
+        duration: UNDO_MS,
+        action: {
+          label: m.notes_undo(),
+          ariaLabel: m.notes_undo_named({ text: note.text }),
+          onClick: () => void restore.mutateAsync({ id: note.id }),
+        },
+      });
     },
     restore: async (id: string) => {
       await restore.mutateAsync({ id });
-      showUndo(null);
+      toast.dismiss('notes-undo');
     },
   };
 }

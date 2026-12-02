@@ -2,6 +2,7 @@ import { useSearch } from '../../lib/zone-search.ts';
 import { z } from '../../lib/zod-csp.ts';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from '../../components/ui/toast-stack.tsx';
 import { localDay } from '../../lib/day.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { m } from '../../paraglide/messages.js';
@@ -27,9 +28,7 @@ export function CalendarPage() {
   const [selected, setSelected] = useState(initialDay);
   const [anchor, setAnchor] = useState(initialDay);
   const [draft, setDraft] = useState<EventDraft>(null);
-  const [removed, setRemoved] = useState<RemovedEvent | null>(null);
   const actions = useEventActions();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const appliedDay = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -50,11 +49,21 @@ export function CalendarPage() {
     else if (entry.href) router.history.push(entry.href);
   }
   function showUndo(event: RemovedEvent) {
-    clearTimeout(timer.current);
-    setRemoved(event);
-    timer.current = setTimeout(() => setRemoved(null), UNDO_MS);
+    toast(m.calendar_removed(), {
+      id: 'calendar-undo',
+      duration: UNDO_MS,
+      action: {
+        label: m.calendar_undo(),
+        ariaLabel: m.calendar_undo_named({ title: event.title }),
+        onClick: () => {
+          if (event.kind === 'series') void actions.restoreSeries.mutateAsync({ id: event.id });
+          else if (event.kind === 'occurrence')
+            void actions.restoreOccurrence.mutateAsync({ seriesId: event.id, day: event.day });
+          else void actions.restore.mutateAsync({ id: event.id });
+        },
+      },
+    });
   }
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const controls = {
     view,
@@ -88,26 +97,6 @@ export function CalendarPage() {
       )}
       {view === 'agenda' && <AgendaView today={today} show={show} setShow={setShow} open={open} controls={controls} />}
       <EventDialog draft={draft} onClose={() => setDraft(null)} onSaved={select} onRemoved={showUndo} />
-      {removed && (
-        <output className="fixed bottom-xl left-1/2 z-50 flex h-touch -translate-x-1/2 items-center gap-md rounded-full border border-border bg-surface-raised pr-xs pl-lg text-label">
-          {m.calendar_removed()}
-          <button
-            type="button"
-            aria-label={m.calendar_undo_named({ title: removed.title })}
-            className="min-h-xl cursor-pointer rounded-full bg-foreground px-md text-caption font-medium text-background"
-            onClick={() => {
-              if (removed.kind === 'series') void actions.restoreSeries.mutateAsync({ id: removed.id });
-              else if (removed.kind === 'occurrence')
-                void actions.restoreOccurrence.mutateAsync({ seriesId: removed.id, day: removed.day });
-              else void actions.restore.mutateAsync({ id: removed.id });
-              clearTimeout(timer.current);
-              setRemoved(null);
-            }}
-          >
-            {m.calendar_undo()}
-          </button>
-        </output>
-      )}
     </div>
   );
 }

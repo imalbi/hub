@@ -105,6 +105,7 @@ Tailwind v4 through `@tailwindcss/vite`, no config file. All tokens live in `src
 - `components/registry-button.tsx` supplies Italian action labels and accessible names to ActionButton; it uses async mutations so pending/success/error represent the actual request. `data-status` exposes the current feedback state; `pressed` forwards `aria-pressed` for an icon toggle. A failure is handled by the component, not an unhandled rejection. Keep non-action navigation buttons separate.
 - Counts that change in place use `NumberRoll`; it shows in-flow digits at rest and the strip only during a roll, including reduced motion. Mount it only once the first real count is known.
 - A NumberRoll rolls when its value changes, so it must mount with the first real value: the desk timer renders its digits only once the subscription has data (an invisible `timer.time` holds the space until then). Fed a 0 placeholder, it rolled in from 00:00 on every visit to Studio. The same goes for a tab `count` (`ZoneTabs`): pass it only once it is known.
+- `components/ui/toast-stack.tsx` (`Toaster`, `toast(...)`): the one house toast for undo and feedback, adapted from Hairline `toast-stack` (tokens, rem geometry, Phosphor close icon, Italian `label`/`dismissLabel` from Paraglide, optional `action.ariaLabel`, portals into the topmost open `<dialog>`). Never hand-roll a toast `<output>`.
 
 ## Deck tiles
 

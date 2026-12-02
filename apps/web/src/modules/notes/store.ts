@@ -6,14 +6,11 @@ type State = {
   day?: 'today' | 'tomorrow';
   forDay?: string;
   about?: CurrentRecord | null;
-  removed: { id: string; text: string } | null;
 };
 
-// Capture opens from the shortcut and the widget, Annulla shows in the shell: one small store, outside React.
-let state: State = { capturing: false, removed: null };
+// Capture opens from the shortcut and the widget: one small store, outside React.
+let state: State = { capturing: false };
 const listeners = new Set<() => void>();
-let undoTimer: ReturnType<typeof setTimeout> | undefined;
-const UNDO_MS = 8000;
 
 function set(next: State) {
   state = next;
@@ -24,13 +21,6 @@ function set(next: State) {
 export const openCapture = (day?: 'today' | 'tomorrow', about = getCurrentRecord(), forDay?: string) =>
   set({ ...state, capturing: true, day, about, forDay });
 export const closeCapture = () => set({ ...state, capturing: false });
-
-/** Remember the post-it just removed so Annulla can bring it back for a few seconds. */
-export function showUndo(removed: { id: string; text: string } | null) {
-  clearTimeout(undoTimer);
-  if (removed) undoTimer = setTimeout(() => showUndo(null), UNDO_MS);
-  set({ ...state, removed });
-}
 
 export function useNotesUi() {
   return useSyncExternalStore(

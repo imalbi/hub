@@ -49,3 +49,26 @@ void test('pinnedRequest aborts streaming when body exceeds maxBytes', async (t)
   );
   assert.ok(chunksSent >= 1);
 });
+
+void test('status-only requests preserve HEAD and finish without consuming a streaming GET body', async (t) => {
+  const methods: string[] = [];
+  const server = http.createServer((req, res) => {
+    methods.push(req.method ?? '');
+    res.writeHead(200);
+    res.flushHeaders();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  for (const method of ['HEAD', 'GET'] as const) {
+    const response = await pinnedRequest(
+      new URL(`http://example.invalid:${address.port}`),
+      { address: '127.0.0.1', family: 4 },
+      { method, statusOnly: true, signal: AbortSignal.timeout(1000) },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.text, '');
+  }
+  assert.deepEqual(methods, ['HEAD', 'GET']);
+});
