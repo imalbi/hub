@@ -32,9 +32,11 @@ function restoreFocus(target: HTMLElement | null, fallback: { current: HTMLButto
 export function DeskDock({
   mediaSlot,
   onMediaSlot,
+  onClearance,
 }: {
   mediaSlot: HTMLElement | null;
   onMediaSlot: (slot: HTMLElement | null) => void;
+  onClearance?: (px: number) => void;
 }) {
   const { pathname } = useLocation();
   const router = useRouter();
@@ -61,6 +63,31 @@ export function DeskDock({
     setSelection({ pathname, id: '' });
     restoreFocus(lastTrigger.current, searchButton);
   }
+  useEffect(() => {
+    if (!onClearance) return;
+    const el = panel.current;
+    const aside = el?.parentElement;
+    if (!el || !aside) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // 2.125rem: the collapsed handle's height; 0.75rem: the gap between the dock and a toast.
+      if (handle) {
+        onClearance(Math.ceil(rem * 2.125));
+        return;
+      }
+      const bottom = parseFloat(getComputedStyle(aside).bottom) || 0;
+      const height = Math.max(el.offsetHeight, Math.ceil(el.getBoundingClientRect().height));
+      onClearance(Math.ceil(bottom + height + rem * 0.75));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [handle, onClearance]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

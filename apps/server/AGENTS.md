@@ -68,6 +68,8 @@ Deck tiles update by push, over the tRPC WebSocket (`wsLink` on the client). Pol
 
 `HUB_PORT` moves both the server and the Vite proxy target, so a second dev stack can run next to one that is already on 4180. `server.host` (default `127.0.0.1`) is where `src/index.ts` listens; `assertCanListen(config)` refuses to start on a host the LAN can reach while `server.allowedOrigins` is empty, because every page would be refused, and its message says which origin to add (for example `http://<pc-name>.local:4180`).
 
+- `core/public-host.ts` holds shared public-host and IP checks; import it directly in server code, because `core/module.ts` also reaches the browser. `pinnedRequest` keeps GET/body defaults; `method` and `statusOnly` let status monitors use HEAD or GET without downloading bodies.
+
 ## Settings (Impostazioni)
 
 - An agent reading `settings.config` of a module without a schema gets `null`: nothing marks secrets in a raw slice, so only the PC sees it (`settings-router.test.ts`). `settings.core`/`saveCore` allow PC and agents to read/edit `mcp`, `jobs`, `backup` and `assistant`, never `server`; `core` redacts schema-marked secrets. `saveCore` merges only submitted fields from validated input, because Zod defaults would otherwise overwrite omitted stored values. Agent changes to `backup.dir` or `mcp.enabled` are refused, including human-confirmed agent calls. `mcp.client` is the global `claude`/`codex` choice, defaults to Claude for old configs, and is available to module procedures through `ctx.config`.

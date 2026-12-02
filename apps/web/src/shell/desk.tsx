@@ -18,7 +18,7 @@ import { RecordSourcesContext, useBriefRecordSource } from '../lib/record-source
 import { useTRPC } from '../lib/trpc.ts';
 import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
-import { NoteUndoToast } from '../modules/notes/undo-toast.tsx';
+import { Toaster } from '../components/ui/toast-stack.tsx';
 
 /** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
 export function DeskShell() {
@@ -26,6 +26,7 @@ export function DeskShell() {
   const [island, setIsland] = useState<HTMLDivElement | null>(null);
   const [hasIsland, setHasIsland] = useState(false);
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
+  const [dockClearance, setDockClearance] = useState<number | undefined>(undefined);
   const zones = useZones();
   const location = useLocation();
   const navigate = useNavigate();
@@ -68,10 +69,16 @@ export function DeskShell() {
             <RestartScreen />
             <AgentConfirmation />
             {notesOn && <NoteCapture />}
-            {notesOn && <NoteUndoToast />}
+            <Toaster
+              position="bottom-center"
+              label={m.toast_region()}
+              dismissLabel={m.toast_dismiss()}
+              bottomOffset={dockClearance}
+              className="right-xl left-desk-inset justify-center"
+            />
             <DeskBackdrop media={location.pathname === '/desk/media'} />
             <DeskRail pathname={location.pathname} />
-            <DeskDock mediaSlot={mediaSlot} onMediaSlot={setMediaSlot} />
+            <DeskDock mediaSlot={mediaSlot} onMediaSlot={setMediaSlot} onClearance={setDockClearance} />
             <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
               <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
               {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}

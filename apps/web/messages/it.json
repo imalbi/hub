@@ -546,5 +546,7 @@
   "dock_discard": "Scarta",
   "dock_fold": "Comprimi",
   "dock_hide": "Nascondi dock",
-  "dock_restore": "Apri dock: {items}"
+  "dock_restore": "Apri dock: {items}",
+  "toast_region": "Notifiche (Alt+T)",
+  "toast_dismiss": "Chiudi notifica"
 }

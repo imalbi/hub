@@ -34,7 +34,13 @@ function toHeaders(raw: http.IncomingHttpHeaders): Headers {
 export function pinnedRequest(
   url: URL,
   target: PinnedTarget,
-  options: { headers?: Record<string, string>; signal?: AbortSignal; maxBytes?: number } = {},
+  options: {
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    maxBytes?: number;
+    method?: 'GET' | 'HEAD';
+    statusOnly?: boolean;
+  } = {},
 ): Promise<PinnedResponse> {
   if (options.signal?.aborted) {
     return Promise.reject(new PinnedHttpError('TIMEOUT', 'Request timed out', { cause: options.signal.reason }));
@@ -63,7 +69,7 @@ export function pinnedRequest(
     };
 
     const requestOptions: https.RequestOptions = {
-      method: 'GET',
+      method: options.method ?? 'GET',
       agent: false,
       lookup,
       headers: options.headers,
@@ -76,7 +82,7 @@ export function pinnedRequest(
     request.on('response', (response) => {
       const status = response.statusCode ?? 0;
       const headers = toHeaders(response.headers);
-      if (status >= 300 && status < 400) {
+      if (options.statusOnly || (status >= 300 && status < 400)) {
         response.destroy();
         finish({ status, headers, text: '' });
         return;

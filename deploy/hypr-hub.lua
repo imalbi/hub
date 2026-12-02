@@ -6,4 +6,6 @@ hl.window_rule({
         initial_title = "^127\\.0\\.0\\.1_/desk$",
     },
     workspace = "special:hub silent",
+    -- Owner, 2026-12-03: Super+H shows Hub full screen, over the bar.
+    fullscreen = true,
 })
