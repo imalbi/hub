@@ -76,7 +76,6 @@ test('Media exposes the cover and floating player controls drive the fake track'
 });
 
 test('the rail is one pill: trigger, zones and status dot inside, indicator on the current zone', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   const view = page.viewportSize();
   if (!view) throw new Error('no viewport');
   await page.goto('/desk');
@@ -112,7 +111,6 @@ test('the rail is one pill: trigger, zones and status dot inside, indicator on t
 });
 
 test('rail selection moves, glass stays on in a light theme and reduced motion stops transitions', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/desk/media');
   const rail = page.getByRole('navigation', { name: 'Zone' });
   const indicator = rail.locator('[data-rail-indicator]');

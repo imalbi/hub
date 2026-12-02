@@ -65,7 +65,6 @@ async function freezeNotes(page: Page) {
 }
 
 test.beforeEach(async ({ page, pc }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.setFixedTime(NOW);
   await freezeNotes(page);
   await pc.post('/trpc/layout.save', {

@@ -5,7 +5,6 @@ test('selected day opens existing post-its, exact-day capture and only its store
   page,
   pc,
 }, testInfo) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.install({ time: new Date(2026, 10, 27, 10) });
   const added = await pc.post('/trpc/notes.add', {
     data: {

@@ -47,7 +47,6 @@ test('phone order moves by keyboard, crosses pages, persists and resets without 
 });
 
 test('phone appearance persists, fits, respects reduced motion and keeps WCAG contrast', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => {
     // Reflect.apply below preserves the element receiver for both native overloads.
     // oxlint-disable-next-line typescript/unbound-method

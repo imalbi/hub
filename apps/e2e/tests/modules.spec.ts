@@ -126,8 +126,6 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
   }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await freezePomodoro(page);
-    // Motion animates the dock chips' width in JS, which animations: 'disabled' cannot stop.
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await answerQueries(page, { health: { ok: true, uptime: 42 } });
     await page.goto('/desk');
     await page.locator('[data-widget="today"]').getByRole('link', { name: 'Ciao dal modulo di esempio' }).click();
@@ -179,8 +177,6 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
   test('an example row in Sistema sits in Questo PC after Webcam and before Alimentazione', async ({ page }) => {
     // The uptime figure moves with the run; the baseline pins it like the other visual specs. Through answerQueries:
     // the Backup row's query can lead the batch health travels in, which a glob on health misses.
-    // Motion animates the dock chips' width in JS, which animations: 'disabled' cannot stop.
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await answerQueries(page, { health: { ok: true, uptime: 42 } });
     await page.goto('/desk/system');
     const pc = page.getByRole('region', { name: 'Questo PC' });

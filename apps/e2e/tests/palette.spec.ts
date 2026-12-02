@@ -305,7 +305,6 @@ test('a click inside the expanded dock keeps it open', async ({ page }) => {
 
 test('with reduced motion the expanded dock runs no animations', async ({ page }) => {
   await page.goto('/desk');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await pill(page).click();
   const dock = dockOf(page);
   const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });

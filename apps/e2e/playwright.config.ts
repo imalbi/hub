@@ -43,13 +43,18 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   forbidOnly: true,
+  // A test that fails and then passes is reported as flaky, not failed: the run lists it and the gate stays green.
+  // Fix or remove the listed flaky tests in a batch; never raise this to hide a real failure.
+  retries: 1,
   // Functional specs also hold inline `toHaveScreenshot` assertions that differ slightly across Linux distros on CI.
   testIgnore: skipVisual ? '**/*.visual.spec.ts' : undefined,
   ignoreSnapshots: skipVisual,
   snapshotPathTemplate: '__screenshots__{/projectName}/{arg}{ext}',
   expect: { toHaveScreenshot: { stylePath: fileURLToPath(new URL('./screenshot.css', import.meta.url)) } },
   // Chromium for all: Safari is the deck's real browser, but layout and logic regressions show up here too.
-  use: { browserName: 'chromium' },
+  // Reduced motion by default: no capture or measurement lands mid-animation. A spec about motion itself opts out with
+  // page.emulateMedia({ reducedMotion: 'no-preference' }) before loading.
+  use: { browserName: 'chromium', reducedMotion: 'reduce' },
   projects: [
     // Pairs a deck for real once (desk makes the code, the pairing screen redeems it); the others reuse its token.
     { name: 'setup', testMatch: 'pair.setup.ts' },

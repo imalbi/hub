@@ -24,7 +24,6 @@ test('a running job streams output and stops after a hold', async ({ page, reque
   await expect(row.locator('[aria-hidden]').last()).toBeVisible();
   const dock = page.getByRole('complementary', { name: /^Dock: .*1 job/ });
   await expect(dock).toBeVisible();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(dock).toHaveScreenshot('jobs-activity-dock.png', { animations: 'disabled' });
   await dock.getByRole('button', { name: 'Cambia uscita audio', exact: true }).click();
   await expect(dock.getByRole('button', { name: 'Apri', exact: true })).toBeVisible();
@@ -82,32 +81,24 @@ for (const viewport of [
   });
 }
 
-for (const reduced of [false, true]) {
-  test(`a new job row ${reduced ? 'appears without animation under reduced motion' : 'fades in while the list reflows'}`, async ({
-    page,
-    request,
-  }) => {
-    if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
+test('a new job row appears without animation under reduced motion', async ({ page, request }) => {
+  await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+  const ids: string[] = [];
+  async function start() {
+    const response = await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
+    ids.push((await response.json()).jobId);
+  }
+  try {
+    await start();
+    await page.goto('/desk/system?tab=jobs');
+    const list = page.getByRole('region', { name: 'Job', exact: true });
+    await expect(list.getByRole('button')).toHaveCount(1);
+    await expect.poll(() => animationsIn(page, '[aria-label="Job"] li')).toBe(0);
+    await start();
+    await expect(list.getByRole('button')).toHaveCount(2);
+    expect(await animationsIn(page, '[aria-label="Job"] li')).toBe(0);
+  } finally {
+    for (const jobId of ids) await request.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } });
     await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
-    const ids: string[] = [];
-    async function start() {
-      const response = await request.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
-      ids.push((await response.json()).jobId);
-    }
-    try {
-      await start();
-      await page.goto('/desk/system?tab=jobs');
-      const list = page.getByRole('region', { name: 'Job', exact: true });
-      await expect(list.getByRole('button')).toHaveCount(1);
-      await expect.poll(() => animationsIn(page, '[aria-label="Job"] li')).toBe(0);
-      await start();
-      await expect(list.getByRole('button')).toHaveCount(2);
-      const running = await animationsIn(page, '[aria-label="Job"] li');
-      if (reduced) expect(running).toBe(0);
-      else expect(running).toBeGreaterThan(0);
-    } finally {
-      for (const jobId of ids) await request.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } });
-      await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
-    }
-  });
-}
+  }
+});

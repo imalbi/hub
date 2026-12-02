@@ -16,7 +16,6 @@ test.afterEach(async ({ request }) => {
 const json = (data: unknown) => [{ result: { data } }];
 
 test.beforeEach(async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await freezePomodoro(page);
   await page.clock.setFixedTime(NOW);
   await answerQueries(page, {

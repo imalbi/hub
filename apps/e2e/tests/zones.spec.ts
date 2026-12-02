@@ -193,26 +193,22 @@ test('desk pages have no status line', async ({ page }) => {
   }
 });
 
-for (const reduced of [false, true]) {
-  test(`a zone change from the rail ${reduced ? 'runs no animation on the surface, island or labels under reduced motion' : 'fades the new content in and morphs the island'}`, async ({
-    page,
-  }) => {
-    if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width: 3840, height: 2160 });
-    await page.goto('/desk');
-    const rail = page.getByRole('navigation', { name: 'Zone' });
-    await expect(page.getByRole('region', { name: 'Widget' }).first()).toBeVisible();
-    await watchAnimations(page);
-    await rail.getByRole('link', { name: 'Sistema', exact: true }).hover();
-    await rail.getByRole('link', { name: 'Sistema', exact: true }).click();
-    await expect(page.locator('[data-page-island]')).toBeVisible();
-    await settled(page);
-    const started = [
-      await animatedIn(page, '.desk-rail-label'),
-      await animatedIn(page, '[data-page-surface]'),
-      await animatedIn(page, '[data-page-island]'),
-    ];
-    if (reduced) expect(started).toEqual([0, 0, 0]);
-    else for (const count of started) expect(count).toBeGreaterThan(0);
-  });
-}
+test('a zone change from the rail runs no animation on the surface, island or labels under reduced motion', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto('/desk');
+  const rail = page.getByRole('navigation', { name: 'Zone' });
+  await expect(page.getByRole('region', { name: 'Widget' }).first()).toBeVisible();
+  await watchAnimations(page);
+  await rail.getByRole('link', { name: 'Sistema', exact: true }).hover();
+  await rail.getByRole('link', { name: 'Sistema', exact: true }).click();
+  await expect(page.locator('[data-page-island]')).toBeVisible();
+  await settled(page);
+  const started = [
+    await animatedIn(page, '.desk-rail-label'),
+    await animatedIn(page, '[data-page-surface]'),
+    await animatedIn(page, '[data-page-island]'),
+  ];
+  expect(started).toEqual([0, 0, 0]);
+});

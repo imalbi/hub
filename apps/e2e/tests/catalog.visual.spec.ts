@@ -8,7 +8,6 @@ test.beforeEach(async ({ page, pc }) => {
   await pc.post('/trpc/catalog.addSource', { data: { url: CATALOG_URL } });
   const source = (await catalogState(pc)).sources[0];
   await pc.post('/trpc/catalog.install', { data: { sourceId: source?.id, name: 'catalog-demo', confirmed: true } });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await freezePomodoro(page);
   await page.clock.setFixedTime(NOW);
   await page.route('**/trpc/*', async (route) => {
