@@ -54,6 +54,24 @@ test('two running jobs count once in the name and each has a chip', async ({ pag
   }
 });
 
+test('with several chips only the Pomodoro clock stays unfolded, a lone chip keeps its title', async ({
+  page,
+  pc,
+  request,
+}) => {
+  await page.goto('/desk/devices');
+  const dock = dockOf(page);
+  const label = (name: string) => dock.getByRole('button', { name, exact: true }).locator('.dock-chip-label');
+  await expect(dock).toHaveAccessibleName('Dock: Title');
+  await expect(label('Title')).not.toHaveAttribute('data-folded');
+  await pc.post('/trpc/pomodoro.start', { data: {} });
+  await startJob(request);
+  await expect(dock).toHaveAccessibleName(/^Dock: Title, concentrazione, \d\d:\d\d, 1 job$/);
+  await expect(label('Title')).toHaveAttribute('data-folded', '');
+  await expect(label('fake.job')).toHaveAttribute('data-folded', '');
+  await expect(label('Pomodoro')).not.toHaveAttribute('data-folded');
+});
+
 test('chips switch cards, Escape folds and returns focus, controls act without navigation', async ({
   page,
   pc,

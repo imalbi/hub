@@ -103,6 +103,14 @@ export function DeskDock({
   }
   const music = items.find((item) => item.id === 'music');
   const others = items.filter((item) => item.id !== 'music' && item.id !== 'pomodoro');
+  const chipCount =
+    Number(mediaPage && !music) +
+    Number(!!music) +
+    Number(items.some((item) => item.id === 'pomodoro')) +
+    Number(pending.length > 0) +
+    others.length;
+  // Owner: with several chips only the open one is titled; the Pomodoro clock is data, so it stays.
+  const titleFolded = expanded || chipCount > 1;
   return (
     // Reduced motion: every Motion transition here is instant (useDockTransition); the desk-wide CSS rule stops the CSS ones.
     <MotionConfig reducedMotion="user">
@@ -160,7 +168,7 @@ export function DeskDock({
                   label={m.zone_media()}
                   selected={expanded && id === 'music'}
                   expanded={expanded && id === 'music'}
-                  folded={expanded}
+                  folded={titleFolded}
                   icon={<MusicNoteIcon className="size-icon" aria-hidden />}
                   text={m.zone_media()}
                   onClick={(button) => select('music', button)}
@@ -172,7 +180,7 @@ export function DeskDock({
                   label={music.title}
                   selected={id === music.id}
                   expanded={expanded && id === music.id}
-                  folded={expanded}
+                  folded={titleFolded}
                   icon={<Cover className="size-touch rounded-full" />}
                   text={music.title}
                   onClick={(button) => select(music.id, button)}
@@ -222,7 +230,7 @@ export function DeskDock({
                   label={item.title}
                   selected={id === item.id}
                   expanded={expanded && id === item.id}
-                  folded={expanded}
+                  folded={titleFolded}
                   icon={
                     <Ring progress={item.progress} className="size-xl">
                       {item.icon}
