@@ -1,5 +1,15 @@
-import { createContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { SurfaceContext } from './surface-context.ts';
+import { IslandContext } from './island-context.ts';
+import { createPortal } from 'react-dom';
 
 export const SurfaceScroller = createContext<React.RefObject<HTMLDivElement | null> | null>(null);
 
@@ -25,6 +35,8 @@ export function PageSurface({
   dayLine?: ReactNode;
   scrollKey?: string;
 } & ComponentProps<'div'>) {
+  const frame = useContext(IslandContext);
+  const setHasIsland = frame?.setHasIsland;
   const scrolls = !fill && !float;
   const surface = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
@@ -34,6 +46,10 @@ export function PageSurface({
   }, [scrollKey]);
   const hasIsland = Boolean(island) && !islandEmpty;
   const hasBand = Boolean(bar) && barVisible;
+  useLayoutEffect(() => {
+    setHasIsland?.(hasIsland);
+    return () => setHasIsland?.(false);
+  }, [setHasIsland, hasIsland]);
   useLayoutEffect(() => {
     const element = surface.current;
     const header = band.current;
@@ -83,16 +99,7 @@ export function PageSurface({
       <SurfaceScroller value={surface}>
         {/* Every page keeps the island's room, so the frame's top edge does not move between pages with and without one. */}
         <div className="relative flex min-h-0 flex-1 flex-col pt-frame-overlap">
-          {island && (
-            <div hidden={!hasIsland} className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center">
-              <div
-                data-page-island
-                className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
-              >
-                {island}
-              </div>
-            </div>
-          )}
+          {frame?.island && island && createPortal(island, frame.island)}
           <div
             ref={scrolls ? undefined : surface}
             data-page-surface

@@ -96,9 +96,9 @@ function useItems(reported: Record<string, ModuleActivity | null>) {
   const registry = useQuery(trpc.registry.list.queryOptions());
   const cancel = useMutation(trpc.jobs.cancel.mutationOptions());
   const timer = usePomodoro();
-  const jobs = useJobs().filter(
-    (job) =>
-      job.status === 'running' && !Object.values(reported).some((activity) => activity?.jobAction === job.action),
+  const runningJobs = useJobs().filter((job) => job.status === 'running');
+  const jobs = runningJobs.filter(
+    (job) => !Object.values(reported).some((activity) => activity?.jobAction === job.action),
   );
   const media = useMedia();
   const now = useNow(jobs.length > 0 ? 'clock' : null);
@@ -184,6 +184,7 @@ function useItems(reported: Record<string, ModuleActivity | null>) {
   }
   for (const [id, activity] of Object.entries(reported)) {
     if (!activity) continue;
+    const job = runningJobs.find((entry) => entry.action === activity.jobAction);
     items.push({
       id,
       title: activity.label,
@@ -192,6 +193,14 @@ function useItems(reported: Record<string, ModuleActivity | null>) {
       progress: activity.progress,
       icon: <TerminalIcon className={iconClass} aria-hidden />,
       href: activity.href,
+      controls: job && (
+        <HoldButton
+          label={m.jobs_cancel_hold()}
+          idle={m.jobs_cancel()}
+          done={m.jobs_cancelled()}
+          onConfirm={() => cancel.mutateAsync({ jobId: job.id, confirmed: true })}
+        />
+      ),
     });
   }
   return items;
