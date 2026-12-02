@@ -105,7 +105,7 @@ export function PageSurface({
             data-page-surface
             // Chromium needs clip-path only on scrolling surfaces to clip the scrollbar (step 75).
             // A scrolling surface clears the dock inside its scroller, so content runs to the bottom edge.
-            className={`relative mb-3xl ${scrolls ? '' : float ? 'pb-dock-clear-player' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${hasIsland ? 'pt-frame-clear' : ''}`}`}
+            className={`relative mb-3xl ${scrolls ? '' : float ? 'pb-0' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${hasIsland ? 'pt-frame-clear' : ''}`}`}
           >
             {scrolls ? (
               <div

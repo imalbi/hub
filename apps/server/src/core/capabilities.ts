@@ -63,12 +63,24 @@ export interface ExtractionJobsCapability {
   linked(account: string, messageIds: readonly string[]): ExtractionRecord[];
 }
 
+export type PomodoroDurations = {
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  longBreakEvery: number;
+};
+export interface PomodoroDurationsCapability {
+  get(): PomodoroDurations;
+  subscribe(listener: () => void): () => void;
+}
+
 /** Extend this interface with the shared contracts that modules actually consume. */
 export interface CapabilityMap {
   [name: string]: unknown;
   mail: MailCapability;
   extractionNotes: ExtractionNotesCapability;
   extractionJobs: ExtractionJobsCapability;
+  'pomodoro-durations': PomodoroDurationsCapability;
 }
 
 export type CapabilityRegistry<Contracts extends object = CapabilityMap> = {

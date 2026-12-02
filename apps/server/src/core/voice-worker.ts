@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 // The pinned CommonJS package exposes constructors through its default export.
 import sherpa, { type OfflineRecognizer, type OfflineTts } from 'sherpa-onnx-node';
 import { z } from 'zod';
+import { createEndpoint } from './voice-endpoint.ts';
 import { voiceModels } from './voice-models.ts';
 
 const data: unknown = workerData;
@@ -33,6 +34,9 @@ const requestSchema = z.discriminatedUnion('op', [
 const samples = new Float32Array(16000 * 30);
 let length = 0;
 let pending = Buffer.alloc(0);
+// The VAD alone missed the first phrase of a capture (owner, 2026-12-02): the level endpoint also ends it.
+const endpoint = createEndpoint();
+let ended = false;
 let detected = false;
 let recognizer: OfflineRecognizer | undefined;
 let tts: OfflineTts | undefined;
@@ -49,14 +53,16 @@ port.on('message', (raw: unknown) => {
           frame[i] = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
         }
         vad.acceptWaveform(frame);
+        ended = endpoint.push(frame) || ended;
         detected ||= vad.isDetected() || !vad.isEmpty();
         length += 512;
         offset += 2048;
       }
       pending = Buffer.from(bytes.subarray(offset, offset + 2047));
-      port.postMessage({ end: !vad.isEmpty() || length + 512 > samples.length });
+      port.postMessage({ end: ended || !vad.isEmpty() || length + 512 > samples.length });
     } else if (request.op === 'transcribe') {
-      if (!detected || !length) throw new Error('No speech');
+      // Either detector is enough: the VAD alone refused stopped captures whose first phrase it missed.
+      if (!length || !(detected || endpoint.heard())) throw new Error('No speech');
       recognizer ??= new sherpa.OfflineRecognizer({
         featConfig: { sampleRate: 16000, featureDim: 80 },
         modelConfig: {

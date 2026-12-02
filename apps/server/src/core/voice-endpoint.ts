@@ -1,0 +1,35 @@
+/**
+ * End of speech from the signal level, next to the Silero VAD: the VAD can miss the first phrase of a capture
+ * (owner, 2026-12-02: a single request never ended the capture, a repeated one did). Speech is a frame well above
+ * the quietest frame heard so far; the capture ends after enough speech followed by a run of quiet frames.
+ * shortcut: the ratios are not calibrated on the real microphone; tune them after measuring a few captures.
+ */
+const SPEECH_RATIO = 4;
+const QUIET_RATIO = 2;
+const MIN_SPEECH_LEVEL = 0.01;
+const MIN_FLOOR = 0.0005;
+
+export function createEndpoint({ frame = 512, rate = 16000, speechMs = 300, silenceMs = 1000 } = {}) {
+  const frameMs = (frame / rate) * 1000;
+  const speechFrames = Math.ceil(speechMs / frameMs);
+  const silenceFrames = Math.ceil(silenceMs / frameMs);
+  let floor = Infinity;
+  let speech = 0;
+  let quiet = 0;
+  return {
+    /** Feeds one frame; true once the speaker has stopped. */
+    push(samples: Float32Array) {
+      let sum = 0;
+      for (const value of samples) sum += value * value;
+      const level = Math.sqrt(sum / samples.length);
+      floor = Math.max(MIN_FLOOR, Math.min(floor, level));
+      if (level > Math.max(floor * SPEECH_RATIO, MIN_SPEECH_LEVEL)) {
+        speech++;
+        quiet = 0;
+      } else if (level < floor * QUIET_RATIO) quiet++;
+      return speech >= speechFrames && quiet >= silenceFrames;
+    },
+    /** Whether the capture held any speech: Whisper invents text on silence, so silence is never transcribed. */
+    heard: () => speech >= speechFrames,
+  };
+}
