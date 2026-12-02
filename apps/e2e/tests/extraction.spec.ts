@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type APIRequestContext, type Page, type Locator } from './fixtures.ts';
 import { DECK_STATE, PC_URL, PHONE_URL, SERVER_URL } from './hosts.ts';
-import { dockOf } from './dock.ts';
+import { animationsIn, dockOf } from './dock.ts';
 import { deskRem } from './desk-scale.ts';
 
 const day = '2026-12-02';
@@ -171,6 +171,57 @@ test('the compact proposal card limits rows to three and opens every pending rev
     await dock.getByRole('button', { name: 'Vedi tutte', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Estrai record', exact: true });
     await expect(dialog.getByRole('region')).toHaveCount(4);
+  } finally {
+    await page.close();
+    await clearPending(pc);
+    await fixture(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
+
+// One test for both modes: a rejected review is remembered, so a second test could not preview the same ones again.
+test('a dismissed dock proposal fades out, and leaves without animation under reduced motion', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await clearPending(pc);
+    // Own versions: the compact test above rejects dock-first and dock-second, and a rejected review is not proposed again.
+    for (const version of ['dismiss-first', 'dismiss-second']) {
+      await fixture(pc, { version });
+      await preview(pc);
+    }
+    const dock = dockOf(page);
+    const dismiss = page.getByRole('button', { name: 'Scarta', exact: true });
+    // The exit is short and starts after the server answers: watch for the row turning inert while it still animates.
+    const watchExit = () =>
+      page.evaluate(() => {
+        const seen = { exits: 0 };
+        Object.assign(window, { seen });
+        new MutationObserver((records) => {
+          for (const record of records)
+            if (record.target instanceof Element && record.target.hasAttribute('inert'))
+              seen.exits += record.target.getAnimations({ subtree: true }).length;
+        }).observe(document.querySelector('[data-desk-dock]') ?? document.body, {
+          attributes: true,
+          attributeFilter: ['inert'],
+          subtree: true,
+        });
+      });
+    const exits = () => page.evaluate(() => Reflect.get(window, 'seen').exits);
+    async function dismissFirst() {
+      await page.goto('/desk');
+      await dock.getByRole('button', { name: /^Proposte:/ }).click();
+      await expect(dismiss).toHaveCount(3);
+      await expect.poll(() => animationsIn(page, '[data-desk-dock]')).toBe(0);
+      await watchExit();
+      const rejected = page.waitForResponse(/extraction\.reject/);
+      await dismiss.first().click();
+      await rejected;
+    }
+    await dismissFirst();
+    await expect.poll(exits).toBeGreaterThan(0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await dismissFirst();
+    expect(await exits()).toBe(0);
   } finally {
     await page.close();
     await clearPending(pc);

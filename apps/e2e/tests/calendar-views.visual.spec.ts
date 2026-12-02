@@ -24,7 +24,7 @@ test.beforeEach(async ({ page, pc }) => {
 test.afterEach(async ({ pc }) => clean(pc));
 
 const sizes = [
-  { name: '', width: 1920, height: 1080 },
+  // One look per page, at 4K (owner, 2026-12-01): 1920 adds nothing a width-dependent geometry spec does not check.
   { name: '-4k', width: 3840, height: 2160 },
 ];
 for (const size of sizes) {

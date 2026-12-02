@@ -1,22 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useRouter } from '@tanstack/react-router';
 import { CaretDownIcon, DotsThreeIcon, MagnifyingGlassIcon, MusicNoteIcon, SparkleIcon } from '@phosphor-icons/react';
 import { flushSync } from 'react-dom';
 import { m } from '../paraglide/messages.js';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Readout } from '../components/readout.tsx';
+import { ProgressBar } from '../components/progress-bar.tsx';
 import { RegistryButton } from '../components/registry-button.tsx';
 import { Kbd } from '../components/ui/kbd.tsx';
+import { INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
 import { PlayerBar } from '../modules/media/player-bar.tsx';
 import { AudioButton } from '../modules/media/audio-button.tsx';
 import { Cover } from '../modules/media/controls.tsx';
 import { DeskCommandPalette } from './command-palette.tsx';
 import { DeskVoice } from './voice.tsx';
 import { Ring, useDockItems } from './dock-items.tsx';
+import { DockChip, PhasePing, useDockTransition } from './dock-chip.tsx';
 import { ProposalReviews, usePendingProposals } from './extraction.tsx';
 import { useSlotContent } from './media-dock-slot.tsx';
-
-const chip =
-  'flex h-touch shrink-0 cursor-pointer items-center justify-center gap-xs rounded-full px-md text-label text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring';
 
 function restoreFocus(target: HTMLElement | null, fallback: { current: HTMLButtonElement | null }) {
   requestAnimationFrame(() => {
@@ -45,25 +46,6 @@ export function DeskDock({
   const [handle, setHandle] = useState(false);
   const lastTrigger = useRef<HTMLElement | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = body.current;
-    if (!element) return;
-    const root = document.documentElement;
-    const update = () => {
-      root.style.setProperty(
-        '--spacing-dock-clear',
-        `max(var(--spacing-frame-overlap), calc(${element.offsetHeight}px - var(--spacing-frame-overlap)))`,
-      );
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty('--spacing-dock-clear');
-    };
-  }, []);
   const restore = useRef<HTMLButtonElement>(null);
   const handleButton = useRef<HTMLButtonElement>(null);
   const id = selection.pathname === pathname ? selection.id : mediaPage ? 'music' : '';
@@ -112,132 +94,138 @@ export function DeskDock({
     ...(pending.length ? [m.dock_proposals({ count: pending.length })] : []),
   ];
   const name = m.dock_name({ items: summaries.join(', ') || m.dock_idle() });
+  const transition = useDockTransition();
+  const music = items.find((item) => item.id === 'music');
+  const others = items.filter((item) => item.id !== 'music' && item.id !== 'pomodoro');
   return (
-    <>
+    // Reduced motion: every Motion transition here is instant (useDockTransition); the desk-wide CSS rule stops the CSS ones.
+    <MotionConfig reducedMotion="user">
       {probes}
       <aside
         aria-label={name}
         data-desk-dock
         className="pointer-events-none fixed right-xl bottom-dock-bottom left-desk-inset z-40 flex justify-center"
       >
-        <div
-          ref={body}
-          hidden={handle}
-          className={`${handle ? 'hidden' : 'flex'} desk-glass pointer-events-auto min-w-0 border p-xs ${searchOpen ? 'items-start' : 'items-center'} ${expanded ? 'w-5/6 gap-md rounded-xl' : 'gap-2xs rounded-full'}`}
+        <motion.div
+          inert={handle}
+          initial={false}
+          animate={
+            handle
+              ? { y: '130%', opacity: 0, transitionEnd: { visibility: 'hidden' } }
+              : { y: 0, opacity: 1, visibility: 'visible' }
+          }
+          transition={transition}
+          data-expanded={expanded ? '' : undefined}
+          className={`desk-dock desk-glass pointer-events-auto flex min-w-0 border p-xs ${searchOpen ? 'items-start' : 'items-center'} ${expanded ? 'w-5/6 gap-md' : 'w-auto gap-2xs'}`}
         >
           <div className="flex shrink-0 items-center gap-2xs">
             {!searchOpen && (
               <button
                 ref={searchButton}
                 type="button"
-                className={
-                  expanded
-                    ? chip
-                    : 'inline-flex h-touch shrink-0 cursor-pointer items-center gap-xs rounded-full border border-border bg-surface pr-xs pl-sm text-label text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring'
-                }
+                className={`inline-flex h-touch shrink-0 cursor-pointer items-center rounded-full border text-label text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
+                  expanded ? 'border-transparent px-md hover:bg-muted' : 'border-border bg-surface pr-xs pl-sm'
+                }`}
                 aria-label={m.palette_open()}
                 aria-expanded={false}
                 aria-keyshortcuts="Control+k Meta+k"
                 onClick={(event) => select('search', event.currentTarget)}
               >
-                {expanded ? (
-                  <MagnifyingGlassIcon className="size-icon" aria-hidden />
-                ) : (
-                  <>
-                    <MagnifyingGlassIcon className="size-icon-sm shrink-0" aria-hidden />
-                    <span className="pr-lg">{m.dock_search()}</span>
-                    <span className="flex items-center gap-3xs">
-                      <Kbd>Ctrl</Kbd>
-                      <Kbd>K</Kbd>
-                    </span>
-                  </>
-                )}
-              </button>
-            )}
-            <DeskVoice />
-            {mediaPage && !items.some((item) => item.id === 'music') && (
-              <button
-                type="button"
-                className={chip}
-                aria-label={m.zone_media()}
-                aria-expanded={expanded && id === 'music'}
-                onClick={(event) => select('music', event.currentTarget)}
-              >
-                <MusicNoteIcon className="size-icon" aria-hidden />
-                {!expanded && m.zone_media()}
-              </button>
-            )}
-            {items
-              .filter((item) => item.id === 'music')
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`${chip} ${id === item.id ? 'bg-primary text-primary-foreground' : ''}`}
-                  aria-label={item.title}
-                  aria-expanded={expanded && id === item.id}
-                  onClick={(event) => select(item.id, event.currentTarget)}
-                >
-                  <span aria-hidden>
-                    <Cover className="size-touch rounded-full" />
-                  </span>
-                  {!expanded && <span className="max-w-dock-chip truncate">{item.title}</span>}
-                </button>
-              ))}
-            {items
-              .filter((item) => item.id === 'pomodoro')
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`${chip} ${id === item.id ? 'bg-primary text-primary-foreground' : ''}`}
-                  aria-label={item.title}
-                  aria-expanded={expanded && id === item.id}
-                  onClick={(event) => select(item.id, event.currentTarget)}
-                >
-                  {item.icon}
-                  {!expanded && <span className="tabular-nums">{item.clock}</span>}
-                </button>
-              ))}
-            {pending.length > 0 && (
-              <button
-                type="button"
-                className={`${chip} ${searchOpen ? 'bg-primary text-primary-foreground' : ''}`}
-                aria-label={m.dock_proposals({ count: pending.length })}
-                aria-expanded={searchOpen}
-                onClick={(event) => {
-                  if (searchOpen) fold();
-                  else select('proposals', event.currentTarget);
-                }}
-              >
-                <SparkleIcon className="size-icon" aria-hidden />
+                <MagnifyingGlassIcon className={`${expanded ? 'size-icon' : 'size-icon-sm'} shrink-0`} aria-hidden />
                 <span
                   aria-hidden
-                  className={`inline-flex h-md min-w-md items-center justify-center rounded-full px-2xs text-caption font-medium tabular-nums ${
-                    searchOpen ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'
-                  }`}
+                  className="dock-chip-label dock-chip-label-wide flex items-center"
+                  data-folded={expanded ? '' : undefined}
                 >
-                  {pending.length}
+                  <span className="pr-lg">{m.dock_search()}</span>
+                  <span className="flex items-center gap-3xs">
+                    <Kbd>Ctrl</Kbd>
+                    <Kbd>K</Kbd>
+                  </span>
                 </span>
               </button>
             )}
-            {items
-              .filter((item) => item.id !== 'music' && item.id !== 'pomodoro')
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`${chip} ${id === item.id ? 'bg-primary text-primary-foreground' : ''}`}
-                  aria-label={item.title}
-                  aria-expanded={expanded && id === item.id}
-                  onClick={(event) => select(item.id, event.currentTarget)}
+            <DeskVoice />
+            <AnimatePresence initial={false}>
+              {mediaPage && !music && (
+                <DockChip
+                  key="media"
+                  label={m.zone_media()}
+                  selected={expanded && id === 'music'}
+                  expanded={expanded && id === 'music'}
+                  folded={expanded}
+                  icon={<MusicNoteIcon className="size-icon" aria-hidden />}
+                  text={m.zone_media()}
+                  onClick={(button) => select('music', button)}
+                />
+              )}
+              {music && (
+                <DockChip
+                  key={music.id}
+                  label={music.title}
+                  selected={id === music.id}
+                  expanded={expanded && id === music.id}
+                  folded={expanded}
+                  icon={<Cover className="size-touch rounded-full" />}
+                  text={music.title}
+                  onClick={(button) => select(music.id, button)}
+                />
+              )}
+              {items
+                .filter((item) => item.id === 'pomodoro')
+                .map((item) => (
+                  <DockChip
+                    key={item.id}
+                    label={item.title}
+                    selected={id === item.id}
+                    expanded={expanded && id === item.id}
+                    folded={expanded}
+                    icon={item.icon}
+                    text={<span className="tabular-nums">{item.clock}</span>}
+                    overlay={<PhasePing phase={item.phase} />}
+                    onClick={(button) => select(item.id, button)}
+                  />
+                ))}
+              {pending.length > 0 && (
+                <DockChip
+                  key="proposals"
+                  label={m.dock_proposals({ count: pending.length })}
+                  selected={searchOpen}
+                  expanded={searchOpen}
+                  folded={expanded}
+                  icon={<SparkleIcon className="size-icon" aria-hidden />}
+                  onClick={(button) => {
+                    if (searchOpen) fold();
+                    else select('proposals', button);
+                  }}
                 >
-                  <Ring progress={item.progress} className="size-xl">
-                    {item.icon}
-                  </Ring>
-                  {!expanded && <span className="max-w-dock-chip truncate">{item.title}</span>}
-                </button>
+                  <span
+                    aria-hidden
+                    className={`ml-xs inline-flex h-md min-w-md items-center justify-center rounded-full px-2xs text-caption font-medium tabular-nums transition-colors ${
+                      searchOpen ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'
+                    }`}
+                  >
+                    {pending.length}
+                  </span>
+                </DockChip>
+              )}
+              {others.map((item) => (
+                <DockChip
+                  key={item.id}
+                  label={item.title}
+                  selected={id === item.id}
+                  expanded={expanded && id === item.id}
+                  folded={expanded}
+                  icon={
+                    <Ring progress={item.progress} className="size-xl">
+                      {item.icon}
+                    </Ring>
+                  }
+                  text={item.title}
+                  onClick={(button) => select(item.id, button)}
+                />
               ))}
+            </AnimatePresence>
           </div>
           {expanded && <span aria-hidden className="self-stretch border-l border-dashed border-border" />}
           <div data-dock-palette className={searchOpen ? 'flex min-w-0 flex-1' : 'contents'}>
@@ -251,7 +239,7 @@ export function DeskDock({
             />
           </div>
           {expanded && !searchOpen && (
-            <>
+            <div data-dock-detail className="flex min-w-0 flex-1 items-center">
               {id === 'music' ? (
                 <div className="flex min-w-0 flex-1 items-center px-sm py-xs">
                   <div ref={onMediaSlot} className={filled ? 'flex min-w-0 flex-1' : 'hidden'} />
@@ -275,12 +263,7 @@ export function DeskDock({
                             {`${Math.round(Math.min(selected.progress, 1) * 100)}%`}
                           </span>
                         </div>
-                        <progress
-                          value={Math.max(0, Math.min(100, Math.round(selected.progress * 100)))}
-                          max={100}
-                          aria-label={selected.title}
-                          className="h-2xs w-full appearance-none overflow-hidden rounded-full bg-border [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground"
-                        />
+                        <ProgressBar value={selected.progress} label={selected.title} />
                       </div>
                     ) : (
                       <div className="min-w-0 flex-1 pl-md">
@@ -300,13 +283,13 @@ export function DeskDock({
                   </div>
                 )
               )}
-            </>
+            </div>
           )}
           <span aria-hidden className="mx-2xs h-lg border-l border-border" />
           <button
             ref={restore}
             type="button"
-            className="flex size-touch shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+            className={`flex size-touch shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS}`}
             aria-label={expanded ? m.dock_fold() : m.dock_hide()}
             onClick={() => {
               if (expanded) fold();
@@ -318,22 +301,29 @@ export function DeskDock({
           >
             <CaretDownIcon className="size-icon" aria-hidden />
           </button>
-        </div>
-        {handle && (
-          <button
-            ref={handleButton}
-            type="button"
-            aria-label={m.dock_restore({ items: summaries.join(', ') || m.dock_idle() })}
-            className="desk-glass pointer-events-auto fixed bottom-0 flex h-md w-3xl items-center justify-center rounded-t-xl border border-b-0 focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => {
-              setHandle(false);
-              requestAnimationFrame(() => restore.current?.focus());
-            }}
-          >
-            <DotsThreeIcon className="size-icon" aria-hidden />
-          </button>
-        )}
+        </motion.div>
+        <AnimatePresence>
+          {handle && (
+            <motion.button
+              key="handle"
+              ref={handleButton}
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={transition}
+              type="button"
+              aria-label={m.dock_restore({ items: summaries.join(', ') || m.dock_idle() })}
+              className="desk-glass pointer-events-auto fixed bottom-0 flex h-md w-3xl items-center justify-center rounded-t-xl border border-b-0 focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => {
+                setHandle(false);
+                requestAnimationFrame(() => restore.current?.focus());
+              }}
+            >
+              <DotsThreeIcon className="size-icon" aria-hidden />
+            </motion.button>
+          )}
+        </AnimatePresence>
       </aside>
-    </>
+    </MotionConfig>
   );
 }

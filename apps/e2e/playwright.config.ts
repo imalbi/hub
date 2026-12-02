@@ -47,6 +47,7 @@ export default defineConfig({
   testIgnore: skipVisual ? '**/*.visual.spec.ts' : undefined,
   ignoreSnapshots: skipVisual,
   snapshotPathTemplate: '__screenshots__{/projectName}/{arg}{ext}',
+  expect: { toHaveScreenshot: { stylePath: fileURLToPath(new URL('./screenshot.css', import.meta.url)) } },
   // Chromium for all: Safari is the deck's real browser, but layout and logic regressions show up here too.
   use: { browserName: 'chromium' },
   projects: [
@@ -57,13 +58,15 @@ export default defineConfig({
       dependencies: ['setup'],
       testMatch: privateFolder
         ? []
-        : [
-            'deck.spec.ts',
-            'deck-personalization.spec.ts',
-            'pairing.spec.ts',
-            'deck.visual.spec.ts',
-            'audio-error.spec.ts',
-          ],
+        : examples
+          ? ['deck.spec.ts', 'deck.visual.spec.ts']
+          : [
+              'deck.spec.ts',
+              'deck-personalization.spec.ts',
+              'pairing.spec.ts',
+              'deck.visual.spec.ts',
+              'audio-error.spec.ts',
+            ],
       use: { baseURL: PHONE_URL, storageState: DECK_STATE, ...deckViewport },
     },
     {
@@ -72,37 +75,16 @@ export default defineConfig({
       testMatch: privateFolder
         ? []
         : examples
-          ? [
+          ? // Only specs whose result changes with a module installed; the rest would repeat the public pass.
+            [
               'modules.spec.ts',
-              'devices.spec.ts',
-              'pomodoro.spec.ts',
-              'calendar.spec.ts',
-              'calendar-day-notes.spec.ts',
-              'calendar.visual.spec.ts',
-              'calendar-views.spec.ts',
-              'calendar-views.visual.spec.ts',
-              'jobs.spec.ts',
-              'activity.spec.ts',
-              'settings.visual.spec.ts',
-              'widgets.spec.ts',
-              'brief.spec.ts',
-              'brief.visual.spec.ts',
-              'widgets-align.spec.ts',
-              'palette.spec.ts',
-              'assistant.visual.spec.ts',
-              'assistant-history.spec.ts',
-              'voice.spec.ts',
-              'voice.visual.spec.ts',
-              'extraction.spec.ts',
-              'zone-pages.spec.ts',
-              'system.spec.ts',
-              'audio-error.spec.ts',
-              'music.spec.ts',
               'settings.spec.ts',
-              'catalog.spec.ts',
-              'catalog.visual.spec.ts',
-              'loading.spec.ts',
-              'today.spec.ts',
+              'settings.visual.spec.ts',
+              'zone-pages.spec.ts',
+              'palette.spec.ts',
+              'widgets.spec.ts',
+              'devices.spec.ts',
+              'calendar.visual.spec.ts',
               'notes.visual.spec.ts',
             ]
           : [

@@ -42,10 +42,12 @@ for (const size of [
     await expect(source).toBeVisible();
     await page.evaluate(async () => document.fonts.ready);
     await page.mouse.move(0, 0);
-    await expect(page).toHaveScreenshot(
-      `desk-settings-catalog-${size.width}${process.env.HUB_EXAMPLE_MODULES === '1' ? '-example' : ''}.png`,
-      { animations: 'disabled' },
-    );
+    // The top view once, at 4K; at 1920 only the scrolled module list, which only scrolls there.
+    if (size.width === 3840)
+      await expect(page).toHaveScreenshot(
+        `desk-settings-catalog-${size.width}${process.env.HUB_EXAMPLE_MODULES === '1' ? '-example' : ''}.png`,
+        { animations: 'disabled' },
+      );
     if (size.width === 1920) {
       await source.evaluate((element) => {
         const scroller = element.closest('section.overflow-y-auto');

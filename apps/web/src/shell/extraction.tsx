@@ -4,6 +4,7 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
+import { AnimatedItem, AnimatedRows } from '../components/animated-list.tsx';
 import { ExtractionReview, extractionButton } from './extraction-review.tsx';
 
 export function usePendingProposals() {
@@ -75,16 +76,19 @@ export function ProposalReviews({ compact = false }: { compact?: boolean }) {
     <>
       {showBody && (
         <div className="flex min-w-0 flex-1 flex-col gap-xs">
-          {(compact ? pending.slice(0, 3) : pending).map((item) => (
-            <ExtractionReview
-              key={item.review.id}
-              item={item}
-              replace={refresh}
-              refresh={refresh}
-              compact={compact}
-              onOpen={() => setIds([item.review.id])}
-            />
-          ))}
+          <AnimatedRows>
+            {(compact ? pending.slice(0, 3) : pending).map((item) => (
+              <AnimatedItem key={item.review.id}>
+                <ExtractionReview
+                  item={item}
+                  replace={refresh}
+                  refresh={refresh}
+                  compact={compact}
+                  onOpen={() => setIds([item.review.id])}
+                />
+              </AnimatedItem>
+            ))}
+          </AnimatedRows>
           {compact && (
             <div className="flex items-center justify-between gap-md text-caption text-muted-foreground">
               <span>{pending.length > 3 ? m.dock_more({ count: pending.length - 3 }) : ''}</span>

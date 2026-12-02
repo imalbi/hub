@@ -1,4 +1,5 @@
 import { clean, seed, seedShifts } from './calendar-data.ts';
+import { settled } from './dock.ts';
 import { expect, test } from './fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -162,6 +163,8 @@ test('all calendar views align their controls and the week aside navigates and f
   const boxes = [];
   for (const name of ['Mese', 'Settimana', 'Agenda']) {
     await view(page, name).click();
+    // The island morphs in on load: measure it settled.
+    await settled(page);
     const toolbar = await page.getByRole('toolbar', { name: 'Vista' }).boundingBox();
     const add = await page.getByRole('button', { name: 'Nuovo evento' }).boundingBox();
     expect(toolbar).not.toBeNull();

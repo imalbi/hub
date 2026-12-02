@@ -33,7 +33,8 @@ export function privateE2eInputHash(moduleDir: string, skipVisual: boolean, cwd 
 }
 
 export function runPrivateE2e(folder: string) {
-  const cache = process.env.HUB_MODULES_ROOT === undefined;
+  const update = process.env.HUB_E2E_UPDATE;
+  const cache = process.env.HUB_MODULES_ROOT === undefined && !update;
   const skipVisual = process.env.HUB_E2E_SKIP_VISUAL === '1';
   const moduleDir = dirname(folder);
   const key = privateE2eStampKey(basename(moduleDir), skipVisual);
@@ -43,10 +44,14 @@ export function runPrivateE2e(folder: string) {
     process.stdout.write(`e2e: private-${basename(moduleDir)} skipped (cached)\n`);
     return 0;
   }
-  const run = spawnSync('pnpm', ['--filter', '@hub/e2e', 'e2e', '--project=private'], {
-    stdio: 'inherit',
-    env: { ...process.env, HUB_E2E_PRIVATE: folder },
-  });
+  const run = spawnSync(
+    'pnpm',
+    ['--filter', '@hub/e2e', 'e2e', '--project=private', ...(update ? [`--update-snapshots=${update}`] : [])],
+    {
+      stdio: 'inherit',
+      env: { ...process.env, HUB_E2E_PRIVATE: folder },
+    },
+  );
   const code = run.status ?? 1;
   if (code === 0 && stamps && startHash) {
     if (privateE2eInputHash(moduleDir, skipVisual) === startHash) writePassStamp(stamps, key, startHash);

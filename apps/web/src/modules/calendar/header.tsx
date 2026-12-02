@@ -1,5 +1,6 @@
 import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
+import { TabBarActions } from '../../shell/header-slot.tsx';
 import { m } from '../../paraglide/messages.js';
 import type { View } from './view-state.ts';
 
@@ -36,7 +37,7 @@ export function NewEventButton({ onNew }: Pick<Controls, 'onNew'>) {
   );
 }
 
-/** Title, previous, next and Oggi on the left; the view switch and Nuovo evento on the right (Mese and Settimana). */
+/** Title, previous, next and Oggi on the left; the view switch and Nuovo evento on the right (Mese and Settimana), in the top island. */
 export function NavHeader({
   title,
   previousLabel,
@@ -54,25 +55,28 @@ export function NavHeader({
   onToday: () => void;
   controls: Controls;
 }) {
+  // In the top island (owner, 2026-12-01): the grid gets the room the island reserves above every page.
   return (
-    <div className="flex flex-wrap items-center gap-sm">
-      <h2 className="text-title whitespace-nowrap">{title}</h2>
-      <button type="button" aria-label={previousLabel} onClick={onPrevious} className={roundButton}>
-        <CaretLeftIcon className="size-icon-sm" aria-hidden />
-      </button>
-      <button type="button" aria-label={nextLabel} onClick={onNext} className={roundButton}>
-        <CaretRightIcon className="size-icon-sm" aria-hidden />
-      </button>
-      <button
-        type="button"
-        onClick={onToday}
-        className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted"
-      >
-        {m.calendar_today()}
-      </button>
-      <div className="flex-1" />
-      <ViewSwitch view={controls.view} onView={controls.onView} />
-      <NewEventButton onNew={controls.onNew} />
-    </div>
+    <TabBarActions>
+      <div className="flex min-w-0 flex-1 items-center gap-sm pl-sm">
+        <h2 className="text-title whitespace-nowrap">{title}</h2>
+        <button type="button" aria-label={previousLabel} onClick={onPrevious} className={roundButton}>
+          <CaretLeftIcon className="size-icon-sm" aria-hidden />
+        </button>
+        <button type="button" aria-label={nextLabel} onClick={onNext} className={roundButton}>
+          <CaretRightIcon className="size-icon-sm" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={onToday}
+          className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted"
+        >
+          {m.calendar_today()}
+        </button>
+        <div className="flex-1" />
+        <ViewSwitch view={controls.view} onView={controls.onView} />
+        <NewEventButton onNew={controls.onNew} />
+      </div>
+    </TabBarActions>
   );
 }

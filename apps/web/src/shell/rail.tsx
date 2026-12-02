@@ -44,7 +44,7 @@ export function DeskRail({ pathname }: { pathname: string }) {
             <Icon className="size-icon-lg" aria-hidden />
             <span
               aria-hidden
-              className="desk-rail-label pointer-events-none absolute left-full ml-md rounded-full border border-border bg-surface px-md py-xs text-label whitespace-nowrap text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              className="desk-rail-label pointer-events-none absolute left-full ml-md rounded-full border border-border bg-surface px-md py-xs text-label whitespace-nowrap text-foreground opacity-0"
             >
               {label()}
             </span>

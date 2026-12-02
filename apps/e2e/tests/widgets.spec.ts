@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { answerQueries, pairDevice, revokeDevices } from './desktop.ts';
+import { settled } from './dock.ts';
 
 const cell = (page: Page, widget: string) => page.locator(`[data-widget="${widget}"]`);
 // Layout changes animate in edit mode; measure once the grid has settled.
@@ -133,6 +134,8 @@ test('Modifica is in the top island straddling the surface above the first widge
   const island = page.locator('[data-page-island]');
   await expect(surface).toHaveCount(1);
   await expect(island).toHaveCount(1);
+  // The island morphs in on load: measure it settled.
+  await settled(page);
   const outer = await surface.boundingBox();
   const islandBox = await island.boundingBox();
   const button = await page.getByRole('button', { name: 'Modifica', exact: true }).boundingBox();

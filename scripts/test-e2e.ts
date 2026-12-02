@@ -140,7 +140,9 @@ export interface Variant {
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const distDir = (name: string) => join(root, 'apps/web/node_modules/.e2e-dist', name);
-const playwright = ['--filter', '@hub/e2e', 'e2e'];
+// `pnpm test:e2e:update` sets it: the same parallel queue rewrites baselines (each job owns different spec files) and stamps nothing.
+export const updateMode = () => process.env.HUB_E2E_UPDATE;
+const playwright = ['--filter', '@hub/e2e', 'e2e', ...(updateMode() ? [`--update-snapshots=${updateMode()}`] : [])];
 
 // Reserve dev-only jobs for specs with a reproduced production incompatibility.
 const devServerSpecs: string[] = [];
@@ -317,7 +319,7 @@ export async function runVariants(
     jobsFor?: typeof planJobs;
   } = {},
 ) {
-  const cache = process.env.HUB_MODULES_ROOT === undefined;
+  const cache = process.env.HUB_MODULES_ROOT === undefined && !updateMode();
   const stamps = cache ? (options.stamps ?? stampsPath()) : undefined;
   const skipVisual = process.env.HUB_E2E_SKIP_VISUAL === '1';
   const inputHash = options.inputHash ?? variantInputHash;

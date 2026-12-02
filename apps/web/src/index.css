@@ -38,7 +38,14 @@
   --spacing-dock-chip: 10rem;
   --spacing-frame-overlap: calc(var(--spacing-touch) / 2 + var(--spacing-xs));
   --spacing-frame-clear: calc(var(--spacing-frame-overlap) + var(--spacing-lg));
-  --spacing-dock-clear: var(--spacing-frame-overlap);
+  /* What the resting dock (touch row, xs padding, 1px borders) covers above the frame's bottom edge. Fixed on purpose
+     (owner, 2026-12-01): an expanded dock floats over the content instead of resizing the panels under it. */
+  --spacing-dock-clear: calc(var(--spacing-frame-overlap) + 2px);
+  /* The same for Media (a float surface), where the dock is always open on the player: its row is the play ball plus
+     xs above and below instead of a touch row. Constant there too, because Media never shows the resting dock. */
+  --spacing-dock-clear-player: calc(
+    var(--spacing-dock-clear) + var(--spacing-ball) + 2 * var(--spacing-xs) - var(--spacing-touch)
+  );
   --spacing-dock-bottom: calc(var(--spacing-3xl) - var(--spacing-frame-overlap));
   /* Minimum height of a post-it card in the Post-it widget (110 px on the 1280 board). */
   --spacing-note: 6.875rem;
@@ -132,6 +139,31 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --motion-standard: 380ms;
+  /* The dock's morph: a damped spring (3% overshoot) sampled into linear(), so CSS can play it without a script. */
+  --ease-spring: linear(
+    0,
+    0.05,
+    0.167,
+    0.315,
+    0.469,
+    0.611,
+    0.734,
+    0.833,
+    0.909,
+    0.964,
+    1,
+    1.023,
+    1.034,
+    1.038,
+    1.037,
+    1.033,
+    1.028,
+    1.022,
+    1.016,
+    1.011,
+    1
+  );
+  --motion-dock: 600ms;
 }
 
 /* Colors: shadcn variable names so Hairline UI components pick them up unchanged. */
@@ -432,6 +464,98 @@ html[data-backdrop='cover'] .desk-backdrop img {
   background: var(--glass);
   border-color: var(--glass-border);
   backdrop-filter: var(--glass-filter);
+}
+/* Dock (plan 162 E): the body's width and corners glide between pill and card on a spring; its height follows the
+   content. Collapsed corners are half the resting height, so the radius eases instead of snapping from 9999px. */
+.desk-dock {
+  interpolate-size: allow-keywords;
+  border-radius: calc(var(--spacing-frame-overlap) + 1px);
+  transition:
+    width var(--motion-dock) var(--ease-spring),
+    border-radius var(--motion-dock) var(--ease-spring),
+    gap var(--motion-standard) var(--ease-out);
+}
+.desk-dock[data-expanded] {
+  border-radius: var(--radius-xl);
+}
+/* The top island grows from a narrow pill to its width and its tabs fade in, on the dock's spring. Pages remount the
+   island, so this is an enter morph rather than a width carried over from the previous page. */
+.desk-island {
+  width: calc(100% * 5 / 6);
+  transition:
+    width var(--motion-dock) var(--ease-spring),
+    opacity var(--motion-standard) var(--ease-out);
+  @starting-style {
+    width: 50%;
+    opacity: 0;
+  }
+}
+/* Zone change: the new page's content fades in; the frame, island and dock stay. */
+@keyframes surface-in {
+  from {
+    opacity: 0;
+  }
+}
+[data-page-surface] > :not([data-page-scroller]),
+[data-page-scroller] > * {
+  animation: surface-in var(--motion-standard) var(--ease-out) backwards;
+}
+/* Rail labels slide out from their icon as they fade in. */
+.desk-rail-label {
+  translate: calc(var(--spacing-md) * -1) 0;
+  transition:
+    opacity var(--motion-standard) var(--ease-out),
+    translate var(--motion-standard) var(--ease-out);
+}
+.group:hover > .desk-rail-label,
+.group:focus-visible > .desk-rail-label {
+  opacity: 1;
+  translate: 0 0;
+}
+/* A chip's text folds away when the dock opens, leaving the icon. */
+.dock-chip-label {
+  max-width: var(--spacing-dock-chip);
+  margin-inline-start: var(--spacing-xs);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition:
+    max-width var(--motion-standard) var(--ease-out),
+    margin var(--motion-standard) var(--ease-out),
+    opacity var(--motion-standard) var(--ease-out);
+}
+.dock-chip-label-wide {
+  max-width: calc(var(--spacing-dock-chip) * 2);
+}
+.dock-chip-label[data-folded] {
+  max-width: 0;
+  margin-inline-start: 0;
+  opacity: 0;
+}
+/* The inline palette list and an opened chip's detail rise in. */
+[data-dock-palette] [data-inline-list],
+.desk-dock [data-dock-detail] {
+  transition:
+    opacity var(--motion-standard) var(--ease-out),
+    translate var(--motion-standard) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--spacing-sm);
+  }
+}
+/* Two rings when a Pomodoro phase ends (plan 162 E9); never on load. */
+@keyframes dock-ping {
+  from {
+    opacity: 0.6;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 1.6;
+  }
+}
+.dock-ping {
+  animation: dock-ping 900ms var(--ease-out) 2 both;
 }
 .media-transport {
   padding-inline: var(--spacing-sm);

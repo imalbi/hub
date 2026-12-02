@@ -46,7 +46,8 @@ const pages = [
   { path: '/desk/settings/core', ready: 'Job simultanei', file: 'desk-settings-core-4k.png' },
 ] as const;
 
-for (const { path, ready, file } of pages) {
+// The example module only adds a sidebar entry: one page shows it, the others would repeat the public pass.
+for (const { path, ready, file } of suffix ? pages.filter((p) => p.path === '/desk/settings/core') : pages) {
   test(`${path} at 4K matches the baseline`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByText(ready).first()).toBeVisible();

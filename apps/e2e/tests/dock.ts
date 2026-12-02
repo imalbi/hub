@@ -48,3 +48,39 @@ export async function underDock(page: Page, dock: Locator) {
       .map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 30) ?? el.tagName);
   }, box);
 }
+
+/** Finite animations still running under `selector` (spinners and pulses loop forever and never settle). */
+export const animationsIn = (page: Page, selector: string) =>
+  page.evaluate(
+    (css) =>
+      (document.querySelector(css)?.getAnimations({ subtree: true }) ?? []).filter(
+        (animation) => animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity,
+      ).length,
+    selector,
+  );
+
+/**
+ * Marks every element on which a CSS transition or animation starts from now on. A single `animationsIn` sample can
+ * miss a short one under the parallel load (it may end before the sample), the start event cannot. CSS only: Motion's
+ * WAAPI animations fire no such event.
+ */
+export const watchAnimations = (page: Page) =>
+  page.evaluate(() => {
+    const mark = (event: Event) => {
+      if (event.target instanceof Element) event.target.setAttribute('data-e2e-animated', '');
+    };
+    document.addEventListener('transitionrun', mark, true);
+    document.addEventListener('animationstart', mark, true);
+  });
+
+/** Elements at or under `selector` on which a transition or animation started since `watchAnimations`. */
+export const animatedIn = (page: Page, selector: string) =>
+  page.locator(`${selector}[data-e2e-animated], ${selector} [data-e2e-animated]`).count();
+
+/** Running animations inside the dock. */
+export const dockAnimations = (page: Page) => animationsIn(page, '[data-desk-dock]');
+
+/** Wait until nothing on the page is mid-animation (island morph, page fade, dock), before measuring geometry. */
+export async function settled(page: Page) {
+  await expect.poll(() => animationsIn(page, 'body')).toBe(0);
+}
