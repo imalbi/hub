@@ -30,7 +30,7 @@ export function NewEventButton({ onNew }: Pick<Controls, 'onNew'>) {
     <button
       type="button"
       onClick={onNew}
-      className="min-h-touch shrink-0 cursor-pointer rounded-full bg-foreground px-lg text-label font-medium whitespace-nowrap text-background"
+      className="min-h-touch shrink-0 cursor-pointer rounded-full bg-foreground px-md text-label whitespace-nowrap text-background"
     >
       {m.calendar_new()}
     </button>

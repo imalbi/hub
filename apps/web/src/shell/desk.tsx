@@ -9,6 +9,7 @@ import { DeskRail } from './rail.tsx';
 import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
 import { DeskDock } from './dock.tsx';
+import { IslandContext } from './island-context.ts';
 import { MediaDockSlot } from './media-dock-slot.tsx';
 import { RestartScreen } from '../settings/restart-screen.tsx';
 import { AgentConfirmation } from './agent-confirmation.tsx';
@@ -22,6 +23,8 @@ import { NoteUndoToast } from '../modules/notes/undo-toast.tsx';
 /** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
 export function DeskShell() {
   useLayout('desk');
+  const [island, setIsland] = useState<HTMLDivElement | null>(null);
+  const [hasIsland, setHasIsland] = useState(false);
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
   const zones = useZones();
   const location = useLocation();
@@ -73,8 +76,20 @@ export function DeskShell() {
               <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
               {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
               <div className="relative min-h-0 flex-1 overflow-hidden pr-xl">
-                <div className="grid h-full grid-cols-12 items-start gap-lg">
-                  <Outlet />
+                <div className="relative grid h-full grid-cols-12 items-start gap-lg">
+                  <div
+                    hidden={!hasIsland}
+                    className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center"
+                  >
+                    <div
+                      ref={setIsland}
+                      data-page-island
+                      className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
+                    />
+                  </div>
+                  <IslandContext value={{ island, setHasIsland }}>
+                    <Outlet />
+                  </IslandContext>
                 </div>
               </div>
             </main>

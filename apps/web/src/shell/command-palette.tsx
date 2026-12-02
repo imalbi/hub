@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { getUntypedClient } from '@trpc/client';
@@ -118,14 +118,16 @@ export function DeskCommandPalette({
   const [webcamOpen, setWebcamOpen] = useState(false);
   const wasWebcamOpen = useRef(false);
   useEffect(() => router.subscribe('onBeforeNavigate', () => setWebcamOpen(false)), [router]);
+  // An effect event: the dock passes a new callback each render, and a re-run inside the wait cancelled the timer.
+  const focusTrigger = useEffectEvent(() => onTriggerFocus?.());
   useEffect(() => {
     const closed = wasWebcamOpen.current && !webcamOpen && !open;
     wasWebcamOpen.current = webcamOpen;
     if (!closed) return undefined;
     // Wait past Dialog's 220ms exit transition so the page is no longer inert when focus returns.
-    const timer = window.setTimeout(() => onTriggerFocus?.(), 240);
+    const timer = window.setTimeout(focusTrigger, 240);
     return () => window.clearTimeout(timer);
-  }, [webcamOpen, open, onTriggerFocus]);
+  }, [webcamOpen, open]);
   const isOn = useIsOn();
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);

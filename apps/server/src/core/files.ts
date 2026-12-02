@@ -28,6 +28,8 @@ export function createFiles({
     string,
     { name: string; mime: string; path: string; size: number; expires: number; timer: NodeJS.Timeout }
   >();
+  let pendingEntries = 0;
+  let pendingBytes = 0;
   async function remove(id: string) {
     const entry = entries.get(id);
     if (!entry) return;
@@ -53,17 +55,24 @@ export function createFiles({
     await pruneExpired(now);
     let totalBytes = 0;
     for (const entry of entries.values()) totalBytes += entry.size;
-    if (entries.size >= maxEntries || totalBytes + data.byteLength > maxTotalBytes) {
+    if (entries.size + pendingEntries >= maxEntries || totalBytes + pendingBytes + data.byteLength > maxTotalBytes) {
       throw new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Temporary file storage quota exceeded' });
     }
     const fileId = randomUUID();
     const path = join(root, fileId);
-    await writeFile(path, data, { flag: 'wx', mode: 0o600 });
-    const timer = setTimeout(() => {
-      void remove(fileId).catch(() => {});
-    }, lifetime);
-    timer.unref();
-    entries.set(fileId, { name, mime, path, size: data.byteLength, expires: now + lifetime, timer });
+    pendingEntries++;
+    pendingBytes += data.byteLength;
+    try {
+      await writeFile(path, data, { flag: 'wx', mode: 0o600 });
+      const timer = setTimeout(() => {
+        void remove(fileId).catch(() => {});
+      }, lifetime);
+      timer.unref();
+      entries.set(fileId, { name, mime, path, size: data.byteLength, expires: now + lifetime, timer });
+    } finally {
+      pendingEntries--;
+      pendingBytes -= data.byteLength;
+    }
     return { fileId, name, mime };
   }
   async function read(fileId: string) {

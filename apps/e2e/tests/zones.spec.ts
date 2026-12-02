@@ -15,6 +15,22 @@ const zones = [
   ['Impostazioni', '/desk/settings/appearance'],
 ];
 
+test('the island persists between zones', async ({ page }) => {
+  await page.goto('/desk/system');
+  await expect(page.locator('[data-page-island]')).toBeVisible();
+  await page.locator('[data-page-island]').evaluate((node) => Object.assign(node, { frameTest: true }));
+  const rail = page.getByRole('navigation', { name: 'Zone' });
+  for (const name of ['Calendario', 'Impostazioni']) {
+    await rail.getByRole('link', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.locator('[data-page-island]').evaluate((node) => Reflect.get(node, 'frameTest')))
+      .toBe(true);
+    if (name === 'Calendario') await expect(page.locator('[data-page-island]')).toBeVisible();
+    else await expect(page.locator('[data-page-island]')).toBeHidden();
+  }
+});
+
 test('the rail navigates every zone and marks exactly the active destination', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await page.goto('/desk');
