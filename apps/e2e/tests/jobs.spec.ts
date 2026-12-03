@@ -85,6 +85,12 @@ for (const viewport of [
 }
 
 test('a new job row appears without animation under reduced motion', async ({ page, request }) => {
+  // A job an earlier failed test left running would still be listed after the clear.
+  const listed: { result: { data: { id: string; status: string }[] } } = await (
+    await request.get('/trpc/jobs.list')
+  ).json();
+  for (const job of listed.result.data)
+    if (job.status === 'running') await request.post('/trpc/jobs.cancel', { data: { jobId: job.id, confirmed: true } });
   await request.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
   const ids: string[] = [];
   async function start() {

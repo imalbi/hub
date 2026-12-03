@@ -265,7 +265,18 @@ export function DeskDock({
                   }
                   text={item.title}
                   onClick={(button) => select(item.id, button)}
-                />
+                >
+                  {item.count !== undefined && (
+                    <span
+                      aria-hidden
+                      className={`ml-xs inline-flex h-md min-w-md items-center justify-center rounded-full px-2xs text-caption font-medium tabular-nums transition-colors ${
+                        id === item.id ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </DockChip>
               ))}
             </AnimatePresence>
           </div>
@@ -308,7 +319,8 @@ export function DeskDock({
                         <ProgressBar value={selected.progress} label={selected.title} />
                       </div>
                     ) : (
-                      <div className="min-w-0 flex-1 pl-md">
+                      // With a list below (several jobs) the title stays short and the list takes the room.
+                      <div className={`min-w-0 pl-md ${selected.count === undefined ? 'flex-1' : ''}`}>
                         <p className="truncate text-label font-semibold">{selected.title}</p>
                         <p className="text-caption text-muted-foreground">{selected.detail}</p>
                       </div>
