@@ -40,15 +40,26 @@ test('the dock always offers search and names only active activities', async ({ 
   await expect(dock).toHaveAccessibleName('Dock: Nessuna attività in corso');
 });
 
-test('two running jobs count once in the name and each has a chip', async ({ page, pc, request }) => {
+test('two running jobs share one chip whose card lists both, each with its own cancel', async ({
+  page,
+  pc,
+  request,
+}) => {
   await player(request, true);
   await page.goto('/desk');
   await startJob(request);
   const first = jobId;
   await startJob(request);
   try {
-    await expect(dockOf(page)).toHaveAccessibleName('Dock: 2 job');
-    await expect(dockOf(page).getByRole('button', { name: 'fake.job', exact: true })).toHaveCount(2);
+    const dock = dockOf(page);
+    await expect(dock).toHaveAccessibleName('Dock: 2 job');
+    await expect(dock.getByRole('button', { name: 'fake.job', exact: true })).toHaveCount(0);
+    const chip = dock.getByRole('button', { name: '2 job', exact: true });
+    await expect(chip.getByText('2', { exact: true })).toBeVisible();
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-expanded', 'true');
+    await expect(dock.getByRole('listitem')).toHaveCount(2);
+    await expect(dock.getByRole('button', { name: 'Tieni premuto per annullare job' })).toHaveCount(2);
   } finally {
     await pc.post('/trpc/jobs.cancel', { data: { jobId: first, confirmed: true } });
   }

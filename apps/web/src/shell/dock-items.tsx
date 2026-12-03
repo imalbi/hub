@@ -29,6 +29,8 @@ type Item = {
   lead?: ReactNode;
   icon: ReactNode;
   href: string;
+  /** Shown on the chip as a badge (several jobs in one chip). */
+  count?: number;
   /** Buttons that act without leaving the page; they sit above the row's link, at its end or `below` its text. */
   controls?: ReactNode;
   below?: ReactNode;
@@ -64,7 +66,8 @@ export function Ring({ progress, className, children }: { progress?: number; cla
   return (
     <span aria-hidden className={`relative grid shrink-0 place-items-center rounded-full p-2xs ${className}`}>
       <Arc progress={progress} track />
-      <span className="grid size-full place-items-center rounded-full bg-background">{children}</span>
+      {/* Own text colour: on the selected chip the inherited one is the primary foreground, dark on this dark disc. */}
+      <span className="grid size-full place-items-center rounded-full bg-background text-foreground">{children}</span>
     </span>
   );
 }
@@ -123,24 +126,54 @@ function useItems(reported: Record<string, ModuleActivity | null>) {
       ),
     });
   }
-  for (const [index, job] of jobs.entries()) {
+  const jobLabel = (action: string) => registry.data?.find((entry) => entry.path === action)?.label ?? action;
+  const elapsed = (startedAt: number) =>
+    m.activity_job_elapsed({ time: time(Math.max(0, Math.floor((now - startedAt) / 1000))) });
+  const cancelJob = (jobId: string) => (
+    <HoldButton
+      label={m.jobs_cancel_hold()}
+      idle={m.jobs_cancel()}
+      done={m.jobs_cancelled()}
+      onConfirm={() => cancel.mutateAsync({ jobId, confirmed: true })}
+    />
+  );
+  // Owner, 2026-12-03: several running jobs share one chip that opens their list, as the C1 boards drew it.
+  if (jobs.length > 1) {
+    const count = m.activity_jobs_count({ count: jobs.length });
     items.push({
-      id: `job-${job.id}`,
-      title: registry.data?.find((action) => action.path === job.action)?.label ?? job.action,
-      // The dock's name counts the jobs once ("2 job"), not once per job.
-      summary: index === 0 ? m.activity_jobs_count({ count: jobs.length }) : '',
-      detail: m.activity_job_elapsed({ time: time(Math.max(0, Math.floor((now - job.startedAt) / 1000))) }),
+      id: 'jobs',
+      title: count,
+      summary: count,
+      detail: '',
+      count: jobs.length,
       icon: <TerminalIcon className={iconClass} aria-hidden />,
       href: '/desk/system?tab=jobs',
-      controls: (
-        <HoldButton
-          label={m.jobs_cancel_hold()}
-          idle={m.jobs_cancel()}
-          done={m.jobs_cancelled()}
-          onConfirm={() => cancel.mutateAsync({ jobId: job.id, confirmed: true })}
-        />
+      below: (
+        <ul className="flex min-w-0 flex-1 gap-lg">
+          {jobs.map((job) => (
+            <li key={job.id} className="flex min-w-0 items-center gap-sm">
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-label font-semibold">{jobLabel(job.action)}</span>
+                <span className="text-caption text-muted-foreground">{elapsed(job.startedAt)}</span>
+              </span>
+              {cancelJob(job.id)}
+            </li>
+          ))}
+        </ul>
       ),
     });
+  } else {
+    for (const job of jobs) {
+      items.push({
+        id: `job-${job.id}`,
+        title: jobLabel(job.action),
+        summary: m.activity_jobs_count({ count: 1 }),
+        detail: elapsed(job.startedAt),
+        icon: <TerminalIcon className={iconClass} aria-hidden />,
+        href: '/desk/system?tab=jobs',
+        controls: cancelJob(job.id),
+      });
+    }
   }
   const track = media.state;
   if (
