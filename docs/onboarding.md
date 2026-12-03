@@ -4,7 +4,7 @@ The public `hub` repository contains the server, web app, tests, desktop templat
 
 ## 1. Clone and install
 
-Use Git, Node 24 or later and the exact pnpm version pinned in `package.json` (currently 11.1.3). `.node-version` selects Node 24. The lockfile currently uses `@types/node` 26.6.6: these newer compile-time definitions do not guarantee that a Node 26 API exists on Node 24. Check runtime APIs against Node 24 until the types are aligned.
+Use Git, Node 24 or later and the exact pnpm version pinned in `package.json` (currently 11.1.3). `.node-version` selects Node 24. `@types/node` is pinned to the 24 line, so the type checker matches the runtime.
 
 A fresh install needs registry access unless both locked packages and required registry policy metadata are cached. pnpm 11 release-age and trust checks can still request registry metadata with `--offline`. Dependency build scripts are subject to pnpm build approvals; inspect them before approving. The root `prepare` script configures this checkout's Git hooks, so install inside a Git checkout.
 

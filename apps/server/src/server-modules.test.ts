@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { z } from 'zod';
 import { emptyConfig } from './core/config.ts';
@@ -31,7 +32,6 @@ void test('example module contributes state and an action through the module fac
 void test('discovery isolates broken imports, bad config, collisions and malformed cleanup while retaining valid modules', async (t) => {
   const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
   const root = await mkdtemp(join(tmpdir(), 'hub-modules-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const api = new URL('./core/module.ts', import.meta.url).href;
@@ -76,7 +76,6 @@ void test('discovery isolates broken imports, bad config, collisions and malform
 void test('onlyModules loads the named folders of a root and leaves the others alone', async (t) => {
   const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
   const root = await mkdtemp(join(tmpdir(), 'hub-modules-only-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const api = new URL('./core/module.ts', import.meta.url).href;
@@ -122,7 +121,6 @@ void test('modulesOff leaves a public module uncreated: its calls are NOT_FOUND 
 void test('multi-root discovery loads from both roots and gives localRoot precedence over installedRoot', async (t) => {
   const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
   const localRoot = await mkdtemp(join(tmpdir(), 'hub-local-root-'));
   const installedRoot = await mkdtemp(join(tmpdir(), 'hub-installed-root-'));
   t.after(async () => {
@@ -163,7 +161,6 @@ void test('multi-root discovery loads from both roots and gives localRoot preced
 void test('module HTTP routes are scoped and protected, and unknown module paths never return the SPA', async (t) => {
   const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
   const root = await mkdtemp(join(tmpdir(), 'hub-module-routes-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'sample'));
