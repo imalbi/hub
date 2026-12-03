@@ -524,6 +524,7 @@
   "assistant_history_action_failed": "Azione non riuscita",
   "assistant_history_clarification": "Chiarimento richiesto",
   "assistant_history_no_action": "Nessuna azione",
+  "assistant_history_unsupported": "Non supportata",
   "assistant_history_model_unavailable": "Modello non disponibile",
   "assistant_history_cancelled": "Annullata",
   "assistant_history_audio_failed": "Errore audio",

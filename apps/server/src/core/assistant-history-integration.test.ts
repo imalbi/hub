@@ -8,7 +8,7 @@ import { configSchema } from './config.ts';
 
 process.env.NODE_ENV = 'test';
 
-void test('typed requests retain compound outcomes, no action, unknown tools, provider and action failures', async (t) => {
+void test('typed requests retain compound outcomes, unsupported requests, unknown tools, provider and action failures', async (t) => {
   let scenario = 'success';
   let mutations = 0;
   const desktop = createFakeDesktop();
@@ -26,7 +26,7 @@ void test('typed requests retain compound outcomes, no action, unknown tools, pr
       fetch: async () => {
         if (scenario === 'model_unavailable') throw new Error('private provider message');
         const names =
-          scenario === 'no_action'
+          scenario === 'unsupported'
             ? []
             : scenario === 'unknown'
               ? ['invented_tool']
@@ -44,7 +44,7 @@ void test('typed requests retain compound outcomes, no action, unknown tools, pr
     },
   });
   t.after(() => app.close());
-  for (scenario of ['success', 'no_action', 'unknown', 'model_unavailable', 'action_failed']) {
+  for (scenario of ['success', 'unsupported', 'unknown', 'model_unavailable', 'action_failed']) {
     const response = await app.inject({
       method: 'POST',
       url: '/trpc/assistant.ask',
@@ -58,8 +58,9 @@ void test('typed requests retain compound outcomes, no action, unknown tools, pr
   assert.equal(rows.length, 5);
   assert.deepEqual(
     rows.map((row: { status: string }) => row.status),
-    ['action_failed', 'model_unavailable', 'clarification', 'no_action', 'success'],
+    ['action_failed', 'model_unavailable', 'clarification', 'unsupported', 'success'],
   );
+  assert.equal(rows[3].outcome, 'Non so ancora farlo: request unsupported');
   assert.deepEqual(rows[2].unknownTools, ['invented_tool']);
   assert.deepEqual(
     rows[4].actions.map((action: { status: string }) => action.status),
@@ -161,7 +162,7 @@ void test('voice capture and typed fallback each save exactly one turn, includin
   assert.equal(rows.length, 4);
   assert.deepEqual(
     rows.map((row: { status: string }) => row.status),
-    ['audio_failed', 'recognition_failed', 'no_action', 'no_action'],
+    ['audio_failed', 'recognition_failed', 'unsupported', 'unsupported'],
   );
   assert.deepEqual(
     rows.map((row: { source: string }) => row.source),

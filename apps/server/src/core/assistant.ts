@@ -1,4 +1,4 @@
-import { TRPCError, type AnyRouter } from '@trpc/server';
+import { callTRPCProcedure, TRPCError, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { FastifyBaseLogger } from 'fastify';
 import { callAgentAction } from './agent-action.ts';
@@ -15,8 +15,7 @@ export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'conf
 export function assistantActions(app: AnyRouter) {
   return listActions(app).filter(
     (action) =>
-      action.kind === 'mutation' &&
-      !action.pageOnly &&
+      ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
       action.path.replaceAll('.', '_') !== clarifyName &&
       !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
   );
@@ -27,6 +26,31 @@ const keepAlive = '30m';
 const clarifyName = 'hub_askClarification';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
+const noteAddInputSchema = z.object({ text: z.string().trim().min(1), forDay: z.string().optional() });
+const playByNameResultSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('playing'),
+    song: z.object({ id: z.string(), title: z.string(), artist: z.string() }),
+  }),
+  z.object({ status: z.literal('none'), query: z.string() }),
+  z.object({
+    status: z.literal('multiple'),
+    query: z.string(),
+    matches: z.array(z.object({ id: z.string(), title: z.string(), artist: z.string() })).min(2),
+  }),
+]);
+
+function musicChoiceQuestion(matches: ReadonlyArray<{ title: string; artist: string }>) {
+  const prefix = 'Quale brano vuoi riprodurre? ';
+  const items: string[] = [];
+  for (const match of matches) {
+    const label = match.artist ? `${match.title} (${match.artist})` : match.title;
+    const next = items.length ? `${items.join(', ')}, ${label}` : label;
+    if (prefix.length + next.length > 299) break;
+    items.push(label);
+  }
+  return items.length ? `${prefix}${items.join(', ')}` : 'Quale brano vuoi riprodurre?';
+}
 type AssistantStep = {
   path: string;
   label: string;
@@ -265,9 +289,11 @@ export function createAssistantRouter(
           if (!answer.valid)
             return clarify('Puoi precisare le azioni e i valori da usare? Nessuna azione è stata eseguita.');
           const calls = answer.prepared;
-          const matched = calls.flatMap(({ action }) => (action ? [{ path: action.path, label: action.label }] : []));
+          const matchedMutations = calls.flatMap(({ action }) =>
+            action?.kind === 'mutation' ? [{ path: action.path, label: action.label }] : [],
+          );
           let forceConfirm = false;
-          if (config.decisionModel && matched.length > 0) {
+          if (config.decisionModel && matchedMutations.length > 0) {
             try {
               const decision = await gate(
                 0,
@@ -275,7 +301,7 @@ export function createAssistantRouter(
                   ollamaSystemOne(fetcher, {
                     model: config.decisionModel,
                     signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
-                    state: { request: input.text, clarification: input.clarification, actions: matched },
+                    state: { request: input.text, clarification: input.clarification, actions: matchedMutations },
                     questions: {
                       risk: {
                         type: 'choice',
@@ -303,10 +329,50 @@ export function createAssistantRouter(
           stopPlanning();
           if (calls.length) stopExecution = turn.time('executionMs');
           let stopped = false;
+          const executedReads: Array<{
+            name: string;
+            arguments: Record<string, unknown>;
+            content: string;
+            ok: boolean;
+          }> = [];
+          const createdNotes: Array<{ text: string; forDay?: string | undefined }> = [];
+          let musicAnswer: string | undefined;
+          let musicClarification: string | undefined;
           for (const { action, args } of calls) {
             if (!action) continue;
             if (stopped || requestSignal?.aborted) {
               steps.push({ path: action.path, label: action.label, status: 'skipped' });
+              continue;
+            }
+            if (action.kind === 'query') {
+              let value: unknown;
+              let isError = false;
+              try {
+                value = await callTRPCProcedure({
+                  router: app(),
+                  path: action.path,
+                  type: 'query',
+                  ctx,
+                  getRawInput: async () => (action.schema === null ? undefined : args),
+                  signal: requestSignal,
+                  batchIndex: 0,
+                });
+              } catch (error) {
+                isError = true;
+                value = {
+                  error: error instanceof TRPCError && error.cause === undefined ? error.message : 'Query failed',
+                };
+              }
+              const content = boundedResult(value);
+              steps.push({
+                path: action.path,
+                label: action.label,
+                status: isError ? 'failed' : 'done',
+                result: content,
+              });
+              executedReads.push({ name: action.path.replaceAll('.', '_'), arguments: args, content, ok: !isError });
+              turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
+              stopped = isError;
               continue;
             }
             const result = await callAgentAction(
@@ -319,15 +385,107 @@ export function createAssistantRouter(
               { forceConfirm },
             );
             const pending = pendingSchema.safeParse(result.result);
+            const stepStatus = result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done';
             steps.push({
               path: action.path,
               label: action.label,
-              status: result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done',
+              status: stepStatus,
               result: boundedResult(result.result),
               ...(pending.success ? { confirmationId: pending.data.id } : {}),
             });
+            if (action.path === 'notes.add' && stepStatus === 'done') {
+              const note = noteAddInputSchema.safeParse(args);
+              if (note.success) createdNotes.push(note.data);
+            }
+            if (action.path === 'music.playByName' && stepStatus === 'done') {
+              const played = playByNameResultSchema.safeParse(result.result);
+              if (played.success) {
+                if (played.data.status === 'playing') {
+                  const { title, artist } = played.data.song;
+                  musicAnswer = artist ? `Riproduco "${title}" di ${artist}.` : `Riproduco "${title}".`;
+                } else if (played.data.status === 'none') {
+                  musicAnswer = `Nessun brano trovato per "${played.data.query}".`;
+                } else {
+                  musicClarification = musicChoiceQuestion(played.data.matches);
+                  stopped = true;
+                }
+              }
+            }
             turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
-            stopped = result.isError || pending.success;
+            stopped = stopped || result.isError || pending.success;
+          }
+          if (musicClarification && !requestSignal?.aborted) return clarify(musicClarification);
+          let answerText: string | undefined;
+          if (
+            executedReads.some((entry) => entry.ok) &&
+            !requestSignal?.aborted &&
+            !steps.some((step) => step.status === 'awaiting confirmation')
+          ) {
+            let reply;
+            try {
+              reply = await gate(
+                0,
+                (signal) =>
+                  ollamaChat(fetcher, {
+                    model: config.model,
+                    numCtx: config.numCtx,
+                    signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+                    messages: [
+                      ...messages,
+                      {
+                        role: 'assistant',
+                        content: answer.text,
+                        tool_calls: executedReads.map(({ name, arguments: readArgs }) => ({
+                          function: { name, arguments: readArgs },
+                        })),
+                      },
+                      ...executedReads.map(({ name, content }) => ({
+                        role: 'tool' as const,
+                        tool_name: name,
+                        content,
+                      })),
+                    ],
+                    keepAlive,
+                  }),
+                { counted: false, front: true },
+              );
+            } catch {
+              return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
+                steps,
+                text: 'Il modello locale non è disponibile.',
+              });
+            }
+            if (reply.promptEvalCount === undefined || reply.promptEvalCount >= config.numCtx - 512)
+              return respond('no_action', {
+                steps,
+                text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
+              });
+            if (requestSignal?.aborted)
+              return respond('cancelled', {
+                steps,
+                text: 'Richiesta interrotta. Le azioni già concluse restano eseguite.',
+              });
+            answerText = reply.text.trim() || 'Nessuna informazione trovata.';
+          } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
+            answerText = 'Non sono riuscito a leggere i dati richiesti.';
+          } else if (
+            musicAnswer &&
+            !requestSignal?.aborted &&
+            !steps.some((step) => step.status === 'failed' || step.status === 'awaiting confirmation')
+          ) {
+            answerText = musicAnswer;
+          } else if (
+            createdNotes.length > 0 &&
+            !requestSignal?.aborted &&
+            !steps.some((step) => step.status === 'failed' || step.status === 'awaiting confirmation')
+          ) {
+            answerText = createdNotes
+              .map((note) =>
+                note.forDay
+                  ? `Post-it aggiunto per il ${note.forDay}: "${note.text}".`
+                  : `Post-it aggiunto per oggi: "${note.text}".`,
+              )
+              .join(' ');
           }
           const status = requestSignal?.aborted
             ? 'cancelled'
@@ -337,10 +495,11 @@ export function createAssistantRouter(
                 ? 'awaiting_confirmation'
                 : steps.length
                   ? 'success'
-                  : 'no_action';
+                  : 'unsupported';
           return respond(status, {
             steps,
-            ...(steps.length === 0 ? { text: 'Nessuna azione eseguita.' } : {}),
+            ...(answerText ? { text: answerText } : {}),
+            ...(steps.length === 0 ? { text: `Non so ancora farlo: ${input.text}` } : {}),
             ...(requestSignal?.aborted
               ? { text: 'Richiesta interrotta. Le azioni già concluse restano eseguite.' }
               : {}),

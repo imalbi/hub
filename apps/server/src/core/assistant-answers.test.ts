@@ -1,0 +1,633 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { z } from 'zod';
+import { buildServer } from '../server.ts';
+import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { createFakeVoice } from '../testing/fake-voice.ts';
+import { assistantActions } from './assistant.ts';
+import { configSchema } from './config.ts';
+import { ollamaSystemOneUrl, ollamaUrl } from './ollama.ts';
+import { loopbackProcedure, protectedProcedure, router } from './trpc.ts';
+
+process.env.NODE_ENV = 'test';
+
+type ChatBody = {
+  messages: Array<{ role: string; content: string; tool_name?: string; tool_calls?: unknown[] }>;
+  tools?: Array<{ function: { name: string; description: string; parameters: unknown } }>;
+};
+
+function parseBody(init: RequestInit | undefined): ChatBody {
+  assert.equal(typeof init?.body, 'string');
+  if (typeof init?.body !== 'string') throw new Error('Expected JSON body');
+  return JSON.parse(init.body);
+}
+
+void test('calendar shift question answers from calendar fixture without running mutations or Sentinel', async (t) => {
+  let lavoroCalls = 0;
+  let sentinelCalls = 0;
+  const bodies: ChatBody[] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true, decisionModel: 'decision-test' } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        lavoro: router({
+          pareriMancanti: loopbackProcedure
+            .meta({ label: 'Pareri mancanti', description: 'Request missing job opinions in the background.' })
+            .mutation(() => {
+              lavoroCalls++;
+              return { started: true };
+            }),
+        }),
+      },
+      fetch: async (url, init) => {
+        if (url === ollamaSystemOneUrl) {
+          sentinelCalls++;
+          throw new Error('Sentinel must not run for read-only turns');
+        }
+        assert.equal(url, ollamaUrl);
+        const body = parseBody(init);
+        bodies.push(body);
+        if (bodies.length === 1) {
+          return Response.json({
+            prompt_eval_count: 420,
+            message: {
+              content: '',
+              tool_calls: [
+                { function: { name: 'calendar_range', arguments: { from: '2026-12-04', to: '2026-12-04' } } },
+              ],
+            },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 510,
+          message: { content: 'Familiare domani ha il turno mattina dalle 07:00 alle 14:00.' },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const added = await app.inject({
+    method: 'POST',
+    url: '/trpc/calendar.add',
+    payload: {
+      title: 'Turno mattina',
+      day: '2026-12-04',
+      start: '07:00',
+      end: '14:00',
+      kind: 'shift',
+      person: 'Familiare',
+    },
+  });
+  assert.equal(added.statusCode, 200, added.body);
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'che turno ha Familiare domani?' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const data = res.json().result.data;
+  assert.equal(data.text, 'Familiare domani ha il turno mattina dalle 07:00 alle 14:00.');
+  assert.deepEqual(
+    data.steps.map((step: { path: string; status: string }) => ({ path: step.path, status: step.status })),
+    [{ path: 'calendar.range', status: 'done' }],
+  );
+  assert.equal(lavoroCalls, 0);
+  assert.equal(sentinelCalls, 0);
+  assert.equal(bodies.length, 2);
+  assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === 'calendar_range'));
+  assert.equal(bodies[1]?.tools, undefined);
+  const toolMsg = bodies[1]?.messages.find((msg) => msg.role === 'tool');
+  assert.ok(toolMsg);
+  assert.equal(toolMsg.tool_name, 'calendar_range');
+  assert.match(toolMsg.content, /Turno mattina/);
+  assert.match(toolMsg.content, /Familiare/);
+
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].status, 'success');
+  assert.equal(history[0].outcome, 'Familiare domani ha il turno mattina dalle 07:00 alle 14:00.');
+  assert.deepEqual(history[0].actions, [{ path: 'calendar.range', status: 'done' }]);
+
+  const audit = (await app.inject({ method: 'GET', url: '/trpc/agents.localCalls' })).json().result.data;
+  assert.deepEqual(audit, []);
+});
+
+void test('study and mail questions read curated loopback queries without calling wrong mutations', async (t) => {
+  let setCurrentCalls = 0;
+  let mailCheckRunCalls = 0;
+  const bodies: ChatBody[] = [];
+  let turn = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        study: router({
+          today: protectedProcedure
+            .meta({
+              label: 'Studio di oggi',
+              description: 'Read today planned study blocks.',
+              pageOnly: true,
+              assistantRead: true,
+            })
+            .query(() => ({
+              today: '2026-12-03',
+              blocks: [{ plan: 'Corso', subject: 'Algoritmi', title: 'Grafi', minutes: 45, done: false }],
+            })),
+          setCurrent: protectedProcedure
+            .meta({ label: 'Giorno corrente', description: 'Choose the current study day' })
+            .input(z.object({ key: z.string() }))
+            .mutation(() => {
+              setCurrentCalls++;
+            }),
+        }),
+        mail: router({
+          state: loopbackProcedure
+            .meta({
+              label: 'Posta recente',
+              description: 'Read configured mail accounts and latest inbox messages.',
+              pageOnly: true,
+              assistantRead: true,
+            })
+            .query(() => ({
+              accounts: [
+                {
+                  account: 'work',
+                  label: 'Lavoro',
+                  unread: 1,
+                  latest: [{ subject: 'Conferma colloquio', from: { name: 'HR' }, seen: false }],
+                },
+              ],
+            })),
+        }),
+        lavoro: router({
+          mailCheck: router({
+            run: loopbackProcedure
+              .meta({ label: 'Controlla posta', description: 'Run background job mail analysis.' })
+              .mutation(() => {
+                mailCheckRunCalls++;
+                return { started: true };
+              }),
+          }),
+        }),
+      },
+      fetch: async (_url, init) => {
+        const body = parseBody(init);
+        bodies.push(body);
+        const pass = bodies.length % 2 === 1 ? 1 : 2;
+        if (pass === 1) {
+          turn++;
+          const name = turn === 1 ? 'study_today' : 'mail_state';
+          return Response.json({
+            prompt_eval_count: 500,
+            message: { content: '', tool_calls: [{ function: { name, arguments: {} } }] },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 620,
+          message: {
+            content:
+              turn === 1
+                ? 'Oggi studi Algoritmi: Grafi (45 minuti).'
+                : 'Hai una mail non letta da HR: Conferma colloquio.',
+          },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const studyRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'cosa studiamo oggi?' },
+  });
+  assert.equal(studyRes.statusCode, 200, studyRes.body);
+  assert.equal(studyRes.json().result.data.text, 'Oggi studi Algoritmi: Grafi (45 minuti).');
+  assert.equal(setCurrentCalls, 0);
+
+  const mailRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'devo rispondere a qualche mail?' },
+  });
+  assert.equal(mailRes.statusCode, 200, mailRes.body);
+  assert.equal(mailRes.json().result.data.text, 'Hai una mail non letta da HR: Conferma colloquio.');
+  assert.equal(mailCheckRunCalls, 0);
+  const mailToolMsg = bodies[3]?.messages.find((msg) => msg.role === 'tool');
+  assert.match(mailToolMsg?.content ?? '', /Conferma colloquio/);
+
+  // pageOnly read tools stay out of registry.list and MCP tools/list.
+  const registry = (await app.inject('/trpc/registry.list')).json().result.data;
+  assert.equal(
+    registry.some((item: { path: string }) => item.path === 'mail.state' || item.path === 'study.today'),
+    false,
+  );
+});
+
+void test('agenda question combines calendar, study and notes and bounds oversized results', async (t) => {
+  const bodies: ChatBody[] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        study: router({
+          today: protectedProcedure
+            .meta({
+              label: 'Studio di oggi',
+              description: 'Read today study blocks.',
+              pageOnly: true,
+              assistantRead: true,
+            })
+            .query(() => ({ today: '2026-12-03', detail: 'x'.repeat(5000) })),
+        }),
+      },
+      fetch: async (_url, init) => {
+        const body = parseBody(init);
+        bodies.push(body);
+        if (bodies.length === 1) {
+          return Response.json({
+            prompt_eval_count: 500,
+            message: {
+              content: '',
+              tool_calls: [
+                { function: { name: 'calendar_range', arguments: { from: '2026-12-03', to: '2026-12-03' } } },
+                { function: { name: 'study_today', arguments: {} } },
+                { function: { name: 'notes_open', arguments: {} } },
+              ],
+            },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 1200,
+          message: { content: 'Oggi hai Dentista alle 15:00, studio in programma e il post-it Ritira pacco.' },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  await app.inject({
+    method: 'POST',
+    url: '/trpc/calendar.add',
+    payload: { title: 'Dentista', day: '2026-12-03', start: '15:00', end: '16:00' },
+  });
+  await app.inject({
+    method: 'POST',
+    url: '/trpc/notes.add',
+    payload: { text: 'Ritira pacco', forDay: '2026-12-03' },
+  });
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'cosa ho oggi?' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const data = res.json().result.data;
+  assert.equal(data.text, 'Oggi hai Dentista alle 15:00, studio in programma e il post-it Ritira pacco.');
+  assert.deepEqual(
+    data.steps.map((step: { path: string }) => step.path),
+    ['calendar.range', 'study.today', 'notes.open'],
+  );
+  const toolMessages = bodies[1]?.messages.filter((msg) => msg.role === 'tool') ?? [];
+  assert.equal(toolMessages.length, 3);
+  assert.match(toolMessages[0]?.content ?? '', /Dentista/);
+  assert.equal(toolMessages[1]?.content.length, 4002);
+  assert.match(toolMessages[2]?.content ?? '', /Ritira pacco/);
+});
+
+void test('only queries marked assistantRead are offered, and denied prefixes stay excluded', () => {
+  const sample = router({
+    publicRead: protectedProcedure
+      .meta({ label: 'Lettura', description: 'Read fixture', pageOnly: true, assistantRead: true })
+      .query(() => ({ ok: true })),
+    labelledOnly: protectedProcedure
+      .meta({ label: 'Solo etichetta', description: 'Labelled query not marked for assistant' })
+      .query(() => ({ ok: true })),
+    settings: router({
+      secretRead: protectedProcedure
+        .meta({ label: 'Impostazioni', description: 'Denied prefix read', pageOnly: true, assistantRead: true })
+        .query(() => ({ ok: true })),
+    }),
+  });
+  const paths = assistantActions(sample).map((action) => action.path);
+  assert.deepEqual(paths, ['publicRead']);
+});
+
+void test('typed and voice turns follow the same path and return the same answer', async (t) => {
+  const fake = createFakeVoice();
+  fake.control.delay = 0;
+  let calls = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({
+      assistant: { enabled: true },
+      voice: { enabled: true, input: 'fixture', modelDir: '/tmp/voice-fixture' },
+    }),
+    deps: {
+      run: createFakeDesktop(),
+      voice: fake.deps,
+      fetch: async () => {
+        calls++;
+        if (calls % 2 === 1) {
+          return Response.json({
+            prompt_eval_count: 300,
+            message: {
+              content: '',
+              tool_calls: [{ function: { name: 'notes_open', arguments: {} } }],
+            },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 380,
+          message: { content: 'Hai un post-it aperto: comprare il latte.' },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  await app.inject({ method: 'POST', url: '/trpc/notes.add', payload: { text: 'comprare il latte' } });
+
+  const typed = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'che note ho?' } })
+  ).json().result.data;
+  const started = await app.inject({ method: 'POST', url: '/trpc/voice.start', payload: {} });
+  assert.equal(started.statusCode, 200, started.body);
+  let voiceState: { phase: string; answer: { text?: string; steps: { path: string; status: string }[] } | null } = {
+    phase: 'idle',
+    answer: null,
+  };
+  for (let attempt = 0; attempt < 500; attempt++) {
+    await setImmediate();
+    voiceState = (await app.inject({ method: 'GET', url: '/trpc/voice.state' })).json().result.data;
+    if (voiceState.phase === 'idle' || voiceState.phase === 'error') break;
+  }
+  assert.equal(voiceState.phase, 'idle');
+  assert.equal(voiceState.answer?.text, typed.text);
+  assert.deepEqual(
+    voiceState.answer?.steps.map(({ path, status }) => ({ path, status })),
+    typed.steps.map(({ path, status }: { path: string; status: string }) => ({ path, status })),
+  );
+
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history.length, 2);
+  assert.equal(history[0].source, 'voice');
+  assert.equal(history[0].outcome, typed.text);
+  assert.equal(history[1].source, 'text');
+  assert.equal(history[1].outcome, typed.text);
+});
+
+void test('context guard fits default 16384 budget with read tools and refuses an over-budget second pass', async (t) => {
+  const bodies: ChatBody[] = [];
+  let secondPassEval = 600;
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_url, init) => {
+        const body = parseBody(init);
+        bodies.push(body);
+        if (bodies.length % 2 === 1) {
+          return Response.json({
+            prompt_eval_count: 1000,
+            message: {
+              content: '',
+              tool_calls: [{ function: { name: 'notes_open', arguments: {} } }],
+            },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: secondPassEval,
+          message: { content: 'Nessun post-it aperto.' },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const ok = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'che note ho?' } });
+  assert.equal(ok.statusCode, 200);
+  assert.equal(ok.json().result.data.text, 'Nessun post-it aperto.');
+  // Conservative token bound (~3 chars per token): prompt + all offered tools stay well under 16384 - 512.
+  const firstPayloadChars = JSON.stringify(bodies[0]).length;
+  assert.ok(firstPayloadChars / 3 < 16384 - 512, `Prompt payload too large: ${firstPayloadChars} chars`);
+
+  secondPassEval = 16384 - 100;
+  const overflow = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'che note ho?' } });
+  assert.equal(overflow.statusCode, 200);
+  assert.equal(overflow.json().result.data.text, 'Troppe azioni per il modello: alza il contesto in Impostazioni');
+});
+
+void test('spoken or typed reminder creates one Post-it note and answers naming the created note', async (t) => {
+  const bodies: ChatBody[] = [];
+  let scenario: 'today' | 'tomorrow' = 'today';
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_url, init) => {
+        const body = parseBody(init);
+        bodies.push(body);
+        return Response.json({
+          prompt_eval_count: 400,
+          message: {
+            content: '',
+            tool_calls: [
+              {
+                function: {
+                  name: 'notes_add',
+                  arguments:
+                    scenario === 'today'
+                      ? { text: 'Comprare il latte' }
+                      : { text: 'Chiamare il medico', forDay: '2026-12-04' },
+                },
+              },
+            ],
+          },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'ricordami di comprare il latte' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const data = res.json().result.data;
+  assert.equal(data.steps.length, 1);
+  assert.equal(data.steps[0].path, 'notes.add');
+  assert.equal(data.steps[0].status, 'done');
+  assert.match(data.text ?? '', /Comprare il latte/);
+  const notes = (await app.inject({ method: 'GET', url: '/trpc/notes.open' })).json().result.data;
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].text, 'Comprare il latte');
+  // System prompt mentions reminders -> notes_add, and notes_add description covers reminders.
+  assert.match(bodies[0]?.messages[0]?.content ?? '', /notes_add/);
+
+  scenario = 'tomorrow';
+  const resTomorrow = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'ricordami domani di chiamare il medico' },
+  });
+  assert.equal(resTomorrow.statusCode, 200);
+  const tomorrowData = resTomorrow.json().result.data;
+  assert.match(tomorrowData.text ?? '', /Chiamare il medico/);
+  assert.match(tomorrowData.text ?? '', /2026-12-04/);
+});
+
+void test('riproduci UNETHICAL handles one match, two matches, zero matches and leaves browser media untouched', async (t) => {
+  const desktop = createFakeDesktop();
+  const playerctlCalls: string[][] = [];
+  let mode: 'one' | 'two' | 'zero' = 'one';
+  const played: string[] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: async (bin, args, options) => {
+        if (bin === 'playerctl') playerctlCalls.push([bin, ...args]);
+        return desktop(bin, args, options);
+      },
+      testRouters: {
+        music: router({
+          playByName: protectedProcedure
+            .meta({
+              label: 'Riproduci per nome',
+              description: 'Search and play a track in Hub music player only.',
+            })
+            .input(z.object({ query: z.string().trim().min(1).max(200) }))
+            .mutation(({ input }) => {
+              if (mode === 'zero') return { status: 'none' as const, query: input.query, matches: [] };
+              if (mode === 'one') {
+                played.push('unethical01');
+                return {
+                  status: 'playing' as const,
+                  song: { id: 'unethical01', title: 'UNETHICAL', artist: 'Faouzia' },
+                };
+              }
+              return {
+                status: 'multiple' as const,
+                query: input.query,
+                matches: [
+                  { id: 'unethical01', title: 'UNETHICAL', artist: 'Faouzia' },
+                  { id: 'unethical02', title: 'UNETHICAL (Acoustic)', artist: 'Faouzia' },
+                ],
+              };
+            }),
+        }),
+      },
+      fetch: async () =>
+        Response.json({
+          prompt_eval_count: 420,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'music_playByName', arguments: { query: 'UNETHICAL' } } }],
+          },
+        }),
+    },
+  });
+  t.after(() => app.close());
+
+  const one = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'riproduci UNETHICAL' } })
+  ).json().result.data;
+  assert.deepEqual(played, ['unethical01']);
+  assert.match(one.text ?? '', /UNETHICAL/);
+  assert.equal(one.clarification, undefined);
+
+  mode = 'two';
+  const two = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'riproduci UNETHICAL' } })
+  ).json().result.data;
+  assert.deepEqual(played, ['unethical01']);
+  assert.match(two.clarification ?? '', /UNETHICAL/);
+  assert.match(two.clarification ?? '', /UNETHICAL \(Acoustic\)/);
+
+  mode = 'zero';
+  const zero = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'riproduci UNETHICAL' } })
+  ).json().result.data;
+  assert.deepEqual(played, ['unethical01']);
+  assert.match(zero.text ?? '', /Nessun brano trovato/);
+  assert.equal(zero.clarification, undefined);
+
+  assert.deepEqual(playerctlCalls, []);
+});
+
+void test('unmatched request returns plain refusal, records unsupported in history, and enforces the no-substitution prompt rule', async (t) => {
+  let wrongCalls = 0;
+  let sentSystem = '';
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        lavoro: router({
+          pareriMancanti: loopbackProcedure
+            .meta({ label: 'Pareri mancanti', description: 'Request missing job opinions in the background.' })
+            .mutation(() => {
+              wrongCalls++;
+              return { started: true };
+            }),
+          mailCheck: router({
+            run: loopbackProcedure
+              .meta({ label: 'Controlla posta', description: 'Run background job mail analysis.' })
+              .mutation(() => {
+                wrongCalls++;
+                return { started: true };
+              }),
+          }),
+        }),
+        study: router({
+          setCurrent: protectedProcedure
+            .meta({ label: 'Giorno corrente', description: 'Change the active current study day by key' })
+            .input(z.object({ key: z.string() }))
+            .mutation(() => {
+              wrongCalls++;
+            }),
+        }),
+      },
+      fetch: async (_url, init) => {
+        const body = parseBody(init);
+        sentSystem = body.messages[0]?.content ?? '';
+        return Response.json({ prompt_eval_count: 420, message: { content: '', tool_calls: [] } });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'prenota un tavolo per stasera' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const data = res.json().result.data;
+  assert.deepEqual(data.steps, []);
+  assert.equal(data.text, 'Non so ancora farlo: prenota un tavolo per stasera');
+  assert.equal(wrongCalls, 0);
+  assert.match(sentSystem, /Non sostituire mai una richiesta con un'azione il cui scopo non corrisponde/);
+
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].status, 'unsupported');
+  assert.equal(history[0].outcome, 'Non so ancora farlo: prenota un tavolo per stasera');
+  assert.deepEqual(history[0].actions, []);
+});

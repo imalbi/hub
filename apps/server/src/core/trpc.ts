@@ -18,6 +18,8 @@ export type ActionMeta = {
   deviceForbidden?: boolean;
   /** Only its own page runs it: left out of the palette and of MCP, so no agent can call it even with the owner's confirmation (sending mail). */
   pageOnly?: boolean;
+  /** Opt-in read-only query offered to the local assistant to answer questions from Hub data. */
+  assistantRead?: boolean;
   job?: boolean;
   timeoutMs?: number;
 };

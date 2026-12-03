@@ -15,6 +15,7 @@ const statuses = {
   action_failed: m.assistant_history_action_failed,
   clarification: m.assistant_history_clarification,
   no_action: m.assistant_history_no_action,
+  unsupported: m.assistant_history_unsupported,
   model_unavailable: m.assistant_history_model_unavailable,
   cancelled: m.assistant_history_cancelled,
   audio_failed: m.assistant_history_audio_failed,

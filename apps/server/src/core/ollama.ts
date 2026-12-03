@@ -88,7 +88,11 @@ export async function ollamaSystemOne(
 }
 
 type Tool = { type: string; function: { name: string; description: string; parameters: object } };
-type Message = { role: 'system' | 'user' | 'assistant'; content: string };
+type ToolCall = { function: { name: string; arguments: Record<string, unknown> } };
+type Message =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_name?: string; content: string };
 const responseSchema = z.object({
   message: z.object({
     content: z.string().default(''),
