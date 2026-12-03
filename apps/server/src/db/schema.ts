@@ -33,6 +33,7 @@ export const assistantTurns = sqliteTable('assistant_turns', {
       'action_failed',
       'clarification',
       'no_action',
+      'unsupported',
       'model_unavailable',
       'cancelled',
       'audio_failed',

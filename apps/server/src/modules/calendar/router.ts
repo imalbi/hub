@@ -52,7 +52,16 @@ const occurrence = z.object({ seriesId: id, day });
 export function createCalendarRouter(store: CalendarStore) {
   // Reading is open to a paired phone; writing is for the PC and for agents, like the other modules' actions.
   return router({
-    range: protectedProcedure.input(range).query(({ input }) => store.range(input.from, input.to)),
+    range: protectedProcedure
+      .meta({
+        label: 'Calendario e turni',
+        description:
+          'Read calendar events and family work shifts between two local dates (from and to, YYYY-MM-DD, inclusive). Use this to answer questions about shifts, appointments or today/tomorrow agenda.',
+        pageOnly: true,
+        assistantRead: true,
+      })
+      .input(range)
+      .query(({ input }) => store.range(input.from, input.to)),
     addSeries: agentOrLoopbackProcedure
       .meta({
         label: 'Aggiungi serie',

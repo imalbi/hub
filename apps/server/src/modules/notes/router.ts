@@ -13,9 +13,15 @@ const stripAbout = (list: Note[]): Note[] => list.slice(0, 4).map((note) => ({ .
 
 export function createNotesRouter(store: NotesStore) {
   return router({
-    open: protectedProcedure.query(({ ctx }) =>
-      ctx.client.kind === 'device' ? stripAbout(store.open()) : store.open(),
-    ),
+    open: protectedProcedure
+      .meta({
+        label: 'Post-it aperti',
+        description:
+          'Read open Post-it notes and reminders (text and day). Use this to answer questions about reminders or today agenda.',
+        pageOnly: true,
+        assistantRead: true,
+      })
+      .query(({ ctx }) => (ctx.client.kind === 'device' ? stripAbout(store.open()) : store.open())),
     about: protectedProcedure
       .input(ref)
       .query(({ ctx, input }) => (ctx.client.kind === 'device' ? [] : store.about(input))),
