@@ -16,6 +16,13 @@
     "deviceTokenTtlDays": 90,
     "allowedOrigins": ["http://hub.example.test:4180"]
   },
+  "deploy": {
+    "kind": "termux",
+    "target": "hub@192.0.2.10:8022",
+    "remoteDir": "hub",
+    "modules": [],
+    "healthPort": 4180
+  },
   "system": {
     "powerstatDir": "/path/to/powerstat/state"
   },

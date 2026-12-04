@@ -1,0 +1,482 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, isAbsolute, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export type DeployRunResult = { stdout: string; stderr: string; code: number };
+export type DeployRunOptions = { cwd?: string; timeoutMs?: number };
+export type DeployRun = (bin: string, args: string[], options?: DeployRunOptions) => Promise<DeployRunResult>;
+
+export type TargetKind = 'termux';
+
+export type DeployConfig = {
+  kind: TargetKind;
+  target: string;
+  remoteDir: string;
+  modules?: string[];
+  healthPort: number;
+};
+
+export type ParsedTarget = {
+  user: string;
+  host: string;
+  port: number;
+  destination: string;
+};
+
+type DiscoveredModule = {
+  name: string;
+  rootName: string;
+  localPath: string;
+  hasServer: boolean;
+  hasUi: boolean;
+};
+
+const TARGET_PROFILES = {
+  termux: {
+    defaultPort: 8022,
+    bootScriptRemotePath: '.termux/boot/start.sh',
+  },
+} as const;
+
+const MODULE_NAME = /^[a-z][a-z\d-]{0,39}$/;
+const TARGET_PATTERN = /^([A-Za-z0-9._-]+)@([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(?::(\d{1,5}))?$/;
+const REMOTE_DIR_PATTERN = /^[A-Za-z0-9._/-]+$/;
+const MODULE_RSYNC_EXCLUDES = [
+  '--exclude=node_modules',
+  '--exclude=.git',
+  '--exclude=*.db*',
+  '--exclude=*.local.*',
+  '--exclude=paths.local.json',
+  '--exclude=e2e',
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validateRemoteDir(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith('/') ||
+    trimmed.endsWith('/') ||
+    trimmed.includes('..') ||
+    !REMOTE_DIR_PATTERN.test(trimmed)
+  ) {
+    throw new Error(`Invalid deploy.remoteDir: ${raw}`);
+  }
+  return trimmed;
+}
+
+export function resolveConfigFile(
+  repo: string,
+  env: NodeJS.ProcessEnv = process.env,
+  home = env['HOME'] ?? '',
+): string {
+  if (env.HUB_CONFIG !== undefined) return env.HUB_CONFIG;
+  const xdgConfig =
+    env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : join(home, '.config');
+  const xdgPath = join(xdgConfig, 'hub/config.json');
+  return existsSync(xdgPath) ? xdgPath : join(repo, 'config.local.json');
+}
+
+export function parseDeployConfig(rawJson: unknown): DeployConfig | null {
+  if (!isRecord(rawJson) || rawJson.deploy === undefined) return null;
+  const deploy = rawJson.deploy;
+  if (!isRecord(deploy)) throw new Error('Invalid deploy section in config');
+
+  const rawKind = deploy.kind ?? 'termux';
+  if (rawKind !== 'termux') throw new Error(`Unsupported deploy.kind: ${JSON.stringify(rawKind)}`);
+
+  if (typeof deploy.target !== 'string' || !deploy.target.trim()) {
+    throw new Error('Invalid deploy.target in config');
+  }
+  const remoteDir = validateRemoteDir(typeof deploy.remoteDir === 'string' ? deploy.remoteDir : 'hub');
+  if (deploy.remoteDir !== undefined && typeof deploy.remoteDir !== 'string') {
+    throw new Error('Invalid deploy.remoteDir in config');
+  }
+
+  let modules: string[] | undefined;
+  if (deploy.modules !== undefined) {
+    if (
+      !Array.isArray(deploy.modules) ||
+      deploy.modules.some((item) => typeof item !== 'string' || !MODULE_NAME.test(item))
+    ) {
+      throw new Error('Invalid deploy.modules list in config');
+    }
+    modules = [...new Set(deploy.modules)];
+  }
+
+  const rawPort = deploy.healthPort ?? 4180;
+  if (typeof rawPort !== 'number' || !Number.isInteger(rawPort) || rawPort < 1 || rawPort > 65535) {
+    throw new Error('Invalid deploy.healthPort in config');
+  }
+
+  return {
+    kind: rawKind,
+    target: deploy.target.trim(),
+    remoteDir,
+    ...(modules !== undefined ? { modules } : {}),
+    healthPort: rawPort,
+  };
+}
+
+export function parseTarget(raw: string, defaultPort: number): ParsedTarget {
+  const trimmed = raw.trim();
+  const match = TARGET_PATTERN.exec(trimmed);
+  if (!match) throw new Error(`Invalid deploy target: ${raw || '<empty>'}`);
+  const user = match[1];
+  const host = match[2];
+  const portText = match[3];
+  if (!user || !host || user.startsWith('-') || host.startsWith('-')) {
+    throw new Error(`Invalid deploy target: ${raw}`);
+  }
+  const port = portText === undefined ? defaultPort : Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid deploy target port: ${raw}`);
+  }
+  return { user, host, port, destination: `${user}@${host}` };
+}
+
+function discoverModuleFolders(moduleRoots: readonly string[]): DiscoveredModule[] {
+  const seen = new Set<string>();
+  const found: DiscoveredModule[] = [];
+  for (const root of moduleRoots) {
+    if (!existsSync(root)) continue;
+    const rootName = basename(root);
+    for (const entry of readdirSync(root, { withFileTypes: true }).toSorted((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || !MODULE_NAME.test(entry.name) || seen.has(entry.name)) continue;
+      seen.add(entry.name);
+      const localPath = join(root, entry.name);
+      found.push({
+        name: entry.name,
+        rootName,
+        localPath,
+        hasServer: existsSync(join(localPath, 'server.ts')),
+        hasUi: existsSync(join(localPath, 'ui.tsx')),
+      });
+    }
+  }
+  return found;
+}
+
+function resolveModules(moduleRoots: readonly string[], configured: readonly string[] | undefined): DiscoveredModule[] {
+  const discovered = discoverModuleFolders(moduleRoots);
+  const byName = new Map(discovered.map((item) => [item.name, item]));
+  if (configured === undefined) {
+    return discovered.filter((item) => item.hasServer);
+  }
+  const chosen: DiscoveredModule[] = [];
+  for (const name of configured) {
+    if (!MODULE_NAME.test(name)) throw new Error(`Invalid module name in deploy.modules: ${name}`);
+    const mod = byName.get(name);
+    if (!mod || !mod.hasServer) {
+      throw new Error(`Configured deploy module "${name}" was not found with server.ts`);
+    }
+    chosen.push(mod);
+  }
+  const chosenSet = new Set(configured);
+  const missingUi = discovered.filter((item) => item.hasUi && !chosenSet.has(item.name)).map((item) => item.name);
+  if (missingUi.length > 0) {
+    throw new Error(
+      `Web build includes UI for module(s) [${missingUi.join(', ')}] missing from deploy.modules; add them or rebuild web without those modules`,
+    );
+  }
+  return chosen;
+}
+
+function newestMtimeMs(path: string, skipDirs: ReadonlySet<string>, skipDb: boolean): number {
+  if (!existsSync(path)) return 0;
+  const stat = statSync(path);
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  let latest = 0;
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (skipDirs.has(entry.name)) continue;
+    } else if (skipDb && (entry.name.endsWith('.db') || entry.name.includes('.db-'))) {
+      continue;
+    }
+    const childLatest = newestMtimeMs(join(path, entry.name), skipDirs, skipDb);
+    if (childLatest > latest) latest = childLatest;
+  }
+  return latest;
+}
+
+function assertWebDistFresh(repo: string, modules: readonly DiscoveredModule[]): void {
+  const distIndex = join(repo, 'apps/web/dist/index.html');
+  if (!existsSync(distIndex)) {
+    throw new Error('Missing apps/web/dist/index.html; run pnpm --filter @hub/web build before deploying');
+  }
+  const distMtime = statSync(distIndex).mtimeMs;
+  const webSkip = new Set(['node_modules', '.git', 'paraglide']);
+  const modSkip = new Set(['node_modules', '.git', 'e2e']);
+  const sources: Array<{ label: string; mtime: number }> = [
+    { label: 'apps/web/src', mtime: newestMtimeMs(join(repo, 'apps/web/src'), webSkip, false) },
+    { label: 'apps/web/messages', mtime: newestMtimeMs(join(repo, 'apps/web/messages'), webSkip, false) },
+    { label: 'apps/web/index.html', mtime: newestMtimeMs(join(repo, 'apps/web/index.html'), webSkip, false) },
+    { label: 'apps/web/package.json', mtime: newestMtimeMs(join(repo, 'apps/web/package.json'), webSkip, false) },
+    { label: 'apps/web/vite.config.ts', mtime: newestMtimeMs(join(repo, 'apps/web/vite.config.ts'), webSkip, false) },
+    { label: 'pnpm-lock.yaml', mtime: newestMtimeMs(join(repo, 'pnpm-lock.yaml'), webSkip, false) },
+    ...modules.map((mod) => ({
+      label: `${mod.rootName}/${mod.name}`,
+      mtime: newestMtimeMs(mod.localPath, modSkip, true),
+    })),
+  ];
+  const stale = sources.find((source) => source.mtime > distMtime);
+  if (stale) {
+    throw new Error(`apps/web/dist is stale compared to ${stale.label}; run pnpm --filter @hub/web build first`);
+  }
+}
+
+export const defaultDeployRun: DeployRun = (bin, args, { cwd, timeoutMs = 120_000 } = {}) =>
+  new Promise((resolve) => {
+    execFile(
+      bin,
+      args,
+      { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' },
+      (error, stdout, stderr) => {
+        resolve({ stdout, stderr, code: error ? (typeof error.code === 'number' ? error.code : -1) : 0 });
+      },
+    );
+  });
+
+function renderBootScript(template: string, remoteDir: string): string {
+  return template.replaceAll('@REMOTE_DIR@', remoteDir);
+}
+
+function buildRemoteRestartCommand(remoteDir: string): string {
+  return [
+    'set -eu',
+    'STATE_DIR="$HOME/.local/state/hub"',
+    'PID_FILE="$STATE_DIR/hub.pid"',
+    'LOG_FILE="$STATE_DIR/hub.log"',
+    'mkdir -p "$STATE_DIR"',
+    'if [ -f "$PID_FILE" ]; then',
+    '  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"',
+    '  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then',
+    '    kill "$OLD_PID" 2>/dev/null || true',
+    '    i=0',
+    '    while kill -0 "$OLD_PID" 2>/dev/null && [ "$i" -lt 10 ]; do',
+    '      sleep 0.5',
+    '      i=$((i + 1))',
+    '    done',
+    '    if kill -0 "$OLD_PID" 2>/dev/null; then',
+    '      kill -9 "$OLD_PID" 2>/dev/null || true',
+    '    fi',
+    '  fi',
+    'fi',
+    'if command -v setsid >/dev/null 2>&1; then',
+    `  setsid sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    'else',
+    `  nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    'fi',
+  ].join('\n');
+}
+
+async function execOrThrow(
+  run: DeployRun,
+  bin: string,
+  args: string[],
+  label: string,
+  options?: DeployRunOptions,
+): Promise<DeployRunResult> {
+  const result = await run(bin, args, options);
+  if (result.code !== 0) {
+    const detail = result.stderr.trim() || result.stdout.trim() || `exit code ${result.code}`;
+    throw new Error(`${label} failed: ${detail}`);
+  }
+  return result;
+}
+
+export async function runServerDeploy({
+  repo,
+  moduleRoots,
+  bootTemplate,
+  deployConfig,
+  envTarget,
+  apply,
+  run = defaultDeployRun,
+  pollAttempts = 10,
+  pollDelayMs = 1000,
+  sleep = (ms) => delay(ms),
+}: {
+  repo: string;
+  moduleRoots: readonly string[];
+  bootTemplate: string;
+  deployConfig: DeployConfig | null;
+  envTarget?: string;
+  apply: boolean;
+  run?: DeployRun;
+  pollAttempts?: number;
+  pollDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<string> {
+  const kind: TargetKind = deployConfig?.kind ?? 'termux';
+  const profile = TARGET_PROFILES[kind];
+  const rawTarget = envTarget?.trim() || deployConfig?.target;
+  if (!rawTarget) {
+    throw new Error('Missing deploy target: set deploy.target in config or HUB_SERVER=user@host:port');
+  }
+  const target = parseTarget(rawTarget, profile.defaultPort);
+  const remoteDir = validateRemoteDir(deployConfig?.remoteDir ?? 'hub');
+  const healthPort = deployConfig?.healthPort ?? 4180;
+  const modules = resolveModules(moduleRoots, deployConfig?.modules);
+
+  const gitStatus = await execOrThrow(run, 'git', ['status', '--porcelain'], 'git status', { cwd: repo });
+  if (gitStatus.stdout.trim() !== '') {
+    throw new Error('Refusing deploy from a dirty git tree; commit or stash changes first');
+  }
+
+  assertWebDistFresh(repo, modules);
+
+  const sshTransport = `ssh -p ${target.port} -o BatchMode=yes`;
+  const sshArgs = (command: string): string[] => [
+    '-p',
+    String(target.port),
+    '-o',
+    'BatchMode=yes',
+    target.destination,
+    command,
+  ];
+  const rootFiles = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.base.json'];
+  const moduleSummary = modules.length > 0 ? modules.map((mod) => mod.name).join(', ') : 'none';
+  const installCmd = `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`;
+  const restartCmd = buildRemoteRestartCommand(remoteDir);
+  const healthCmd = `curl -fsS --max-time 3 http://127.0.0.1:${healthPort}/trpc/health`;
+
+  const lines = [
+    apply ? 'Apply server deploy' : 'Preview: no files or remote processes changed',
+    `Target: ${target.destination} (port ${target.port}, kind ${kind})`,
+    `Remote dir: $HOME/${remoteDir}`,
+    `Modules: ${moduleSummary}`,
+    'Files:',
+    `  - apps/server/ -> ${target.destination}:${remoteDir}/apps/server/`,
+    `  - ${rootFiles.join(', ')} -> ${target.destination}:${remoteDir}/`,
+    `  - apps/web/dist/ -> ${target.destination}:${remoteDir}/apps/web/dist/`,
+    ...modules.map(
+      (mod) => `  - ${mod.rootName}/${mod.name}/ -> ${target.destination}:${remoteDir}/${mod.rootName}/${mod.name}/`,
+    ),
+    `  - boot script -> ${target.destination}:${profile.bootScriptRemotePath}`,
+    'Commands:',
+    `  1. Check remote pnpm-lock.yaml sha256 and ensure target directories exist`,
+    `  2. Sync server sources, root workspace files, web dist, module folders, and boot script via rsync`,
+    `  3. If pnpm-lock.yaml changed: ${installCmd}`,
+    `  4. Restart Hub via $HOME/.local/state/hub/hub.pid (detached setsid/nohup)`,
+    `  5. Poll ${healthCmd}`,
+  ];
+
+  if (!apply) return lines.join('\n');
+
+  const localLockHash = createHash('sha256')
+    .update(readFileSync(join(repo, 'pnpm-lock.yaml')))
+    .digest('hex');
+  const prepResult = await execOrThrow(
+    run,
+    'ssh',
+    sshArgs(
+      `mkdir -p "$HOME/${remoteDir}/apps/server" "$HOME/${remoteDir}/apps/web/dist" && (sha256sum "$HOME/${remoteDir}/pnpm-lock.yaml" 2>/dev/null || true)`,
+    ),
+    'ssh preflight',
+  );
+  const remoteLockHash = prepResult.stdout.trim().split(/\s+/)[0] ?? '';
+
+  await execOrThrow(
+    run,
+    'rsync',
+    [
+      '-az',
+      '--delete',
+      '--exclude=node_modules',
+      '-e',
+      sshTransport,
+      `${join(repo, 'apps/server')}/`,
+      `${target.destination}:${remoteDir}/apps/server/`,
+    ],
+    'rsync apps/server',
+  );
+  await execOrThrow(
+    run,
+    'rsync',
+    ['-az', '-e', sshTransport, ...rootFiles.map((file) => join(repo, file)), `${target.destination}:${remoteDir}/`],
+    'rsync root files',
+  );
+  await execOrThrow(
+    run,
+    'rsync',
+    [
+      '-az',
+      '--delete',
+      '-e',
+      sshTransport,
+      `${join(repo, 'apps/web/dist')}/`,
+      `${target.destination}:${remoteDir}/apps/web/dist/`,
+    ],
+    'rsync apps/web/dist',
+  );
+
+  for (const mod of modules) {
+    await execOrThrow(
+      run,
+      'ssh',
+      sshArgs(`mkdir -p "$HOME/${remoteDir}/${mod.rootName}/${mod.name}"`),
+      `ssh mkdir ${mod.name}`,
+    );
+    await execOrThrow(
+      run,
+      'rsync',
+      [
+        '-az',
+        '--delete',
+        ...MODULE_RSYNC_EXCLUDES,
+        '-e',
+        sshTransport,
+        `${mod.localPath}/`,
+        `${target.destination}:${remoteDir}/${mod.rootName}/${mod.name}/`,
+      ],
+      `rsync module ${mod.name}`,
+    );
+  }
+
+  const stageDir = mkdtempSync(join(tmpdir(), 'hub-deploy-'));
+  try {
+    const bootPath = join(stageDir, 'boot-start.sh');
+    writeFileSync(bootPath, renderBootScript(bootTemplate, remoteDir), { mode: 0o755 });
+    await execOrThrow(run, 'ssh', sshArgs('mkdir -p "$HOME/.termux/boot"'), 'ssh mkdir .termux/boot');
+    await execOrThrow(
+      run,
+      'rsync',
+      ['-az', '--chmod=Fu+rwx', '-e', sshTransport, bootPath, `${target.destination}:${profile.bootScriptRemotePath}`],
+      'rsync boot script',
+    );
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true });
+  }
+
+  const lockChanged = remoteLockHash !== localLockHash;
+  if (lockChanged) {
+    await execOrThrow(run, 'ssh', sshArgs(installCmd), 'ssh pnpm install');
+  }
+
+  await execOrThrow(run, 'ssh', sshArgs(restartCmd), 'ssh restart hub');
+
+  for (let attempt = 1; attempt <= pollAttempts; attempt++) {
+    const health = await run('ssh', sshArgs(healthCmd));
+    if (health.code === 0) {
+      return [
+        ...lines,
+        lockChanged
+          ? 'Install: ran pnpm install (lockfile changed)'
+          : 'Install: skipped pnpm install (lockfile unchanged)',
+        `Health: OK on attempt ${attempt}`,
+      ].join('\n');
+    }
+    if (attempt < pollAttempts && pollDelayMs > 0) await sleep(pollDelayMs);
+  }
+
+  const logResult = await run('ssh', sshArgs('tail -n 30 "$HOME/.local/state/hub/hub.log" 2>/dev/null || true'));
+  const tail = logResult.stdout.trim() || logResult.stderr.trim() || '(no hub.log output)';
+  throw new Error(`Health check failed after ${pollAttempts} attempt(s). Last hub.log lines:\n${tail}`);
+}

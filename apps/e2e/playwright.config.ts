@@ -131,6 +131,7 @@ export default defineConfig({
               'music.spec.ts',
               'settings.spec.ts',
               'primary-role.spec.ts',
+              'node-status.spec.ts',
               'catalog.spec.ts',
               'catalog.visual.spec.ts',
               'security.spec.ts',

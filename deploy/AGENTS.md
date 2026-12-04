@@ -10,3 +10,10 @@
 - Empty or relative XDG config/state overrides are ignored; `desktopDirectories` uses the supplied home fallback. Tests supply fake paths only. A generated service pins the resolved Node version: after removing/upgrading that installation, the owner reruns `pnpm desktop:install --apply`; no automatic service edits or restart.
 
 - `--voice-shortcut` optionally adds Super+Shift+V through `desktopHyprland`; it calls the fixed loopback `voice.start` endpoint with curl and assumes the default port 4180. Keep it opt-in and inside the owned Lua block so uninstall restores it with the existing manifest.
+
+# Server deploy
+
+- `server-deploy.ts` is the CLI (`pnpm server:deploy`); `server-deployer.ts` holds target parsing, config parsing, dist-freshness checks, and deploy execution. No runtime dependencies in `server-deployer.ts`; `server-deploy.ts` passes `defaultModuleRoots` from `apps/server/src/core/discovery.ts` so `deploy/` never hardcodes private module root paths.
+- Target settings live under top-level `deploy` in `config.local.json` (`kind`, `target`, `remoteDir`, `modules`, `healthPort`, with `HUB_SERVER=user@host:port` override), never under `server` (`server` already holds `role`, `host`, `deviceTokenTtlDays`, `allowedOrigins`). Target-specific paths sit behind `TARGET_PROFILES` (`kind: 'termux'`).
+- Without `--apply`, only `git status --porcelain` runs (no ssh, rsync, or temp files). Apply requires a clean git tree, a fresh `apps/web/dist`, and every UI-bearing module included in `deploy.modules`.
+- Remote `pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false` runs only when `pnpm-lock.yaml` sha256 differs. Restart stops only the PID in `$HOME/.local/state/hub/hub.pid` (never a name pattern) and launches Node detached with `setsid`/`nohup` and `< /dev/null` (`deploy/phone/boot-start.sh` uses the same pid-file and detachment pattern).

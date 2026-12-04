@@ -1,0 +1,380 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  parseDeployConfig,
+  parseTarget,
+  runServerDeploy,
+  type DeployRun,
+  type DeployRunResult,
+} from './server-deployer.ts';
+
+const bootTemplate = readFileSync(new URL('./phone/boot-start.sh', import.meta.url), 'utf8');
+
+function createFixtureRepo(t: test.TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-server-deploy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, 'repo');
+  const localRoot = join(dir, 'extra-one');
+  const installedRoot = join(dir, 'extra-two');
+
+  mkdirSync(join(repo, 'apps/server/src'), { recursive: true });
+  mkdirSync(join(repo, 'apps/web/src/paraglide'), { recursive: true });
+  mkdirSync(join(repo, 'apps/web/messages'), { recursive: true });
+  mkdirSync(join(repo, 'apps/web/dist/assets'), { recursive: true });
+  mkdirSync(join(localRoot, 'alpha'), { recursive: true });
+  mkdirSync(join(installedRoot, 'beta'), { recursive: true });
+
+  writeFileSync(join(repo, 'package.json'), '{"name":"hub"}\n');
+  writeFileSync(join(repo, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+  writeFileSync(join(repo, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+  writeFileSync(join(repo, 'tsconfig.base.json'), '{}\n');
+  writeFileSync(join(repo, 'apps/server/src/index.ts'), 'console.log("hub");\n');
+  writeFileSync(join(repo, 'apps/web/index.html'), '<html></html>\n');
+  writeFileSync(join(repo, 'apps/web/package.json'), '{"name":"@hub/web"}\n');
+  writeFileSync(join(repo, 'apps/web/vite.config.ts'), 'export default {};\n');
+  writeFileSync(join(repo, 'apps/web/src/main.tsx'), 'export {};\n');
+  writeFileSync(join(repo, 'apps/web/messages/it.json'), '{}\n');
+  writeFileSync(join(localRoot, 'alpha/server.ts'), 'export default {};\n');
+  writeFileSync(join(localRoot, 'alpha/ui.tsx'), 'export default {};\n');
+  writeFileSync(join(installedRoot, 'beta/server.ts'), 'export default {};\n');
+
+  const past = new Date(Date.now() - 60_000);
+  for (const file of [
+    join(repo, 'package.json'),
+    join(repo, 'pnpm-workspace.yaml'),
+    join(repo, 'pnpm-lock.yaml'),
+    join(repo, 'tsconfig.base.json'),
+    join(repo, 'apps/server/src/index.ts'),
+    join(repo, 'apps/web/index.html'),
+    join(repo, 'apps/web/package.json'),
+    join(repo, 'apps/web/vite.config.ts'),
+    join(repo, 'apps/web/src/main.tsx'),
+    join(repo, 'apps/web/messages/it.json'),
+    join(localRoot, 'alpha/server.ts'),
+    join(localRoot, 'alpha/ui.tsx'),
+    join(installedRoot, 'beta/server.ts'),
+  ]) {
+    utimesSync(file, past, past);
+  }
+
+  const distHtml = join(repo, 'apps/web/dist/index.html');
+  writeFileSync(distHtml, '<!doctype html><html></html>\n');
+  const now = new Date();
+  utimesSync(distHtml, now, now);
+
+  return { dir, repo, moduleRoots: [localRoot, installedRoot] as const };
+}
+
+void test('parseTarget validates user, host and port', () => {
+  assert.deepEqual(parseTarget('hub@192.0.2.10:8022', 8022), {
+    user: 'hub',
+    host: '192.0.2.10',
+    port: 8022,
+    destination: 'hub@192.0.2.10',
+  });
+  assert.deepEqual(parseTarget('hub@192.0.2.10', 8022), {
+    user: 'hub',
+    host: '192.0.2.10',
+    port: 8022,
+    destination: 'hub@192.0.2.10',
+  });
+  for (const invalid of ['', '192.0.2.10', '-bad@192.0.2.10', 'hub@-bad', 'hub@192.0.2.10:0', 'hub@192.0.2.10:70000']) {
+    assert.throws(() => parseTarget(invalid, 8022), /target/i);
+  }
+});
+
+void test('parseDeployConfig reads deploy section and rejects invalid values', () => {
+  assert.deepEqual(
+    parseDeployConfig({
+      deploy: { kind: 'termux', target: 'hub@192.0.2.10:8022', remoteDir: 'hub', modules: ['alpha'], healthPort: 4180 },
+    }),
+    { kind: 'termux', target: 'hub@192.0.2.10:8022', remoteDir: 'hub', modules: ['alpha'], healthPort: 4180 },
+  );
+  assert.equal(parseDeployConfig({}), null);
+  assert.throws(() => parseDeployConfig({ deploy: { kind: 'unknown', target: 'hub@192.0.2.10' } }), /kind/i);
+  assert.throws(
+    () => parseDeployConfig({ deploy: { target: 'hub@192.0.2.10', remoteDir: '../escape' } }),
+    /remoteDir/i,
+  );
+});
+
+void test('refuses dirty tree, missing dist, stale web source, stale module file, and missing UI module', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const cleanRun: DeployRun = async () => ({ stdout: '', stderr: '', code: 0 });
+  const base = {
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux' as const,
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha'],
+      healthPort: 4180,
+    },
+    apply: false,
+    run: cleanRun,
+  };
+
+  // Dirty git tree
+  await assert.rejects(
+    runServerDeploy({
+      ...base,
+      run: async () => ({ stdout: ' M apps/server/src/index.ts\n', stderr: '', code: 0 }),
+    }),
+    /dirty/i,
+  );
+
+  // Module with ui.tsx omitted from configured deploy.modules
+  await assert.rejects(
+    runServerDeploy({
+      ...base,
+      deployConfig: { ...base.deployConfig, modules: ['beta'] },
+    }),
+    /alpha/,
+  );
+
+  // Unknown module in deploy.modules
+  await assert.rejects(
+    runServerDeploy({
+      ...base,
+      deployConfig: { ...base.deployConfig, modules: ['alpha', 'missing'] },
+    }),
+    /missing/,
+  );
+
+  // Stale dist when web source is newer
+  const newer = new Date(Date.now() + 60_000);
+  utimesSync(join(repo, 'apps/web/src/main.tsx'), newer, newer);
+  await assert.rejects(runServerDeploy(base), /stale/i);
+  const older = new Date(Date.now() - 60_000);
+  utimesSync(join(repo, 'apps/web/src/main.tsx'), older, older);
+
+  // Stale dist when chosen module is newer
+  utimesSync(join(moduleRoots[0], 'alpha/ui.tsx'), newer, newer);
+  await assert.rejects(runServerDeploy(base), /stale/i);
+
+  // Missing dist
+  rmSync(join(repo, 'apps/web/dist/index.html'));
+  await assert.rejects(runServerDeploy(base), /apps\/web\/dist/);
+});
+
+void test('preview lists exact files, modules and commands without remote calls; HUB_SERVER overrides target', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const calls: Array<{ bin: string; args: string[] }> = [];
+  const run: DeployRun = async (bin, args) => {
+    calls.push({ bin, args });
+    return { stdout: '', stderr: '', code: 0 };
+  };
+
+  const output = await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux',
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha', 'beta'],
+      healthPort: 4180,
+    },
+    envTarget: 'other@192.0.2.20:2222',
+    apply: false,
+    run,
+  });
+
+  assert.deepEqual(calls, [{ bin: 'git', args: ['status', '--porcelain'] }]);
+  assert.match(output, /Preview: no files or remote processes changed/);
+  assert.match(output, /Target: other@192\.0\.2\.20 \(port 2222, kind termux\)/);
+  assert.match(output, /Modules: alpha, beta/);
+  assert.match(output, /apps\/server\//);
+  assert.match(output, /apps\/web\/dist\//);
+  assert.match(output, /\.termux\/boot\/start\.sh/);
+  assert.match(output, /--config\.confirmModulesPurge=false/);
+});
+
+void test('apply runs exact argv sequence, skips pnpm install when lockfile matches, and reports log tail on health failure', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const lockHash = createHash('sha256')
+    .update(readFileSync(join(repo, 'pnpm-lock.yaml')))
+    .digest('hex');
+
+  function makeHarness(opts: { remoteLockHash: string; failHealth?: boolean }) {
+    const calls: Array<{ bin: string; args: string[]; cwd?: string }> = [];
+    let bootContent = '';
+    const run: DeployRun = async (bin, args, options): Promise<DeployRunResult> => {
+      calls.push({ bin, args, cwd: options?.cwd });
+      if (bin === 'rsync') {
+        const src = args.find((arg) => arg.endsWith('boot-start.sh'));
+        if (src) bootContent = readFileSync(src, 'utf8');
+      }
+      if (bin === 'ssh') {
+        const cmd = args.at(-1) ?? '';
+        if (cmd.includes('sha256sum')) {
+          return { stdout: opts.remoteLockHash ? `${opts.remoteLockHash}  pnpm-lock.yaml\n` : '', stderr: '', code: 0 };
+        }
+        if (cmd.includes('/trpc/health')) {
+          return opts.failHealth
+            ? { stdout: '', stderr: 'curl: (7) Failed to connect', code: 7 }
+            : { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
+        }
+        if (cmd.includes('tail -n 30')) {
+          return { stdout: 'Error: listen EADDRINUSE\nlast-log-line\n', stderr: '', code: 0 };
+        }
+      }
+      return { stdout: '', stderr: '', code: 0 };
+    };
+    return { calls, getBootContent: () => bootContent, run };
+  }
+
+  // 1. Remote lockfile differs -> runs pnpm install with --config.confirmModulesPurge=false
+  const changed = makeHarness({ remoteLockHash: '0'.repeat(64) });
+  await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux',
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha'],
+      healthPort: 4180,
+    },
+    apply: true,
+    pollAttempts: 2,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run: changed.run,
+  });
+
+  const sshTransport = 'ssh -p 8022 -o BatchMode=yes';
+  assert.deepEqual(
+    changed.calls.map((c) => [c.bin, c.args[0]]),
+    [
+      ['git', 'status'],
+      ['ssh', '-p'],
+      ['rsync', '-az'],
+      ['rsync', '-az'],
+      ['rsync', '-az'],
+      ['ssh', '-p'],
+      ['rsync', '-az'],
+      ['ssh', '-p'],
+      ['rsync', '-az'],
+      ['ssh', '-p'],
+      ['ssh', '-p'],
+      ['ssh', '-p'],
+    ],
+  );
+  assert.deepEqual(changed.calls[0], { bin: 'git', args: ['status', '--porcelain'], cwd: repo });
+  assert.deepEqual(changed.calls[2]?.args, [
+    '-az',
+    '--delete',
+    '--exclude=node_modules',
+    '-e',
+    sshTransport,
+    `${join(repo, 'apps/server')}/`,
+    'hub@192.0.2.10:hub/apps/server/',
+  ]);
+  assert.deepEqual(changed.calls[3]?.args, [
+    '-az',
+    '-e',
+    sshTransport,
+    join(repo, 'package.json'),
+    join(repo, 'pnpm-workspace.yaml'),
+    join(repo, 'pnpm-lock.yaml'),
+    join(repo, 'tsconfig.base.json'),
+    'hub@192.0.2.10:hub/',
+  ]);
+  assert.deepEqual(changed.calls[4]?.args, [
+    '-az',
+    '--delete',
+    '-e',
+    sshTransport,
+    `${join(repo, 'apps/web/dist')}/`,
+    'hub@192.0.2.10:hub/apps/web/dist/',
+  ]);
+  assert.deepEqual(changed.calls[6]?.args, [
+    '-az',
+    '--delete',
+    '--exclude=node_modules',
+    '--exclude=.git',
+    '--exclude=*.db*',
+    '--exclude=*.local.*',
+    '--exclude=paths.local.json',
+    '--exclude=e2e',
+    '-e',
+    sshTransport,
+    `${join(moduleRoots[0], 'alpha')}/`,
+    'hub@192.0.2.10:hub/extra-one/alpha/',
+  ]);
+  assert.match(changed.calls[7]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot"/);
+  assert.equal(changed.calls[8]?.args.includes('--chmod=Fu+rwx'), true);
+  assert.match(changed.getBootContent(), /setsid/);
+  assert.match(changed.getBootContent(), /\$HOME\/hub\/apps\/server\/src\/index\.ts/);
+
+  const installCmd = changed.calls[9]?.args.at(-1) ?? '';
+  assert.match(
+    installCmd,
+    /pnpm install --prod --frozen-lockfile --ignore-scripts --config\.confirmModulesPurge=false/,
+  );
+
+  const restartCmd = changed.calls[10]?.args.at(-1) ?? '';
+  assert.match(restartCmd, /hub\.pid/);
+  assert.match(restartCmd, /setsid/);
+  assert.match(restartCmd, /< \/dev\/null/);
+  assert.equal(restartCmd.includes('pkill') || restartCmd.includes('killall'), false);
+
+  const healthCmd = changed.calls[11]?.args.at(-1) ?? '';
+  assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
+
+  // 2. Remote lockfile matches -> pnpm install skipped
+  const unchanged = makeHarness({ remoteLockHash: lockHash });
+  await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux',
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha'],
+      healthPort: 4180,
+    },
+    apply: true,
+    pollAttempts: 1,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run: unchanged.run,
+  });
+  assert.equal(
+    unchanged.calls.some((c) => c.bin === 'ssh' && (c.args.at(-1) ?? '').includes('pnpm install')),
+    false,
+  );
+
+  // 3. Health poll fails -> includes last log lines
+  const failed = makeHarness({ remoteLockHash: lockHash, failHealth: true });
+  await assert.rejects(
+    runServerDeploy({
+      repo,
+      moduleRoots,
+      bootTemplate,
+      deployConfig: {
+        kind: 'termux',
+        target: 'hub@192.0.2.10:8022',
+        remoteDir: 'hub',
+        modules: ['alpha'],
+        healthPort: 4180,
+      },
+      apply: true,
+      pollAttempts: 2,
+      pollDelayMs: 0,
+      sleep: async () => {},
+      run: failed.run,
+    }),
+    /last-log-line/,
+  );
+});

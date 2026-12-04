@@ -10,6 +10,7 @@ import { m } from '../../paraglide/messages.js';
 import { AudioRows } from '../audio/system-rows.tsx';
 import { BackupRow } from './backup-row.tsx';
 import { MonitorRows } from './monitor-rows.tsx';
+import { NodeRows } from './node-rows.tsx';
 import { powerText } from './power-text.ts';
 import { uptimeText } from './uptime.ts';
 import { WebcamRow } from './webcam.tsx';
@@ -140,6 +141,7 @@ export function SystemTab() {
           <div className={rows}>
             <ModuleRows />
             <BackupRow />
+            <NodeRows />
           </div>
           <Readings powerOn={false} />
         </Panel>
@@ -158,6 +160,7 @@ export function SystemTab() {
             <MonitorRows />
             <ModuleRows />
             <BackupRow />
+            <NodeRows />
           </div>
           <PowerHolds />
         </Panel>
@@ -167,6 +170,7 @@ export function SystemTab() {
           <div className={rows}>
             {!systemOn && <ModuleRows />}
             {!systemOn && <BackupRow />}
+            {!systemOn && <NodeRows />}
             <AudioRows />
           </div>
           <Readings powerOn={systemOn} />

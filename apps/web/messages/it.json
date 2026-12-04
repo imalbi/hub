@@ -563,5 +563,11 @@
   "dock_hide": "Nascondi dock",
   "dock_restore": "Apri dock: {items}",
   "toast_region": "Notifiche (Alt+T)",
-  "toast_dismiss": "Chiudi notifica"
+  "toast_dismiss": "Chiudi notifica",
+  "system_node_primary": "Nodo primario",
+  "system_node_local": "Nodo locale",
+  "system_node_disk_gb": "{value} GB liberi",
+  "system_node_disk_mb": "{value} MB liberi",
+  "system_node_battery": "{level}%, {temp} °C",
+  "system_node_temp_warning": "Temperatura alta"
 }
