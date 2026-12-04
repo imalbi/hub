@@ -146,6 +146,15 @@ export const coreConfigSchema = z.object({
     })
     .optional(),
   modules: z.record(z.string(), z.unknown()).optional(),
+  deploy: z
+    .object({
+      kind: z.enum(['termux']).default('termux'),
+      target: z.string().trim().min(1).meta({ manual: true }),
+      remoteDir: z.string().trim().min(1).default('hub').meta({ manual: true }),
+      modules: z.array(z.string().regex(/^[a-z][a-z\d-]{0,39}$/)).optional(),
+      healthPort: z.number().int().min(1).max(65535).default(4180),
+    })
+    .optional(),
   // Names of modules that are switched off: not created at startup, their data untouched. Kept at the top level because
   // module slices belong to their own (often strict) schemas.
   modulesOff: z

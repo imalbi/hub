@@ -29,6 +29,7 @@
     "smoke": "pnpm --filter @hub/server smoke",
     "serve": "pnpm --filter @hub/web build && pnpm --filter @hub/server start",
     "desktop:install": "node deploy/install.ts",
+    "server:deploy": "node deploy/server-deploy.ts",
     "assistant:eval": "node apps/server/src/assistant-eval.ts",
     "demo": "node scripts/demo.ts",
     "voice:models": "node scripts/voice-models.ts"

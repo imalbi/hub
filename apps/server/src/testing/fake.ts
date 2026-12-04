@@ -105,6 +105,7 @@ const systemCalls: string[][] = [];
 const player = { gone: false, name: 'spotify' };
 const monitors = fakeMonitors();
 const monitorTransforms: Record<string, number> = {};
+let batterySample: { percentage: number; temperature: number } | null = null;
 const catalog = createFakeCatalog();
 const extraction = createFakeExtraction();
 const voice = createFakeVoice();
@@ -183,6 +184,10 @@ function build() {
   const desktop = createFakeDesktop({ system: systemCalls, player, monitors, monitorTransforms });
   const run: Run = (bin, args, options) => {
     if (bin === 'git') return catalog.run(bin, args, options);
+    if (bin === 'termux-battery-status') {
+      if (batterySample === null) return Promise.resolve({ stdout: '', stderr: 'not found', code: -1 });
+      return Promise.resolve({ stdout: JSON.stringify(batterySample), stderr: '', code: 0 });
+    }
     return desktop(bin, args, options);
   };
   const storedRecord = typeof stored === 'object' && stored !== null ? stored : {};
@@ -318,6 +323,15 @@ function hooks(server: typeof app) {
     writeFileSync(configPath, JSON.stringify(stored));
     setTimeout(() => void restart(), 100);
     return { role: parsed.data.role };
+  });
+  server.post('/__fake/battery', (request, reply) => {
+    const parsed = z
+      .strictObject({ percentage: z.number().min(0).max(100), temperature: z.number() })
+      .nullable()
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    batterySample = parsed.data;
+    return { battery: batterySample };
   });
   server.get('/__fake/system', () => ({ calls: systemCalls }));
   server.post('/__fake/jobs', (request) => {
