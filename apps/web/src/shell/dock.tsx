@@ -9,6 +9,7 @@ import { ProgressBar } from '../components/progress-bar.tsx';
 import { RegistryButton } from '../components/registry-button.tsx';
 import { Kbd } from '../components/ui/kbd.tsx';
 import { INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
+import { useIsOn } from '../lib/enabled-modules.ts';
 import { PlayerBar } from '../modules/media/player-bar.tsx';
 import { AudioButton } from '../modules/media/audio-button.tsx';
 import { Cover } from '../modules/media/controls.tsx';
@@ -40,7 +41,8 @@ export function DeskDock({
 }) {
   const { pathname } = useLocation();
   const router = useRouter();
-  const mediaPage = pathname === '/desk/media';
+  const isOn = useIsOn();
+  const mediaPage = pathname === '/desk/media' && isOn('media');
   const { items, probes } = useDockItems();
   const { pending } = usePendingProposals();
   const filled = useSlotContent(mediaSlot);
@@ -296,7 +298,7 @@ export function DeskDock({
               {id === 'music' ? (
                 <div className="flex min-w-0 flex-1 items-center px-sm py-xs">
                   <div ref={onMediaSlot} className={filled ? 'flex min-w-0 flex-1' : 'hidden'} />
-                  {!filled && <PlayerBar embedded actions={<AudioButton />} />}
+                  {!filled && <PlayerBar embedded actions={isOn('audio') ? <AudioButton /> : undefined} />}
                 </div>
               ) : (
                 selected && (

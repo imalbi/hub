@@ -4,6 +4,7 @@ import { createMediaLive } from './live.ts';
 import { createMediaArt } from './art.ts';
 export const mediaModule = defineModule({
   name: 'media',
+  runsOn: 'capability:desktop',
   create({ run, fetch }) {
     return { router: createMediaRouter(createMediaLive(run), createMediaArt(run, { fetch })) };
   },

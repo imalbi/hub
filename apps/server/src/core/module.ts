@@ -22,7 +22,15 @@ import type { TrackJobFn } from './jobs.ts';
 export type { TrackJobFn, TrackedJob } from './jobs.ts';
 export const noopTrackJob: TrackJobFn = () => ({ id: crypto.randomUUID(), log: () => {}, finish: () => {} });
 import type { FocusHistory } from './focus-history.ts';
+import type { NodeRole } from './config-schema.ts';
 export { ollamaChat, ollamaUrl, ollamaSystemOne, ollamaSystemOneUrl, OllamaError } from './ollama.ts';
+
+export type ModuleRunsOn = 'any' | 'primary' | `capability:${string}`;
+
+/** Whether a module runs on this node: without a peer, capability-bound modules stay off on `primary`. */
+export function runsOnNode(runsOn: ModuleRunsOn | undefined, role: NodeRole) {
+  return !(role === 'primary' && runsOn?.startsWith('capability:'));
+}
 
 /** What a discovered (private or example) module gets: never the core database. */
 export type DiscoveredDeps = {
@@ -50,6 +58,7 @@ export type ModuleDefinition = {
   provides?: readonly string[];
   requires?: readonly string[];
   optional?: Record<string, string>;
+  runsOn?: ModuleRunsOn;
   setupNote?: (config: unknown) => string | undefined;
   migrations?: string;
   create: (deps: ModuleDeps & { config: unknown }) => ModuleInstance;
@@ -78,6 +87,7 @@ export function defineModule<
   provides?: readonly string[];
   requires?: readonly string[];
   optional?: Record<string, string>;
+  runsOn?: ModuleRunsOn;
   /** Impostazioni shows this note in the module's row while it is on and still unusable (Italian text, like a schema `title`). */
   setupNote?: (config: unknown) => string | undefined;
   migrations?: M;

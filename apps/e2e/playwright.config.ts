@@ -130,6 +130,7 @@ export default defineConfig({
               'audio-error.spec.ts',
               'music.spec.ts',
               'settings.spec.ts',
+              'primary-role.spec.ts',
               'catalog.spec.ts',
               'catalog.visual.spec.ts',
               'security.spec.ts',

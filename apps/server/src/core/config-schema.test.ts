@@ -13,3 +13,14 @@ void test('MCP is enabled by default and can be disabled', () => {
 void test('the server host is marked for manual changes', () => {
   assert.equal(coreConfigSchema.shape.server.unwrap().shape.host.meta()?.manual, true);
 });
+
+void test('server.role defaults to standalone, accepts primary, and rejects secondary with a clear message', () => {
+  assert.equal(coreConfigSchema.parse({}).server.role, 'standalone');
+  assert.equal(coreConfigSchema.parse({ server: { role: 'standalone' } }).server.role, 'standalone');
+  assert.equal(coreConfigSchema.parse({ server: { role: 'primary' } }).server.role, 'primary');
+  const secondary = coreConfigSchema.safeParse({ server: { role: 'secondary' } });
+  assert.equal(secondary.success, false);
+  assert.match(secondary.error.issues[0]?.message ?? '', /secondary.*link/i);
+  assert.equal(coreConfigSchema.safeParse({ server: { role: 'other' } }).success, false);
+  assert.equal(coreConfigSchema.shape.server.unwrap().shape.role.meta()?.manual, true);
+});

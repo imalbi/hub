@@ -49,6 +49,8 @@ writeFileSync(join(powerstatDir, 'samples.csv'), ['iso,total_w', ...samples].joi
 const extraMonitor = Object.entries(fakeMonitors()).find(([, disabled]) => disabled)?.[0];
 if (!extraMonitor) throw new Error('Missing disabled monitor fixture');
 
+const initialRole = process.env.HUB_E2E_ROLE === 'primary' ? 'primary' : 'standalone';
+
 const config: Config = {
   ...emptyConfig,
   pomodoro: { ...emptyConfig.pomodoro, focusMinutes: 0.1, shortBreakMinutes: 0.05, longBreakMinutes: 0.1 },
@@ -60,6 +62,7 @@ const config: Config = {
   },
   server: {
     ...emptyConfig.server,
+    role: initialRole,
     host: '127.0.0.1',
     allowedOrigins: [
       `http://localhost:${webPort}`,
@@ -182,7 +185,16 @@ function build() {
     if (bin === 'git') return catalog.run(bin, args, options);
     return desktop(bin, args, options);
   };
-  const effectiveConfig = configSchema.parse({ ...config, ...(typeof stored === 'object' ? stored : {}) });
+  const storedRecord = typeof stored === 'object' && stored !== null ? stored : {};
+  const storedServer =
+    'server' in storedRecord && typeof storedRecord.server === 'object' && storedRecord.server !== null
+      ? storedRecord.server
+      : undefined;
+  const effectiveConfig = configSchema.parse({
+    ...config,
+    ...storedRecord,
+    ...(storedServer ? { server: { ...config.server, ...storedServer } } : {}),
+  });
   const app = buildServer({
     dbPath,
     moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],
@@ -297,6 +309,15 @@ function hooks(server: typeof app) {
       setTimeout(() => void restart(), 100);
     }
     return { ok: true };
+  });
+  server.post('/__fake/role', (request, reply) => {
+    const parsed = z.strictObject({ role: z.enum(['standalone', 'primary']) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    const stored = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(configPath, 'utf8')));
+    stored.server = { role: parsed.data.role };
+    writeFileSync(configPath, JSON.stringify(stored));
+    setTimeout(() => void restart(), 100);
+    return { role: parsed.data.role };
   });
   server.get('/__fake/system', () => ({ calls: systemCalls }));
   server.post('/__fake/jobs', (request) => {

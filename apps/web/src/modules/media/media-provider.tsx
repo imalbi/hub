@@ -1,13 +1,16 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { createContext, useContext, type ReactNode } from 'react';
+import { useModuleEnabled } from '../../lib/module-enabled.ts';
 import { useConnectionLost, useTRPC, useTRPCClient } from '../../lib/trpc.ts';
 
 function useMediaSource() {
   const trpc = useTRPC();
   const client = useTRPCClient();
-  const media = useSubscription(trpc.media.onState.subscriptionOptions());
-  const artKey = media.data?.artKey;
+  const mediaOn = useModuleEnabled('media');
+  const media = useSubscription(trpc.media.onState.subscriptionOptions(undefined, { enabled: mediaOn }));
+  const state = mediaOn ? media.data : undefined;
+  const artKey = state?.artKey;
   const options = trpc.media.art.queryOptions();
   const artwork = useQuery({
     queryKey: [...options.queryKey, artKey],
@@ -17,7 +20,7 @@ function useMediaSource() {
       if (!art || art.key !== artKey) throw new Error('Artwork not ready');
       return art;
     },
-    enabled: Boolean(artKey),
+    enabled: mediaOn && Boolean(artKey),
     staleTime: Infinity,
     retry: 2,
   });
@@ -27,10 +30,10 @@ function useMediaSource() {
   const seek = useMutation(trpc.media.seek.mutationOptions());
   const connectionLost = useConnectionLost();
   return {
-    state: media.data,
+    state,
     art: artwork.data?.key === artKey ? artwork.data : null,
-    playing: media.data?.status === 'Playing',
-    disabled: !media.data || connectionLost || playPause.isPending || next.isPending || previous.isPending,
+    playing: state?.status === 'Playing',
+    disabled: !state || connectionLost || playPause.isPending || next.isPending || previous.isPending,
     connectionLost,
     playPause,
     next,

@@ -69,6 +69,8 @@ export function useZones() {
   return zones.filter((zone) => {
     const owner = zoneOwner.get(zone.id);
     if (owner) return isOn(owner);
+    if (zone.id === 'media')
+      return isOn('media') || live.some((ui) => ui.sections?.some((section) => section.zone === 'media'));
     if (sectionsOnlyIds.has(zone.id))
       return live.some((ui) => ui.sections?.some((section) => section.zone === zone.id));
     return true;
