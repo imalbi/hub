@@ -57,9 +57,14 @@ export function SettingsLayout() {
           <p className="px-md pt-md text-label text-muted-foreground">{m.settings_modules()}</p>
           {modules.data
             ?.toSorted((a, b) => moduleLabel(a.name).localeCompare(moduleLabel(b.name), 'it'))
-            .map(({ name, status, note }) => {
+            .map(({ name, status, reason, note }) => {
               // A module that is on and set up says nothing; the dot comes with the words, to the right of the label.
-              const words = status === 'on' ? note : states[status]();
+              const words =
+                status === 'on'
+                  ? note
+                  : status === 'off' && reason === 'other-node'
+                    ? m.settings_state_other_node()
+                    : states[status]();
               return (
                 <Link
                   key={name}

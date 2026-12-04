@@ -159,10 +159,11 @@ export function createSettingsRouter({ states, configPath }: { states: ModuleSta
           configPath && list.some(({ setupNote }) => setupNote)
             ? await readConfigJson(configPath).catch(() => ({}))
             : {};
-        return list.map(({ name, kind, status, schema, setupNote, configPath: at }) => ({
+        return list.map(({ name, kind, status, reason, schema, setupNote, configPath: at }) => ({
           name,
           kind,
           status,
+          reason: status === 'off' ? reason : undefined,
           hasConfig: schema !== undefined,
           note: status === 'on' ? noteOf(setupNote, getAt(file, at)) : undefined,
         }));

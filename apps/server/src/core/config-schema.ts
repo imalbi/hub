@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export const DEFAULT_DEVICE_TOKEN_TTL_DAYS = 90;
+export type NodeRole = 'standalone' | 'primary';
 
 export const coreConfigSchema = z.object({
   voice: z
@@ -96,6 +97,20 @@ export const coreConfigSchema = z.object({
     .meta({ title: 'Backup', description: 'Copia giornaliera dei database di Hub.' }),
   server: z
     .object({
+      role: z
+        .enum(['standalone', 'primary'], {
+          error: (issue) =>
+            issue.input === 'secondary'
+              ? 'server.role "secondary" is not supported yet (requires the node link step)'
+              : undefined,
+        })
+        .default('standalone')
+        .meta({
+          manual: true,
+          title: 'Ruolo',
+          description: 'Modalità del nodo: standalone sul PC o primary sul server sempre acceso.',
+          optionLabels: { standalone: 'Standalone', primary: 'Primario' },
+        }),
       // Where to listen. Loopback until the deck is paired; `0.0.0.0` (or a LAN address) opens Hub to the home network.
       host: z.string().min(1).default('127.0.0.1').meta({
         manual: true,
@@ -114,7 +129,12 @@ export const coreConfigSchema = z.object({
         description: 'Indirizzi di pagine extra che possono collegarsi, come il deck in rete locale.',
       }),
     })
-    .default({ host: '127.0.0.1', allowedOrigins: [], deviceTokenTtlDays: DEFAULT_DEVICE_TOKEN_TTL_DAYS }),
+    .default({
+      role: 'standalone',
+      host: '127.0.0.1',
+      allowedOrigins: [],
+      deviceTokenTtlDays: DEFAULT_DEVICE_TOKEN_TTL_DAYS,
+    }),
   files: z
     .object({
       maxUploadMb: z

@@ -5,6 +5,7 @@ import { createPowerLive } from './power.ts';
 import { configSchema } from './config.ts';
 export const systemModule = defineModule({
   name: 'system',
+  runsOn: 'capability:desktop',
   config: configSchema,
   create({ config, run }) {
     const monitors = { entries: config.monitors, live: createMonitorLive(run, config.monitors) };

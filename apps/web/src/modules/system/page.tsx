@@ -4,7 +4,7 @@ import { DeviceRow } from '../../components/device-row.tsx';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { Panel } from '../../components/panel.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
-import { useLiveModuleUIs } from '../../lib/enabled-modules.ts';
+import { useIsOn, useLiveModuleUIs } from '../../lib/enabled-modules.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { AudioRows } from '../audio/system-rows.tsx';
@@ -102,11 +102,12 @@ function Figure({ label, caption, children }: { label: string; caption?: string;
 }
 
 /** The two readings at the foot of Audio. Without a powerstat directory Consumo is not there and Server takes the row. */
-function Readings() {
+function Readings({ powerOn }: { powerOn: boolean }) {
   const trpc = useTRPC();
-  const power = useSubscription(trpc.system.onPower.subscriptionOptions());
+  const power = useSubscription(trpc.system.onPower.subscriptionOptions(undefined, { enabled: powerOn }));
   const health = useQuery(trpc.health.queryOptions());
   const stale = useConnectionLost();
+  const showPower = powerOn && power.data !== null;
   const { figure, today } = powerText(power.data);
   const server = health.data
     ? uptimeText(health.data.uptime)
@@ -115,9 +116,9 @@ function Readings() {
       : m.server_connecting();
   return (
     <div
-      className={`mt-auto grid gap-lg border-t border-dashed border-border pt-md ${power.data === null ? 'grid-cols-1' : 'grid-cols-2'} ${stale ? 'opacity-60' : ''}`}
+      className={`mt-auto grid gap-lg border-t border-dashed border-border pt-md ${!showPower ? 'grid-cols-1' : 'grid-cols-2'} ${stale ? 'opacity-60' : ''}`}
     >
-      {power.data !== null && (
+      {showPower && (
         <Figure label={m.power_title()} caption={m.power_label_today({ today })}>
           {figure ?? m.power_not_measured()}
         </Figure>
@@ -129,26 +130,52 @@ function Readings() {
 
 /** Sistema in two inner panels of dashed rows (board "Righe", step 34): this PC, and audio with the readings at its foot. */
 export function SystemTab() {
+  const isOn = useIsOn();
+  const systemOn = isOn('system');
+  const audioOn = isOn('audio');
+  if (!systemOn && !audioOn) {
+    return (
+      <div className="grid flex-1 grid-cols-1 gap-lg">
+        <Panel title={m.server_panel_title()} className="gap-sm">
+          <div className={rows}>
+            <ModuleRows />
+            <BackupRow />
+          </div>
+          <Readings powerOn={false} />
+        </Panel>
+      </div>
+    );
+  }
   return (
-    <div className="grid flex-1 grid-cols-2 gap-lg">
-      <Panel title={m.system_this_pc()} className="gap-sm">
-        <div className={rows}>
-          <LockRow />
-          <WorkspaceRow name="communication" />
-          <WorkspaceRow name="music" />
-          <WebcamRow />
-          <MonitorRows />
-          <ModuleRows />
-          <BackupRow />
-        </div>
-        <PowerHolds />
-      </Panel>
-      <Panel title={m.audio_panel_title()} className="gap-sm">
-        <div className={rows}>
-          <AudioRows />
-        </div>
-        <Readings />
-      </Panel>
+    <div className={`grid flex-1 gap-lg ${systemOn && audioOn ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      {systemOn && (
+        <Panel title={m.system_this_pc()} className="gap-sm">
+          <div className={rows}>
+            <LockRow />
+            <WorkspaceRow name="communication" />
+            <WorkspaceRow name="music" />
+            <WebcamRow />
+            <MonitorRows />
+            <ModuleRows />
+            <BackupRow />
+          </div>
+          <PowerHolds />
+        </Panel>
+      )}
+      {audioOn ? (
+        <Panel title={m.audio_panel_title()} className="gap-sm">
+          <div className={rows}>
+            {!systemOn && <ModuleRows />}
+            {!systemOn && <BackupRow />}
+            <AudioRows />
+          </div>
+          <Readings powerOn={systemOn} />
+        </Panel>
+      ) : (
+        <Panel title={m.server_panel_title()} className="gap-sm">
+          <Readings powerOn={systemOn} />
+        </Panel>
+      )}
     </div>
   );
 }

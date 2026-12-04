@@ -1,6 +1,6 @@
 import { createLlmGate } from './core/llm-gate.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
-import type { ModuleDefinition, ModuleInstance } from './core/module.ts';
+import { runsOnNode, type ModuleDefinition, type ModuleInstance } from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { createFiles } from './core/files.ts';
@@ -269,9 +269,10 @@ export function buildServer({
       onClose,
       states,
       off: config.modulesOff,
+      role: config.server.role,
       onDb: backup.add,
       available: publicModules
-        .filter((module) => !config.modulesOff.includes(module.name))
+        .filter((module) => !config.modulesOff.includes(module.name) && runsOnNode(module.runsOn, config.server.role))
         .map((module) => module.name),
       onRoutes: registerModuleRoutes,
     });
@@ -305,6 +306,7 @@ export function buildServer({
         onRoutes: registerModuleRoutes,
         states,
         off: config.modulesOff,
+        role: config.server.role,
         dbPath,
         configPath: settings?.configPath,
         jobs,

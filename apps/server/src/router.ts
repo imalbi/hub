@@ -2,7 +2,7 @@ import { createExtraction, startAutoMailExtraction } from './core/extraction.ts'
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
-import { coreConfigSchema } from './core/config-schema.ts';
+import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
 import { llmGate } from './core/llm-gate.ts';
 /* oxlint-disable no-underscore-dangle -- Compose the existing typed router record with registry discovery. */
 import { moduleDbPath, openDatabase } from './db/index.ts';
@@ -26,7 +26,7 @@ import { createCatalogService, type CatalogService } from './core/catalog.ts';
 import { createCatalogRouter } from './core/catalog-router.ts';
 import { RESERVED_CORE_NAMES } from './core/catalog-manifest.ts';
 import { installedRoot, privateRoot, reposRoot } from './core/discovery.ts';
-import type { ModuleDefinition, ModuleDeps, ModuleInstance } from './core/module.ts';
+import { runsOnNode, type ModuleDefinition, type ModuleDeps, type ModuleInstance } from './core/module.ts';
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
 import type { publicModules } from './modules.ts';
 
@@ -40,6 +40,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onRoutes,
     states = createModuleStates(),
     off = [],
+    role = 'standalone',
     configPath,
     dbPath = ':memory:',
     jobs = createJobRunner(deps.db, streamSpawn, 2),
@@ -53,6 +54,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
     off?: readonly string[];
+    role?: NodeRole;
     configPath?: string;
     dbPath?: string;
     jobs?: ReturnType<typeof createJobRunner>;
@@ -77,6 +79,10 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     // `settings.modules` (the states) is how clients learn it is off.
     if (off.includes(definition.name)) {
       states.set({ ...info, status: 'off' });
+      return [definition.name, router({})];
+    }
+    if (!runsOnNode(definition.runsOn, role)) {
+      states.set({ ...info, status: 'off', reason: 'other-node' });
       return [definition.name, router({})];
     }
     // A public module that fails to open its database or to start stops the server, as before: it is shipped code.

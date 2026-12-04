@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
 export type ModuleStatus = 'on' | 'off' | 'failed';
+export type ModuleOffReason = 'other-node';
 
 export type ModuleInfo = {
   name: string;
   /** `public` modules ship with the engine; `private` is every discovered one (the example module included). */
   kind: 'public' | 'private';
   status: ModuleStatus;
+  /** Why an off module did not start; absent when switched off through `modulesOff`. */
+  reason?: ModuleOffReason;
   /** Kept for off and failed modules too: the settings page is where a bad config gets fixed. */
   schema?: z.ZodType;
   /** Where the module's slice sits in the config file: `[name]` for a public module, `['modules', name]` otherwise. */

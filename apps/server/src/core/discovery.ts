@@ -5,7 +5,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { moduleDbPath, openDatabase, type Db } from '../db/index.ts';
 import type { TrackJobFn } from './jobs.ts';
-import { noopTrackJob } from './module.ts';
+import type { NodeRole } from './config-schema.ts';
+import { noopTrackJob, runsOnNode, type ModuleRunsOn } from './module.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
 import { router } from './trpc.ts';
 import type { DiscoveredDeps, ModuleInstance } from './module.ts';
@@ -32,6 +33,15 @@ const definitionSchema = z.object({
   provides: z.array(moduleNameSchema).optional(),
   requires: z.array(moduleNameSchema).optional(),
   optional: z.record(moduleNameSchema, z.string().min(1)).optional(),
+  runsOn: z
+    .union([
+      z.literal('any'),
+      z.literal('primary'),
+      z.custom<`capability:${string}`>(
+        (value) => typeof value === 'string' && /^capability:[a-z][a-z\d-]{0,39}$/.test(value),
+      ),
+    ])
+    .optional() satisfies z.ZodType<ModuleRunsOn | undefined>,
   setupNote: z.custom<NonNullable<ModuleInfo['setupNote']>>((value) => typeof value === 'function').optional(),
   // A relative path would resolve against the server's working directory.
   migrations: z.string().refine(isAbsolute).optional(),
@@ -59,6 +69,7 @@ export async function discoverModules({
   onClose,
   states,
   off = [],
+  role = 'standalone',
   onDb,
   onRoutes,
   available = [],
@@ -73,9 +84,10 @@ export async function discoverModules({
   dbPath: string;
   config: Record<string, unknown>;
   onClose: (close: NonNullable<ModuleInstance['close']>) => void;
-  /** Receives one entry per module found: on, off (named in `off`, never created) or failed. */
+  /** Receives one entry per module found: on, off (named in `off` or bound to another node, never created) or failed. */
   states?: ModuleStates;
   off?: readonly string[];
+  role?: NodeRole;
   /** Gets each discovered module's own open database (never the core one) with its name. */
   onDb?: (name: string, db: DatabaseSync) => void;
   onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
@@ -128,6 +140,10 @@ export async function discoverModules({
         // Importing reads the definition only; `create` (database, timers, routes) never runs for an off module.
         if (off.includes(definition.name)) {
           states?.set({ ...info, status: 'off' });
+          continue;
+        }
+        if (!runsOnNode(definition.runsOn, role)) {
+          states?.set({ ...info, status: 'off', reason: 'other-node' });
           continue;
         }
         candidates.push({ folder: folder.name, definition, info });

@@ -109,7 +109,12 @@ void test('foreign, missing or malformed Host headers are refused across all rou
     deps: { run: createFakeDesktop() },
     config: {
       ...emptyConfig,
-      server: { deviceTokenTtlDays: 90, host: '127.0.0.1', allowedOrigins: ['http://hub.example:4180'] },
+      server: {
+        role: 'standalone',
+        deviceTokenTtlDays: 90,
+        host: '127.0.0.1',
+        allowedOrigins: ['http://hub.example:4180'],
+      },
     },
   });
   const port = Number(new URL(await app.listen({ host: '127.0.0.1', port: 0 })).port);

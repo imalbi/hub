@@ -135,7 +135,9 @@ export function ModulePage({ name }: { name: string }) {
           </div>
         </div>
         {info.status === 'off' && enabledEdit === null && (
-          <p className="text-label text-muted-foreground">{m.settings_off_note()}</p>
+          <p className="text-label text-muted-foreground">
+            {info.reason === 'other-node' ? m.settings_other_node_note() : m.settings_off_note()}
+          </p>
         )}
         {info.status === 'failed' && <p className="text-label text-danger">{m.settings_failed_note()}</p>}
         {note && <output className="text-label text-muted-foreground">{note}</output>}
