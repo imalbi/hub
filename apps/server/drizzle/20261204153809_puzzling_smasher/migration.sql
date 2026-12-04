@@ -1,0 +1,1 @@
+ALTER TABLE `devices` ADD `scope` text DEFAULT 'deck' NOT NULL;

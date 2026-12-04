@@ -49,6 +49,14 @@ test('a code shows six digits and a countdown, and a device that redeems it appe
   }
 });
 
+test('loopback desk also offers an owner-desk computer pairing code', async ({ page }) => {
+  const computerBtn = page.getByRole('button', { name: 'Collega un computer' });
+  await expect(computerBtn).toBeVisible();
+  await computerBtn.click();
+  const code = page.getByRole('status', { name: 'Codice di abbinamento' });
+  await expect(code).toHaveText(/^\d{6}$/);
+});
+
 test('revoking needs a hold, then the device is gone and its token stops working', async ({ page, pc, phone }) => {
   const token = await pairDevice(pc, 'Doomed phone');
   const health = () => phone.get('/trpc/health', { headers: { authorization: `Bearer ${token}` } });

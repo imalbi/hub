@@ -8,10 +8,10 @@ import { DeckFrame } from '../../shell/deck-frame.tsx';
 const field = 'flex flex-col gap-xs text-label';
 const input = 'rounded-md border border-border bg-surface p-md';
 
-export function PairingScreen() {
+export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  // Storing the token is what swaps this screen for the tiles.
+  // Storing the token is what swaps this screen for the tiles (or the desk).
   const redeem = useMutation(
     trpc.pairing.redeem.mutationOptions({
       onSuccess: async ({ token }) => {
@@ -21,7 +21,7 @@ export function PairingScreen() {
     }),
   );
   // The Home screen app on iOS does not share storage with Safari, so a token stored from Safari would be lost.
-  const safari = 'standalone' in navigator && navigator.standalone === false;
+  const safari = variant === 'deck' && 'standalone' in navigator && navigator.standalone === false;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,6 +35,61 @@ export function PairingScreen() {
     const code = redeem.error?.data?.code;
     if (code === 'TOO_MANY_REQUESTS') return m.pairing_too_many();
     return code === 'BAD_REQUEST' ? m.pairing_wrong_code() : m.pairing_failed();
+  }
+
+  const form = (
+    <form onSubmit={submit} className={`flex flex-col gap-lg ${safari ? 'opacity-60' : ''}`}>
+      {!safari && (
+        <div className="flex flex-col gap-xs">
+          <h1 className="text-heading">{m.pairing_title()}</h1>
+          <p className="text-body text-muted-foreground">
+            {variant === 'desk' ? m.pairing_desk_hint() : m.pairing_hint()}
+          </p>
+        </div>
+      )}
+      <label className={field}>
+        {m.pairing_code()}
+        <input
+          name="code"
+          required
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          className={`${input} text-body tracking-pairing-code tabular-nums`}
+        />
+      </label>
+      <label className={field}>
+        {m.pairing_name()}
+        <input
+          name="name"
+          required
+          maxLength={40}
+          defaultValue={variant === 'desk' ? m.pairing_desk_default_name() : m.pairing_default_name()}
+          className={`${input} text-body`}
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={redeem.isPending}
+        className={`min-h-touch rounded-full px-lg text-label disabled:opacity-60 ${safari ? 'border border-foreground text-foreground' : 'bg-primary text-primary-foreground'}`}
+      >
+        {redeem.isPending ? m.pairing_pending() : m.pairing_submit()}
+      </button>
+      {redeem.isError && (
+        <p role="alert" className="text-caption text-danger">
+          {errorText()}
+        </p>
+      )}
+    </form>
+  );
+
+  if (variant === 'desk') {
+    return (
+      <main className="flex min-h-dvh items-center justify-center p-2xl">
+        <div className="w-full max-w-dialog-md rounded-xl border border-border bg-surface p-xl">{form}</div>
+      </main>
+    );
   }
 
   return (
@@ -68,48 +123,7 @@ export function PairingScreen() {
             <p className="text-caption text-muted-foreground">{m.pairing_safari_hint()}</p>
           </>
         )}
-        <form onSubmit={submit} className={`flex flex-col gap-lg ${safari ? 'opacity-60' : ''}`}>
-          {!safari && (
-            <div className="flex flex-col gap-xs">
-              <h1 className="text-heading">{m.pairing_title()}</h1>
-              <p className="text-body text-muted-foreground">{m.pairing_hint()}</p>
-            </div>
-          )}
-          <label className={field}>
-            {m.pairing_code()}
-            <input
-              name="code"
-              required
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              className={`${input} text-body tracking-pairing-code tabular-nums`}
-            />
-          </label>
-          <label className={field}>
-            {m.pairing_name()}
-            <input
-              name="name"
-              required
-              maxLength={40}
-              defaultValue={m.pairing_default_name()}
-              className={`${input} text-body`}
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={redeem.isPending}
-            className={`min-h-touch rounded-full px-lg text-label disabled:opacity-60 ${safari ? 'border border-foreground text-foreground' : 'bg-primary text-primary-foreground'}`}
-          >
-            {redeem.isPending ? m.pairing_pending() : m.pairing_submit()}
-          </button>
-          {redeem.isError && (
-            <p role="alert" className="text-caption text-danger">
-              {errorText()}
-            </p>
-          )}
-        </form>
+        {form}
       </div>
     </DeckFrame>
   );

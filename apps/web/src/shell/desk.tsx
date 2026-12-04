@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { ThemeProvider } from '../theme/theme.tsx';
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
-import { useLayout } from './use-layout.ts';
 import { DeskRail } from './rail.tsx';
 import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
@@ -22,7 +21,6 @@ import { Toaster } from '../components/ui/toast-stack.tsx';
 
 /** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
 export function DeskShell() {
-  useLayout('desk');
   const [island, setIsland] = useState<HTMLDivElement | null>(null);
   const [hasIsland, setHasIsland] = useState(false);
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);

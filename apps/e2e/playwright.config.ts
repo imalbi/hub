@@ -135,6 +135,7 @@ export default defineConfig({
               'catalog.spec.ts',
               'catalog.visual.spec.ts',
               'security.spec.ts',
+              'owner-desk.spec.ts',
               'loading.spec.ts',
               'settings.visual.spec.ts',
             ],

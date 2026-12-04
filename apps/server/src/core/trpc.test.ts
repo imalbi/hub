@@ -86,7 +86,7 @@ void test('a device cannot approve loopback actions; the PC can still approve th
   const { id } = z.object({ id: z.string() }).parse(requested.result);
   const phone = app.createCaller({
     ...context,
-    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000 },
+    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000, scope: 'deck' },
   });
   await assert.rejects(phone.confirmations.confirm({ id, confirmed: true }), { code: 'FORBIDDEN' });
   assert.equal(calls, 0);
@@ -98,7 +98,7 @@ void test('a device cannot approve loopback actions; the PC can still approve th
   assert.equal(calls, 2);
   const expired = app.createCaller({
     ...context,
-    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() },
+    client: { kind: 'device', deviceId: 1, expiresAt: Date.now(), scope: 'deck' },
   });
   await assert.rejects(expired.allowed({ confirmed: true }), { code: 'UNAUTHORIZED' });
   assert.equal(calls, 2);

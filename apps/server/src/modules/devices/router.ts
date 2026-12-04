@@ -4,17 +4,18 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { devices } from '../../db/schema.ts';
 import { deckUrl } from '../../core/origin.ts';
-import { loopbackProcedure, router } from '../../core/trpc.ts';
+import { ownerProcedure, router } from '../../core/trpc.ts';
 
 export const devicesRouter = router({
-  // Only the PC shows the QR, so the LAN address stays off device connections.
-  deckUrl: loopbackProcedure.query(({ ctx }) => deckUrl(ctx.config)),
+  // Only owners see the QR, so the LAN address stays off deck device connections.
+  deckUrl: ownerProcedure.query(({ ctx }) => deckUrl(ctx.config)),
 
-  list: loopbackProcedure.query(async ({ ctx }) =>
+  list: ownerProcedure.query(async ({ ctx }) =>
     (await ctx.db.select().from(devices).orderBy(devices.id)).map(
-      ({ id, name, createdAt, lastSeenAt, lastSeenIp }) => ({
+      ({ id, name, scope, createdAt, lastSeenAt, lastSeenIp }) => ({
         id,
         name,
+        scope,
         createdAt: createdAt.getTime(),
         lastSeenAt: lastSeenAt.getTime(),
         lastSeenIp,
@@ -23,7 +24,7 @@ export const devicesRouter = router({
     ),
   ),
 
-  revoke: loopbackProcedure
+  revoke: ownerProcedure
     .meta({
       label: 'Revoca dispositivo',
       description: 'Revoke a paired device: its token stops working and its open connections are closed',

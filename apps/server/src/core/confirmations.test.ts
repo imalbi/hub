@@ -4,7 +4,8 @@ import { createConfirmations } from './confirmations.ts';
 
 void test('PC-only requests stay hidden from devices and require a PC subscriber', async (t) => {
   const pending = createConfirmations();
-  const device = { kind: 'device', deviceId: 1, expiresAt: Date.now() + 10000 } as const;
+  const device = { kind: 'device', deviceId: 1, expiresAt: Date.now() + 10000, scope: 'deck' } as const;
+  const ownerDesk = { kind: 'device', deviceId: 2, expiresAt: Date.now() + 10000, scope: 'owner-desk' } as const;
   let deviceIds: string[] = [];
   let ownerIds: string[] = [];
   let calls = 0;
@@ -28,6 +29,15 @@ void test('PC-only requests stay hidden from devices and require a PC subscriber
   assert.equal(calls, 0);
   await pending.confirm(id, { kind: 'loopback' });
   assert.equal(calls, 1);
+
+  let ownerDeskIds: string[] = [];
+  t.after(pending.subscribe((items) => (ownerDeskIds = items.map((item) => item.id)), ownerDesk));
+  const id2 = pending.request(request);
+  assert.ok(id2);
+  assert.deepEqual(ownerDeskIds, [id2]);
+  assert.deepEqual(deviceIds, []);
+  await pending.confirm(id2, ownerDesk);
+  assert.equal(calls, 2);
 });
 
 void test('confirmation runs once; denial and expiry do not run it', async () => {

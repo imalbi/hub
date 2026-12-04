@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDeckDevice } from '../../core/auth.ts';
 import { recordRefSchema as ref, recordAboutSchema as about } from '../../core/record-ref.ts';
 import { protectedProcedure, router } from '../../core/trpc.ts';
 import { isDay, type Note, type NotesStore } from './notes.ts';
@@ -21,12 +22,12 @@ export function createNotesRouter(store: NotesStore) {
         pageOnly: true,
         assistantRead: true,
       })
-      .query(({ ctx }) => (ctx.client.kind === 'device' ? stripAbout(store.open()) : store.open())),
+      .query(({ ctx }) => (isDeckDevice(ctx.client) ? stripAbout(store.open()) : store.open())),
     about: protectedProcedure
       .input(ref)
-      .query(({ ctx, input }) => (ctx.client.kind === 'device' ? [] : store.about(input))),
+      .query(({ ctx, input }) => (isDeckDevice(ctx.client) ? [] : store.about(input))),
     onOpen: protectedProcedure.subscription(async function* ({ ctx, signal }) {
-      for await (const list of store.subscribe(signal)) yield ctx.client.kind === 'device' ? stripAbout(list) : list;
+      for await (const list of store.subscribe(signal)) yield isDeckDevice(ctx.client) ? stripAbout(list) : list;
     }),
     add: protectedProcedure
       .meta({

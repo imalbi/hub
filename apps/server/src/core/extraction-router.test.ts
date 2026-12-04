@@ -185,7 +185,7 @@ void test('all extraction router procedures reject device, agent and loopback ag
     restart: () => false,
   };
   const clients = [
-    { kind: 'device', deviceId: 1, expiresAt: Date.now() + 10000 },
+    { kind: 'device', deviceId: 1, expiresAt: Date.now() + 10000, scope: 'deck' },
     { kind: 'agent', agentId: 1, name: 'Fixture' },
     { kind: 'anonymous' },
     { kind: 'loopback' },

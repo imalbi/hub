@@ -331,6 +331,7 @@ for (const width of [1920, 3840]) {
         {
           id: 901,
           name: 'Test phone',
+          scope: 'deck',
           lastSeenAt: Date.parse('2026-11-25T11:58:00Z'),
           lastSeenIp: '2001:db8:1234:5678:abcd:ef01:2345:6789',
           expiresAt: Date.parse('2027-02-23T12:00:00Z'),
@@ -338,6 +339,7 @@ for (const width of [1920, 3840]) {
         {
           id: 902,
           name: 'Old phone',
+          scope: 'deck',
           lastSeenAt: Date.parse('2026-11-24T12:00:00Z'),
           lastSeenIp: null,
           expiresAt: Date.parse('2026-11-25T11:00:00Z'),

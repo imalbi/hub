@@ -1,12 +1,13 @@
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import type { DeviceScope } from '../../db/schema.ts';
 
 const CODE_TTL_MS = 120_000;
 const MAX_FAILURES = 5;
 const MAX_CODE_ATTEMPTS = 10;
 const WINDOW_MS = 60_000;
 
-export type RedeemResult = 'ok' | 'wrong' | 'limited';
+export type RedeemResult = { ok: true; scope: DeviceScope } | { ok: false; reason: 'wrong' | 'limited' };
 
 const sameCode = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -55,17 +56,18 @@ export function bucketAddress(address: string) {
  * a code that lives two minutes. Wrong guesses lock out an IPv4 address / IPv6 /64 after 5 attempts and burn the code after 10.
  */
 export function createPairingCodes() {
-  let active: { code: string; expiresAt: number; attempts: number } | null = null;
+  let active: { code: string; expiresAt: number; attempts: number; scope: DeviceScope } | null = null;
   const failures = new Map<string, { count: number; since: number }>();
 
   /** Replaces any code still active. */
-  function create() {
+  function create(scope: DeviceScope = 'deck') {
     active = {
       code: String(randomInt(1_000_000)).padStart(6, '0'),
       expiresAt: Date.now() + CODE_TTL_MS,
       attempts: 0,
+      scope,
     };
-    return { code: active.code, expiresAt: active.expiresAt };
+    return { code: active.code, expiresAt: active.expiresAt, scope: active.scope };
   }
 
   function redeem(address: string, candidate: string): RedeemResult {
@@ -74,18 +76,19 @@ export function createPairingCodes() {
     const bucket = bucketAddress(address);
     const record = failures.get(bucket);
     // Even the right code is refused while locked out, or the limit would not slow a guesser down.
-    if (record && record.count >= MAX_FAILURES) return 'limited';
+    if (record && record.count >= MAX_FAILURES) return { ok: false, reason: 'limited' };
 
     if (active && now < active.expiresAt && sameCode(active.code, candidate)) {
+      const { scope } = active;
       active = null;
-      return 'ok';
+      return { ok: true, scope };
     }
     if (active && now < active.expiresAt) {
       active.attempts += 1;
       if (active.attempts >= MAX_CODE_ATTEMPTS) active = null;
     }
     failures.set(bucket, { count: (record?.count ?? 0) + 1, since: record?.since ?? now });
-    return 'wrong';
+    return { ok: false, reason: 'wrong' };
   }
 
   return { create, redeem };

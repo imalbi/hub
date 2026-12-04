@@ -91,11 +91,15 @@ export const pomodoroSettings = sqliteTable('pomodoro_settings', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
-// A paired phone or tablet. Only the SHA-256 of its token is stored, so a leaked database cannot be replayed.
+export const DEVICE_SCOPES = ['deck', 'owner-desk'] as const;
+export type DeviceScope = (typeof DEVICE_SCOPES)[number];
+
+// A paired phone, tablet, or remote owner browser. Only the SHA-256 of its token is stored, so a leaked database cannot be replayed.
 export const devices = sqliteTable('devices', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull().unique(),
+  scope: text('scope').$type<DeviceScope>().notNull().default('deck'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
   lastSeenIp: text('last_seen_ip'),
