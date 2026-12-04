@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import type { createAssistantRouter } from './assistant.ts';
+import { assistantClarificationInputSchema, type createAssistantRouter } from './assistant.ts';
 import type { AssistantTurn } from './assistant-history.ts';
 import type { createVoice } from './voice.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
@@ -13,9 +13,12 @@ export function createVoiceRouter(
     if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
     return next();
   });
-  function ask(ctx: Context) {
+  function ask(ctx: Context, clarification?: z.infer<typeof assistantClarificationInputSchema>) {
     return (text: string, signal: AbortSignal, assistantTurn?: AssistantTurn) =>
-      assistant.createCaller({ ...ctx, assistantTurn }, { signal }).ask({ text });
+      assistant.createCaller({ ...ctx, assistantTurn }, { signal }).ask({
+        text,
+        ...(clarification ? { clarification } : {}),
+      });
   }
   return router({
     state: local.meta({ pageOnly: true }).query(() => voice.state()),
@@ -26,8 +29,15 @@ export function createVoiceRouter(
       .mutation(({ ctx }) => voice.start(ask(ctx))),
     text: local
       .meta({ label: 'Scrivi a Hub', description: 'Submit one explicit text turn', pageOnly: true })
-      .input(z.strictObject({ text: z.string().trim().min(1).max(300) }))
-      .mutation(({ ctx, input }) => voice.start(ask(ctx), input.text)),
+      .input(
+        z.strictObject({
+          text: z.string().trim().min(1).max(300),
+          clarification: assistantClarificationInputSchema.optional(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        voice.start(ask(ctx, input.clarification), input.text, Boolean(input.clarification)),
+      ),
     stop: local
       .meta({ label: 'Fine registrazione', description: 'Finish local speech capture', pageOnly: true })
       .mutation(() => voice.stop()),

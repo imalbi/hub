@@ -75,3 +75,14 @@ void test('heard tells a capture with speech from silence', () => {
   ]);
   assert.equal(spoken.heard(), true);
 });
+
+void test('speech as weak as the desk webcam mic (about 0.002 RMS) over a near-silent room ends the capture', () => {
+  // amplitude is a sine peak: RMS = amplitude / sqrt(2)
+  const end = feed(createEndpoint(), [
+    [0.0002, 0.5],
+    [0.003, 1],
+    [0.0002, 2],
+  ]);
+  const seconds = (end * FRAME) / 16000;
+  assert.ok(seconds > 2.4 && seconds < 2.7, `ended at ${seconds} s`);
+});

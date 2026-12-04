@@ -631,3 +631,144 @@ void test('unmatched request returns plain refusal, records unsupported in histo
   assert.equal(history[0].outcome, 'Non so ancora farlo: prenota un tavolo per stasera');
   assert.deepEqual(history[0].actions, []);
 });
+
+void test('music multiple returns five bounded trimmed options, plays chosen reply, returns none on one/zero matches, and stores no options in history', async (t) => {
+  type Match = { id: string; title: string; artist: string };
+  let mode: 'five' | 'oversized' | 'one' | 'zero' = 'five';
+  const played: string[] = [];
+  const fiveMatches: Match[] = [
+    { id: 's1', title: 'Autobahn (2009 Remaster)', artist: 'Kraftwerk' },
+    { id: 's2', title: 'Stigmates', artist: 'SCH' },
+    { id: 's3', title: 'sorrido alla banca', artist: 'Vlonedelinquente' },
+    { id: 's4', title: 'UNA MACCHINA', artist: 'Decesso' },
+    { id: 's5', title: 'Solo Titolo', artist: '' },
+  ];
+  const oversizedMatches: Match[] = [
+    { id: 'b0', title: '   ', artist: 'Ignored' },
+    ...Array.from({ length: 7 }, (_, index) => ({
+      id: `o${index}`,
+      title: `  ${'T'.repeat(140)}-${index}  `,
+      artist: `  ${'A'.repeat(100)}-${index}  `,
+    })),
+  ];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        music: router({
+          playByName: protectedProcedure
+            .meta({
+              label: 'Riproduci per nome',
+              description: 'Search and play a track in Hub music player only.',
+            })
+            .input(z.object({ query: z.string().trim().min(1).max(200) }))
+            .mutation(({ input }) => {
+              if (input.query === 'Autobahn (2009 Remaster) - Kraftwerk') {
+                played.push('s1');
+                return {
+                  status: 'playing' as const,
+                  song: { id: 's1', title: 'Autobahn (2009 Remaster)', artist: 'Kraftwerk' },
+                };
+              }
+              if (mode === 'one') {
+                played.push('s1');
+                return {
+                  status: 'playing' as const,
+                  song: { id: 's1', title: 'Autobahn (2009 Remaster)', artist: 'Kraftwerk' },
+                };
+              }
+              if (mode === 'zero') return { status: 'none' as const, query: input.query, matches: [] };
+              return {
+                status: 'multiple' as const,
+                query: input.query,
+                matches: mode === 'oversized' ? oversizedMatches : fiveMatches,
+              };
+            }),
+        }),
+      },
+      fetch: async (_url, init) => {
+        const body = parseBody(init);
+        const last = body.messages.at(-1)?.content ?? '';
+        const query = last === 'Autobahn (2009 Remaster) - Kraftwerk' ? last : "d'autobank";
+        return Response.json({
+          prompt_eval_count: 420,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'music_playByName', arguments: { query } } }],
+          },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const multiple = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: "metti su d'autobank" } })
+  ).json().result.data;
+  assert.match(multiple.clarification ?? '', /^Quale brano vuoi riprodurre\?/);
+  assert.deepEqual(multiple.options, [
+    { label: 'Autobahn (2009 Remaster)', detail: 'Kraftwerk', reply: 'Autobahn (2009 Remaster) - Kraftwerk' },
+    { label: 'Stigmates', detail: 'SCH', reply: 'Stigmates - SCH' },
+    { label: 'sorrido alla banca', detail: 'Vlonedelinquente', reply: 'sorrido alla banca - Vlonedelinquente' },
+    { label: 'UNA MACCHINA', detail: 'Decesso', reply: 'UNA MACCHINA - Decesso' },
+    { label: 'Solo Titolo', reply: 'Solo Titolo' },
+  ]);
+
+  const historyBefore = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(historyBefore.length, 1);
+  assert.equal(historyBefore[0].status, 'clarification');
+  assert.equal('options' in historyBefore[0], false);
+
+  const chosen = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: {
+        text: "metti su d'autobank",
+        clarification: {
+          question: multiple.clarification,
+          reply: multiple.options[0].reply,
+          historyId: multiple.historyId,
+        },
+      },
+    })
+  ).json().result.data;
+  assert.deepEqual(played, ['s1']);
+  assert.equal(chosen.text, 'Riproduco "Autobahn (2009 Remaster)" di Kraftwerk.');
+  assert.equal(chosen.options, undefined);
+  assert.equal(chosen.clarification, undefined);
+
+  const historyAfter = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(historyAfter.length, 1);
+  assert.equal(historyAfter[0].status, 'success');
+  assert.equal(historyAfter[0].reply, 'Autobahn (2009 Remaster) - Kraftwerk');
+  assert.equal('options' in historyAfter[0], false);
+
+  mode = 'oversized';
+  const capped = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'metti su qualcosa' } })
+  ).json().result.data;
+  assert.equal(capped.options?.length, 5);
+  for (const option of capped.options ?? []) {
+    assert.equal(option.label, option.label.trim());
+    assert.ok(option.label.length > 0 && option.label.length <= 120);
+    assert.equal(option.detail, option.detail?.trim());
+    assert.ok((option.detail?.length ?? 0) <= 80);
+    assert.equal(option.reply, option.reply.trim());
+    assert.ok(option.reply.length > 0 && option.reply.length <= 300);
+  }
+
+  mode = 'one';
+  const one = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'metti su autobahn' } })
+  ).json().result.data;
+  assert.equal(one.options, undefined);
+
+  mode = 'zero';
+  const zero = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'metti su inesistente' } })
+  ).json().result.data;
+  assert.equal(zero.options, undefined);
+});

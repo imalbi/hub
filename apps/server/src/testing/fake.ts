@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { IsLoopback } from '../core/auth.ts';
 import { z } from 'zod';
 import { configSchema, emptyConfig, type Config } from '../core/config.ts';
+import { protectedProcedure, router } from '../core/trpc.ts';
 import { createFakeDesktop, fakeMonitors, fakeStreamSpawn } from './fake-desktop.ts';
 import type { createJobRunner } from '../core/jobs.ts';
 import { buildServer } from '../server.ts';
@@ -106,6 +107,34 @@ const extraction = createFakeExtraction();
 const voice = createFakeVoice();
 mkdirSync(join(storageDir, 'catalog-local', 'catalog-local'), { recursive: true });
 
+const fakeMusicSongs = [
+  { id: 's1', title: 'Autobahn (2009 Remaster)', artist: 'Kraftwerk' },
+  { id: 's2', title: 'Stigmates', artist: 'SCH' },
+  { id: 's3', title: 'sorrido alla banca', artist: 'Vlonedelinquente' },
+  { id: 's4', title: 'UNA MACCHINA', artist: 'Decesso' },
+  { id: 's5', title: 'Decesso', artist: 'Driver.b' },
+];
+const fakeLongMusicSongs = [
+  { id: 'l1', title: 'Autobahn (2009 Remaster) - versione estesa dal vivo a Düsseldorf', artist: 'Kraftwerk' },
+  { id: 'l2', title: 'Autobahn', artist: 'Kraftwerk, Ralf und Florian' },
+  { id: 'l3', title: 'Der Katalog: Autobahn, Radio-Aktivität, Trans-Europa Express', artist: 'Kraftwerk' },
+];
+const fakeMusicRouter = router({
+  playByName: protectedProcedure
+    .meta({ label: 'Riproduci brano', description: 'Play a song by name' })
+    .input(z.strictObject({ query: z.string().trim().min(1).max(300) }))
+    .mutation(({ input }) => {
+      if (input.query === 'kraftwerk-long') {
+        return { status: 'multiple' as const, query: input.query, matches: fakeLongMusicSongs };
+      }
+      const exact = [...fakeMusicSongs, ...fakeLongMusicSongs].find(
+        (song) => `${song.title} - ${song.artist}` === input.query || song.title === input.query,
+      );
+      if (exact) return { status: 'playing' as const, song: exact };
+      return { status: 'multiple' as const, query: input.query, matches: fakeMusicSongs };
+    }),
+});
+
 /** YouTube artwork answer from fixtures; anything else goes to the real network as before. */
 async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -126,7 +155,18 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
             ]
           : text === 'spegni il pc'
             ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-            : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+            : text === 'accendi il forno'
+              ? []
+              : text === "metti su d'autobank"
+                ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                  ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                  : text &&
+                      [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                        (song) => `${song.title} - ${song.artist}` === text,
+                      )
+                    ? [{ name: 'music_playByName', arguments: { query: text } }]
+                    : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     return Response.json({
       prompt_eval_count: 100,
       message: { content: '', tool_calls: calls.map((call) => ({ function: call })) },
@@ -150,6 +190,9 @@ function build() {
       run,
       voice: voice.deps,
       fetch: fakeFetch,
+      ...(!process.env.HUB_MODULES_ROOT || !existsSync(join(process.env.HUB_MODULES_ROOT, 'music'))
+        ? { testRouters: { music: fakeMusicRouter } }
+        : {}),
       configureCapabilities: (capabilities) => {
         if (!capabilities.has('mail')) capabilities.register('mail', extraction.mail);
       },

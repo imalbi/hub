@@ -51,20 +51,50 @@ function musicChoiceQuestion(matches: ReadonlyArray<{ title: string; artist: str
   }
   return items.length ? `${prefix}${items.join(', ')}` : 'Quale brano vuoi riprodurre?';
 }
-type AssistantStep = {
-  path: string;
-  label: string;
-  status: 'done' | 'awaiting confirmation' | 'refused' | 'failed' | 'skipped';
-  result?: string;
-  confirmationId?: string;
-};
+function musicChoiceOptions(matches: ReadonlyArray<{ title: string; artist: string }>): AssistantOption[] {
+  const options: AssistantOption[] = [];
+  for (const match of matches) {
+    const label = match.title.trim().slice(0, 120).trim();
+    if (!label) continue;
+    const detail = match.artist.trim().slice(0, 80).trim();
+    const reply = (detail ? `${label} - ${detail}` : label).slice(0, 300).trim();
+    options.push(detail ? { label, detail, reply } : { label, reply });
+    if (options.length === 5) break;
+  }
+  return options;
+}
 
-export type AssistantAnswer = {
-  steps: AssistantStep[];
-  text?: string;
-  clarification?: string;
-  historyId?: number | null;
-};
+const assistantOptionSchema = z.strictObject({
+  label: z.string().trim().min(1).max(120),
+  detail: z.string().trim().min(1).max(80).optional(),
+  reply: z.string().trim().min(1).max(300),
+});
+
+const assistantStepSchema = z.strictObject({
+  path: z.string(),
+  label: z.string(),
+  status: z.enum(['done', 'awaiting confirmation', 'refused', 'failed', 'skipped']),
+  result: z.string().optional(),
+  confirmationId: z.string().optional(),
+});
+
+export const assistantClarificationInputSchema = z.strictObject({
+  question: z.string().trim().min(1).max(300),
+  reply: z.string().trim().min(1).max(300),
+  historyId: z.number().int().positive().nullable().optional(),
+});
+
+export const assistantAnswerSchema = z.strictObject({
+  steps: z.array(assistantStepSchema),
+  text: z.string().optional(),
+  clarification: z.string().optional(),
+  options: z.array(assistantOptionSchema).max(5).optional(),
+  historyId: z.number().int().positive().nullable().optional(),
+});
+
+export type AssistantOption = z.infer<typeof assistantOptionSchema>;
+type AssistantStep = z.infer<typeof assistantStepSchema>;
+export type AssistantAnswer = z.infer<typeof assistantAnswerSchema>;
 
 function boundedResult(value: unknown) {
   try {
@@ -142,15 +172,10 @@ export function createAssistantRouter(
       .input(
         z.strictObject({
           text: z.string().trim().min(1).max(300),
-          clarification: z
-            .strictObject({
-              question: z.string().trim().min(1).max(300),
-              reply: z.string().trim().min(1).max(300),
-              historyId: z.number().int().positive().nullable().optional(),
-            })
-            .optional(),
+          clarification: assistantClarificationInputSchema.optional(),
         }),
       )
+      .output(assistantAnswerSchema)
       .mutation(async ({ ctx, input, signal: requestSignal }): Promise<AssistantAnswer> => {
         const config = ctx.config.assistant;
         if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
@@ -206,10 +231,12 @@ export function createAssistantRouter(
               parameters: z.toJSONSchema(questionSchema),
             },
           });
-          const clarify = (question: string) =>
+          const clarify = (question: string, options?: AssistantOption[]) =>
             respond(input.clarification ? 'no_action' : 'clarification', {
               steps,
-              ...(input.clarification ? { text: `Nessuna azione eseguita. ${question}` } : { clarification: question }),
+              ...(input.clarification
+                ? { text: `Nessuna azione eseguita. ${question}` }
+                : { clarification: question, ...(options?.length ? { options } : {}) }),
             });
           const messages: Parameters<typeof ollamaChat>[1]['messages'] = [
             { role: 'system', content: assistantPrompt(new Date()) },
@@ -338,6 +365,7 @@ export function createAssistantRouter(
           const createdNotes: Array<{ text: string; forDay?: string | undefined }> = [];
           let musicAnswer: string | undefined;
           let musicClarification: string | undefined;
+          let musicOptions: AssistantOption[] | undefined;
           for (const { action, args } of calls) {
             if (!action) continue;
             if (stopped || requestSignal?.aborted) {
@@ -407,6 +435,7 @@ export function createAssistantRouter(
                   musicAnswer = `Nessun brano trovato per "${played.data.query}".`;
                 } else {
                   musicClarification = musicChoiceQuestion(played.data.matches);
+                  musicOptions = musicChoiceOptions(played.data.matches);
                   stopped = true;
                 }
               }
@@ -414,7 +443,7 @@ export function createAssistantRouter(
             turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
             stopped = stopped || result.isError || pending.success;
           }
-          if (musicClarification && !requestSignal?.aborted) return clarify(musicClarification);
+          if (musicClarification && !requestSignal?.aborted) return clarify(musicClarification, musicOptions);
           let answerText: string | undefined;
           if (
             executedReads.some((entry) => entry.ok) &&
