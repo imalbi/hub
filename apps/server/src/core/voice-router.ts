@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { assistantClarificationInputSchema, type createAssistantRouter } from './assistant.ts';
 import type { AssistantTurn } from './assistant-history.ts';
 import type { createVoice } from './voice.ts';
-import { loopbackProcedure, router, type Context } from './trpc.ts';
+import { hostLocalProcedure, router, type Context } from './trpc.ts';
 
 export function createVoiceRouter(
   voice: ReturnType<typeof createVoice>,
   assistant: ReturnType<typeof createAssistantRouter>,
 ) {
-  const local = loopbackProcedure.use(({ ctx, next }) => {
+  const local = hostLocalProcedure.use(({ ctx, next }) => {
     if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
     return next();
   });

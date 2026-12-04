@@ -267,7 +267,7 @@ void test('cached context is available to agents, never paired devices; only loo
   const agent = routes.createCaller({ ...context, client: { kind: 'agent', agentId: 1, name: 'Test' } });
   const device = routes.createCaller({
     ...context,
-    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000 },
+    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000, scope: 'deck' },
   });
   assert.equal((await agent.latest()).status, 'idle');
   await assert.rejects(device.latest(), { code: 'FORBIDDEN' });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -38,14 +38,16 @@ async function call(method: 'GET' | 'POST', path: string, { input, remoteAddress
   return { status: res.statusCode, data: body.result?.data, code: body.error?.data.code };
 }
 
-async function pair(deviceName = 'Test phone') {
-  const created = z.object({ code: z.string() }).parse((await call('POST', 'pairing.createCode')).data);
+async function pair(deviceName = 'Test phone', scope: 'deck' | 'owner-desk' = 'deck') {
+  const created = z
+    .object({ code: z.string(), scope: z.string() })
+    .parse((await call('POST', 'pairing.createCode', { input: { scope } })).data);
   const redeemed = await call('POST', 'pairing.redeem', {
     input: { code: created.code, deviceName },
     remoteAddress: LAN,
   });
   assert.equal(redeemed.status, 200);
-  return z.object({ token: z.string() }).parse(redeemed.data).token;
+  return z.object({ token: z.string(), scope: z.string() }).parse(redeemed.data).token;
 }
 
 const deviceList = async () =>
@@ -212,11 +214,11 @@ void test('device metadata shows expiry and the actual last peer, ignoring forwa
   const token = await pair('Moving phone');
   await call('GET', 'health', { remoteAddress: '192.0.2.21', token, headers: { 'x-forwarded-for': '192.0.2.99' } });
   const list = z
-    .array(z.object({ name: z.string(), lastSeenIp: z.string().nullable(), expiresAt: z.number() }))
+    .array(z.object({ name: z.string(), scope: z.string(), lastSeenIp: z.string().nullable(), expiresAt: z.number() }))
     .parse((await call('GET', 'devices.list')).data);
   assert.deepEqual(
     list.find((device) => device.name === 'Moving phone'),
-    { name: 'Moving phone', lastSeenIp: '192.0.2.21', expiresAt: now + 90 * 86_400_000 },
+    { name: 'Moving phone', scope: 'deck', lastSeenIp: '192.0.2.21', expiresAt: now + 90 * 86_400_000 },
   );
 });
 
@@ -248,4 +250,163 @@ void test('a configured device lifetime applies to HTTP authentication', async (
   assert.equal((await health()).statusCode, 200);
   mock.timers.tick(1);
   assert.equal((await health()).statusCode, 401);
+});
+
+void test('owner-desk scope grants owner procedures while blocking host-local ones, and deck stays forbidden', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-auth-scope-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configPath = join(dir, 'config.json');
+  writeFileSync(configPath, '{}');
+  const own = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    settings: { configPath, onRestart: () => {} },
+  });
+  t.after(() => own.close());
+
+  async function ownCall(method: 'GET' | 'POST', path: string, { input, remoteAddress, token, headers }: Options = {}) {
+    const res = await own.inject({
+      method,
+      url: `/trpc/${path}`,
+      remoteAddress,
+      headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...headers },
+      payload: method === 'POST' ? JSON.stringify(input ?? {}) : undefined,
+    });
+    const body = envelope.parse(res.json());
+    return { status: res.statusCode, data: body.result?.data, code: body.error?.data.code };
+  }
+  async function ownPair(deviceName: string, scope: 'deck' | 'owner-desk') {
+    const created = z
+      .object({ code: z.string(), scope: z.string() })
+      .parse((await ownCall('POST', 'pairing.createCode', { input: { scope } })).data);
+    const redeemed = await ownCall('POST', 'pairing.redeem', {
+      input: { code: created.code, deviceName },
+      remoteAddress: LAN,
+    });
+    assert.equal(redeemed.status, 200);
+    return z.object({ token: z.string(), scope: z.string() }).parse(redeemed.data).token;
+  }
+
+  const deckToken = await ownPair('Deck phone', 'deck');
+  const ownerToken = await ownPair('Owner browser', 'owner-desk');
+
+  // Session endpoint identifies loopback, owner-desk, deck, and anonymous (even with forged X-Forwarded-For).
+  assert.deepEqual((await ownCall('GET', 'pairing.session')).data, { kind: 'loopback' });
+  assert.deepEqual((await ownCall('GET', 'pairing.session', { remoteAddress: LAN, token: ownerToken })).data, {
+    kind: 'device',
+    scope: 'owner-desk',
+  });
+  assert.deepEqual((await ownCall('GET', 'pairing.session', { remoteAddress: LAN, token: deckToken })).data, {
+    kind: 'device',
+    scope: 'deck',
+  });
+  assert.deepEqual(
+    (await ownCall('GET', 'pairing.session', { remoteAddress: LAN, headers: { 'x-forwarded-for': '127.0.0.1' } })).data,
+    { kind: 'anonymous' },
+  );
+
+  // Forged X-Forwarded-For with no token is UNAUTHORIZED on protected routes.
+  const forged = await ownCall('GET', 'settings.core', {
+    remoteAddress: LAN,
+    headers: { 'x-forwarded-for': '127.0.0.1' },
+  });
+  assert.deepEqual([forged.status, forged.code], [401, 'UNAUTHORIZED']);
+
+  // A deck token is FORBIDDEN on settings, pairing codes, devices, and calendar writes.
+  assert.equal((await ownCall('GET', 'settings.core', { remoteAddress: LAN, token: deckToken })).code, 'FORBIDDEN');
+  assert.equal(
+    (await ownCall('POST', 'pairing.createCode', { remoteAddress: LAN, token: deckToken })).code,
+    'FORBIDDEN',
+  );
+  assert.equal((await ownCall('GET', 'devices.list', { remoteAddress: LAN, token: deckToken })).code, 'FORBIDDEN');
+  assert.equal(
+    (
+      await ownCall('POST', 'calendar.add', {
+        remoteAddress: LAN,
+        token: deckToken,
+        input: { title: 'Blocked', day: '2026-12-05', kind: 'event' },
+      })
+    ).code,
+    'FORBIDDEN',
+  );
+
+  // An owner-desk token succeeds on owner procedures (settings, deck code minting, devices, calendar writes, backup).
+  assert.equal((await ownCall('GET', 'settings.core', { remoteAddress: LAN, token: ownerToken })).status, 200);
+  const deckCodeFromOwner = await ownCall('POST', 'pairing.createCode', {
+    remoteAddress: LAN,
+    token: ownerToken,
+  });
+  assert.equal(deckCodeFromOwner.status, 200);
+  assert.equal(z.object({ scope: z.string() }).parse(deckCodeFromOwner.data).scope, 'deck');
+  const devices = await ownCall('GET', 'devices.list', { remoteAddress: LAN, token: ownerToken });
+  assert.equal(devices.status, 200);
+  assert.equal(
+    z
+      .array(z.object({ name: z.string(), scope: z.string() }))
+      .parse(devices.data)
+      .find((d) => d.name === 'Owner browser')?.scope,
+    'owner-desk',
+  );
+  assert.equal(
+    (
+      await ownCall('POST', 'calendar.add', {
+        remoteAddress: LAN,
+        token: ownerToken,
+        input: { title: 'Remote owner event', day: '2026-12-05', kind: 'event' },
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await ownCall('GET', 'backup.state', { remoteAddress: LAN, token: ownerToken })).status, 200);
+
+  // An owner-desk token cannot mint an owner-desk code or call host-local procedures (catalog, voice).
+  assert.equal(
+    (
+      await ownCall('POST', 'pairing.createCode', {
+        remoteAddress: LAN,
+        token: ownerToken,
+        input: { scope: 'owner-desk' },
+      })
+    ).code,
+    'FORBIDDEN',
+  );
+  assert.equal((await ownCall('GET', 'catalog.state', { remoteAddress: LAN, token: ownerToken })).code, 'FORBIDDEN');
+  assert.equal((await ownCall('GET', 'voice.state', { remoteAddress: LAN, token: ownerToken })).code, 'FORBIDDEN');
+
+  // Loopback succeeds on host-local procedures.
+  assert.equal((await ownCall('POST', 'pairing.createCode', { input: { scope: 'owner-desk' } })).status, 200);
+  assert.equal((await ownCall('GET', 'catalog.state')).status, 200);
+  assert.equal((await ownCall('GET', 'voice.state')).status, 200);
+});
+
+void test('existing device rows without an explicit scope read as deck', async (t) => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'hub-auth-legacy-')), 'hub.db');
+  const rawToken = 'legacy-device-token';
+  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+  // Build once to run migrations, then insert a row omitting `scope` so SQLite uses DEFAULT 'deck'.
+  const initial = buildServer({ dbPath, deps: { run: createFakeDesktop() } });
+  await initial.close();
+
+  const rawDb = new DatabaseSync(dbPath);
+  const now = Date.now();
+  rawDb
+    .prepare('INSERT INTO devices (name, token_hash, created_at, last_seen_at, last_seen_ip) VALUES (?, ?, ?, ?, ?)')
+    .run('Legacy phone', tokenHash, now, now, LAN);
+  rawDb.close();
+
+  const own = buildServer({ dbPath, deps: { run: createFakeDesktop() } });
+  t.after(() => own.close());
+  const listed = z
+    .object({ result: z.object({ data: z.array(z.object({ name: z.string(), scope: z.string() })) }) })
+    .parse((await own.inject({ method: 'GET', url: '/trpc/devices.list' })).json()).result.data;
+  assert.equal(listed.find((d) => d.name === 'Legacy phone')?.scope, 'deck');
+
+  const settingsRes = await own.inject({
+    method: 'GET',
+    url: '/trpc/settings.core',
+    remoteAddress: LAN,
+    headers: { authorization: `Bearer ${rawToken}` },
+  });
+  assert.equal(envelope.parse(settingsRes.json()).error?.data.code, 'FORBIDDEN');
 });

@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { extractionReviews } from '../db/schema.ts';
 import { callAgentAction } from './agent-action.ts';
+import { isOwner } from './auth.ts';
 import type { MailCapability } from './capabilities.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { llmGate } from './llm-gate.ts';
@@ -60,7 +61,7 @@ function sameRef(a: Ref, b: Ref): boolean {
   return a.source === b.source && a.id === b.id;
 }
 function owner(ctx: Pick<Context, 'client' | 'agentRequest'>) {
-  if (ctx.client.kind !== 'loopback' || ctx.agentRequest)
+  if (!isOwner(ctx.client) || ctx.agentRequest)
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can extract records' });
 }
 

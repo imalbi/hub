@@ -1,4 +1,4 @@
-import type { Client } from './auth.ts';
+import { isOwner, type Client } from './auth.ts';
 import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
 
@@ -33,7 +33,7 @@ export function createConfirmations(now: () => number = Date.now) {
   const list = (client: Client) => {
     updateExpiry();
     return [...entries.values()]
-      .filter((entry) => entry.status.state === 'pending' && (!entry.deviceForbidden || client.kind === 'loopback'))
+      .filter((entry) => entry.status.state === 'pending' && (!entry.deviceForbidden || isOwner(client)))
       .map(({ id, name, action, input, expiresAt }) => ({ id, name, action, input, expiresAt }));
   };
   const emit = () => {
@@ -55,8 +55,7 @@ export function createConfirmations(now: () => number = Date.now) {
       };
     },
     request(request: Request) {
-      if (![...listeners.values()].some((client) => !request.deviceForbidden || client.kind === 'loopback'))
-        return null;
+      if (![...listeners.values()].some((client) => !request.deviceForbidden || isOwner(client))) return null;
       const id = randomUUID();
       entries.set(id, { ...request, id, expiresAt: now() + 120_000, status: { state: 'pending' } });
       for (const delay of [120_000, 120_000 + KEEP_FINISHED_MS]) setTimeout(emit, delay).unref();
@@ -65,7 +64,7 @@ export function createConfirmations(now: () => number = Date.now) {
     },
     async confirm(id: string, client: Client) {
       const entry = requirePending(id);
-      if (client.kind !== 'loopback' && (client.kind !== 'device' || entry.deviceForbidden))
+      if (!isOwner(client) && (client.kind !== 'device' || entry.deviceForbidden))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can approve this action' });
       entry.status = { state: 'running' };
       emit();
@@ -79,7 +78,7 @@ export function createConfirmations(now: () => number = Date.now) {
     },
     deny(id: string, client: Client = { kind: 'loopback' }) {
       const entry = requirePending(id);
-      if (entry.deviceForbidden && client.kind !== 'loopback') throw new TRPCError({ code: 'FORBIDDEN' });
+      if (entry.deviceForbidden && !isOwner(client)) throw new TRPCError({ code: 'FORBIDDEN' });
       entry.status = { state: 'denied' };
       entry.finishedAt = now();
       emit();

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DeviceMobileIcon } from '@phosphor-icons/react';
+import { DesktopIcon, DeviceMobileIcon } from '@phosphor-icons/react';
 import { Panel } from '../../components/panel.tsx';
 import { m } from '../../paraglide/messages.js';
 import { useTRPC } from '../../lib/trpc.ts';
@@ -50,6 +50,7 @@ function Step({ n, active = false, children }: { n: number; active?: boolean; ch
 function ConnectPanel({ pairing: { createCode, remaining } }: { pairing: Pairing }) {
   const trpc = useTRPC();
   const deckUrl = useQuery(trpc.devices.deckUrl.queryOptions());
+  const session = useQuery(trpc.pairing.session.queryOptions());
   return (
     <Panel title={m.devices_connect_title()}>
       <ol className="flex flex-col gap-lg">
@@ -65,12 +66,22 @@ function ConnectPanel({ pairing: { createCode, remaining } }: { pairing: Pairing
         </Step>
         <Step n={2} active>
           <span className="text-body">{m.devices_step_code()}</span>
-          <RegistryButton
-            secondary
-            label={m.devices_create_code()}
-            action={() => createCode.mutateAsync()}
-            disabled={createCode.isPending}
-          />
+          <div className="flex flex-wrap items-center gap-sm">
+            <RegistryButton
+              secondary
+              label={m.devices_create_code()}
+              action={() => createCode.mutateAsync({ scope: 'deck' })}
+              disabled={createCode.isPending}
+            />
+            {session.data?.kind === 'loopback' && (
+              <RegistryButton
+                secondary
+                label={m.devices_connect_computer()}
+                action={() => createCode.mutateAsync({ scope: 'owner-desk' })}
+                disabled={createCode.isPending}
+              />
+            )}
+          </div>
           {createCode.data && remaining > 0 && (
             <div className="flex w-full flex-col gap-xs">
               {/* Two groups of three to read aloud and type; the gap is visual only, so the text stays six digits. */}
@@ -115,11 +126,20 @@ export function PhonesList({ pairing: { devices, revoke, now }, maxRows }: { pai
             key={device.id}
             className={`flex items-center gap-md border-t border-dashed border-border ${maxRows === undefined ? 'py-md' : 'py-sm'}`}
           >
-            <DeviceMobileIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
+            {device.scope === 'owner-desk' ? (
+              <DesktopIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
+            ) : (
+              <DeviceMobileIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
+            )}
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-label" title={device.name}>
-                {device.name}
-              </span>
+              <div className="flex items-baseline gap-sm">
+                <span className="truncate text-label" title={device.name}>
+                  {device.name}
+                </span>
+                <span className="shrink-0 text-caption text-muted-foreground">
+                  {device.scope === 'owner-desk' ? m.device_scope_owner_desk() : m.device_scope_deck()}
+                </span>
+              </div>
               <span className="text-caption text-muted-foreground">
                 {m.device_last_seen({ when: lastSeen(device.lastSeenAt, now) })}
               </span>

@@ -24,6 +24,16 @@ Copy `config.example.json` to `config.local.json` and fill in your own values. T
 
 `.private-words` is an optional private word list for the guard. It stays on its owner's machine; checks work without it.
 
+### Pair a remote computer browser (`owner-desk`)
+
+Opening `/desk` from another computer requires a paired device with the `owner-desk` scope. Only the host loopback interface can mint `owner-desk` codes, either from the `Collega un computer` button on the host's `/desk/devices` page or over SSH:
+
+```bash
+ssh <server-host> "curl -sS -X POST http://127.0.0.1:4180/trpc/pairing.createCode -H 'content-type: application/json' -d '{\"scope\":\"owner-desk\"}'"
+```
+
+Open `/desk` in the remote computer's browser and enter the 6-digit code. Host-only operations (catalog installation and voice transcription) remain restricted to the server host itself.
+
 ## 3. Add modules
 
 Read [Writing a module](modules.md) before changing a module. Optional trusted Git catalogs install into `modules.installed/`, with repository clones in `modules.repos/`. No catalog is registered by default. Personal modules belong in the gitignored `modules.local/`. <!-- guard-private: allow Repository-local module directory -->

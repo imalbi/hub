@@ -3,13 +3,21 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Db } from '../db/index.ts';
 import { DEFAULT_DEVICE_TOKEN_TTL_DAYS } from './config-schema.ts';
-import { agents, devices } from '../db/schema.ts';
+import { agents, devices, type DeviceScope } from '../db/schema.ts';
+
+export type { DeviceScope };
 
 export type Client =
   | { kind: 'loopback' }
-  | { kind: 'device'; deviceId: number; expiresAt: number }
+  | { kind: 'device'; deviceId: number; expiresAt: number; scope?: DeviceScope }
   | { kind: 'agent'; agentId: number; name: string }
   | { kind: 'anonymous' };
+
+export const isOwner = (client: Client): boolean =>
+  client.kind === 'loopback' || (client.kind === 'device' && client.scope === 'owner-desk');
+
+export const isDeckDevice = (client: Client): boolean =>
+  client.kind === 'device' && (client.scope ?? 'deck') === 'deck';
 
 /** What decides who is calling. A Fastify request and the raw WebSocket upgrade request both have this shape. */
 export type Peer = { socket: { remoteAddress?: string | undefined }; headers: IncomingHttpHeaders };
@@ -71,7 +79,8 @@ export async function resolveClient(
       .update(devices)
       .set({ lastSeenIp, ...(refreshSeen && { lastSeenAt: new Date(now) }) })
       .where(eq(devices.id, device.id));
-  return { kind: 'device', deviceId: device.id, expiresAt };
+  const scope: DeviceScope = device.scope === 'owner-desk' ? 'owner-desk' : 'deck';
+  return { kind: 'device', deviceId: device.id, expiresAt, scope };
 }
 
 type Closable = { close(code?: number, reason?: string): void; once(event: 'close', listener: () => void): unknown };

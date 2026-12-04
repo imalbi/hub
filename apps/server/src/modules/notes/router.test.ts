@@ -209,28 +209,39 @@ void test('paired device receives about: null on open/onOpen and empty results o
   };
   const deviceCaller = router.createCaller({
     ...baseContext,
-    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000 },
+    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000, scope: 'deck' },
+  });
+  const ownerDeskCaller = router.createCaller({
+    ...baseContext,
+    client: { kind: 'device', deviceId: 2, expiresAt: Date.now() + 86_400_000, scope: 'owner-desk' },
   });
   const loopbackCaller = router.createCaller({ ...baseContext, client: { kind: 'loopback' } });
 
   const deviceSub = (await deviceCaller.onOpen())[Symbol.asyncIterator]();
+  const ownerDeskSub = (await ownerDeskCaller.onOpen())[Symbol.asyncIterator]();
   const loopbackSub = (await loopbackCaller.onOpen())[Symbol.asyncIterator]();
   t.after(async () => {
-    await Promise.all([deviceSub.return?.(), loopbackSub.return?.()]);
+    await Promise.all([deviceSub.return?.(), ownerDeskSub.return?.(), loopbackSub.return?.()]);
   });
 
   const firstDevice = (await deviceSub.next()).value;
+  const firstOwnerDesk = (await ownerDeskSub.next()).value;
   const firstLoopback = (await loopbackSub.next()).value;
   assert.equal(firstDevice?.[0]?.about, null);
+  assert.deepEqual(firstOwnerDesk?.[0]?.about, ref);
   assert.deepEqual(firstLoopback?.[0]?.about, ref);
 
   for (let index = 0; index < 8; index++) await store.add({ text: `Bound ${index}`, about: ref }, 'desk');
   assert.equal((await deviceCaller.open()).length, 4);
+  assert.equal((await ownerDeskCaller.open()).length, 9);
+  assert.equal((await ownerDeskCaller.about({ source: ref.source, id: ref.id })).length, 9);
   assert.equal((await loopbackCaller.open()).length, 9);
 
   const nextDevice = deviceSub.next();
+  const nextOwnerDesk = ownerDeskSub.next();
   const nextLoopback = loopbackSub.next();
   await store.add({ text: 'Seconda nota', about: ref }, 'desk');
   assert.equal((await nextDevice).value?.[0]?.about, null);
+  assert.deepEqual((await nextOwnerDesk).value?.[0]?.about, ref);
   assert.deepEqual((await nextLoopback).value?.[0]?.about, ref);
 });

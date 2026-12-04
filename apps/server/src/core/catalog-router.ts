@@ -1,18 +1,19 @@
 import { z } from 'zod';
 import type { CatalogService } from './catalog.ts';
 import { moduleNameSchema } from './discovery.ts';
-import { loopbackProcedure, router } from './trpc.ts';
+import { hostLocalProcedure, router } from './trpc.ts';
 
 const sourceIdSchema = z.string().trim().min(1).max(64);
 
 /**
- * Loopback-only catalog administration router. Mounted only on the outer AppRouter (never in `registered`) and
- * marked `pageOnly` so paired devices, MCP agents, and the LLM assistant can neither discover nor invoke it.
+ * Host-local catalog administration router. Mounted only on the outer AppRouter (never in `registered`) and
+ * marked `pageOnly` so paired devices (including `owner-desk`), MCP agents, and the LLM assistant can neither
+ * discover nor invoke it.
  */
 export function createCatalogRouter(catalog: CatalogService) {
   return router({
-    state: loopbackProcedure.query(() => catalog.state()),
-    addSource: loopbackProcedure
+    state: hostLocalProcedure.query(() => catalog.state()),
+    addSource: hostLocalProcedure
       .meta({
         label: 'Aggiungi catalogo',
         description: 'Register a trusted Git module catalog repository',
@@ -20,7 +21,7 @@ export function createCatalogRouter(catalog: CatalogService) {
       })
       .input(z.object({ url: z.string().trim().min(1).max(2048) }))
       .mutation(({ input }) => catalog.addSource(input)),
-    syncSource: loopbackProcedure
+    syncSource: hostLocalProcedure
       .meta({
         label: 'Aggiorna catalogo',
         description: 'Sync a registered Git module catalog repository',
@@ -28,7 +29,7 @@ export function createCatalogRouter(catalog: CatalogService) {
       })
       .input(z.object({ id: sourceIdSchema }))
       .mutation(({ input }) => catalog.syncSource(input)),
-    removeSource: loopbackProcedure
+    removeSource: hostLocalProcedure
       .meta({
         label: 'Rimuovi catalogo',
         description: 'Remove a registered Git module catalog repository',
@@ -37,7 +38,7 @@ export function createCatalogRouter(catalog: CatalogService) {
       })
       .input(z.object({ id: sourceIdSchema, confirmed: z.literal(true) }))
       .mutation(({ input }) => catalog.removeSource({ id: input.id })),
-    install: loopbackProcedure
+    install: hostLocalProcedure
       .meta({
         label: 'Installa modulo',
         description: 'Install a module from a registered Git catalog repository',
@@ -46,7 +47,7 @@ export function createCatalogRouter(catalog: CatalogService) {
       })
       .input(z.object({ sourceId: sourceIdSchema, name: moduleNameSchema, confirmed: z.literal(true) }))
       .mutation(({ input }) => catalog.installModule({ sourceId: input.sourceId, name: input.name })),
-    update: loopbackProcedure
+    update: hostLocalProcedure
       .meta({
         label: 'Aggiorna modulo',
         description: 'Update an installed catalog module from its registered repository',
@@ -55,7 +56,7 @@ export function createCatalogRouter(catalog: CatalogService) {
       })
       .input(z.object({ name: moduleNameSchema, confirmed: z.literal(true) }))
       .mutation(({ input }) => catalog.updateModule({ name: input.name })),
-    remove: loopbackProcedure
+    remove: hostLocalProcedure
       .meta({
         label: 'Rimuovi modulo',
         description: 'Remove an installed catalog module while preserving its SQLite database',
@@ -64,7 +65,7 @@ export function createCatalogRouter(catalog: CatalogService) {
       })
       .input(z.object({ name: moduleNameSchema, confirmed: z.literal(true) }))
       .mutation(({ input }) => catalog.removeModule({ name: input.name })),
-    applyChanges: loopbackProcedure
+    applyChanges: hostLocalProcedure
       .meta({
         label: 'Ricostruisci e riavvia',
         description: 'Rebuild the web app and restart Hub to apply catalog changes',

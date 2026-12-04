@@ -19,6 +19,7 @@ test.beforeEach(async ({ page }) => {
       {
         id: 1,
         name: 'iPhone',
+        scope: 'deck',
         createdAt: Date.parse('2026-11-04T12:00:00Z'),
         lastSeenAt: Date.parse('2026-11-04T12:00:00Z'),
         lastSeenIp: '192.0.2.10',

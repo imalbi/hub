@@ -21,15 +21,20 @@ before(async () => {
 after(() => app.close());
 
 const envelope = z.object({ result: z.object({ data: z.unknown() }).optional() });
-async function pairPhone() {
+async function pairDevice(scope: 'deck' | 'owner-desk' = 'deck') {
   const pc = { 'content-type': 'application/json', 'x-test-pc': '1' };
-  const created = await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', headers: pc, payload: '{}' });
+  const created = await app.inject({
+    method: 'POST',
+    url: '/trpc/pairing.createCode',
+    headers: pc,
+    payload: JSON.stringify({ scope }),
+  });
   const { code } = z.object({ code: z.string() }).parse(envelope.parse(created.json()).result?.data);
   const redeemed = await app.inject({
     method: 'POST',
     url: '/trpc/pairing.redeem',
     headers: { 'content-type': 'application/json' },
-    payload: JSON.stringify({ code, deviceName: 'Socket phone' }),
+    payload: JSON.stringify({ code, deviceName: scope === 'owner-desk' ? 'Owner browser' : 'Socket phone' }),
   });
   return z.object({ token: z.string() }).parse(envelope.parse(redeemed.json()).result?.data).token;
 }
@@ -41,8 +46,12 @@ function connect(token?: string, path = 'media.onState') {
   });
   const messages: unknown[] = [];
   let closed = false;
+  let closeCode: number | undefined;
   ws.addEventListener('message', (event) => messages.push(JSON.parse(String(event.data))));
-  ws.addEventListener('close', () => (closed = true));
+  ws.addEventListener('close', (event) => {
+    closed = true;
+    closeCode = event.code;
+  });
   ws.addEventListener('open', () => {
     ws.send(JSON.stringify({ method: 'connectionParams', data: token ? { token } : null }));
     ws.send(JSON.stringify({ id: 1, method: 'subscription', params: { path } }));
@@ -51,7 +60,7 @@ function connect(token?: string, path = 'media.onState') {
     for (let waited = 0; !done() && waited < 2000; waited += 20) await new Promise((r) => setTimeout(r, 20));
     assert.ok(done(), `condition not met, got ${JSON.stringify(messages)}`);
   };
-  return { messages, until, isClosed: () => closed, close: () => ws.close() };
+  return { messages, until, isClosed: () => closed, closeCode: () => closeCode, close: () => ws.close() };
 }
 
 const errorCode = (message: unknown) =>
@@ -64,28 +73,32 @@ void test('a subscription from a LAN socket without a token is refused', async (
 });
 
 void test('a subscription with a valid token over connection params gets the state', async () => {
-  const client = connect(await pairPhone());
+  const client = connect(await pairDevice());
   await client.until(() => client.messages.some((m) => JSON.stringify(m).includes('"type":"data"')));
   assert.ok(!client.messages.some((m) => errorCode(m)));
   client.close();
 });
 
-void test('revoking a device closes its open socket', async () => {
-  const token = await pairPhone();
-  const client = connect(token);
-  await client.until(() => client.messages.length > 0);
-  const list = await app.inject({ method: 'GET', url: '/trpc/devices.list', headers: { 'x-test-pc': '1' } });
-  // Devices come in id order and this test paired the newest one.
-  const device = z
-    .array(z.object({ id: z.number() }))
-    .parse(envelope.parse(list.json()).result?.data)
-    .at(-1);
-  assert.ok(device);
-  await app.inject({
-    method: 'POST',
-    url: '/trpc/devices.revoke',
-    headers: { 'content-type': 'application/json', 'x-test-pc': '1' },
-    payload: JSON.stringify({ id: device.id, confirmed: true }),
-  });
-  await client.until(() => client.isClosed());
+void test('revoking a device closes its open socket with 4401 (both deck and owner-desk)', async () => {
+  for (const scope of ['deck', 'owner-desk'] as const) {
+    const token = await pairDevice(scope);
+    const client = connect(token);
+    await client.until(() => client.messages.length > 0);
+    const list = await app.inject({ method: 'GET', url: '/trpc/devices.list', headers: { 'x-test-pc': '1' } });
+    // Devices come in id order and this test paired the newest one.
+    const device = z
+      .array(z.object({ id: z.number(), scope: z.string() }))
+      .parse(envelope.parse(list.json()).result?.data)
+      .at(-1);
+    assert.equal(device?.scope, scope);
+    assert.ok(device);
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/devices.revoke',
+      headers: { 'content-type': 'application/json', 'x-test-pc': '1' },
+      payload: JSON.stringify({ id: device.id, confirmed: true }),
+    });
+    await client.until(() => client.isClosed());
+    assert.equal(client.closeCode(), 4401);
+  }
 });

@@ -409,7 +409,7 @@ void test('only owner reads sources or requests confirmations; devices cannot ap
   const clients: Client[] = [
     { kind: 'anonymous' },
     { kind: 'agent', agentId: 1, name: 'fixture' },
-    { kind: 'device', deviceId: 1, expiresAt: Date.now() + 60000 },
+    { kind: 'device', deviceId: 1, expiresAt: Date.now() + 60000, scope: 'deck' },
   ];
   const review = (await f.preview()).reviews[2];
   assert.ok(review);

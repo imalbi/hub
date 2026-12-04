@@ -1,6 +1,6 @@
 import type { Files } from './files.ts';
 import { initTRPC, TRPCError } from '@trpc/server';
-import type { Client, DeviceSockets } from './auth.ts';
+import { isOwner, type Client, type DeviceSockets } from './auth.ts';
 import type { CoreConfig } from './config-schema.ts';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
@@ -90,15 +90,24 @@ export const jobProcedure = protectedProcedure.use(({ ctx, meta, path, next }) =
   });
 });
 
-/** The PC only: device administration and pairing codes. A paired phone cannot pair or revoke other phones. */
-export const loopbackProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
+/** The owner (host loopback or paired `owner-desk` browser): device administration, settings, and confirmations. */
+export const ownerProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
+  if (!isOwner(ctx.client)) throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
+  return next();
+});
+
+/** Settings exposed to agents remain unavailable to deck devices. */
+export const agentOrOwnerProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
+  if (!isOwner(ctx.client) && ctx.client.kind !== 'agent')
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC or an agent can do this' });
+  return next();
+});
+
+/** Strict TCP loopback on the running host only (owner-desk pairing code minting, local voice, catalog install). */
+export const hostLocalProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
   if (ctx.client.kind !== 'loopback') throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
   return next();
 });
 
-/** Settings exposed to agents remain unavailable to paired devices. */
-export const agentOrLoopbackProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
-  if (ctx.client.kind !== 'loopback' && ctx.client.kind !== 'agent')
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC or an agent can do this' });
-  return next();
-});
+export const loopbackProcedure = ownerProcedure;
+export const agentOrLoopbackProcedure = agentOrOwnerProcedure;

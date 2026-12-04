@@ -24,7 +24,13 @@ test.beforeEach(async ({ page }) => {
     // The day line counts today's focus sessions, which earlier specs of the same process complete.
     'pomodoro.today': [],
     'devices.list': [
-      { id: 1, name: 'iPhone', createdAt: NOW.getTime() - 3_600_000, lastSeenAt: NOW.getTime() - 300_000 },
+      {
+        id: 1,
+        name: 'iPhone',
+        scope: 'deck',
+        createdAt: NOW.getTime() - 3_600_000,
+        lastSeenAt: NOW.getTime() - 300_000,
+      },
     ],
     // Other specs make local MCP calls; "Su questo PC" would show the last one.
     'agents.localCalls': [],
