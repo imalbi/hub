@@ -118,8 +118,9 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
     controller: AbortController,
     capture: AbortController,
     previousWake?: Promise<void>,
+    resumeHistory?: boolean,
   ) {
-    const record = history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
+    const record = resumeHistory ? undefined : history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
     let stopStage = text === undefined ? record?.time('captureMs') : undefined;
     let session: VoiceSession | undefined;
     const signal = controller.signal;
@@ -200,7 +201,7 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
       record?.finish();
     }
   }
-  function start(ask: Ask, text?: string) {
+  function start(ask: Ask, text?: string, resumeHistory?: boolean) {
     if (closed || !config.assistant.enabled || (text === undefined && !enabled) || state.muted)
       throw new TRPCError({ code: 'PRECONDITION_FAILED' });
     if (active) throw new TRPCError({ code: 'CONFLICT' });
@@ -210,7 +211,7 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
     previousWake?.controller.abort();
     controller.signal.addEventListener('abort', () => capture.abort(), { once: true });
     update({ phase: text === undefined ? 'capturing' : 'thinking', text: text ?? '', answer: null, error: null });
-    const task = turn(text, ask, controller, capture, previousWake?.task).finally(() => {
+    const task = turn(text, ask, controller, capture, previousWake?.task, resumeHistory).finally(() => {
       active = undefined;
       if (wakeAsk) listen(wakeAsk);
     });

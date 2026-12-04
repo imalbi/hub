@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { configSchema } from './config.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { ollamaSystemOneUrl } from './ollama.ts';
+import { protectedProcedure, router } from './trpc.ts';
 import type { VoiceDeps } from './voice.ts';
 
 process.env.NODE_ENV = 'test';
@@ -152,3 +154,141 @@ for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
     }
   });
 }
+
+void test('voice.onState carries music options and voice.text clarification plays the chosen song in the same history row', async (t) => {
+  const played: string[] = [];
+  const voice: VoiceDeps = {
+    session: async () => ({
+      accept: async () => true,
+      transcribe: async () => "metti su d'autobank",
+      synthesize: async () => ({ samples: new Float32Array(1), sampleRate: 22050 }),
+      close: async () => {},
+    }),
+    capture: async function* () {
+      yield new Uint8Array(2048);
+    },
+    play: async () => {},
+  };
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({
+      assistant: { enabled: true },
+      voice: { enabled: true, input: 'fixture', modelDir: '/tmp/voice-fixture' },
+    }),
+    deps: {
+      run: createFakeDesktop(),
+      voice,
+      testRouters: {
+        music: router({
+          playByName: protectedProcedure
+            .meta({ label: 'Riproduci per nome', description: 'Search and play a track in Hub music player only.' })
+            .input(z.object({ query: z.string().trim().min(1).max(200) }))
+            .mutation(({ input }) => {
+              if (input.query === 'Autobahn (2009 Remaster) - Kraftwerk') {
+                played.push('s1');
+                return {
+                  status: 'playing' as const,
+                  song: { id: 's1', title: 'Autobahn (2009 Remaster)', artist: 'Kraftwerk' },
+                };
+              }
+              return {
+                status: 'multiple' as const,
+                query: input.query,
+                matches: [
+                  { id: 's1', title: 'Autobahn (2009 Remaster)', artist: 'Kraftwerk' },
+                  { id: 's2', title: 'Stigmates', artist: 'SCH' },
+                ],
+              };
+            }),
+        }),
+      },
+      fetch: async (_url, init) => {
+        const body = z
+          .object({ messages: z.array(z.object({ content: z.string() })) })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        const last = body.messages.at(-1)?.content ?? '';
+        const query = last === 'Autobahn (2009 Remaster) - Kraftwerk' ? last : "d'autobank";
+        return Response.json({
+          prompt_eval_count: 150,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'music_playByName', arguments: { query } } }],
+          },
+        });
+      },
+    },
+  });
+  const port = Number(new URL(await app.listen({ host: '127.0.0.1', port: 0 })).port);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/trpc`, { headers: { Origin: 'http://127.0.0.1:5173' } });
+  const stateMessageSchema = z.object({
+    result: z.object({
+      type: z.literal('data'),
+      data: z.object({
+        phase: z.string().optional(),
+        answer: z
+          .object({
+            clarification: z.string().optional(),
+            options: z.array(z.unknown()).optional(),
+            text: z.string().optional(),
+            historyId: z.number().nullable().optional(),
+          })
+          .nullable()
+          .optional(),
+      }),
+    }),
+  });
+  const received: Array<z.infer<typeof stateMessageSchema>['result']['data']> = [];
+  ws.addEventListener('message', (event) => {
+    const parsed = stateMessageSchema.safeParse(JSON.parse(String(event.data)));
+    if (parsed.success) received.push(parsed.data.result.data);
+  });
+  t.after(async () => {
+    ws.close();
+    await app.close();
+  });
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener('open', () => resolve(), { once: true });
+    ws.addEventListener('error', () => reject(new Error('WebSocket failed to open')), { once: true });
+  });
+  ws.send(JSON.stringify({ id: 1, method: 'subscription', params: { path: 'voice.onState' } }));
+  for (let i = 0; i < 100 && received.length === 0; i++) await setImmediate();
+
+  const start = await app.inject({ method: 'POST', url: '/trpc/voice.start', payload: {} });
+  assert.equal(start.statusCode, 200, start.body);
+  for (let i = 0; i < 200; i++) {
+    await setImmediate();
+    if (received.at(-1)?.phase === 'idle' && received.at(-1)?.answer) break;
+  }
+  const firstAnswer = received.at(-1)?.answer;
+  assert.ok(firstAnswer?.clarification);
+  assert.deepEqual(firstAnswer.options, [
+    { label: 'Autobahn (2009 Remaster)', detail: 'Kraftwerk', reply: 'Autobahn (2009 Remaster) - Kraftwerk' },
+    { label: 'Stigmates', detail: 'SCH', reply: 'Stigmates - SCH' },
+  ]);
+
+  const reply = await app.inject({
+    method: 'POST',
+    url: '/trpc/voice.text',
+    payload: {
+      text: "metti su d'autobank",
+      clarification: {
+        question: firstAnswer.clarification,
+        reply: 'Autobahn (2009 Remaster) - Kraftwerk',
+        historyId: firstAnswer.historyId,
+      },
+    },
+  });
+  assert.equal(reply.statusCode, 200, reply.body);
+  for (let i = 0; i < 200; i++) {
+    await setImmediate();
+    if (received.at(-1)?.phase === 'idle' && received.at(-1)?.answer?.text) break;
+  }
+  assert.deepEqual(played, ['s1']);
+  assert.equal(received.at(-1)?.answer?.text, 'Riproduco "Autobahn (2009 Remaster)" di Kraftwerk.');
+  assert.equal(received.at(-1)?.answer?.options, undefined);
+
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].status, 'success');
+  assert.equal(history[0].reply, 'Autobahn (2009 Remaster) - Kraftwerk');
+});

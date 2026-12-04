@@ -1,12 +1,26 @@
-import { useEffect, useState } from 'react';
-import { MicrophoneIcon } from '@phosphor-icons/react';
+import { useEffect, useRef, useState } from 'react';
+import { MicrophoneIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { StatusDot } from '../components/status-dot.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 
-const button = 'min-h-touch rounded-full border border-border px-md text-label disabled:opacity-50';
+const outlineButton =
+  'inline-flex min-h-touch items-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted disabled:opacity-50';
+const primaryButton =
+  'inline-flex min-h-touch items-center rounded-full bg-primary px-md text-label text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50';
+const iconButton =
+  'flex size-touch shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50';
+
+// Matches the approved Board B waveform heights as percentages of h-xl.
+const levelBars = [19, 31, 56, 81, 44, 94, 69, 38, 25, 63, 88, 50, 31, 75, 100, 56, 28, 44, 69, 38, 22, 31, 19, 16];
+
+function shortQuestion(clarification: string) {
+  const cut = clarification.indexOf('?');
+  return cut >= 0 ? clarification.slice(0, cut + 1) : clarification;
+}
 
 export function DeskVoice() {
   const trpc = useTRPC();
@@ -17,6 +31,9 @@ export function DeskVoice() {
   const lost = useConnectionLost();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState({ source: '', text: '' });
+  const [editing, setEditing] = useState(false);
+  const [replyDraft, setReplyDraft] = useState({ question: '', text: '' });
+  const editField = useRef<HTMLInputElement>(null);
   const source = state?.text ?? '';
   const text = draft.source === source ? draft.text : source;
   const start = useMutation(trpc.voice.start.mutationOptions());
@@ -24,11 +41,31 @@ export function DeskVoice() {
   const stop = useMutation(trpc.voice.stop.mutationOptions());
   const cancel = useMutation(trpc.voice.cancel.mutationOptions());
   const mute = useMutation(trpc.voice.mute.mutationOptions());
-  const busy = state && ['capturing', 'transcribing', 'thinking', 'speaking'].includes(state.phase);
-  const blocked = lost || !state || state.muted || busy || start.isPending || submit.isPending;
+  const phase = state?.phase;
+  const capturing = phase === 'capturing';
+  const working = phase === 'transcribing' || phase === 'thinking' || phase === 'speaking';
+  const busy = capturing || working;
+  const muted = Boolean(state?.muted);
+  const answer = !busy && !muted ? (state?.answer ?? null) : null;
+  const options = answer?.options;
+  const hasChoices = Boolean(answer?.clarification && options && options.length > 0);
+  const hasFreeClarification = Boolean(answer?.clarification && (!options || options.length === 0));
+  const hasError =
+    !busy && Boolean(state?.error || start.isError || submit.isError || stop.isError || cancel.isError || mute.isError);
+  const blocked = lost || !state || muted || busy || start.isPending || submit.isPending;
+  const canListen = !blocked && state.enabled;
+  const isEditing = editing && !busy;
+  const clarificationText = answer?.clarification ?? '';
+  const replyText = replyDraft.question === clarificationText ? replyDraft.text : '';
+
+  useEffect(() => {
+    if (isEditing) editField.current?.focus();
+  }, [isEditing]);
+
   useEffect(() => {
     if (state?.answer) void cache.invalidateQueries();
   }, [state?.answer, cache]);
+
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if (
@@ -49,12 +86,15 @@ export function DeskVoice() {
         return;
       event.preventDefault();
       setOpen(true);
-      if (!blocked && state.enabled) start.mutate({});
+      setEditing(false);
+      if (canListen) start.mutate({});
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+
   if (!assistant.data?.enabled) return null;
+
   const labels = {
     disabled: m.voice_disabled(),
     idle: m.voice_idle(),
@@ -65,10 +105,105 @@ export function DeskVoice() {
     muted: m.voice_muted(),
     error: m.voice_error(),
   };
+
+  const statusLabel = lost
+    ? m.connection_lost()
+    : !state
+      ? m.action_pending()
+      : hasChoices || hasFreeClarification
+        ? m.voice_awaiting_choice()
+        : labels[state.phase];
+
+  const showLiveDot = !lost && Boolean(state) && (capturing || hasChoices || hasFreeClarification);
+
+  const placeholder = muted
+    ? m.voice_placeholder_muted()
+    : !state?.enabled
+      ? m.voice_placeholder_disabled()
+      : state.error === 'speech'
+        ? m.voice_placeholder_speech_error()
+        : state.error === 'audio'
+          ? m.voice_placeholder_audio_error()
+          : m.voice_placeholder_ready();
+
+  function clearErrors() {
+    start.reset();
+    submit.reset();
+    stop.reset();
+    cancel.reset();
+    mute.reset();
+  }
+
+  function startVoice() {
+    if (!canListen) return;
+    clearErrors();
+    setEditing(false);
+    start.mutate({});
+  }
+
+  function submitText() {
+    const value = text.trim();
+    if (blocked || !value) return;
+    clearErrors();
+    setEditing(false);
+    submit.mutate({ text: value });
+  }
+
+  function chooseOption(reply: string) {
+    if (blocked || !answer?.clarification) return;
+    const requestText = (source || text).trim();
+    if (!requestText) return;
+    clearErrors();
+    setEditing(false);
+    submit.mutate({
+      text: requestText,
+      clarification: {
+        question: answer.clarification,
+        reply,
+        historyId: answer.historyId,
+      },
+    });
+  }
+
+  function submitClarification() {
+    const reply = replyText.trim();
+    const requestText = (source || text).trim();
+    if (blocked || !answer?.clarification || !reply || !requestText) return;
+    clearErrors();
+    setEditing(false);
+    submit.mutate({
+      text: requestText,
+      clarification: {
+        question: answer.clarification,
+        reply,
+        historyId: answer.historyId,
+      },
+    });
+  }
+
+  function redoRequest() {
+    setDraft({ source, text: '' });
+    if (canListen) {
+      clearErrors();
+      setEditing(false);
+      start.mutate({});
+    } else {
+      setEditing(true);
+    }
+  }
+
   function changeOpen(value: boolean) {
     setOpen(value);
-    if (!value) cancel.mutate();
+    if (!value) {
+      setEditing(false);
+      cancel.mutate();
+    }
   }
+
+  const showSteps =
+    Boolean(answer && !hasChoices && !hasFreeClarification) &&
+    Boolean(answer?.steps.length && (!answer.text || answer.steps.some((step) => step.status !== 'done')));
+
   return (
     <>
       <button
@@ -78,7 +213,8 @@ export function DeskVoice() {
         className="flex size-touch items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-accent"
         onClick={() => {
           setOpen(true);
-          if (!blocked && state.enabled) start.mutate({});
+          setEditing(false);
+          if (canListen) start.mutate({});
         }}
       >
         <MicrophoneIcon className="size-icon-lg" aria-hidden />
@@ -92,89 +228,302 @@ export function DeskVoice() {
         size="md"
       >
         <div className="flex flex-col gap-md">
-          <output className="text-body">
-            {lost ? m.connection_lost() : state ? labels[state.phase] : m.action_pending()}
-          </output>
-          {(state?.error || start.isError || submit.isError || stop.isError || cancel.isError || mute.isError) && (
-            <p role="alert" className="text-label text-muted-foreground">
-              {state?.error === 'speech'
-                ? m.voice_speech_error()
-                : state?.error === 'assistant'
-                  ? m.voice_assistant_error()
-                  : m.voice_audio_error()}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-sm">
+          <div className="flex items-center justify-between gap-sm">
+            <output className="flex items-center gap-xs text-body text-foreground">
+              {showLiveDot && <StatusDot tone="success" size="md" />}
+              {statusLabel}
+            </output>
             <button
               type="button"
-              className={button}
-              disabled={blocked || !state?.enabled}
-              onClick={() => start.mutate({})}
-            >
-              {m.voice_start()}
-            </button>
-            <button
-              type="button"
-              className={button}
-              disabled={lost || state?.phase !== 'capturing'}
-              onClick={() => stop.mutate()}
-            >
-              {m.voice_stop()}
-            </button>
-            <button type="button" className={button} disabled={lost || !busy} onClick={() => cancel.mutate()}>
-              {m.voice_cancel()}
-            </button>
-            <button
-              type="button"
-              className={button}
-              aria-pressed={state?.muted ?? false}
+              aria-pressed={muted}
               disabled={lost || !state || mute.isPending}
-              onClick={() => mute.mutate({ muted: !state?.muted })}
+              onClick={() => {
+                clearErrors();
+                mute.mutate({ muted: !muted });
+              }}
+              className={`inline-flex min-h-touch items-center rounded-full border border-border px-md text-label transition-colors disabled:opacity-50 ${
+                muted ? 'bg-surface text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
             >
               {m.voice_mute()}
             </button>
           </div>
-          <form
-            className="flex flex-col gap-sm"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!blocked && text.trim()) submit.mutate({ text: text.trim() });
-            }}
-          >
-            <label htmlFor="voice-text" className="text-label">
-              {m.voice_text()}
-            </label>
-            <textarea
-              id="voice-text"
-              value={text}
-              maxLength={300}
-              rows={3}
-              onChange={(event) => setDraft({ source, text: event.target.value })}
-              className="min-h-touch rounded-md border border-border bg-background p-sm text-body"
-            />
-            <button type="submit" className={button} disabled={blocked || !text.trim()}>
-              {m.voice_send()}
-            </button>
-          </form>
-          {state?.answer && (
-            <div className="flex flex-col gap-sm">
-              {state.answer.steps.map((step, index) => (
-                <p key={`${step.path}-${index}`} className="text-body">
-                  {step.label} ·{' '}
-                  {step.status === 'done'
-                    ? m.assistant_done()
-                    : step.status === 'awaiting confirmation'
-                      ? m.assistant_confirm()
-                      : step.status === 'refused'
-                        ? m.assistant_refused()
-                        : step.status === 'skipped'
-                          ? m.assistant_skipped()
-                          : m.assistant_failed()}
+
+          {capturing && (
+            <>
+              <div className="flex h-xl items-center gap-2xs" aria-hidden="true" data-voice-levels="">
+                {levelBars.map((height, index) => (
+                  <span key={index} className="w-2xs rounded-full bg-primary" style={{ height: `${height}%` }} />
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-sm">
+                <button
+                  type="button"
+                  className={outlineButton}
+                  disabled={lost || cancel.isPending}
+                  onClick={() => cancel.mutate()}
+                >
+                  {m.voice_cancel()}
+                </button>
+                <button
+                  type="button"
+                  className={primaryButton}
+                  disabled={lost || stop.isPending}
+                  onClick={() => stop.mutate()}
+                >
+                  {m.voice_stop()}
+                </button>
+              </div>
+            </>
+          )}
+
+          {working && (
+            <>
+              <div className="flex flex-col gap-xs" aria-hidden="true" data-voice-skeleton="">
+                <span className="block h-md w-2/3 rounded-md bg-muted motion-safe:animate-pulse" />
+                <span className="block h-md w-5/12 rounded-md bg-muted motion-safe:animate-pulse" />
+              </div>
+              <div className="flex justify-start">
+                <button
+                  type="button"
+                  className={outlineButton}
+                  disabled={lost || cancel.isPending}
+                  onClick={() => cancel.mutate()}
+                >
+                  {m.voice_cancel()}
+                </button>
+              </div>
+            </>
+          )}
+
+          {!busy && (
+            <>
+              <div className="flex flex-col gap-2xs">
+                {isEditing ? (
+                  <label htmlFor="voice-understood" className="text-caption text-muted-foreground">
+                    {m.voice_understood()}
+                  </label>
+                ) : (
+                  <span className="text-caption text-muted-foreground">{m.voice_understood()}</span>
+                )}
+                <div className="flex items-center gap-xs rounded-md border border-border bg-surface p-xs pl-md">
+                  {isEditing ? (
+                    <input
+                      ref={editField}
+                      id="voice-understood"
+                      type="text"
+                      value={text}
+                      maxLength={300}
+                      placeholder={placeholder}
+                      onChange={(event) => setDraft({ source, text: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          submitText();
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setEditing(false);
+                        }
+                      }}
+                      className="min-h-touch min-w-0 flex-1 bg-transparent text-body text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`${m.voice_understood()}: ${text || placeholder}`}
+                      onClick={() => setEditing(true)}
+                      className={`min-w-0 flex-1 text-left text-body break-words ${
+                        text ? 'text-foreground' : 'text-muted-foreground'
+                      }`}
+                    >
+                      {text || placeholder}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={m.voice_edit()}
+                    aria-pressed={isEditing}
+                    className={iconButton}
+                    onClick={() => setEditing((current) => !current)}
+                  >
+                    <PencilSimpleIcon className="size-icon" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={m.voice_speak_again()}
+                    disabled={!canListen}
+                    className={iconButton}
+                    onClick={startVoice}
+                  >
+                    <MicrophoneIcon className="size-icon" aria-hidden />
+                  </button>
+                </div>
+              </div>
+
+              {hasChoices && answer?.clarification && options && (
+                <div className="flex flex-col gap-xs">
+                  <span className="text-caption text-muted-foreground">{shortQuestion(answer.clarification)}</span>
+                  {options.map((option, index) => (
+                    <button
+                      key={`${option.reply}-${index}`}
+                      type="button"
+                      disabled={blocked}
+                      onClick={() => chooseOption(option.reply)}
+                      className="flex min-h-touch w-full items-center justify-between gap-md rounded-md border border-border px-md py-xs text-left transition-colors hover:bg-muted disabled:opacity-50"
+                    >
+                      <span className="min-w-0 truncate text-body text-foreground">{option.label}</span>
+                      {option.detail && (
+                        <>
+                          {' '}
+                          <span className="shrink-0 text-label text-muted-foreground">{option.detail}</span>
+                        </>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {hasFreeClarification && answer?.clarification && (
+                <form
+                  className="flex flex-col gap-xs"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    submitClarification();
+                  }}
+                >
+                  <label htmlFor="voice-clarification-reply" className="text-caption text-muted-foreground">
+                    {answer.clarification}
+                  </label>
+                  <div className="flex items-center gap-xs">
+                    <input
+                      id="voice-clarification-reply"
+                      type="text"
+                      value={replyText}
+                      maxLength={300}
+                      onChange={(event) => setReplyDraft({ question: clarificationText, text: event.target.value })}
+                      className="min-h-touch min-w-0 flex-1 rounded-md border border-border bg-surface px-md text-body text-foreground focus:outline-none"
+                    />
+                    <button type="submit" className={primaryButton} disabled={blocked || !replyText.trim()}>
+                      {m.assistant_continue()}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {answer && !hasChoices && !hasFreeClarification && (showSteps || answer.text) && (
+                <div className="flex flex-col gap-xs">
+                  {showSteps &&
+                    answer.steps.map((step, index) => (
+                      <p key={`${step.path}-${index}`} className="text-body text-foreground">
+                        {step.label} ·{' '}
+                        {step.status === 'done'
+                          ? m.assistant_done()
+                          : step.status === 'awaiting confirmation'
+                            ? m.assistant_confirm()
+                            : step.status === 'refused'
+                              ? m.assistant_refused()
+                              : step.status === 'skipped'
+                                ? m.assistant_skipped()
+                                : m.assistant_failed()}
+                      </p>
+                    ))}
+                  {answer.text && <p className="text-body text-foreground">{answer.text}</p>}
+                </div>
+              )}
+
+              {hasError && (
+                <p role="alert" className="text-label text-muted-foreground">
+                  {state?.error === 'speech'
+                    ? m.voice_speech_error()
+                    : state?.error === 'assistant'
+                      ? m.voice_assistant_error()
+                      : m.voice_audio_error()}
                 </p>
-              ))}
-              {state.answer.text && <p className="text-body">{state.answer.text}</p>}
-              {state.answer.clarification && <p className="text-body">{state.answer.clarification}</p>}
-            </div>
+              )}
+
+              <div className="flex items-center justify-between gap-sm">
+                {muted ? (
+                  <>
+                    <button
+                      type="button"
+                      className={outlineButton}
+                      disabled={lost || mute.isPending}
+                      onClick={() => {
+                        clearErrors();
+                        mute.mutate({ muted: false });
+                      }}
+                    >
+                      {m.voice_unmute()}
+                    </button>
+                    <button
+                      type="button"
+                      className={primaryButton}
+                      disabled={blocked || !text.trim()}
+                      onClick={submitText}
+                    >
+                      {m.voice_send()}
+                    </button>
+                  </>
+                ) : hasChoices ? (
+                  <>
+                    <button type="button" className={outlineButton} disabled={blocked} onClick={redoRequest}>
+                      {m.voice_not_what_i_said()}
+                    </button>
+                    <button
+                      type="button"
+                      className={primaryButton}
+                      disabled={blocked || !text.trim()}
+                      onClick={submitText}
+                    >
+                      {m.voice_resend()}
+                    </button>
+                  </>
+                ) : hasError ? (
+                  <>
+                    <button type="button" className={outlineButton} disabled={!canListen} onClick={startVoice}>
+                      {m.voice_retry_voice()}
+                    </button>
+                    <button
+                      type="button"
+                      className={primaryButton}
+                      disabled={blocked || !text.trim()}
+                      onClick={submitText}
+                    >
+                      {m.voice_send()}
+                    </button>
+                  </>
+                ) : answer ? (
+                  <>
+                    <button type="button" className={outlineButton} disabled={!canListen} onClick={startVoice}>
+                      {m.voice_retry_voice()}
+                    </button>
+                    <button
+                      type="button"
+                      className={primaryButton}
+                      disabled={blocked || !text.trim()}
+                      onClick={submitText}
+                    >
+                      {m.voice_resend()}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className={primaryButton} disabled={!canListen} onClick={startVoice}>
+                      {m.voice_start()}
+                    </button>
+                    <button
+                      type="button"
+                      className={outlineButton}
+                      disabled={blocked || !text.trim()}
+                      onClick={submitText}
+                    >
+                      {m.voice_send()}
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
           )}
         </div>
       </Dialog>
