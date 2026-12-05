@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ollamaChat, ollamaSystemOne, ollamaSystemOneUrl, OllamaError } from './ollama.ts';
+import { ollamaChat, ollamaSystemOne, ollamaSystemOneUrl, OllamaError, strataModelsUrl, strataUrl } from './ollama.ts';
 
 void test('sends the context and tools and reads a non-streaming answer', async () => {
   let body: unknown;
@@ -170,4 +170,94 @@ void test('System One score levels stay between two and ten and returned scores 
     OllamaError,
   );
   assert.equal(calls, 1);
+});
+
+void test('strata: routes OpenAI chat, tools, tool_call_id mapping, and json_schema', async () => {
+  let seenUrl: unknown;
+  let seenBody: unknown;
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  const tools = [
+    { type: 'function', function: { name: 'lookup', description: 'Lookup', parameters: { type: 'object' } } },
+  ];
+  const fetcher: typeof fetch = async (url, init) => {
+    seenUrl = url;
+    seenBody = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [{ function: { name: 'lookup', arguments: '{"id":7}' } }],
+          },
+        },
+      ],
+      usage: { prompt_tokens: 99 },
+    });
+  };
+  const answer = await ollamaChat(fetcher, {
+    model: 'strata:qwen4-35b-a3b-compact',
+    messages: [
+      { role: 'user', content: 'trova 7' },
+      { role: 'assistant', content: '', tool_calls: [{ function: { name: 'lookup', arguments: { id: 7 } } }] },
+      { role: 'tool', tool_name: 'lookup', content: '{"found":true}' },
+    ],
+    tools,
+    format: schema,
+    numCtx: 16384,
+    keepAlive: '30m',
+  });
+  assert.equal(seenUrl, strataUrl);
+  assert.deepEqual(seenBody, {
+    model: 'qwen4-35b-a3b-compact',
+    messages: [
+      { role: 'user', content: 'trova 7' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'call_0', type: 'function', function: { name: 'lookup', arguments: '{"id":7}' } }],
+      },
+      { role: 'tool', tool_call_id: 'call_0', content: '{"found":true}' },
+    ],
+    tools,
+    stream: false,
+    temperature: 0,
+    reasoning_effort: 'none',
+    response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema } },
+  });
+  assert.equal(answer.text, '');
+  assert.deepEqual(answer.calls, [{ function: { name: 'lookup', arguments: { id: 7 } } }]);
+  assert.equal(answer.promptEvalCount, 99);
+});
+
+void test('strata: empty messages checks /v1/models for warm load and masks errors', async () => {
+  let seenUrl: unknown;
+  const warm = await ollamaChat(
+    async (url) => {
+      seenUrl = url;
+      return Response.json({ object: 'list', data: [] });
+    },
+    { model: 'strata:qwen4-35b-a3b-compact', messages: [], numCtx: 16384, keepAlive: '30m' },
+  );
+  assert.equal(seenUrl, strataModelsUrl);
+  assert.deepEqual(warm, { text: '', calls: [], promptEvalCount: 0 });
+
+  for (const fetcher of [
+    async () => new Response('private strata error', { status: 503 }),
+    async () => {
+      throw new Error('private socket error');
+    },
+    async () =>
+      Response.json({
+        choices: [{ message: { content: '', tool_calls: [{ function: { name: 'a', arguments: '{bad' } }] } }],
+      }),
+  ]) {
+    await assert.rejects(
+      ollamaChat(fetcher, {
+        model: 'strata:qwen4-35b-a3b-compact',
+        messages: [{ role: 'user', content: 'hi' }],
+        numCtx: 16384,
+      }),
+      (error: unknown) => error instanceof OllamaError && !error.message.includes('private'),
+    );
+  }
 });

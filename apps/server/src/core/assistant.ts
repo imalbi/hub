@@ -248,6 +248,7 @@ export function createAssistantRouter(
               { role: 'user', content: input.clarification.reply },
             );
           }
+          const chatTimeoutMs = config.model.startsWith('strata:') ? 120_000 : 30_000;
           let answer;
           try {
             answer = await gate(
@@ -284,7 +285,7 @@ export function createAssistantRouter(
                 }
                 return { ...proposal, prepared, valid };
               },
-              { counted: false, front: true },
+              { counted: false, front: true, timeoutMs: chatTimeoutMs },
             );
           } catch {
             return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
@@ -476,7 +477,7 @@ export function createAssistantRouter(
                     ],
                     keepAlive,
                   }),
-                { counted: false, front: true },
+                { counted: false, front: true, timeoutMs: chatTimeoutMs },
               );
             } catch {
               return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
