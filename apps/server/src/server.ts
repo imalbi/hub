@@ -91,6 +91,7 @@ export function buildServer({
     testRouters?: Record<string, AnyRouter>;
     testModules?: readonly ModuleDefinition[];
     configureCapabilities?: (capabilities: CapabilityRegistry) => void;
+    sendUdp?: import('./modules/wake/wol.ts').SendUdp;
   };
   config?: Config;
   isLoopback?: IsLoopback;
@@ -216,7 +217,7 @@ export function buildServer({
       capabilities: createCapabilityRegistry(),
       trackJob: jobs.track,
     };
-    const moduleDeps = { ...discoveredDeps, db };
+    const moduleDeps = { ...discoveredDeps, db, ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}) };
     const onClose = (close: () => void | Promise<void>) => {
       scope.addHook('onClose', close);
     };

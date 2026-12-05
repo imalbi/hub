@@ -17,7 +17,7 @@ const config: Config = {
       { label: 'Monitor', match: 'HDMI Monitor' },
     ],
   },
-  server: { role: 'standalone', deviceTokenTtlDays: 90, host: '127.0.0.1', allowedOrigins: [] },
+  server: { ...emptyConfig.server },
 };
 
 function fakeRun(

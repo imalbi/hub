@@ -67,6 +67,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
+  const parsedCore = coreConfigSchema.parse(config);
   const entries = modules.map((definition) => {
     const info = {
       name: definition.name,
@@ -93,7 +94,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       backup.add(definition.name, ownDb.$client);
       onClose(() => ownDb.$client.close());
     }
-    const instance = definition.create({ ...deps, ...(ownDb && { db: ownDb }), config: config[definition.name] });
+    const instance = definition.create({
+      ...deps,
+      wakeTargets: parsedCore.server.wakeTargets,
+      ...(ownDb && { db: ownDb }),
+      config: config[definition.name],
+    });
     if (instance.close) onClose(instance.close);
     if (instance.routes) onRoutes?.(definition.name, instance.routes);
     states.set({ ...info, status: 'on' });
@@ -121,7 +127,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   if (!catalog) onClose(() => effectiveCatalog.close());
   const brief = createBrief({
     db: deps.db,
-    config: coreConfigSchema.parse(config).assistant,
+    config: parsedCore.assistant,
     fetcher: deps.fetch,
     log: deps.log,
     gate,
@@ -137,7 +143,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     brief: briefRouter,
   });
   const extractionAdapter = createExtractionAdapter(deps.capabilities);
-  const assistantConfig = coreConfigSchema.parse(config).assistant;
+  const assistantConfig = parsedCore.assistant;
   const extractionService = createExtraction(
     () => registered,
     confirmations,
@@ -164,7 +170,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   }
   const history = createAssistantHistory(deps.db, deps.log);
   const assistant = createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate, history);
-  const voice = createVoice(coreConfigSchema.parse(config), voiceDeps, history);
+  const voice = createVoice(parsedCore, voiceDeps, history);
   onClose(() => voice.close());
   if (voiceContext)
     voice.listen((text, signal, assistantTurn) =>

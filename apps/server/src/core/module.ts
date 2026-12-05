@@ -23,6 +23,7 @@ export type { TrackJobFn, TrackedJob } from './jobs.ts';
 export const noopTrackJob: TrackJobFn = () => ({ id: crypto.randomUUID(), log: () => {}, finish: () => {} });
 import type { FocusHistory } from './focus-history.ts';
 import type { NodeRole } from './config-schema.ts';
+import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
 export { ollamaChat, ollamaUrl, ollamaSystemOne, ollamaSystemOneUrl, OllamaError } from './ollama.ts';
 
 export type ModuleRunsOn = 'any' | 'primary' | `capability:${string}`;
@@ -42,6 +43,8 @@ export type DiscoveredDeps = {
   focusHistory: FocusHistory;
   capabilities: CapabilityRegistry;
   trackJob: TrackJobFn;
+  wakeTargets?: WakeTargets;
+  sendUdp?: SendUdp;
 };
 /** What a public module gets: the discovered deps plus the core database. */
 export type ModuleDeps = DiscoveredDeps & { db: Db };

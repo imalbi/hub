@@ -110,9 +110,7 @@ void test('foreign, missing or malformed Host headers are refused across all rou
     config: {
       ...emptyConfig,
       server: {
-        role: 'standalone',
-        deviceTokenTtlDays: 90,
-        host: '127.0.0.1',
+        ...emptyConfig.server,
         allowedOrigins: ['http://hub.example:4180'],
       },
     },

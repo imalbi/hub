@@ -106,6 +106,7 @@ const player = { gone: false, name: 'spotify' };
 const monitors = fakeMonitors();
 const monitorTransforms: Record<string, number> = {};
 let batterySample: { percentage: number; temperature: number } | null = null;
+const wakePackets: { packetHex: string; port: number; address: string }[] = [];
 const catalog = createFakeCatalog();
 const extraction = createFakeExtraction();
 const voice = createFakeVoice();
@@ -207,6 +208,9 @@ function build() {
       run,
       voice: voice.deps,
       fetch: fakeFetch,
+      sendUdp: async (packet, port, address) => {
+        wakePackets.push({ packetHex: Buffer.from(packet).toString('hex'), port, address });
+      },
       ...(!process.env.HUB_MODULES_ROOT || !existsSync(join(process.env.HUB_MODULES_ROOT, 'music'))
         ? { testRouters: { music: fakeMusicRouter } }
         : {}),
@@ -332,6 +336,44 @@ function hooks(server: typeof app) {
     if (!parsed.success) return reply.code(400).send();
     batterySample = parsed.data;
     return { battery: batterySample };
+  });
+  server.get('/__fake/wake', () => ({ packets: wakePackets }));
+  server.post('/__fake/wake', (request, reply) => {
+    const parsed = z
+      .strictObject({
+        clear: z.boolean().optional(),
+        targets: z
+          .record(
+            z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+            z.strictObject({
+              mac: z.string().regex(/^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/),
+              broadcast: z.ipv4().optional(),
+            }),
+          )
+          .optional(),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    if (parsed.data.clear) wakePackets.length = 0;
+    if (parsed.data.targets !== undefined) {
+      const stored = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(configPath, 'utf8')));
+      const serverConfig =
+        typeof stored.server === 'object' && stored.server !== null && !Array.isArray(stored.server)
+          ? stored.server
+          : {};
+      const previousTargets =
+        'wakeTargets' in serverConfig &&
+        typeof serverConfig.wakeTargets === 'object' &&
+        serverConfig.wakeTargets !== null
+          ? serverConfig.wakeTargets
+          : {};
+      if (JSON.stringify(previousTargets) !== JSON.stringify(parsed.data.targets)) {
+        stored.server = { ...serverConfig, wakeTargets: parsed.data.targets };
+        writeFileSync(configPath, JSON.stringify(stored));
+        setTimeout(() => void restart(), 100);
+      }
+    }
+    return { ok: true, count: wakePackets.length };
   });
   server.get('/__fake/system', () => ({ calls: systemCalls }));
   server.post('/__fake/jobs', (request) => {

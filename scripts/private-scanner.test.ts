@@ -44,6 +44,23 @@ void test('only valid private IPv4 addresses match, including at range boundarie
   }
 });
 
+void test('RFC 7042 IANA documentation MAC addresses are ignored while adjacent ranges still flag', () => {
+  for (const mac of [
+    '00:00:5e:00:53:01',
+    '00-00-5E-00-53-FF',
+    '0000.5e00.5301',
+    'dev_00_00_5e_00_53_01',
+    '01:00:5e:90:10:01',
+  ]) {
+    assert.deepEqual(scanContent('fixture.txt', mac), [], mac);
+  }
+  for (const mac of [['00', '00', '5e', '00', '54', '01'].join(':'), ['01', '00', '5e', '90', '11', '01'].join(':')]) {
+    const findings = scanContent('fixture.txt', mac);
+    assert.equal(findings.length, 1, mac);
+    assert.equal(findings[0]?.rule, 'mac-address');
+  }
+});
+
 void test('sentence-ending periods do not hide an IP, LAN hostname or email', () => {
   for (const [value, rule] of [
     [lanAddress, 'private-ip'],

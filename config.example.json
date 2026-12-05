@@ -14,7 +14,10 @@
   "server": {
     "host": "127.0.0.1",
     "deviceTokenTtlDays": 90,
-    "allowedOrigins": ["http://hub.example.test:4180"]
+    "allowedOrigins": ["http://hub.example.test:4180"],
+    "wakeTargets": {
+      "pc-main": { "mac": "00:00:5e:00:53:01", "broadcast": "192.0.2.255" }
+    }
   },
   "deploy": {
     "kind": "termux",

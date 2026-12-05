@@ -12,6 +12,7 @@ const publicNames: Record<string, () => string> = {
   system: m.module_system,
   theme: m.module_theme,
   notes: m.notes_title,
+  wake: m.module_wake,
 };
 
 /** What the list calls a module: Italian copy for the public ones, the zone's label or its own copy title for a private one, else its name. */

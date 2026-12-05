@@ -13,6 +13,7 @@ const GENERAL_LINKS = ['Aspetto', 'Sistema e agenti', 'Catalogo'];
 // What the fake server's public modules read as, sorted by label; the example pass adds its own module.
 const EXPECTED_MODULES = [
   'Abbinamento',
+  'Accensione',
   'Audio',
   'Calendario',
   'Dispositivi',

@@ -71,6 +71,7 @@ export default defineConfig({
               'pairing.spec.ts',
               'deck.visual.spec.ts',
               'audio-error.spec.ts',
+              'wake.spec.ts',
             ],
       use: { baseURL: PHONE_URL, storageState: DECK_STATE, ...deckViewport },
     },
