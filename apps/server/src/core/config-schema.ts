@@ -128,12 +128,27 @@ export const coreConfigSchema = z.object({
         title: 'Origini consentite',
         description: 'Indirizzi di pagine extra che possono collegarsi, come il deck in rete locale.',
       }),
+      wakeTargets: z
+        .record(
+          z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+          z.strictObject({
+            mac: z.string().regex(/^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/, 'Invalid MAC address'),
+            broadcast: z.ipv4().default('255.255.255.255'),
+          }),
+        )
+        .default({})
+        .meta({
+          manual: true,
+          title: 'Dispositivi Wake-on-LAN',
+          description: 'Computer raggiungibili con pacchetto Wake-on-LAN (solo da file di configurazione).',
+        }),
     })
     .default({
       role: 'standalone',
       host: '127.0.0.1',
       allowedOrigins: [],
       deviceTokenTtlDays: DEFAULT_DEVICE_TOKEN_TTL_DAYS,
+      wakeTargets: {},
     }),
   files: z
     .object({

@@ -136,6 +136,7 @@ void test('every mutation carries an Italian label and an English description in
     'voice.start',
     'voice.stop',
     'voice.text',
+    'wake.send',
   ]);
   for (const { path, procedure } of mutations) {
     assert.ok(metaSchema.safeParse(procedure._def.meta).success, `${path} has no meta.label or meta.description`);

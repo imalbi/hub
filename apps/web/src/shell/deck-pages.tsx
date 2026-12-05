@@ -18,6 +18,7 @@ import { useConnectionLost } from '../lib/trpc.ts';
 import { DeckFrame } from './deck-frame.tsx';
 import { AgentConfirmation } from './agent-confirmation.tsx';
 import { DeckPlayer } from '../modules/media/deck-player.tsx';
+import { Toaster } from '../components/ui/toast-stack.tsx';
 
 const storageKey = 'hub.deck.page';
 
@@ -131,6 +132,7 @@ export function DeckPages() {
       <DeskBackdrop media={false} />
       <Extraction />
       <AgentConfirmation deck />
+      <Toaster position="bottom-center" label={m.toast_region()} dismissLabel={m.toast_dismiss()} />
       <div className="flex min-h-0 flex-1 flex-col gap-md">
         <nav aria-label={m.deck_pages()} className="flex justify-center gap-3xs">
           {pages.map((page, index) => (

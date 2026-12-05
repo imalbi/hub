@@ -22,7 +22,7 @@ void test('a missing config file is an empty config', () => {
     jobs: { maxConcurrent: 2 },
     mcp: { enabled: true, client: 'claude' },
     modulesOff: [],
-    server: { role: 'standalone', deviceTokenTtlDays: 90, host: '127.0.0.1', allowedOrigins: [] },
+    server: { role: 'standalone', deviceTokenTtlDays: 90, host: '127.0.0.1', allowedOrigins: [], wakeTargets: {} },
     pomodoro: { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4 },
     theme: {},
     system: { monitors: [] },
@@ -79,6 +79,7 @@ void test('startup refuses a LAN host with an empty origin allowlist, and says w
         deviceTokenTtlDays: 90,
         host: '0.0.0.0',
         allowedOrigins: ['http://hub.example:4180'],
+        wakeTargets: {},
       },
     }),
   );
@@ -116,4 +117,45 @@ void test('config selection prefers explicit override, then existing XDG config,
   assert.equal(configFilePath({ XDG_CONFIG_HOME: 'relative' }, home), defaultXdg);
   writeFileSync(file, 'invalid');
   assert.throws(() => loadConfig(configFilePath({ XDG_CONFIG_HOME: xdg }, home)), /not valid JSON/);
+});
+
+void test('server.wakeTargets validates MACs, defaults broadcast, and keeps explicit broadcast', () => {
+  const valid = loadConfig(
+    configFile(
+      JSON.stringify({
+        server: {
+          wakeTargets: {
+            'pc-main': { mac: '00:00:5e:00:53:01' },
+            'pc-lab': { mac: '00-00-5e-00-53-02', broadcast: '192.0.2.255' },
+          },
+        },
+      }),
+    ),
+  );
+  assert.deepEqual(valid.server.wakeTargets, {
+    'pc-main': { mac: '00:00:5e:00:53:01', broadcast: '255.255.255.255' },
+    'pc-lab': { mac: '00-00-5e-00-53-02', broadcast: '192.0.2.255' },
+  });
+  assert.throws(
+    () =>
+      loadConfig(
+        configFile(
+          JSON.stringify({
+            server: { wakeTargets: { 'pc-main': { mac: 'not-a-mac' } } },
+          }),
+        ),
+      ),
+    /Invalid MAC address/,
+  );
+  assert.throws(
+    () =>
+      loadConfig(
+        configFile(
+          JSON.stringify({
+            server: { wakeTargets: { 'Invalid Name': { mac: '00:00:5e:00:53:01' } } },
+          }),
+        ),
+      ),
+    /wakeTargets/,
+  );
 });

@@ -569,5 +569,10 @@
   "system_node_disk_gb": "{value} GB liberi",
   "system_node_disk_mb": "{value} MB liberi",
   "system_node_battery": "{level}%, {temp} °C",
-  "system_node_temp_warning": "Temperatura alta"
+  "system_node_temp_warning": "Temperatura alta",
+  "module_wake": "Accensione",
+  "wake_title": "Accendi PC",
+  "wake_state": "Invia segnale",
+  "wake_no_target": "Nessun bersaglio configurato",
+  "wake_sent": "Segnale di accensione inviato"
 }

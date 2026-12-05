@@ -77,6 +77,15 @@ function isPrivateEmail(value: string) {
   return !EXAMPLE_EMAIL_DOMAINS.has(domain) && !domain.endsWith('.test');
 }
 
+function isPrivateMac(value: string) {
+  const hex = value
+    .toLowerCase()
+    .replace(/^dev_/, '')
+    .replace(/[:_.-]/g, '');
+  // RFC 7042 / 9542 IANA documentation EUI-48 ranges (unicast 00-00-5E-00-53-xx, multicast 01-00-5E-90-10-xx).
+  return !hex.startsWith('00005e0053') && !hex.startsWith('01005e9010');
+}
+
 function normalizeForWords(input: string): string {
   const decoded = input.replace(/(?:%[0-9a-f]{2})+/gi, (sequence) => {
     try {
@@ -194,7 +203,7 @@ function scanLines(
       collect('private-ip', IPV4, isPrivateIp);
       collect('private-ip', IPV6_CANDIDATE, isPrivateIpv6);
       collect('lan-hostname', LAN_HOSTNAME);
-      collect('mac-address', MAC_ADDRESS);
+      collect('mac-address', MAC_ADDRESS, isPrivateMac);
       collect('email', EMAIL, isPrivateEmail);
       collect('token', HINT_FREE_TOKEN);
       // An integrity checksum may contain "key" by chance; the hint must exist outside the candidate value.

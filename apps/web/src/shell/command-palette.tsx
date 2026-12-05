@@ -35,6 +35,7 @@ function actionZone(path: string) {
     devices: 'devices',
     pairing: 'devices',
     theme: 'settings',
+    wake: 'system',
   };
   const zone =
     module?.zone ??

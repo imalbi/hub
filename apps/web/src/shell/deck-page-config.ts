@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { useSubscription } from '@trpc/tanstack-react-query';
 import { useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
 import type { ComponentType } from 'react';
@@ -14,9 +16,9 @@ import {
   SuspendTile,
 } from '../modules/system/deck-tile.tsx';
 import { MonitorTiles } from '../modules/system/monitor-rows.tsx';
+import { WakeTile } from '../modules/wake/deck-tile.tsx';
 
 import { m } from '../paraglide/messages.js';
-import { useSubscription } from '@trpc/tanstack-react-query';
 import { useTRPC } from '../lib/trpc.ts';
 import { placeDeckTiles } from './pages.ts';
 
@@ -50,6 +52,7 @@ const holds: ComponentType[] = [SuspendTile, RebootTile, PowerOffTile];
 const tileOwner = new Map<ComponentType, string>([
   ...[AudioControlTile, MicMuteTile].map((tile) => [tile, 'audio'] as const),
   [PomodoroTile, 'pomodoro'],
+  [WakeTile, 'wake'],
   ...[
     HubTile,
     CommunicationTile,
@@ -75,6 +78,7 @@ const tileIds = new Map<ComponentType, string>([
   [MicMuteTile, 'audio:microphone'],
   [PomodoroTile, 'pomodoro:timer'],
   [LockTile, 'system:lock'],
+  [WakeTile, 'wake:send'],
   [MonitorTiles, 'system:monitors'],
   [PowerTile, 'system:power'],
   [SuspendTile, 'system:suspend'],
@@ -89,6 +93,7 @@ const tileLabels = new Map<ComponentType, () => string>([
   [MicMuteTile, m.audio_microphone],
   [PomodoroTile, m.pomodoro_title],
   [LockTile, m.system_lock],
+  [WakeTile, m.wake_title],
   [MonitorTiles, m.deck_monitors],
   [PowerTile, m.power_title],
   [SuspendTile, m.system_suspend],
@@ -107,6 +112,8 @@ export function useDeckPages() {
   const isOn = useIsOn();
   const trpc = useTRPC();
   const monitors = useSubscription(trpc.system.onMonitors.subscriptionOptions(undefined, { enabled: isOn('system') }));
+  const wakeTargets = useQuery(trpc.wake.targets.queryOptions(undefined, { enabled: isOn('wake') }));
+  const hasWakeTargets = (wakeTargets.data?.length ?? 0) > 0;
   let result = pages.map((page) => ({ ...page, tiles: [...page.tiles] }));
   // Insert from the end so earlier slots cannot shift another module's base position.
   for (const module of moduleUIs.toSorted((a, b) => (b.deck?.at ?? 0) - (a.deck?.at ?? 0))) {
@@ -115,6 +122,9 @@ export function useDeckPages() {
     const target = result.find((page) => page.id === deck.page);
     if (target) target.tiles.splice(deck.at, 0, ...deck.tiles);
     else result.push(deck);
+  }
+  if (hasWakeTargets && isOn('wake')) {
+    result.find((page) => page.id === 'desk')?.tiles.push(WakeTile);
   }
   let counted: (Page & { count: number; tail?: number })[] = result.map((page) => {
     const tiles = page.tiles.filter((tile) => isOn(tileOwner.get(tile) ?? ''));
