@@ -10,6 +10,8 @@ export class OllamaError extends Error {
 
 export const ollamaUrl = 'http://127.0.0.1:11434/api/chat';
 export const ollamaSystemOneUrl = 'http://127.0.0.1:11434/v1/systemone';
+export const strataUrl = 'http://127.0.0.1:8080/v1/chat/completions';
+export const strataModelsUrl = 'http://127.0.0.1:8080/v1/models';
 
 const questionSchema = z.discriminatedUnion('type', [
   z.strictObject({
@@ -87,6 +89,8 @@ export async function ollamaSystemOne(
   }
 }
 
+const strataPrefix = 'strata:';
+
 type Tool = { type: string; function: { name: string; description: string; parameters: object } };
 type ToolCall = { function: { name: string; arguments: Record<string, unknown> } };
 type Message =
@@ -103,19 +107,121 @@ const responseSchema = z.object({
   prompt_eval_count: z.number().optional(),
 });
 
-export async function ollamaChat(
-  fetcher: typeof fetch,
-  input: {
-    model: string;
-    messages: Message[];
-    tools?: Tool[];
-    numCtx: number;
-    signal?: AbortSignal;
-    format?: object;
-    temperature?: number;
-    keepAlive?: string;
-  },
-) {
+const toolArgsRecordSchema = z.record(z.string(), z.unknown());
+const strataResponseSchema = z.object({
+  choices: z
+    .array(
+      z.object({
+        message: z.object({
+          content: z.string().nullable().optional(),
+          tool_calls: z
+            .array(
+              z.object({
+                function: z.object({
+                  name: z.string(),
+                  arguments: z.union([z.string(), toolArgsRecordSchema]),
+                }),
+              }),
+            )
+            .nullable()
+            .optional(),
+        }),
+      }),
+    )
+    .min(1),
+  usage: z.object({ prompt_tokens: z.number().optional() }).optional(),
+});
+
+function parseToolArgs(raw: string | Record<string, unknown>): Record<string, unknown> {
+  if (typeof raw !== 'string') return raw;
+  if (raw === '') return {};
+  return toolArgsRecordSchema.parse(JSON.parse(raw));
+}
+
+function toOpenAiMessages(messages: Message[]) {
+  const pendingCallIds = new Map<string, string[]>();
+  let callSeq = 0;
+  return messages.map((msg) => {
+    if (msg.role === 'assistant') {
+      if (!msg.tool_calls?.length) return { role: 'assistant' as const, content: msg.content };
+      return {
+        role: 'assistant' as const,
+        content: msg.content,
+        tool_calls: msg.tool_calls.map((call) => {
+          const id = `call_${callSeq++}`;
+          const queue = pendingCallIds.get(call.function.name) ?? [];
+          queue.push(id);
+          pendingCallIds.set(call.function.name, queue);
+          return {
+            id,
+            type: 'function' as const,
+            function: { name: call.function.name, arguments: JSON.stringify(call.function.arguments) },
+          };
+        }),
+      };
+    }
+    if (msg.role === 'tool') {
+      const toolCallId = pendingCallIds.get(msg.tool_name ?? '')?.shift() ?? 'call_0';
+      return { role: 'tool' as const, tool_call_id: toolCallId, content: msg.content };
+    }
+    return { role: msg.role, content: msg.content };
+  });
+}
+
+type ChatInput = {
+  model: string;
+  messages: Message[];
+  tools?: Tool[];
+  numCtx: number;
+  signal?: AbortSignal;
+  format?: object;
+  temperature?: number;
+  keepAlive?: string;
+};
+
+async function strataChat(fetcher: typeof fetch, input: ChatInput) {
+  try {
+    if (input.messages.length === 0) {
+      const response = await fetcher(strataModelsUrl, { signal: input.signal });
+      if (!response.ok) throw new OllamaError(response.status);
+      return { text: '', calls: [], promptEvalCount: 0 };
+    }
+    const response = await fetcher(strataUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: input.signal,
+      body: JSON.stringify({
+        model: input.model,
+        messages: toOpenAiMessages(input.messages),
+        ...(input.tools && { tools: input.tools }),
+        stream: false,
+        temperature: input.temperature ?? 0,
+        reasoning_effort: 'none',
+        ...(input.format && {
+          response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
+        }),
+      }),
+    });
+    if (!response.ok) throw new OllamaError(response.status);
+    const parsed = strataResponseSchema.parse(await response.json());
+    const choice = parsed.choices[0];
+    return {
+      text: choice?.message.content ?? '',
+      calls: (choice?.message.tool_calls ?? []).map((call) => ({
+        function: { name: call.function.name, arguments: parseToolArgs(call.function.arguments) },
+      })),
+      promptEvalCount: parsed.usage?.prompt_tokens,
+    };
+  } catch (error) {
+    if (error instanceof OllamaError) throw error;
+    throw new OllamaError();
+  }
+}
+
+export async function ollamaChat(fetcher: typeof fetch, input: ChatInput) {
+  if (input.model.startsWith(strataPrefix)) {
+    return strataChat(fetcher, { ...input, model: input.model.slice(strataPrefix.length) });
+  }
   try {
     const response = await fetcher(ollamaUrl, {
       method: 'POST',

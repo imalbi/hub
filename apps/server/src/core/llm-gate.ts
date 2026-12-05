@@ -38,7 +38,7 @@ export function createLlmGate(store?: LlmUsageStore) {
   function run<T>(
     cap: number,
     call: (signal: AbortSignal) => Promise<T>,
-    { minIntervalMs = 0, counted = true, front = false } = {},
+    { minIntervalMs = 0, counted = true, front = false, timeoutMs = 30_000 } = {},
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       function start() {
@@ -64,7 +64,7 @@ export function createLlmGate(store?: LlmUsageStore) {
         const timer = setTimeout(() => {
           controller.abort();
           reject(new LlmGateError('timeout'));
-        }, 30_000);
+        }, timeoutMs);
         let work: Promise<T>;
         try {
           work = call(controller.signal);

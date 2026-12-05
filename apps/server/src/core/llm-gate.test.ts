@@ -165,3 +165,22 @@ void test('a usage store failure rejects without calling the provider or blockin
   assert.equal(await gate(0, async () => 'recovered', { counted: false }), 'recovered');
   assert.equal(attempts, 0);
 });
+
+void test('custom timeoutMs overrides the default 30s timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const gate = createLlmGate();
+  let signal: AbortSignal | undefined;
+  const result = gate(
+    1,
+    (s) => {
+      signal = s;
+      return new Promise<void>(() => {});
+    },
+    { counted: false, timeoutMs: 120_000 },
+  );
+  t.mock.timers.tick(30_000);
+  assert.equal(signal?.aborted, false);
+  t.mock.timers.tick(90_000);
+  await assert.rejects(result, { reason: 'timeout' });
+  assert.equal(signal?.aborted, true);
+});
