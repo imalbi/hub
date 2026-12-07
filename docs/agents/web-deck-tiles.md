@@ -1,0 +1,11 @@
+# Deck tiles
+
+From `apps/web/AGENTS.md`; read it before touching the deck or its tiles.
+
+- `src/components/tile.tsx` (`Tile`) is the one deck control: a `<button>` with `aria-label` `"<label>: <state>"` (plus `, <status>` when the optional `status` prop is set: read by screen readers, not shown, for a fact the icon alone carries), an icon (`@phosphor-icons/react`, exported `Icon` type, `size-icon`, `aria-hidden`), a `text-label` label and a `text-caption` state clamped to 2 lines (a tile is ~105px wide at 375px). `pending` disables and dims it; `stale` (the live connection is down) dims it with `opacity-60` and keeps the last state; `error` swaps the state line for `tile_error` in the danger color until the next tap.
+- Deck pages use one tile size and rows at least 6.5rem high; short visible volume labels retain their longer accessible names. The player stays below both pages.
+- A specific tile owns its state subscription and its mutation and lives in its module folder (`modules/audio/deck-tile.tsx`, `modules/media/deck-tile.tsx`), not in `src/routes/`: every file there becomes a route. `shell/pages.ts` places them on deck pages.
+- Loading and unreachable-server copy is generic (`tile_loading` until the first push, `tile_unavailable` when there is no data and the connection is lost). Tile sets stable `data-icon` and `data-weight` hooks on its SVG. Locate tiles by role and accessible name; never assert SVG path data.
+- Phosphor icons use canonical `*Icon` exports and `regular` by default; `fill` means on/active only in a two-state control. Size through token classes, not numeric `size` props (the library defaults to `1em` SVG attributes). Tile takes `iconName` and `iconWeight`; the Luci bulb keeps one glyph with `regular` off and `fill` on.
+- Output labels on the audio tile are values from the user's server config, not Paraglide copy.
+- Tapping an action tile against the real server changes the user's audio or playback. Verify taps with the fake server (`pnpm test:e2e`, see `apps/e2e/AGENTS.md`), and take screenshots without tapping. A change to a tile, a layout or a token is covered by `apps/e2e` specs and baselines: the screenshot test fails on any pixel change, so update the baseline only when the change is intended.
