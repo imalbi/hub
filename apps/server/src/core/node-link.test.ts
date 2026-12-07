@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, on } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -402,4 +403,110 @@ void test('B1: node link executes req frames via callTRPCProcedure, maps callers
   assert.equal(seenSignals[0]?.aborted, true);
   // Cancelled request must not send a late res frame.
   assert.equal(ws.sent.length, 2);
+});
+
+void test('B5/B7: node link handles sub-start with deck caller, streams sub-data, stops on sub-stop, and closes 4400 on oversized frame', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const emitter = new EventEmitter();
+  let activeCount = 0;
+  let seenClient: unknown;
+  let signalAborted = false;
+
+  const appRouter = router({
+    audio: router({
+      onState: protectedProcedure.subscription(async function* ({ ctx, signal }) {
+        seenClient = ctx.client;
+        activeCount += 1;
+        signal?.addEventListener(
+          'abort',
+          () => {
+            signalAborted = true;
+          },
+          { once: true },
+        );
+        try {
+          yield { step: 1 };
+          for await (const [value] of on(emitter, 'tick', { signal })) {
+            yield value;
+          }
+        } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError') return;
+          throw error;
+        } finally {
+          activeCount -= 1;
+        }
+      }),
+    }),
+  });
+
+  const jobs = createJobRunner(
+    db,
+    () => {
+      throw new Error('unexpected spawn');
+    },
+    1,
+  );
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    router: appRouter,
+    baseContext: {
+      db,
+      run: createFakeDesktop(),
+      jobs,
+      config: emptyConfig,
+      files: createFiles(),
+      sockets: createDeviceSockets(),
+      nodeSockets: createNodeSockets(),
+      restart: () => false,
+    },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+
+  ws.receive({ t: 'sub-start', subId: 'sub-1', path: 'audio.onState' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(activeCount, 1);
+  assert.deepEqual(z.object({ kind: z.literal('device'), scope: z.literal('deck') }).parse(seenClient), {
+    kind: 'device',
+    scope: 'deck',
+  });
+  assert.deepEqual(JSON.parse(ws.sent[1]), { t: 'sub-data', subId: 'sub-1', data: { step: 1 } });
+
+  emitter.emit('tick', { step: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(JSON.parse(ws.sent[2]), { t: 'sub-data', subId: 'sub-1', data: { step: 2 } });
+
+  ws.receive({ t: 'sub-stop', subId: 'sub-1' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(signalAborted, true);
+  assert.equal(activeCount, 0);
+  emitter.emit('tick', { step: 3 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ws.sent.length, 3);
+
+  ws.receive(
+    JSON.stringify({
+      t: 'req',
+      reqId: 'r-big',
+      path: 'echo',
+      kind: 'query',
+      input: 'x'.repeat(1024 * 1024 + 1),
+      caller: { kind: 'owner' },
+      timeoutMs: 4000,
+    }),
+  );
+  assert.equal(ws.closedWith[0]?.code, 4400);
 });

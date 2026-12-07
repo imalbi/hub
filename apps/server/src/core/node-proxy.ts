@@ -1,4 +1,5 @@
 /* oxlint-disable no-underscore-dangle -- tRPC exposes procedures, inputs and metadata through _def. */
+import { EventEmitter, on } from 'node:events';
 import { TRPCError, type AnyProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { Client } from './auth.ts';
@@ -67,6 +68,68 @@ function applyMeta(rawMeta: unknown) {
   return { proc: protectedProcedure.meta(shared), timeoutMs };
 }
 
+/** Shares one upstream node-link subscription across all primary clients subscribed to a path. */
+export function createProxyLiveHub({
+  moduleName,
+  capability,
+  path,
+  nodeHub,
+}: {
+  moduleName: string;
+  capability?: string;
+  path: string;
+  nodeHub: NodeHub;
+}) {
+  const events = new EventEmitter();
+  let subscribers = 0;
+  let hasLatest = false;
+  let latestValue: unknown;
+  let stopUpstream: (() => void) | null = null;
+
+  async function* subscribe(signal?: AbortSignal): AsyncGenerator<unknown, void> {
+    if (signal?.aborted) return;
+    const initial = hasLatest ? { value: latestValue } : null;
+    const changes = on(events, 'data', { signal });
+    subscribers += 1;
+    if (subscribers === 1) {
+      stopUpstream = nodeHub.openSubscription({
+        moduleName,
+        capability,
+        path,
+        onData: (data) => {
+          latestValue = data;
+          hasLatest = true;
+          events.emit('data', data);
+        },
+        onError: (error) => {
+          if (events.listenerCount('error') > 0) events.emit('error', error);
+        },
+      });
+    }
+    try {
+      if (initial) yield initial.value;
+      for await (const [value] of changes) {
+        yield value;
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      throw error;
+    } finally {
+      void changes.return?.();
+      subscribers -= 1;
+      if (subscribers === 0) {
+        hasLatest = false;
+        latestValue = undefined;
+        const stop = stopUpstream;
+        stopUpstream = null;
+        stop?.();
+      }
+    }
+  }
+
+  return { subscribe };
+}
+
 function buildProxyProcedure(
   moduleName: string,
   capability: string | undefined,
@@ -79,7 +142,12 @@ function buildProxyProcedure(
   const zodInputs = procedure._def.inputs.filter((parser): parser is z.ZodType => parser instanceof z.ZodType);
 
   if (kind === 'subscription') {
-    return proc.subscription(async function* () {});
+    const liveHub = createProxyLiveHub({ moduleName, capability, path: fullPath, nodeHub });
+    if (zodInputs.length === 0) {
+      return proc.subscription(({ signal }) => liveHub.subscribe(signal));
+    }
+    const combinedInput = zodInputs.reduce((acc, next) => acc.and(next));
+    return proc.input(combinedInput).subscription(({ signal }) => liveHub.subscribe(signal));
   }
   if (kind !== 'query' && kind !== 'mutation') return null;
 
