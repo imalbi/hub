@@ -18,6 +18,7 @@ import type { Context } from './trpc.ts';
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const DEFAULT_RECONNECT_MS = 5_000;
 const CALLER_TTL_MS = 60_000;
+const MAX_FRAME_BYTES = 1 << 20;
 const WS_OPEN = 1;
 const DESKTOP_CAPABILITY_MODULES = new Set(['audio', 'media', 'system']);
 
@@ -55,6 +56,23 @@ function buildNodeWsUrl(primaryUrl: string): string {
   const url = new URL('/node/ws', primaryUrl);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
+}
+
+function messageByteLength(data: unknown): number | null {
+  if (typeof data === 'string') return Buffer.byteLength(data, 'utf8');
+  if (Buffer.isBuffer(data)) return data.byteLength;
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (ArrayBuffer.isView(data)) return data.byteLength;
+  return null;
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Symbol.asyncIterator in value &&
+    typeof value[Symbol.asyncIterator] === 'function'
+  );
 }
 
 function messageDataToUtf8(data: unknown): string | null {
@@ -116,10 +134,27 @@ export function createNodeLink({
   let reconnectTimer: NodeJS.Timeout | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
   const inFlight = new Map<string, AbortController>();
+  const subscriptions = new Map<string, AbortController>();
 
   function abortInFlight() {
     for (const controller of inFlight.values()) controller.abort();
     inFlight.clear();
+  }
+
+  function abortSubscriptions() {
+    for (const controller of subscriptions.values()) controller.abort();
+    subscriptions.clear();
+  }
+
+  function sendFrame(ws: NodeClientSocket, frame: unknown): boolean {
+    if (stopped || socket !== ws || ws.readyState !== WS_OPEN) return false;
+    try {
+      ws.send(JSON.stringify(frame));
+      return true;
+    } catch (error) {
+      log.warn({ err: error, nodeId }, 'Failed to send node link frame');
+      return false;
+    }
   }
 
   function clearReconnectTimer() {
@@ -195,16 +230,14 @@ export function createNodeLink({
       controller: AbortController,
     ) {
       if (!router || !baseContext) {
-        if (!controller.signal.aborted && !stopped && socket === ws && ws.readyState === WS_OPEN) {
-          ws.send(
-            JSON.stringify({
-              t: 'res',
-              reqId: frame.reqId,
-              ok: false,
-              code: 'INTERNAL_SERVER_ERROR',
-              message: 'Node router not configured',
-            }),
-          );
+        if (!controller.signal.aborted) {
+          sendFrame(ws, {
+            t: 'res',
+            reqId: frame.reqId,
+            ok: false,
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Node router not configured',
+          });
         }
         if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
         return;
@@ -220,27 +253,135 @@ export function createNodeLink({
           signal: controller.signal,
           batchIndex: 0,
         });
-        if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) return;
-        ws.send(JSON.stringify({ t: 'res', reqId: frame.reqId, ok: true, data: result === undefined ? null : result }));
+        if (controller.signal.aborted) return;
+        sendFrame(ws, { t: 'res', reqId: frame.reqId, ok: true, data: result === undefined ? null : result });
       } catch (error) {
-        if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) return;
+        if (controller.signal.aborted) return;
         const trpcError = getTRPCErrorFromUnknown(error);
-        ws.send(
-          JSON.stringify({
-            t: 'res',
-            reqId: frame.reqId,
-            ok: false,
-            code: trpcError.code,
-            message: trpcError.message,
-          }),
-        );
+        sendFrame(ws, {
+          t: 'res',
+          reqId: frame.reqId,
+          ok: false,
+          code: trpcError.code,
+          message: trpcError.message,
+        });
       } finally {
         if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
       }
     }
 
+    async function executeSubscription(
+      ws: NodeClientSocket,
+      frame: Extract<PrimaryFrame, { t: 'sub-start' }>,
+      controller: AbortController,
+    ) {
+      if (!router || !baseContext) {
+        if (!controller.signal.aborted) {
+          sendFrame(ws, {
+            t: 'sub-end',
+            subId: frame.subId,
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Node router not configured',
+          });
+        }
+        if (subscriptions.get(frame.subId) === controller) subscriptions.delete(frame.subId);
+        return;
+      }
+
+      try {
+        const result = await callTRPCProcedure({
+          router,
+          path: frame.path,
+          type: 'subscription',
+          // Upstream subscriptions always run under least-privilege deck scope.
+          ctx: { ...baseContext, client: mapForwardedCaller({ kind: 'device', scope: 'deck' }), remoteAddress: '' },
+          getRawInput: async () => undefined,
+          signal: controller.signal,
+          batchIndex: 0,
+        });
+
+        if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) {
+          if (isAsyncIterable(result)) await result[Symbol.asyncIterator]().return?.();
+          return;
+        }
+
+        if (!isAsyncIterable(result)) {
+          sendFrame(ws, {
+            t: 'sub-end',
+            subId: frame.subId,
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Subscription did not return an async iterable',
+          });
+          return;
+        }
+
+        const iterator = result[Symbol.asyncIterator]();
+        const abortPromise = new Promise<{ kind: 'abort' }>((resolve) => {
+          if (controller.signal.aborted) {
+            resolve({ kind: 'abort' });
+            return;
+          }
+          controller.signal.addEventListener('abort', () => resolve({ kind: 'abort' }), { once: true });
+        });
+
+        while (true) {
+          const nextPromise = iterator.next().then(
+            (step) => ({ kind: 'step' as const, step }),
+            (error: unknown) => ({ kind: 'error' as const, error }),
+          );
+          const outcome = await Promise.race([nextPromise, abortPromise]);
+          if (
+            outcome.kind === 'abort' ||
+            controller.signal.aborted ||
+            stopped ||
+            socket !== ws ||
+            ws.readyState !== WS_OPEN
+          ) {
+            await iterator.return?.();
+            return;
+          }
+          if (outcome.kind === 'error') {
+            const trpcError = getTRPCErrorFromUnknown(outcome.error);
+            sendFrame(ws, {
+              t: 'sub-end',
+              subId: frame.subId,
+              code: trpcError.code,
+              message: trpcError.message,
+            });
+            return;
+          }
+          if (outcome.step.done) {
+            sendFrame(ws, { t: 'sub-end', subId: frame.subId });
+            return;
+          }
+          sendFrame(ws, {
+            t: 'sub-data',
+            subId: frame.subId,
+            data: outcome.step.value === undefined ? null : outcome.step.value,
+          });
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const trpcError = getTRPCErrorFromUnknown(error);
+        sendFrame(ws, {
+          t: 'sub-end',
+          subId: frame.subId,
+          code: trpcError.code,
+          message: trpcError.message,
+        });
+      } finally {
+        if (subscriptions.get(frame.subId) === controller) subscriptions.delete(frame.subId);
+      }
+    }
+
     ws.addEventListener('message', (event) => {
       if (stopped || socket !== ws) return;
+      const bytes = messageByteLength(event.data);
+      if (bytes === null || bytes > MAX_FRAME_BYTES) {
+        log.warn({ nodeId }, 'Invalid or oversized frame from primary node');
+        ws.close(4400, 'Frame too large');
+        return;
+      }
       const frame = parsePrimaryFrame(event.data);
       if (!frame) {
         log.warn({ nodeId }, 'Invalid frame from primary node');
@@ -248,7 +389,7 @@ export function createNodeLink({
         return;
       }
       if (frame.t === 'ping') {
-        ws.send(JSON.stringify({ t: 'pong' }));
+        sendFrame(ws, { t: 'pong' });
         resetHeartbeatTimer(ws);
         return;
       }
@@ -264,6 +405,25 @@ export function createNodeLink({
         const controller = new AbortController();
         inFlight.set(frame.reqId, controller);
         void executeRequest(ws, frame, controller);
+        return;
+      }
+      if (frame.t === 'sub-start') {
+        const existing = subscriptions.get(frame.subId);
+        if (existing) {
+          existing.abort();
+          subscriptions.delete(frame.subId);
+        }
+        const controller = new AbortController();
+        subscriptions.set(frame.subId, controller);
+        void executeSubscription(ws, frame, controller);
+        return;
+      }
+      if (frame.t === 'sub-stop') {
+        const controller = subscriptions.get(frame.subId);
+        if (controller) {
+          subscriptions.delete(frame.subId);
+          controller.abort();
+        }
       }
     });
 
@@ -277,6 +437,7 @@ export function createNodeLink({
       socket = null;
       clearHeartbeatTimer();
       abortInFlight();
+      abortSubscriptions();
       if (stopped) return;
       if (event.code === 4401) {
         stopped = true;
@@ -320,6 +481,7 @@ export function createNodeLink({
     clearReconnectTimer();
     clearHeartbeatTimer();
     abortInFlight();
+    abortSubscriptions();
     const current = socket;
     socket = null;
     if (current) {

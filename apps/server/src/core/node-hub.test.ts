@@ -256,3 +256,76 @@ void test('A11: heartbeat sends ping at 10000ms, pong at 10001ms keeps online, t
   assert.equal((await hub.state()).peers[0]?.online, false);
   assert.equal(liveSocket.readyState, 3);
 });
+
+void test('B12: unknown t and oversized frame (>1 MiB) close 4400; unknown reqId and subId are ignored while server keeps serving without unhandled rejection', async (t) => {
+  const { db, rows } = setupDb(t);
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => hub.close());
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on('unhandledRejection', onUnhandled);
+  t.after(() => process.off('unhandledRejection', onUnhandled));
+
+  const s1 = new FakeNodeSocket();
+  hub.attach(peer, s1);
+  s1.receive(validHello());
+  assert.equal(s1.readyState, 1);
+
+  const pendingReq = hub.request({
+    moduleName: 'audio',
+    path: 'audio.state',
+    kind: 'query',
+    input: undefined,
+    caller: { kind: 'owner' },
+    timeoutMs: 4_000,
+  });
+  const reqId = JSON.parse(s1.sent[0] ?? '{}').reqId;
+  assert.equal(typeof reqId, 'string');
+
+  // Unknown reqId, sub-data subId, and sub-end subId are ignored and leave socket open.
+  s1.receive({ t: 'res', reqId: 'unknown-req-id', ok: true, data: { ignored: true } });
+  s1.receive({ t: 'sub-data', subId: 'unknown-sub-id', data: { ignored: true } });
+  s1.receive({ t: 'sub-end', subId: 'unknown-sub-id', code: 'INTERNAL_SERVER_ERROR', message: 'ignored' });
+  assert.equal(s1.readyState, 1);
+
+  s1.receive({ t: 'res', reqId, ok: true, data: { ok: true } });
+  assert.deepEqual(await pendingReq, { ok: true });
+
+  // Unknown frame discriminant closes 4400.
+  s1.receive({ t: 'unknown-frame-type' });
+  assert.equal(s1.closedWith[0]?.code, 4400);
+  assert.equal(s1.readyState, 3);
+
+  // Oversized frame (>1 MiB) with otherwise valid schema closes 4400.
+  const s2 = new FakeNodeSocket();
+  hub.attach(peer, s2);
+  s2.receive(validHello());
+  assert.equal(s2.readyState, 1);
+  s2.receive(JSON.stringify({ t: 'sub-data', subId: 'unknown-sub', data: 'x'.repeat(1024 * 1024 + 1) }));
+  assert.equal(s2.closedWith[0]?.code, 4400);
+  assert.equal(s2.readyState, 3);
+
+  // Hub keeps serving on subsequent connections.
+  const s3 = new FakeNodeSocket();
+  hub.attach(peer, s3);
+  s3.receive(validHello());
+  assert.equal(s3.readyState, 1);
+  const nextReq = hub.request({
+    moduleName: 'audio',
+    path: 'audio.state',
+    kind: 'query',
+    input: undefined,
+    caller: { kind: 'owner' },
+    timeoutMs: 4_000,
+  });
+  const nextReqId = JSON.parse(s3.sent[0] ?? '{}').reqId;
+  s3.receive({ t: 'res', reqId: nextReqId, ok: true, data: { alive: true } });
+  assert.deepEqual(await nextReq, { alive: true });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(unhandled.length, 0);
+});

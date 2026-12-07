@@ -20,6 +20,7 @@ import {
 } from './node-protocol.ts';
 
 const MAX_MANIFEST_BYTES = 8192;
+const MAX_FRAME_BYTES = 1 << 20;
 const WS_OPEN = 1;
 
 export type NodeHubLog = {
@@ -111,12 +112,23 @@ type PendingRequest = {
   reject: (error: TRPCError) => void;
 };
 
+type DesiredSubscription = {
+  id: string;
+  moduleName: string;
+  capability?: string;
+  path: string;
+  onData: (data: unknown) => void;
+  onError: (error: TRPCError) => void;
+  activeSub?: { nodeId: string; subId: string };
+};
+
 type ActiveConnection = {
   nodeId: string;
   socket: NodeSocket;
   pingTimer?: NodeJS.Timeout;
   pongTimer?: NodeJS.Timeout;
   pending: Map<string, PendingRequest>;
+  subscriptions: Map<string, DesiredSubscription>;
   cleanup: () => void;
 };
 
@@ -158,6 +170,19 @@ function parseStoredManifest(raw: string | null): z.infer<typeof storedManifestS
   return parsed.success ? parsed.data : null;
 }
 
+function rawByteLength(raw: unknown): number | null {
+  if (typeof raw === 'string') return Buffer.byteLength(raw, 'utf8');
+  if (Buffer.isBuffer(raw)) return raw.byteLength;
+  if (Array.isArray(raw) && raw.every((part) => Buffer.isBuffer(part))) {
+    let total = 0;
+    for (const part of raw) total += part.byteLength;
+    return total;
+  }
+  if (raw instanceof ArrayBuffer) return raw.byteLength;
+  if (ArrayBuffer.isView(raw)) return raw.byteLength;
+  return null;
+}
+
 /** Manages paired secondary WebSocket sessions, `hello` validation, clock skew, build drift, and heartbeat liveness. */
 export function createNodeHub({
   db,
@@ -175,6 +200,7 @@ export function createNodeHub({
   let currentBuildId = buildId;
   const active = new Map<string, ActiveConnection>();
   const metaByNode = new Map<string, PeerRuntimeMeta>();
+  const desiredSubs = new Map<string, DesiredSubscription>();
   const events = new EventEmitter();
 
   function notify() {
@@ -204,9 +230,45 @@ export function createNodeHub({
     }
   }
 
+  function sendFrame(socket: NodeSocket, frame: unknown): boolean {
+    if (socket.readyState !== WS_OPEN) return false;
+    try {
+      socket.send(JSON.stringify(frame));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function matchesPeer(meta: PeerRuntimeMeta, moduleName: string, capability?: string): boolean {
+    if (capability && !meta.capabilities.includes(capability)) return false;
+    return meta.modules.some((mod) => mod.name === moduleName && mod.status === 'on');
+  }
+
+  function attachSubToConnection(entry: DesiredSubscription, conn: ActiveConnection) {
+    const subId = randomUUID();
+    entry.activeSub = { nodeId: conn.nodeId, subId };
+    conn.subscriptions.set(subId, entry);
+    if (!sendFrame(conn.socket, { t: 'sub-start', subId, path: entry.path })) {
+      conn.subscriptions.delete(subId);
+      entry.activeSub = undefined;
+      log.warn({ nodeId: conn.nodeId, path: entry.path }, 'Failed to send sub-start frame');
+    }
+  }
+
+  function detachSubscriptions(conn: ActiveConnection) {
+    for (const [subId, entry] of conn.subscriptions) {
+      conn.subscriptions.delete(subId);
+      if (entry.activeSub?.nodeId === conn.nodeId && entry.activeSub.subId === subId) {
+        entry.activeSub = undefined;
+      }
+    }
+  }
+
   function dropConnection(conn: ActiveConnection, emitChange: boolean) {
     clearTimers(conn);
     rejectAllPending(conn);
+    detachSubscriptions(conn);
     conn.cleanup();
     if (active.get(conn.nodeId) === conn) {
       active.delete(conn.nodeId);
@@ -300,11 +362,12 @@ export function createNodeHub({
         nodeId: peer.nodeId,
         socket,
         pending: new Map(),
+        subscriptions: new Map(),
         cleanup: disposeListeners,
       };
       activeConn = conn;
       active.set(peer.nodeId, conn);
-      metaByNode.set(peer.nodeId, {
+      const liveMeta: PeerRuntimeMeta = {
         lastSeenAt: now,
         hubVersion: frame.hubVersion,
         versionDrift,
@@ -313,7 +376,8 @@ export function createNodeHub({
         skew,
         capabilities: [...frame.capabilities],
         modules: [...frame.modules],
-      });
+      };
+      metaByNode.set(peer.nodeId, liveMeta);
 
       try {
         db.update(peers)
@@ -325,26 +389,39 @@ export function createNodeHub({
       }
 
       startHeartbeat(conn);
+      for (const entry of desiredSubs.values()) {
+        if (entry.activeSub) continue;
+        if (!matchesPeer(liveMeta, entry.moduleName, entry.capability)) continue;
+        attachSubToConnection(entry, conn);
+      }
       notify();
+    }
+
+    function closeInvalid(reason: string) {
+      if (activeConn) dropConnection(activeConn, true);
+      else disposeListeners();
+      socket.close(4400, reason);
     }
 
     function onMessage(data: unknown, isBinary = false) {
       if (disposed) return;
       if (isBinary) {
-        disposeListeners();
-        socket.close(4400, 'Binary frames not supported');
+        closeInvalid('Binary frames not supported');
+        return;
+      }
+      const bytes = rawByteLength(data);
+      if (bytes === null || bytes > MAX_FRAME_BYTES) {
+        closeInvalid('Frame too large');
         return;
       }
       const frame = parseSecondaryFrame(data);
       if (!frame) {
-        disposeListeners();
-        socket.close(4400, 'Invalid frame');
+        closeInvalid('Invalid frame');
         return;
       }
       if (!welcomed) {
         if (frame.t !== 'hello') {
-          disposeListeners();
-          socket.close(4400, 'Expected hello');
+          closeInvalid('Expected hello');
           return;
         }
         acceptHello(frame);
@@ -366,6 +443,31 @@ export function createNodeHub({
         }
         const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
         entry.reject(new TRPCError({ code: code ?? 'INTERNAL_SERVER_ERROR', message: frame.message }));
+        return;
+      }
+      if (frame.t === 'sub-data' && activeConn) {
+        const entry = activeConn.subscriptions.get(frame.subId);
+        if (!entry) return;
+        entry.onData(frame.data);
+        return;
+      }
+      if (frame.t === 'sub-end' && activeConn) {
+        const entry = activeConn.subscriptions.get(frame.subId);
+        if (!entry) return;
+        activeConn.subscriptions.delete(frame.subId);
+        if (entry.activeSub?.nodeId === activeConn.nodeId && entry.activeSub.subId === frame.subId) {
+          entry.activeSub = undefined;
+        }
+        if (frame.code) {
+          desiredSubs.delete(entry.id);
+          const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
+          entry.onError(
+            new TRPCError({
+              code: code ?? 'INTERNAL_SERVER_ERROR',
+              message: frame.message ?? 'Upstream subscription ended',
+            }),
+          );
+        }
       }
     }
 
@@ -464,11 +566,43 @@ export function createNodeHub({
       if (conn.socket.readyState !== WS_OPEN) continue;
       const meta = metaByNode.get(conn.nodeId);
       if (!meta) continue;
-      if (capability && !meta.capabilities.includes(capability)) continue;
-      if (!meta.modules.some((mod) => mod.name === moduleName && mod.status === 'on')) continue;
+      if (!matchesPeer(meta, moduleName, capability)) continue;
       return conn;
     }
     return null;
+  }
+
+  function openSubscription({
+    moduleName,
+    capability,
+    path,
+    onData,
+    onError,
+  }: {
+    moduleName: string;
+    capability?: string;
+    path: string;
+    onData: (data: unknown) => void;
+    onError: (error: TRPCError) => void;
+  }): () => void {
+    const entry: DesiredSubscription = { id: randomUUID(), moduleName, capability, path, onData, onError };
+    desiredSubs.set(entry.id, entry);
+    const conn = findOnlinePeer(moduleName, capability);
+    if (conn) attachSubToConnection(entry, conn);
+
+    return () => {
+      if (!desiredSubs.delete(entry.id)) return;
+      const attached = entry.activeSub;
+      entry.activeSub = undefined;
+      if (!attached) return;
+      const current = active.get(attached.nodeId);
+      if (!current || !current.subscriptions.delete(attached.subId)) return;
+      if (current.socket.readyState === WS_OPEN) {
+        if (!sendFrame(current.socket, { t: 'sub-stop', subId: attached.subId })) {
+          log.warn({ nodeId: current.nodeId, subId: attached.subId }, 'Failed to send sub-stop frame');
+        }
+      }
+    };
   }
 
   function request({
@@ -519,16 +653,18 @@ export function createNodeHub({
   }
 
   function close() {
+    desiredSubs.clear();
     for (const conn of active.values()) {
       clearTimers(conn);
       rejectAllPending(conn);
+      detachSubscriptions(conn);
       conn.cleanup();
       conn.socket.close(1001, 'Server closing');
     }
     active.clear();
   }
 
-  return { attach, state, subscribe, revoke, setBuildId, request, close };
+  return { attach, state, subscribe, revoke, setBuildId, request, openSubscription, close };
 }
 
 export type NodeHub = ReturnType<typeof createNodeHub>;
