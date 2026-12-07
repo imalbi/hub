@@ -1,17 +1,30 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { WebSocket as NodeWebSocket } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
+import fastify from 'fastify';
+import fastifyWebsocket from '@fastify/websocket';
 import { z } from 'zod';
-import { emptyConfig } from '../core/config.ts';
+import { emptyConfig, type Config } from '../core/config.ts';
 import type { Run } from '../core/exec.ts';
+import type { ModuleDefinition } from '../core/module.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from './fake-desktop.ts';
 
 export type RecordedRun = { cmd: string; args: readonly string[] };
+export type CapturedNodeFrame = {
+  direction: 'primary->secondary' | 'secondary->primary';
+  frame: unknown;
+};
+
+type CallOptions = {
+  headers?: Record<string, string>;
+  remoteAddress?: string;
+};
 
 const trpcDataEnvelope = z.object({ result: z.object({ data: z.unknown() }) });
 const trpcErrorEnvelope = z.object({ error: z.object({ message: z.string(), data: z.object({ code: z.string() }) }) });
@@ -20,15 +33,104 @@ const nodesStateSchema = z.object({
   remoteModules: z.record(z.string(), z.object({ online: z.boolean(), nodeId: z.string() })),
 });
 
+function parseJsonFrame(raw: unknown): unknown {
+  const text =
+    typeof raw === 'string'
+      ? raw
+      : Buffer.isBuffer(raw)
+        ? raw.toString('utf8')
+        : raw instanceof ArrayBuffer
+          ? Buffer.from(raw).toString('utf8')
+          : ArrayBuffer.isView(raw)
+            ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8')
+            : '';
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function safeCloseCode(code: number): number {
+  return code === 1005 || code === 1006 || code < 1000 || code > 4999 ? 1000 : code;
+}
+
+async function startNodeWsRelay(t: TestContext, primaryPort: number, captured: CapturedNodeFrame[]): Promise<string> {
+  const relay = fastify({ logger: false });
+  relay.register(fastifyWebsocket);
+  relay.register(async (scope) => {
+    scope.get('/node/ws', { websocket: true }, (downstream, req) => {
+      const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const upstream = new NodeWebSocket(`ws://127.0.0.1:${primaryPort}/node/ws`, {
+        headers: { ...(auth && { Authorization: auth }), Host: `127.0.0.1:${primaryPort}` },
+      });
+      const pendingToUpstream: string[] = [];
+
+      upstream.addEventListener('open', () => {
+        for (const msg of pendingToUpstream) upstream.send(msg);
+        pendingToUpstream.length = 0;
+      });
+      upstream.addEventListener('message', (event) => {
+        const text = typeof event.data === 'string' ? event.data : String(event.data);
+        captured.push({ direction: 'primary->secondary', frame: parseJsonFrame(text) });
+        if (downstream.readyState === 1) downstream.send(text);
+      });
+      upstream.addEventListener('close', (event) => {
+        if (downstream.readyState === 1 || downstream.readyState === 0) {
+          downstream.close(safeCloseCode(event.code), event.reason);
+        }
+      });
+
+      downstream.on('message', (data: unknown) => {
+        const text = typeof data === 'string' ? data : Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
+        captured.push({ direction: 'secondary->primary', frame: parseJsonFrame(text) });
+        if (upstream.readyState === 1) upstream.send(text);
+        else if (upstream.readyState === 0) pendingToUpstream.push(text);
+      });
+      downstream.once('close', (code: number) => {
+        if (upstream.readyState === 1 || upstream.readyState === 0) upstream.close(safeCloseCode(code));
+      });
+    });
+  });
+  await relay.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => relay.close());
+  const relayAddress = relay.server.address();
+  assert.ok(relayAddress && typeof relayAddress === 'object');
+  return `http://127.0.0.1:${relayAddress.port}`;
+}
+
 export async function startNodePairFixture(
   t: TestContext,
-  { primaryRun, secondaryRun, nodeId = 'pc-main' }: { primaryRun?: Run; secondaryRun?: Run; nodeId?: string } = {},
+  {
+    primaryRun,
+    secondaryRun,
+    nodeId = 'pc-main',
+    testModules = [],
+    primaryFetch,
+    primaryAssistant,
+    primaryWakeTargets,
+    primaryRemotePolicy,
+    secondaryRemotePolicy,
+    captureFrames = false,
+  }: {
+    primaryRun?: Run;
+    secondaryRun?: Run;
+    nodeId?: string;
+    testModules?: readonly ModuleDefinition[];
+    primaryFetch?: typeof fetch;
+    primaryAssistant?: Config['assistant'];
+    primaryWakeTargets?: Config['server']['wakeTargets'];
+    primaryRemotePolicy?: Config['server']['remotePolicy'];
+    secondaryRemotePolicy?: Config['server']['remotePolicy'];
+    captureFrames?: boolean;
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'hub-node-pair-fixture-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const primaryDb = join(dir, 'primary.db');
   const secondaryDb = join(dir, 'secondary.db');
   const tokenPath = join(dir, 'node.token');
+  const capturedFrames: CapturedNodeFrame[] = [];
 
   const primaryRunCalls: RecordedRun[] = [];
   const recordedPrimaryRun: Run = (cmd, args, opts) => {
@@ -50,15 +152,21 @@ export async function startNodePairFixture(
     ],
   };
 
-  const primaryConfig = {
+  const primaryConfig: Config = {
     ...emptyConfig,
+    ...(primaryAssistant && { assistant: primaryAssistant }),
     audio: audioConfig,
-    server: { ...emptyConfig.server, role: 'primary' as const },
+    server: {
+      ...emptyConfig.server,
+      role: 'primary',
+      ...(primaryWakeTargets && { wakeTargets: primaryWakeTargets }),
+      ...(primaryRemotePolicy && { remotePolicy: primaryRemotePolicy }),
+    },
   };
 
   const bootstrap = buildServer({
     dbPath: primaryDb,
-    deps: { run: recordedPrimaryRun, buildId: 'test-build' },
+    deps: { run: recordedPrimaryRun, buildId: 'test-build', testModules },
     config: primaryConfig,
   });
   const codeRes = await bootstrap.inject({
@@ -80,22 +188,25 @@ export async function startNodePairFixture(
 
   const primary = buildServer({
     dbPath: primaryDb,
-    deps: { run: recordedPrimaryRun, buildId: 'test-build' },
+    deps: { run: recordedPrimaryRun, buildId: 'test-build', testModules, ...(primaryFetch && { fetch: primaryFetch }) },
     config: primaryConfig,
   });
   await primary.listen({ host: '127.0.0.1', port: 0 });
   const address = primary.server.address();
   assert.ok(address && typeof address === 'object');
-  const primaryUrl = `http://127.0.0.1:${address.port}`;
+  const primaryUrl = captureFrames
+    ? await startNodeWsRelay(t, address.port, capturedFrames)
+    : `http://127.0.0.1:${address.port}`;
 
-  const secondaryConfig = {
+  const secondaryConfig: Config = {
     ...emptyConfig,
     audio: audioConfig,
     server: {
       ...emptyConfig.server,
-      role: 'secondary' as const,
+      role: 'secondary',
       nodeId,
       primary: { url: primaryUrl, tokenFile: tokenPath, reconnectMs: 1000 },
+      ...(secondaryRemotePolicy && { remotePolicy: secondaryRemotePolicy }),
     },
   };
 
@@ -106,7 +217,7 @@ export async function startNodePairFixture(
     if (secondary && !secondaryClosed) return;
     secondary = buildServer({
       dbPath: secondaryDb,
-      deps: { run: recordedSecondaryRun, buildId: 'test-build' },
+      deps: { run: recordedSecondaryRun, buildId: 'test-build', testModules },
       config: secondaryConfig,
     });
     secondaryClosed = false;
@@ -144,6 +255,7 @@ export async function startNodePairFixture(
     method: 'GET' | 'POST',
     path: string,
     input?: object,
+    callOpts: CallOptions = {},
   ) => {
     const res = await target.inject({
       method,
@@ -151,7 +263,11 @@ export async function startNodePairFixture(
         method === 'GET' && input
           ? `/trpc/${path}?input=${encodeURIComponent(JSON.stringify(input))}`
           : `/trpc/${path}`,
-      headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
+      ...(callOpts.remoteAddress && { remoteAddress: callOpts.remoteAddress }),
+      headers: {
+        ...callOpts.headers,
+        ...(method === 'POST' && { 'content-type': 'application/json' }),
+      },
       payload: method === 'POST' ? JSON.stringify(input ?? {}) : undefined,
     });
     const raw: unknown = res.json();
@@ -169,13 +285,15 @@ export async function startNodePairFixture(
     },
     primaryRunCalls,
     secondaryRunCalls,
+    capturedFrames,
     startSecondary,
     stopSecondary,
     waitForPeerOnline,
-    primaryCall: (method: 'GET' | 'POST', path: string, input?: object) => injectTrpc(primary, method, path, input),
-    secondaryCall: (method: 'GET' | 'POST', path: string, input?: object) => {
+    primaryCall: (method: 'GET' | 'POST', path: string, input?: object, callOpts?: CallOptions) =>
+      injectTrpc(primary, method, path, input, callOpts),
+    secondaryCall: (method: 'GET' | 'POST', path: string, input?: object, callOpts?: CallOptions) => {
       assert.ok(secondary);
-      return injectTrpc(secondary, method, path, input);
+      return injectTrpc(secondary, method, path, input, callOpts);
     },
   };
 }

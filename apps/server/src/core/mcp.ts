@@ -26,6 +26,7 @@ export function registerMcp(
   router: AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,
   baseContext: Omit<Context, 'client' | 'remoteAddress'>,
+  hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
 ) {
   app.all('/mcp', async (req, reply) => {
     if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, origins))
@@ -79,8 +80,8 @@ export function registerMcp(
         contents: [{ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(result) ?? 'null' }],
       };
     });
-    server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: listActions(router)
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: listActions(router, await hidden())
         .filter((action) => !action.pageOnly)
         .map((action) =>
           ToolSchema.parse({

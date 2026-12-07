@@ -360,6 +360,7 @@ void test('B1: node link executes req frames via callTRPCProcedure, maps callers
       nodeSockets: createNodeSockets(),
       restart: () => false,
     },
+    allowedModules: ['echo', 'hang'],
     connectSocket: (url, init) => {
       const sock = new FakeClientSocket(url, init.headers);
       sockets.push(sock);
@@ -464,6 +465,7 @@ void test('B5/B7: node link handles sub-start with deck caller, streams sub-data
       nodeSockets: createNodeSockets(),
       restart: () => false,
     },
+    allowedModules: ['audio'],
     connectSocket: (url, init) => {
       const sock = new FakeClientSocket(url, init.headers);
       sockets.push(sock);
@@ -509,4 +511,106 @@ void test('B5/B7: node link handles sub-start with deck caller, streams sub-data
     }),
   );
   assert.equal(ws.closedWith[0]?.code, 4400);
+});
+
+void test('B9/B10: node link maps agent callers without agentRequest and enforces default remotePolicy on req and sub-start', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  let seenCtx: { client: unknown; agentRequest: unknown } | undefined;
+
+  const appRouter = router({
+    audio: router({
+      state: protectedProcedure.query(({ ctx }) => {
+        seenCtx = { client: ctx.client, agentRequest: ctx.agentRequest };
+        return { ok: true };
+      }),
+    }),
+    settings: router({
+      save: protectedProcedure.mutation(() => ({ ok: true })),
+    }),
+    notes: router({
+      add: protectedProcedure.mutation(() => ({ ok: true })),
+      onOpen: protectedProcedure.subscription(async function* () {}),
+    }),
+  });
+
+  const jobs = createJobRunner(
+    db,
+    () => {
+      throw new Error('unexpected spawn');
+    },
+    1,
+  );
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    router: appRouter,
+    baseContext: {
+      db,
+      run: createFakeDesktop(),
+      jobs,
+      config: emptyConfig,
+      files: createFiles(),
+      sockets: createDeviceSockets(),
+      nodeSockets: createNodeSockets(),
+      restart: () => false,
+    },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+
+  ws.receive({
+    t: 'req',
+    reqId: 'r-agent',
+    path: 'audio.state',
+    kind: 'query',
+    input: null,
+    caller: { kind: 'agent', name: 'Claude' },
+    timeoutMs: 4000,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(JSON.parse(ws.sent[1]), { t: 'res', reqId: 'r-agent', ok: true, data: { ok: true } });
+  assert.deepEqual(seenCtx?.client, { kind: 'agent', agentId: 0, name: 'Claude' });
+  assert.equal(seenCtx?.agentRequest, undefined);
+
+  ws.receive({
+    t: 'req',
+    reqId: 'r-settings',
+    path: 'settings.save',
+    kind: 'mutation',
+    input: null,
+    caller: { kind: 'owner' },
+    timeoutMs: 4000,
+  });
+  ws.receive({
+    t: 'req',
+    reqId: 'r-notes',
+    path: 'notes.add',
+    kind: 'mutation',
+    input: null,
+    caller: { kind: 'owner' },
+    timeoutMs: 4000,
+  });
+  ws.receive({
+    t: 'sub-start',
+    subId: 'sub-notes',
+    path: 'notes.onOpen',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(JSON.parse(ws.sent[2]).code, 'FORBIDDEN');
+  assert.equal(JSON.parse(ws.sent[3]).code, 'FORBIDDEN');
+  assert.equal(JSON.parse(ws.sent[4]).t, 'sub-end');
+  assert.equal(JSON.parse(ws.sent[4]).code, 'FORBIDDEN');
 });
