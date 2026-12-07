@@ -59,6 +59,8 @@ pnpm node:pair --code <6 digits>
 
 `node:pair` writes the node token atomically with `0600` permissions to `<dirname(HUB_DB)>/node-token` (or `server.primary.tokenFile` if configured) and prints only the node id and expiry. The secondary link refuses to read a token file that has any group or other permission bits set.
 
+With the PC paired, its audio, media and system controls appear on the primary's Deck and Desk while the PC is on, and show "PC spento" with an Accendi PC button (Wake-on-LAN, when a target is configured) while it is off. A primary without a screen mints Deck codes the same way: `-d '{}'` gives a Deck code. To go back to a single machine, set `server.role` to `standalone` on the PC and restart it; nothing is synced between nodes yet.
+
 ## 3. Add modules
 
 Read [Writing a module](modules.md) before changing a module. Optional trusted Git catalogs install into `modules.installed/`, with repository clones in `modules.repos/`. No catalog is registered by default. Personal modules belong in the gitignored `modules.local/`. <!-- guard-private: allow Repository-local module directory -->

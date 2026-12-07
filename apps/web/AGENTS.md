@@ -144,7 +144,7 @@ In `docs/agents/web-module-clients.md`: read it before touching a module's web c
 
 ## Modules that are off
 
-In `docs/agents/web-modules-off.md`: read it before touching module availability or disabled-module UI.
+In `docs/agents/web-modules-off.md`: read it before touching module availability, disabled-module UI or the PC-off state of modules served by the PC.
 
 ## Themes
 
