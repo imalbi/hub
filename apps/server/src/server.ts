@@ -8,8 +8,11 @@ import { registerMcp } from './core/mcp.ts';
 import { createConfirmations } from './core/confirmations.ts';
 import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { AnyRouter } from '@trpc/server';
 import { extname, relative } from 'node:path';
+import { z } from 'zod';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
@@ -39,7 +42,15 @@ import { createCatalogService } from './core/catalog.ts';
 import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts';
 import { createModuleStates } from './core/module-states.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
+import { readBuildId } from './core/build-id.ts';
+import { createNodeHub } from './core/node-hub.ts';
 import { createAppRouter, type AppRouter } from './router.ts';
+
+const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+const pkgVersionSchema = z.object({ version: z.string() });
+const defaultHubVersion = pkgVersionSchema.parse(
+  JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')),
+).version;
 
 const stripQuery = (url: string | undefined) => (url ?? '').split('?')[0] ?? '';
 /** The node token travels only in `Authorization: Bearer`, never in the query string. */
@@ -96,6 +107,8 @@ export function buildServer({
     testModules?: readonly ModuleDefinition[];
     configureCapabilities?: (capabilities: CapabilityRegistry) => void;
     sendUdp?: import('./modules/wake/wol.ts').SendUdp;
+    buildId?: string;
+    hubVersion?: string;
   };
   config?: Config;
   isLoopback?: IsLoopback;
@@ -186,6 +199,22 @@ export function buildServer({
   );
   const sockets = createDeviceSockets();
   const nodeSockets = createNodeSockets();
+  const nodeHub = createNodeHub({
+    db,
+    role: config.server.role,
+    hubVersion: deps.hubVersion ?? defaultHubVersion,
+    buildId: deps.buildId ?? 'unknown',
+    log: app.log,
+  });
+  app.addHook('onClose', () => {
+    nodeHub.close();
+  });
+  if (deps.buildId === undefined) {
+    app.register(async () => {
+      nodeHub.setBuildId(await readBuildId(repoRoot));
+    });
+  }
+  const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
   const confirmations = createConfirmations();
   deps.onConfirmations?.(confirmations);
   // CORS does not cover WebSockets, so any page open in the browser could otherwise drive the desktop through
@@ -202,7 +231,10 @@ export function buildServer({
       app.log.error({ err: error, url: '/node/ws' }, 'Node WebSocket upgrade failed');
       return done(false, 500);
     }
-    if (peer) return done(true);
+    if (peer) {
+      verifiedPeers.set(req, peer);
+      return done(true);
+    }
     app.log.warn({ url: '/node/ws' }, 'Node WebSocket upgrade refused: unauthorized');
     return done(false, 401, 'Unauthorized');
   }
@@ -236,13 +268,15 @@ export function buildServer({
       },
     },
   });
-  // The secondary node's own WebSocket: only its token answers it, and it sends nothing until session A3.
   // Inside a register so it is added after @fastify/websocket loads; a bare app.get would serve it as plain HTTP.
   app.register(async (scope) => {
-    scope.get('/node/ws', { websocket: true }, async (socket, request) => {
-      const peer = await resolveNode(db, bearerToken(request.headers.authorization));
-      if (!peer) return socket.close(4401, 'Unauthorized');
-      nodeSockets.track(peer.peerId, socket);
+    scope.get('/node/ws', { websocket: true }, (socket, request) => {
+      // verifyClient already resolved the token for this exact request; anything else never passed it.
+      const verified = verifiedPeers.get(request.raw);
+      if (!verified) return socket.close(4401, 'Unauthorized');
+      verifiedPeers.delete(request.raw);
+      nodeSockets.track(verified.peerId, socket);
+      nodeHub.attach(verified, socket);
     });
   });
   // Registered after @fastify/websocket on purpose: the tRPC plugin's WebSocket route needs it.
@@ -368,6 +402,7 @@ export function buildServer({
         },
         backup,
         catalog: catalogService,
+        nodeHub,
       },
     );
     if (autoBackup) onClose(startDailyCheck(backup).stop);

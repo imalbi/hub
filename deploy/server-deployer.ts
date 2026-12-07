@@ -354,7 +354,7 @@ export async function runServerDeploy({
     `Modules: ${moduleSummary}`,
     'Files:',
     `  - apps/server/ -> ${target.destination}:${remoteDir}/apps/server/`,
-    `  - ${rootFiles.join(', ')} -> ${target.destination}:${remoteDir}/`,
+    `  - ${rootFiles.join(', ')}, build-id -> ${target.destination}:${remoteDir}/`,
     `  - apps/web/dist/ -> ${target.destination}:${remoteDir}/apps/web/dist/`,
     ...modules.map(
       (mod) => `  - ${mod.rootName}/${mod.name}/ -> ${target.destination}:${remoteDir}/${mod.rootName}/${mod.name}/`,
@@ -397,12 +397,29 @@ export async function runServerDeploy({
     ],
     'rsync apps/server',
   );
-  await execOrThrow(
-    run,
-    'rsync',
-    ['-az', '-e', sshTransport, ...rootFiles.map((file) => join(repo, file)), `${target.destination}:${remoteDir}/`],
-    'rsync root files',
-  );
+  const buildShaResult = await execOrThrow(run, 'git', ['rev-parse', '--short=12', 'HEAD'], 'git rev-parse', {
+    cwd: repo,
+  });
+  const buildStageDir = mkdtempSync(join(tmpdir(), 'hub-build-id-'));
+  try {
+    const buildIdPath = join(buildStageDir, 'build-id');
+    writeFileSync(buildIdPath, `${buildShaResult.stdout.trim()}\n`, 'utf8');
+    await execOrThrow(
+      run,
+      'rsync',
+      [
+        '-az',
+        '-e',
+        sshTransport,
+        ...rootFiles.map((file) => join(repo, file)),
+        buildIdPath,
+        `${target.destination}:${remoteDir}/`,
+      ],
+      'rsync root files',
+    );
+  } finally {
+    rmSync(buildStageDir, { recursive: true, force: true });
+  }
   await execOrThrow(
     run,
     'rsync',
