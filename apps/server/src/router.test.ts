@@ -105,6 +105,7 @@ void test('every mutation carries an Italian label and an English description in
     'media.playPause',
     'media.previous',
     'media.seek',
+    'nodes.revoke',
     'notes.add',
     'notes.edit',
     'notes.remove',
@@ -160,6 +161,7 @@ void test('every danger mutation is refused without confirmed: true and runs wit
     'catalog.update',
     'devices.revoke',
     'jobs.cancel',
+    'nodes.revoke',
     'settings.restore',
     'system.powerOff',
     'system.reboot',
@@ -181,6 +183,7 @@ void test('every danger mutation is refused without confirmed: true and runs wit
       sourceId: 'missing',
       name: 'missing',
       jobId: 'missing',
+      nodeId: 'missing',
     };
     assert.equal((await call(args)).statusCode, 412, path);
     assert.equal((await call({ ...args, confirmed: false })).statusCode, 412, path);

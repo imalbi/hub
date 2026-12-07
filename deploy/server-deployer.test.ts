@@ -203,14 +203,24 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     .update(readFileSync(join(repo, 'pnpm-lock.yaml')))
     .digest('hex');
 
-  function makeHarness(opts: { remoteLockHash: string; failHealth?: boolean }) {
+  function makeHarness(opts: { remoteLockHash: string; failHealth?: boolean; headSha?: string }) {
     const calls: Array<{ bin: string; args: string[]; cwd?: string }> = [];
     let bootContent = '';
+    let buildIdContent = '';
+    let buildIdArg = '';
     const run: DeployRun = async (bin, args, options): Promise<DeployRunResult> => {
       calls.push({ bin, args, cwd: options?.cwd });
+      if (bin === 'git' && args[0] === 'rev-parse') {
+        return { stdout: `${opts.headSha ?? 'abc123def456'}\n`, stderr: '', code: 0 };
+      }
       if (bin === 'rsync') {
         const src = args.find((arg) => arg.endsWith('boot-start.sh'));
         if (src) bootContent = readFileSync(src, 'utf8');
+        const buildIdSrc = args.find((arg) => arg.endsWith('/build-id'));
+        if (buildIdSrc) {
+          buildIdArg = buildIdSrc;
+          buildIdContent = readFileSync(buildIdSrc, 'utf8');
+        }
       }
       if (bin === 'ssh') {
         const cmd = args.at(-1) ?? '';
@@ -228,11 +238,17 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       }
       return { stdout: '', stderr: '', code: 0 };
     };
-    return { calls, getBootContent: () => bootContent, run };
+    return {
+      calls,
+      getBootContent: () => bootContent,
+      getBuildIdContent: () => buildIdContent,
+      getBuildIdArg: () => buildIdArg,
+      run,
+    };
   }
 
   // 1. Remote lockfile differs -> runs pnpm install with --config.confirmModulesPurge=false
-  const changed = makeHarness({ remoteLockHash: '0'.repeat(64) });
+  const changed = makeHarness({ remoteLockHash: '0'.repeat(64), headSha: 'cafe1234beef' });
   await runServerDeploy({
     repo,
     moduleRoots,
@@ -258,6 +274,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       ['git', 'status'],
       ['ssh', '-p'],
       ['rsync', '-az'],
+      ['git', 'rev-parse'],
       ['rsync', '-az'],
       ['rsync', '-az'],
       ['ssh', '-p'],
@@ -279,7 +296,13 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${join(repo, 'apps/server')}/`,
     'hub@192.0.2.10:hub/apps/server/',
   ]);
-  assert.deepEqual(changed.calls[3]?.args, [
+  assert.deepEqual(changed.calls[3], {
+    bin: 'git',
+    args: ['rev-parse', '--short=12', 'HEAD'],
+    cwd: repo,
+  });
+  assert.equal(changed.getBuildIdContent(), 'cafe1234beef\n');
+  assert.deepEqual(changed.calls[4]?.args, [
     '-az',
     '-e',
     sshTransport,
@@ -287,9 +310,10 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     join(repo, 'pnpm-workspace.yaml'),
     join(repo, 'pnpm-lock.yaml'),
     join(repo, 'tsconfig.base.json'),
+    changed.getBuildIdArg(),
     'hub@192.0.2.10:hub/',
   ]);
-  assert.deepEqual(changed.calls[4]?.args, [
+  assert.deepEqual(changed.calls[5]?.args, [
     '-az',
     '--delete',
     '-e',
@@ -297,7 +321,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${join(repo, 'apps/web/dist')}/`,
     'hub@192.0.2.10:hub/apps/web/dist/',
   ]);
-  assert.deepEqual(changed.calls[6]?.args, [
+  assert.deepEqual(changed.calls[7]?.args, [
     '-az',
     '--delete',
     '--exclude=node_modules',
@@ -311,24 +335,24 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${join(moduleRoots[0], 'alpha')}/`,
     'hub@192.0.2.10:hub/extra-one/alpha/',
   ]);
-  assert.match(changed.calls[7]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot"/);
-  assert.equal(changed.calls[8]?.args.includes('--chmod=Fu+rwx'), true);
+  assert.match(changed.calls[8]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot"/);
+  assert.equal(changed.calls[9]?.args.includes('--chmod=Fu+rwx'), true);
   assert.match(changed.getBootContent(), /setsid/);
   assert.match(changed.getBootContent(), /\$HOME\/hub\/apps\/server\/src\/index\.ts/);
 
-  const installCmd = changed.calls[9]?.args.at(-1) ?? '';
+  const installCmd = changed.calls[10]?.args.at(-1) ?? '';
   assert.match(
     installCmd,
     /pnpm install --prod --frozen-lockfile --ignore-scripts --config\.confirmModulesPurge=false/,
   );
 
-  const restartCmd = changed.calls[10]?.args.at(-1) ?? '';
+  const restartCmd = changed.calls[11]?.args.at(-1) ?? '';
   assert.match(restartCmd, /hub\.pid/);
   assert.match(restartCmd, /setsid/);
   assert.match(restartCmd, /< \/dev\/null/);
   assert.equal(restartCmd.includes('pkill') || restartCmd.includes('killall'), false);
 
-  const healthCmd = changed.calls[11]?.args.at(-1) ?? '';
+  const healthCmd = changed.calls[12]?.args.at(-1) ?? '';
   assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
 
   // 2. Remote lockfile matches -> pnpm install skipped

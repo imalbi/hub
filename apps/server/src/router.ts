@@ -1,6 +1,8 @@
 import { createExtraction, startAutoMailExtraction } from './core/extraction.ts';
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
+import { createNodeHub, type NodeHub } from './core/node-hub.ts';
+import { createNodesRouter } from './core/nodes-router.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
 import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
 import { llmGate } from './core/llm-gate.ts';
@@ -50,6 +52,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     gate = llmGate,
     voiceDeps = voiceRuntime,
     voiceContext,
+    nodeHub,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -64,6 +67,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     gate?: typeof llmGate;
     voiceDeps?: VoiceDeps;
     voiceContext?: Context;
+    nodeHub?: NodeHub;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -190,6 +194,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
     catalog: createCatalogRouter(effectiveCatalog),
     extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
+    nodes: createNodesRouter(nodeHub ?? createNodeHub({ db: deps.db, role })),
   });
 }
 
