@@ -1,13 +1,16 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { createContext, useContext, type ReactNode } from 'react';
+import { useModuleOffline } from '../../lib/node-state.ts';
 import { useModuleEnabled } from '../../lib/module-enabled.ts';
 import { useConnectionLost, useTRPC, useTRPCClient } from '../../lib/trpc.ts';
 
 function useMediaSource() {
   const trpc = useTRPC();
   const client = useTRPCClient();
-  const mediaOn = useModuleEnabled('media');
+  const enabled = useModuleEnabled('media');
+  const offline = useModuleOffline('media');
+  const mediaOn = enabled && !offline;
   const media = useSubscription(trpc.media.onState.subscriptionOptions(undefined, { enabled: mediaOn }));
   const state = mediaOn ? media.data : undefined;
   const artKey = state?.artKey;

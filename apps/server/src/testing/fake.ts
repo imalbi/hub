@@ -1,11 +1,15 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { WebSocket as NodeWebSocket } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import fastify, { type FastifyInstance } from 'fastify';
+import fastifyWebsocket from '@fastify/websocket';
 import type { IsLoopback } from '../core/auth.ts';
 import { z } from 'zod';
 import { configSchema, emptyConfig, type Config } from '../core/config.ts';
+import { writeNodeTokenFile } from '../core/node-token-file.ts';
 import { protectedProcedure, router } from '../core/trpc.ts';
 import { createFakeDesktop, fakeMonitors, fakeStreamSpawn } from './fake-desktop.ts';
 import type { createJobRunner } from '../core/jobs.ts';
@@ -49,7 +53,8 @@ writeFileSync(join(powerstatDir, 'samples.csv'), ['iso,total_w', ...samples].joi
 const extraMonitor = Object.entries(fakeMonitors()).find(([, disabled]) => disabled)?.[0];
 if (!extraMonitor) throw new Error('Missing disabled monitor fixture');
 
-const initialRole = process.env.HUB_E2E_ROLE === 'primary' ? 'primary' : 'standalone';
+const initialRole =
+  process.env.HUB_E2E_NODE === '1' || process.env.HUB_E2E_ROLE === 'primary' ? 'primary' : 'standalone';
 
 const config: Config = {
   ...emptyConfig,
@@ -226,7 +231,14 @@ function build() {
     config: effectiveConfig,
     isLoopback,
     webRoot,
-    settings: { configPath, onRestart: catalog.control.manualRestart ? undefined : () => void restart() },
+    settings: {
+      configPath,
+      onRestart: catalog.control.manualRestart
+        ? undefined
+        : () => {
+            if (!suppressAutoRestart) void restart();
+          },
+    },
     catalog: {
       reposDir: join(storageDir, 'catalog-repos'),
       installedDir: join(storageDir, 'catalog-installed'),
@@ -264,14 +276,24 @@ function build() {
 
 let app = build();
 let restarting: Promise<void> | undefined;
+let pendingSecondaryStart = false;
+let suppressAutoRestart = false;
 // Close and build again in place instead of exiting: nothing supervises this process.
 function restart() {
   restarting ??= (async () => {
-    await app.close();
+    const closing = app.close();
+    // Drop lingering keep-alive / proxied WS sockets immediately so restart never stalls on client timeouts.
+    app.server.closeAllConnections();
+    await closing;
     await sleep(restartDelayMs);
     app = build();
     hooks(app);
     await listen();
+    if (pendingSecondaryStart) {
+      pendingSecondaryStart = false;
+      await startSecondaryNode();
+      await waitForPeerState(true);
+    }
     restarting = undefined;
   })();
   return restarting;
@@ -403,7 +425,260 @@ function hooks(server: typeof app) {
     if (body.data.transform !== undefined) monitorTransforms[body.data.output] = body.data.transform;
     return { monitors };
   });
+  server.post('/__fake/node', async (request, reply) => {
+    const parsed = z
+      .strictObject({
+        online: z.boolean().optional(),
+        skewMs: z.number().int().min(-300_000).max(300_000).optional(),
+        reset: z.boolean().optional(),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    if (parsed.data.reset) {
+      await resetFakeNodeLink();
+      reply.raw.once('finish', () => {
+        setTimeout(() => void restart(), 50);
+      });
+      return { online: false, skewMs: nodeSkewMs, resetting: true };
+    }
+    if (parsed.data.skewMs !== undefined) {
+      nodeSkewMs = parsed.data.skewMs;
+    }
+    if (!nodeLinkReady) {
+      pendingSecondaryStart = parsed.data.online !== false;
+      writePrimaryRoleConfig('primary');
+      await seedPeerAndToken(app);
+      nodeLinkReady = true;
+      reply.raw.once('finish', () => {
+        setTimeout(() => void restart(), 50);
+      });
+      return { online: false, skewMs: nodeSkewMs, restarting: true };
+    }
+    if (parsed.data.skewMs !== undefined && parsed.data.online !== false && secondaryRunning) {
+      await stopSecondaryNode();
+      await startSecondaryNode();
+      await waitForPeerState(true);
+    }
+    if (parsed.data.online === false) {
+      await stopSecondaryNode();
+      await waitForPeerState(false);
+    } else if (parsed.data.online === true) {
+      await startSecondaryNode();
+      await waitForPeerState(true);
+    }
+    return { online: secondaryRunning, skewMs: nodeSkewMs, restarting: false };
+  });
 }
+
+const nodeId = 'pc-main';
+const secondaryDbPath = join(storageDir, 'hub-e2e-secondary.db');
+const secondaryTokenPath = join(storageDir, 'hub-e2e-node.token');
+let nodeSkewMs = 0;
+let nodeRelayUrl: string | null = null;
+let nodeRelayApp: FastifyInstance | null = null;
+let nodeLinkReady = false;
+let secondaryApp: ReturnType<typeof buildServer> | null = null;
+let secondaryRunning = false;
+
+const trpcDataSchema = z.object({ result: z.object({ data: z.unknown() }) });
+const nodesStatePollSchema = z.object({
+  role: z.enum(['standalone', 'primary', 'secondary']),
+  peers: z.array(z.object({ nodeId: z.string(), online: z.boolean() })),
+});
+
+function readStoredConfig(): Record<string, unknown> {
+  return z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(configPath, 'utf8')));
+}
+
+function writePrimaryRoleConfig(role: 'standalone' | 'primary') {
+  const stored = readStoredConfig();
+  const existingServer =
+    typeof stored.server === 'object' && stored.server !== null && !Array.isArray(stored.server) ? stored.server : {};
+  stored.server = { ...existingServer, role };
+  writeFileSync(configPath, JSON.stringify(stored));
+}
+
+function safeWsCloseCode(code: number): number {
+  return code === 1005 || code === 1006 || code < 1000 || code > 4999 ? 1000 : code;
+}
+
+function applyClockSkewToFrame(text: string): string {
+  if (nodeSkewMs === 0) return text;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null) return text;
+    if (!('t' in parsed) || (parsed.t !== 'hello' && parsed.t !== 'pong')) return text;
+    if (!('nowMs' in parsed) || typeof parsed.nowMs !== 'number') return text;
+    return JSON.stringify({ ...parsed, nowMs: parsed.nowMs + nodeSkewMs });
+  } catch {
+    return text;
+  }
+}
+
+async function ensureNodeWsRelay(): Promise<string> {
+  if (nodeRelayUrl) return nodeRelayUrl;
+  const relay = fastify({ logger: false });
+  relay.register(fastifyWebsocket);
+  relay.register(async (scope) => {
+    scope.get('/node/ws', { websocket: true }, (downstream, req) => {
+      const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const upstream = new NodeWebSocket(`ws://127.0.0.1:${serverPort}/node/ws`, {
+        headers: { ...(auth && { Authorization: auth }), Host: `127.0.0.1:${serverPort}` },
+      });
+      const pending: string[] = [];
+      upstream.addEventListener('open', () => {
+        for (const msg of pending) upstream.send(msg);
+        pending.length = 0;
+      });
+      upstream.addEventListener('message', (event) => {
+        const text = typeof event.data === 'string' ? event.data : String(event.data);
+        if (downstream.readyState === 1) downstream.send(text);
+      });
+      upstream.addEventListener('close', (event) => {
+        if (downstream.readyState === 1 || downstream.readyState === 0) {
+          downstream.close(safeWsCloseCode(event.code), event.reason);
+        }
+      });
+      downstream.on('message', (data: unknown) => {
+        const raw = typeof data === 'string' ? data : Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
+        const text = applyClockSkewToFrame(raw);
+        if (upstream.readyState === 1) upstream.send(text);
+        else if (upstream.readyState === 0) pending.push(text);
+      });
+      downstream.once('close', (code: number) => {
+        if (upstream.readyState === 1 || upstream.readyState === 0) upstream.close(safeWsCloseCode(code));
+      });
+    });
+  });
+  await relay.listen({ host: '127.0.0.1', port: 0 });
+  const addr = relay.server.address();
+  if (!addr || typeof addr !== 'object') throw new Error('Node WS relay failed to bind');
+  nodeRelayApp = relay;
+  nodeRelayUrl = `http://127.0.0.1:${addr.port}`;
+  return nodeRelayUrl;
+}
+
+async function seedPeerAndToken(targetApp: ReturnType<typeof buildServer>) {
+  suppressAutoRestart = true;
+  try {
+    const codeRes = await targetApp.inject({
+      method: 'POST',
+      url: '/trpc/pairing.createCode',
+      headers: { host: 'localhost', 'content-type': 'application/json' },
+      payload: { scope: 'node' },
+    });
+    const code = z.object({ code: z.string() }).parse(trpcDataSchema.parse(codeRes.json()).result.data).code;
+    const redeemRes = await targetApp.inject({
+      method: 'POST',
+      url: '/trpc/pairing.redeemNode',
+      headers: { host: 'localhost', 'content-type': 'application/json' },
+      payload: { code, nodeId, name: 'PC' },
+    });
+    const token = z.object({ token: z.string() }).parse(trpcDataSchema.parse(redeemRes.json()).result.data).token;
+    await writeNodeTokenFile(secondaryTokenPath, token);
+  } finally {
+    suppressAutoRestart = false;
+  }
+}
+
+async function startSecondaryNode() {
+  if (secondaryRunning) return;
+  const relayUrl = await ensureNodeWsRelay();
+  const secondaryDesktop = createFakeDesktop({ system: systemCalls, player, monitors, monitorTransforms });
+  const secondaryRun: Run = (bin, args, options) => secondaryDesktop(bin, args, options);
+  const secondaryConfig: Config = {
+    ...config,
+    server: {
+      ...emptyConfig.server,
+      role: 'secondary',
+      nodeId,
+      host: '127.0.0.1',
+      primary: { url: relayUrl, tokenFile: secondaryTokenPath, reconnectMs: 1000 },
+    },
+  };
+  secondaryApp = buildServer({
+    dbPath: secondaryDbPath,
+    deps: { run: secondaryRun },
+    config: secondaryConfig,
+    isLoopback,
+  });
+  secondaryRunning = true;
+  await secondaryApp.listen({ host: '127.0.0.1', port: 0 });
+}
+
+async function stopSecondaryNode() {
+  if (!secondaryApp || !secondaryRunning) return;
+  secondaryRunning = false;
+  const closing = secondaryApp.close();
+  secondaryApp.server.closeAllConnections();
+  await closing;
+  secondaryApp = null;
+}
+
+async function waitForPeerState(online: boolean, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/trpc/nodes.state',
+      headers: { host: 'localhost' },
+    });
+    if (res.statusCode === 200) {
+      const state = nodesStatePollSchema.parse(trpcDataSchema.parse(res.json()).result.data);
+      const peer = state.peers.find((item) => item.nodeId === nodeId);
+      if (peer && peer.online === online) return;
+    }
+    await sleep(25);
+  }
+  throw new Error(`Timed out waiting for peer ${nodeId} online=${String(online)}`);
+}
+
+async function resetFakeNodeLink() {
+  await stopSecondaryNode();
+  nodeSkewMs = 0;
+  nodeLinkReady = false;
+  pendingSecondaryStart = false;
+  const revokeRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/nodes.revoke',
+    headers: { host: 'localhost', 'content-type': 'application/json' },
+    payload: { nodeId, confirmed: true },
+  });
+  if (revokeRes.statusCode !== 200 && revokeRes.statusCode !== 404) {
+    throw new Error(`Unexpected nodes.revoke status in resetFakeNodeLink: ${revokeRes.statusCode} ${revokeRes.body}`);
+  }
+  if (nodeRelayApp) {
+    const closing = nodeRelayApp.close();
+    nodeRelayApp.server.closeAllConnections();
+    await closing;
+    nodeRelayApp = null;
+    nodeRelayUrl = null;
+  }
+  if (process.env.HUB_E2E_NODE === '1') {
+    writePrimaryRoleConfig('primary');
+    await seedPeerAndToken(app);
+    nodeLinkReady = true;
+    pendingSecondaryStart = true;
+  } else {
+    writePrimaryRoleConfig(initialRole);
+  }
+}
+
 hooks(app);
 
+if (process.env.HUB_E2E_NODE === '1') {
+  // Seed peer pairing before listening so the primary mounts remote proxy routes on initial boot.
+  writePrimaryRoleConfig('primary');
+  await seedPeerAndToken(app);
+  await app.close();
+  app = build();
+  hooks(app);
+  nodeLinkReady = true;
+}
+
 await listen();
+
+if (process.env.HUB_E2E_NODE === '1') {
+  await startSecondaryNode();
+  await waitForPeerState(true);
+}

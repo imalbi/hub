@@ -1,8 +1,10 @@
 import { Link } from '@tanstack/react-router';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { Panel } from '../../components/panel.tsx';
+import { PcOffNote } from '../../components/pc-off-note.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { NumberRoll } from '../../components/ui/number-roll.tsx';
+import { useModuleOffline } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import type { WidgetSize } from '../../lib/widget-size.ts';
 import { m } from '../../paraglide/messages.js';
@@ -11,6 +13,13 @@ import { OutputSwitch } from './output-switch.tsx';
 
 /** Small puts volume in the header and output + switch on the bottom row; medium and wide use AudioPanel. */
 export function AudioWidget({ size }: { size: WidgetSize }) {
+  if (useModuleOffline('audio')) {
+    return (
+      <Panel title={m.audio_panel_title()} className="h-full">
+        <PcOffNote compact />
+      </Panel>
+    );
+  }
   if (size === 'small') return <SmallAudio />;
   return <AudioPanel compact={size === 'wide'} className="h-full" />;
 }

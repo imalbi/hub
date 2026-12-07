@@ -1,7 +1,9 @@
 import { Link } from '@tanstack/react-router';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { Panel } from '../../components/panel.tsx';
+import { PcOffNote } from '../../components/pc-off-note.tsx';
 import { Readout } from '../../components/readout.tsx';
+import { useModuleOffline } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import type { WidgetSize } from '../../lib/widget-size.ts';
 import { m } from '../../paraglide/messages.js';
@@ -10,8 +12,16 @@ import { powerText } from './power-text.ts';
 /** Piccolo puts today's kWh in the header and "adesso" below watts; Medio keeps the existing single-figure card. */
 export function PowerWidget({ size }: { size: WidgetSize }) {
   const trpc = useTRPC();
-  const power = useSubscription(trpc.system.onPower.subscriptionOptions());
+  const offline = useModuleOffline('system');
+  const power = useSubscription(trpc.system.onPower.subscriptionOptions(undefined, { enabled: !offline }));
   const stale = useConnectionLost();
+  if (offline) {
+    return (
+      <Panel title={m.power_title()} className="h-full">
+        <PcOffNote compact />
+      </Panel>
+    );
+  }
   const { figure, today } = powerText(power.data);
 
   if (size === 'small') {

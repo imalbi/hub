@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { SERVER_PORT } from './hosts.ts';
+import { SERVER_PORT, SERVER_URL } from './hosts.ts';
 import { contrastRatio } from './contrast.ts';
 import { deskRem } from './desk-scale.ts';
 
@@ -819,5 +819,46 @@ test('Desk scrollbar pill stays styleable and readable across palettes', async (
     });
     expect(await contrastRatio(section.locator('[data-scrollbar-probe]')), theme).toBeGreaterThanOrEqual(3);
     await section.locator('[data-scrollbar-probe]').evaluate((probe) => probe.remove());
+  }
+});
+
+test('C6: remote module audio row shows Gira sul PC and renders no configuration form', async ({ page, pc }) => {
+  const start = await pc.post(`${SERVER_URL}/__fake/node`, { data: { online: true } });
+  expect(start.ok()).toBe(true);
+  await expect
+    .poll(async () => {
+      try {
+        const res = await pc.get('/trpc/nodes.state');
+        return res.ok() ? await res.text() : '';
+      } catch {
+        return '';
+      }
+    }, RESTARTED)
+    .toContain('"online":true');
+  try {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/desk/settings/audio');
+    const nav = page.getByRole('navigation', { name: 'Sezioni' });
+    await expect(nav.getByRole('link', { name: /Audio.*Gira sul PC/ })).toBeVisible();
+    const audioHeading = page.getByRole('heading', { level: 2, name: 'Audio' });
+    await expect(audioHeading).toBeVisible();
+    await expect(page.getByText('Gira sul PC: su questo server non viene avviato.')).toBeVisible();
+    await expect(page.getByText(/Questo modulo non ha impostazioni/)).toBeVisible();
+    await expect(page.locator('form')).toHaveCount(0);
+    // Negative check: core server-local section stays writable without remote text.
+    await expect(nav.getByRole('link', { name: /Aspetto/ })).not.toContainText('Gira sul PC');
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/node`, { data: { reset: true } });
+    const expectedRole = process.env.HUB_E2E_NODE === '1' ? 'primary' : 'standalone';
+    await expect
+      .poll(async () => {
+        try {
+          const res = await pc.get('/trpc/nodes.state');
+          return res.ok() ? await res.text() : '';
+        } catch {
+          return '';
+        }
+      }, RESTARTED)
+      .toContain(`"role":"${expectedRole}"`);
   }
 });

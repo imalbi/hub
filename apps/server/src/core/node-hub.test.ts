@@ -329,3 +329,27 @@ void test('B12: unknown t and oversized frame (>1 MiB) close 4400; unknown reqId
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(unhandled.length, 0);
 });
+
+void test('lastSeenAt is the connect time while online and the disconnect time once offline, also after a restart', async (t) => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const { db, rows } = setupDb(t);
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => hub.close());
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+
+  const socket = new FakeNodeSocket();
+  hub.attach(peer, socket);
+  socket.receive(validHello({ nowMs: Date.now() }));
+  const connectedAt = Date.now();
+  mock.timers.tick(5_000);
+  assert.equal((await hub.state()).peers[0]?.lastSeenAt, connectedAt);
+
+  socket.close(1000, 'PC suspended');
+  const offline = (await hub.state()).peers[0];
+  assert.equal(offline?.online, false);
+  assert.equal(offline?.lastSeenAt, connectedAt + 5_000);
+
+  const restarted = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => restarted.close());
+  assert.equal((await restarted.state()).peers[0]?.lastSeenAt, connectedAt + 5_000);
+});

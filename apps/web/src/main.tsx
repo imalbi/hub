@@ -1,4 +1,5 @@
 import { ModuleAvailabilityProvider } from './lib/enabled-modules.ts';
+import { NodeStateProvider } from './lib/node-state.ts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTRPCClient, httpBatchLink, httpLink, splitLink, wsLink } from '@trpc/client';
 import type { AppRouter } from '@hub/server';
@@ -44,7 +45,9 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
         <ModuleAvailabilityProvider>
-          <RouterProvider router={router} />
+          <NodeStateProvider>
+            <RouterProvider router={router} />
+          </NodeStateProvider>
         </ModuleAvailabilityProvider>
       </TRPCProvider>
     </QueryClientProvider>
