@@ -38,7 +38,7 @@ void test('parseCatalogManifest validates version 1 manifests and rejects invali
   assert.throws(() => parseCatalogManifest({ version: 2, name: 'x', description: 'y', modules: [] }));
   assert.throws(() => parseCatalogManifest({ version: 1, name: 'x', description: 'y', modules: [], extra: true }));
 
-  for (const badName of ['catalog', 'settings', 'UpperCase', '1mod', 'then', '__proto__']) {
+  for (const badName of ['catalog', 'settings', 'schedules', 'UpperCase', '1mod', 'then', '__proto__']) {
     assert.throws(
       () =>
         parseCatalogManifest({

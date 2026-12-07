@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { moduleDbPath, openDatabase, type Db } from '../db/index.ts';
 import type { TrackJobFn } from './jobs.ts';
 import type { NodeRole } from './config-schema.ts';
-import { noopTrackJob, runsOnNode, type ModuleRunsOn } from './module.ts';
+import { noopSeedSchedule, noopTrackJob, runsOnNode, type ModuleRunsOn, type SeedScheduleFn } from './module.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
 import { router } from './trpc.ts';
 import type { DiscoveredDeps, ModuleInstance } from './module.ts';
@@ -79,7 +79,10 @@ export async function discoverModules({
   /** Folder names to load; unset loads every folder. Only tests set it, so a broken sibling module cannot fail them. */
   onlyModules?: readonly string[];
   reserved: readonly string[];
-  deps: Omit<DiscoveredDeps, 'trackJob'> & { trackJob?: TrackJobFn };
+  deps: Omit<DiscoveredDeps, 'trackJob' | 'seedSchedule'> & {
+    trackJob?: TrackJobFn;
+    seedSchedule?: SeedScheduleFn;
+  };
   /** The core database path: module databases live next to it. */
   dbPath: string;
   config: Record<string, unknown>;
@@ -200,6 +203,7 @@ export async function discoverModules({
         ...deps,
         capabilities,
         trackJob: deps.trackJob ?? noopTrackJob,
+        seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
         ...(db && { db }),
         config: definition.config?.parse(config[definition.name]),
       });

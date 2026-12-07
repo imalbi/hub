@@ -54,9 +54,9 @@ void test('A2: a pre-178 database gains peers and keeps its devices', async (t) 
   const old = join(root, 'drizzle');
   await cp(coreMigrations, old, { recursive: true });
   const names = (await readdir(old)).toSorted();
-  const newest = names.at(-1) ?? 'missing';
-  assert.ok(newest > '20261204153809_puzzling_smasher', 'the peers migration is newer than 177');
-  await rm(join(old, newest), { recursive: true });
+  const fromPeersOnward = names.filter((name) => name > '20261204153809_puzzling_smasher');
+  assert.ok(fromPeersOnward.length > 0, 'the peers migration is newer than 177');
+  for (const name of fromPeersOnward) await rm(join(old, name), { recursive: true });
   const path = join(root, 'hub.db');
   const before = openDatabase(path, old);
   const now = new Date('2026-12-01T10:00:00Z');

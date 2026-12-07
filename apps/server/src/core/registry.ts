@@ -10,6 +10,7 @@ const metadata = z.object({
   danger: z.boolean().default(false),
   pageOnly: z.boolean().default(false),
   assistantRead: z.boolean().default(false),
+  schedulable: z.boolean().default(false),
   job: z.boolean().default(false),
   timeoutMs: z.number().int().positive().optional(),
 });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { checkRemotePolicy, DEFAULT_REMOTE_POLICY, HARD_DENIED_PREFIXES } from './remote-policy.ts';
 import { ownerProcedure, protectedProcedure, router } from './trpc.ts';
 
-void test('B10: HARD_DENIED_PREFIXES blocks all 15 reserved core modules even when allowModules includes them', () => {
+void test('B10: HARD_DENIED_PREFIXES blocks all 16 reserved core modules even when allowModules includes them', () => {
   const expectedHardDenied = [
     'settings',
     'catalog',
@@ -20,6 +20,7 @@ void test('B10: HARD_DENIED_PREFIXES blocks all 15 reserved core modules even wh
     'modules',
     'nodes',
     'jobs',
+    'schedules',
   ];
   for (const name of expectedHardDenied) {
     assert.ok(HARD_DENIED_PREFIXES.has(name), `missing hard-denied prefix ${name}`);

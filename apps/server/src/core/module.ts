@@ -21,6 +21,10 @@ import type { Run } from './exec.ts';
 import type { TrackJobFn } from './jobs.ts';
 export type { TrackJobFn, TrackedJob } from './jobs.ts';
 export const noopTrackJob: TrackJobFn = () => ({ id: crypto.randomUUID(), log: () => {}, finish: () => {} });
+import type { SeedScheduleSpec } from './scheduler.ts';
+export type { SeedScheduleSpec } from './scheduler.ts';
+export type SeedScheduleFn = (action: string, spec: SeedScheduleSpec) => void;
+export const noopSeedSchedule: SeedScheduleFn = () => {};
 import type { FocusHistory } from './focus-history.ts';
 import type { NodeRole } from './config-schema.ts';
 import type { DesktopNotification } from './node-protocol.ts';
@@ -51,6 +55,7 @@ export type DiscoveredDeps = {
   focusHistory: FocusHistory;
   capabilities: CapabilityRegistry;
   trackJob: TrackJobFn;
+  seedSchedule: SeedScheduleFn;
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
   desktopNotify?: DesktopNotify;
@@ -115,9 +120,10 @@ export function defineModule<
   return {
     ...definition,
     create(
-      deps: Omit<DiscoveredDeps, 'capabilities' | 'trackJob'> & {
+      deps: Omit<DiscoveredDeps, 'capabilities' | 'trackJob' | 'seedSchedule'> & {
         capabilities?: CapabilityRegistry;
         trackJob?: TrackJobFn;
+        seedSchedule?: SeedScheduleFn;
         db?: Db;
         config: unknown;
       },
@@ -131,6 +137,7 @@ export function defineModule<
         config,
         capabilities: deps.capabilities ?? createCapabilityRegistry(),
         trackJob: deps.trackJob ?? noopTrackJob,
+        seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
       } as Parameters<typeof definition.create>[0]);
     },
   };

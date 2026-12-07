@@ -11,7 +11,9 @@ import { llmGate } from './core/llm-gate.ts';
 /* oxlint-disable no-underscore-dangle -- Compose the existing typed router record with registry discovery. */
 import { moduleDbPath, openDatabase } from './db/index.ts';
 import { router } from './core/trpc.ts';
-import { createRegistryRouter } from './core/registry.ts';
+import { createRegistryRouter, listActions } from './core/registry.ts';
+import { createScheduler, invokeScheduledAction, type Scheduler } from './core/scheduler.ts';
+import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
@@ -73,6 +75,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     voiceDeps = voiceRuntime,
     voiceContext,
     nodeHub,
+    scheduler,
+    autoBackup = false,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -88,6 +92,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     voiceDeps?: VoiceDeps;
     voiceContext?: Context;
     nodeHub?: NodeHub;
+    scheduler?: Scheduler;
+    autoBackup?: boolean;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -206,6 +212,27 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   }
   const history = createAssistantHistory(deps.db, deps.log);
   const hiddenRemote = createHiddenRemoteModules(states, effectiveNodeHub);
+  const effectiveScheduler =
+    scheduler ??
+    createScheduler({
+      db: deps.db,
+      log: deps.log,
+      invoke: (action) =>
+        voiceContext
+          ? invokeScheduledAction(registered, voiceContext, action, states)
+          : Promise.reject(new Error('Scheduler invoke unavailable')),
+    });
+  if (!scheduler) onClose(() => effectiveScheduler.close());
+  const schedulesRouter = createSchedulesRouter({
+    scheduler: effectiveScheduler,
+    hasAutoBackup: () => autoBackup,
+    listSchedulable: async () => {
+      const hidden = await hiddenRemote();
+      return listActions(registered, hidden)
+        .filter((action) => action.schedulable)
+        .map(({ path, label }) => ({ path, label }));
+    },
+  });
   const assistant = createAssistantRouter(
     () => registered,
     confirmations,
@@ -236,6 +263,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     catalog: createCatalogRouter(effectiveCatalog),
     extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
     nodes: createNodesRouter(effectiveNodeHub),
+    schedules: schedulesRouter,
   });
 }
 

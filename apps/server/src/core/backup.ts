@@ -311,7 +311,7 @@ export function createBackupRouter(service: Backup) {
   return router({
     state: agentOrLoopbackProcedure.query(() => service.state()),
     run: agentOrLoopbackProcedure
-      .meta({ label: 'Esegui backup', description: 'Copy Hub databases to the backup folder now' })
+      .meta({ label: 'Esegui backup', description: 'Copy Hub databases to the backup folder now', schedulable: true })
       .output(z.custom<BackupState>())
       .mutation(() => service.run()),
   });

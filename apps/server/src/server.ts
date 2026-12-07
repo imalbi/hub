@@ -10,9 +10,11 @@ import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { AnyRouter } from '@trpc/server';
+import { TRPCError, type AnyRouter } from '@trpc/server';
 import { extname, relative } from 'node:path';
 import { z } from 'zod';
+import type { Context } from './core/trpc.ts';
+import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
@@ -285,6 +287,31 @@ export function buildServer({
   });
   // Registered after @fastify/websocket on purpose: the tRPC plugin's WebSocket route needs it.
   app.register(async (scope) => {
+    const onClose = (close: () => void | Promise<void>) => {
+      scope.addHook('onClose', close);
+    };
+    const states = createModuleStates();
+    const ownerContext: Context = {
+      db,
+      run,
+      jobs,
+      config,
+      files,
+      sockets,
+      nodeSockets,
+      client: { kind: 'loopback' },
+      remoteAddress: '127.0.0.1',
+      restart: () => false,
+    };
+    let scheduledRouter: AnyRouter | undefined;
+    const scheduler = createScheduler({
+      db,
+      log: app.log,
+      invoke: (action) => {
+        if (!scheduledRouter) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Router not ready' });
+        return invokeScheduledAction(scheduledRouter, ownerContext, action, states);
+      },
+    });
     const discoveredDeps = {
       run,
       fetch: deps.fetch ?? fetch,
@@ -293,6 +320,7 @@ export function buildServer({
       focusHistory: createFocusHistory(db),
       capabilities: createCapabilityRegistry(),
       trackJob: jobs.track,
+      seedSchedule: scheduler.seed,
     };
     const moduleDeps = {
       ...discoveredDeps,
@@ -305,10 +333,6 @@ export function buildServer({
           }
         : {}),
     };
-    const onClose = (close: () => void | Promise<void>) => {
-      scope.addHook('onClose', close);
-    };
-    const states = createModuleStates();
     const reserved = [
       ...publicModules.map((m) => m.name),
       'registry',
@@ -321,6 +345,7 @@ export function buildServer({
       'brief',
       'extraction',
       'jobs',
+      'schedules',
       'catalog',
       'nodes',
     ];
@@ -402,23 +427,17 @@ export function buildServer({
         confirmations,
         gate,
         voiceDeps: deps.voice,
-        voiceContext: {
-          db,
-          run,
-          jobs,
-          config,
-          files,
-          sockets,
-          nodeSockets,
-          client: { kind: 'loopback' },
-          remoteAddress: '127.0.0.1',
-          restart: () => false,
-        },
+        voiceContext: ownerContext,
         backup,
         catalog: catalogService,
         nodeHub,
+        scheduler,
+        autoBackup,
       },
     );
+    scheduledRouter = appRouter;
+    scheduler.start();
+    onClose(() => scheduler.close());
     if (autoBackup) onClose(startDailyCheck(backup).stop);
     // Last hook of the scope, so it runs first: a copy in progress finishes before any module or core handle closes.
     onClose(() => backup.close());
