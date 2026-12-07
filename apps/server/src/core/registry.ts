@@ -40,8 +40,10 @@ function inputSchema(inputs: AnyProcedure['_def']['inputs']): RegistrySchema | n
   }
 }
 
-export function listActions(app: AnyRouter) {
+export function listActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
   return Object.entries<unknown>(app._def.procedures).flatMap(([path, procedure]) => {
+    const moduleName = path.split('.')[0] ?? '';
+    if (hidden?.has(moduleName)) return [];
     if (!isProcedure(procedure)) return [];
     const kind = procedure._def.type;
     if (kind !== 'mutation' && kind !== 'query') return [];
@@ -80,6 +82,11 @@ export async function validateActionInput(app: AnyRouter, path: string, input: R
   if (droppedFields(input, parsed)) throw new Error('Unexpected input fields');
 }
 
-export function createRegistryRouter(app: () => AnyRouter) {
-  return router({ list: protectedProcedure.query(() => listActions(app()).filter((action) => !action.pageOnly)) });
+export function createRegistryRouter(
+  app: () => AnyRouter,
+  hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
+) {
+  return router({
+    list: protectedProcedure.query(async () => listActions(app(), await hidden()).filter((action) => !action.pageOnly)),
+  });
 }

@@ -46,7 +46,7 @@ import { readBuildId } from './core/build-id.ts';
 import { createNodeHub } from './core/node-hub.ts';
 import { createNodeLink } from './core/node-link.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
-import { createAppRouter, type AppRouter } from './router.ts';
+import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const pkgVersionSchema = z.object({ version: z.string() });
@@ -412,6 +412,19 @@ export function buildServer({
     onClose(() => backup.close());
     if (config.server.role === 'secondary' && config.server.primary) {
       const buildId = deps.buildId ?? (await readBuildId(repoRoot));
+      const secondaryModules = [...publicModules, ...(deps.testModules ?? [])];
+      const capabilityModules = secondaryModules
+        .filter((mod) => mod.runsOn?.startsWith('capability:'))
+        .map((mod) => mod.name);
+      const capabilities = [
+        ...new Set(
+          secondaryModules.flatMap((mod) =>
+            mod.runsOn?.startsWith('capability:') && states.get(mod.name)?.status === 'on'
+              ? [mod.runsOn.slice('capability:'.length)]
+              : [],
+          ),
+        ),
+      ];
       const nodeLink = createNodeLink({
         nodeId: config.server.nodeId,
         primaryUrl: config.server.primary.url,
@@ -419,7 +432,10 @@ export function buildServer({
         reconnectMs: config.server.primary.reconnectMs,
         hubVersion: deps.hubVersion ?? defaultHubVersion,
         buildId,
+        capabilities,
         modules: states.list().map(({ name, status }) => ({ name, status })),
+        allowedModules: capabilityModules,
+        remotePolicy: config.server.remotePolicy,
         router: appRouter,
         baseContext: {
           db,
@@ -437,20 +453,29 @@ export function buildServer({
       await nodeLink.start();
     }
     if (config.mcp.enabled)
-      registerMcp(scope, allowlist, isLoopback, db, appRouter, confirmations, {
+      registerMcp(
+        scope,
+        allowlist,
+        isLoopback,
         db,
-        run,
-        jobs,
-        config,
-        files,
-        sockets,
-        nodeSockets,
-        restart: () => {
-          if (!settings?.onRestart) return false;
-          setTimeout(settings.onRestart, 200);
-          return true;
+        appRouter,
+        confirmations,
+        {
+          db,
+          run,
+          jobs,
+          config,
+          files,
+          sockets,
+          nodeSockets,
+          restart: () => {
+            if (!settings?.onRestart) return false;
+            setTimeout(settings.onRestart, 200);
+            return true;
+          },
         },
-      });
+        createHiddenRemoteModules(states, nodeHub),
+      );
     scope.register(
       (trpcScope, _opts, done) => {
         trpcScope.addHook('onRequest', async (req, reply) => {

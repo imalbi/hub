@@ -13,6 +13,7 @@ import {
   type PrimaryFrame,
 } from './node-protocol.ts';
 import { readNodeTokenFile } from './node-token-file.ts';
+import { checkRemotePolicy, type RemotePolicy } from './remote-policy.ts';
 import type { Context } from './trpc.ts';
 
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
@@ -106,6 +107,8 @@ export function createNodeLink({
   buildId = 'unknown',
   capabilities,
   modules = [],
+  allowedModules,
+  remotePolicy,
   router,
   baseContext,
   log = silentLog,
@@ -119,6 +122,8 @@ export function createNodeLink({
   buildId?: string;
   capabilities?: readonly string[];
   modules?: readonly PeerModuleInfo[];
+  allowedModules?: readonly string[];
+  remotePolicy?: RemotePolicy;
   router?: AnyRouter;
   baseContext?: Omit<Context, 'client' | 'remoteAddress'>;
   log?: NodeHubLog;
@@ -126,6 +131,9 @@ export function createNodeLink({
 }) {
   const wsUrl = buildNodeWsUrl(primaryUrl);
   const resolvedCapabilities = capabilities ?? capabilitiesForModules(modules);
+  const resolvedAllowedModules: ReadonlySet<string> = allowedModules
+    ? new Set(allowedModules)
+    : DESKTOP_CAPABILITY_MODULES;
 
   let stopped = true;
   let sessionGeneration = 0;
@@ -242,12 +250,32 @@ export function createNodeLink({
         if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
         return;
       }
+      const policy = checkRemotePolicy({
+        path: frame.path,
+        kind: frame.kind,
+        router,
+        allowedModules: resolvedAllowedModules,
+        policy: remotePolicy ?? baseContext.config.server.remotePolicy,
+      });
+      if (!policy.allowed) {
+        if (!controller.signal.aborted) {
+          sendFrame(ws, {
+            t: 'res',
+            reqId: frame.reqId,
+            ok: false,
+            code: 'FORBIDDEN',
+            message: policy.reason,
+          });
+        }
+        if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
+        return;
+      }
       try {
         const result = await callTRPCProcedure({
           router,
           path: frame.path,
           type: frame.kind,
-          ctx: { ...baseContext, client: mapForwardedCaller(frame.caller), remoteAddress: '' },
+          ctx: { ...baseContext, client: mapForwardedCaller(frame.caller), agentRequest: undefined, remoteAddress: '' },
           // shortcut: paired with node-hub undefined->null mapping under strictObject req schema.
           getRawInput: async () => (frame.input === null ? undefined : frame.input),
           signal: controller.signal,
@@ -287,6 +315,25 @@ export function createNodeLink({
         if (subscriptions.get(frame.subId) === controller) subscriptions.delete(frame.subId);
         return;
       }
+      const policy = checkRemotePolicy({
+        path: frame.path,
+        kind: 'subscription',
+        router,
+        allowedModules: resolvedAllowedModules,
+        policy: remotePolicy ?? baseContext.config.server.remotePolicy,
+      });
+      if (!policy.allowed) {
+        if (!controller.signal.aborted) {
+          sendFrame(ws, {
+            t: 'sub-end',
+            subId: frame.subId,
+            code: 'FORBIDDEN',
+            message: policy.reason,
+          });
+        }
+        if (subscriptions.get(frame.subId) === controller) subscriptions.delete(frame.subId);
+        return;
+      }
 
       try {
         const result = await callTRPCProcedure({
@@ -294,7 +341,12 @@ export function createNodeLink({
           path: frame.path,
           type: 'subscription',
           // Upstream subscriptions always run under least-privilege deck scope.
-          ctx: { ...baseContext, client: mapForwardedCaller({ kind: 'device', scope: 'deck' }), remoteAddress: '' },
+          ctx: {
+            ...baseContext,
+            client: mapForwardedCaller({ kind: 'device', scope: 'deck' }),
+            agentRequest: undefined,
+            remoteAddress: '',
+          },
           getRawInput: async () => undefined,
           signal: controller.signal,
           batchIndex: 0,

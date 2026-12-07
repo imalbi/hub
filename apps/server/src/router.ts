@@ -34,6 +34,24 @@ import { runsOnNode, type ModuleDefinition, type ModuleDeps, type ModuleInstance
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
 import type { publicModules } from './modules.ts';
 
+/** Returns module names mounted remotely on primary whose known peer status is offline (`online === false`). */
+export function createHiddenRemoteModules(states: ModuleStates, nodeHub: NodeHub): () => Promise<ReadonlySet<string>> {
+  return async () => {
+    const remoteNames = states
+      .list()
+      .filter((mod) => mod.remote)
+      .map((mod) => mod.name);
+    if (remoteNames.length === 0) return new Set();
+    const { remoteModules } = await nodeHub.state();
+    return new Set(
+      remoteNames.filter((name) => {
+        const entry = Object.hasOwn(remoteModules, name) ? remoteModules[name] : undefined;
+        return entry !== undefined && !entry.online;
+      }),
+    );
+  };
+}
+
 export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   modules: T,
   deps: ModuleDeps,
@@ -187,7 +205,16 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     }
   }
   const history = createAssistantHistory(deps.db, deps.log);
-  const assistant = createAssistantRouter(() => registered, confirmations, deps.fetch, deps.log, gate, history);
+  const hiddenRemote = createHiddenRemoteModules(states, effectiveNodeHub);
+  const assistant = createAssistantRouter(
+    () => registered,
+    confirmations,
+    deps.fetch,
+    deps.log,
+    gate,
+    history,
+    hiddenRemote,
+  );
   const voice = createVoice(parsedCore, voiceDeps, history);
   onClose(() => voice.close());
   if (voiceContext)
@@ -198,7 +225,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     ...app._def.record,
     assistant,
     voice: createVoiceRouter(voice, assistant),
-    registry: createRegistryRouter(() => registered),
+    registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,
     agents: agentsRouter,
     confirmations: confirmationRouter,

@@ -12,8 +12,8 @@ import { loopbackProcedure, router } from './trpc.ts';
 
 // These actions change access or setup, which a sentence must never change.
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
-export function assistantActions(app: AnyRouter) {
-  return listActions(app).filter(
+export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
+  return listActions(app, hidden).filter(
     (action) =>
       ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
       action.path.replaceAll('.', '_') !== clarifyName &&
@@ -112,6 +112,7 @@ export function createAssistantRouter(
   log: Pick<FastifyBaseLogger, 'warn'>,
   gate = llmGate,
   history: ReturnType<typeof createAssistantHistory>,
+  hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
 ) {
   const local = loopbackProcedure.use(({ ctx, next }) => {
     if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
@@ -214,7 +215,7 @@ export function createAssistantRouter(
           return { ...result, historyId: turn.id };
         }
         try {
-          const actions = assistantActions(app());
+          const actions = assistantActions(app(), await hidden());
           const tools = actions.map((action) => ({
             type: 'function',
             function: {
