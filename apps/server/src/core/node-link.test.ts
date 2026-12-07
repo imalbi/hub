@@ -14,6 +14,7 @@ import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { buildServer } from '../server.ts';
 import { emptyConfig, type Config } from './config.ts';
 import { createNodeLink, type NodeClientSocket } from './node-link.ts';
+import { NODE_PROTOCOL } from './node-protocol.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
 
 process.env.NODE_ENV = 'test';
@@ -121,7 +122,7 @@ void test('A16: sends hello on open, replies pong to ping, and reconnects after 
   assert.deepEqual(JSON.parse(sockets[0].sent[0]), {
     t: 'hello',
     nodeId: 'pc-main',
-    protocol: 1,
+    protocol: NODE_PROTOCOL,
     hubVersion: '1.0.0',
     buildId: 'abc123def456',
     nowMs: 1_700_000_000_000,
@@ -613,4 +614,216 @@ void test('B9/B10: node link maps agent callers without agentRequest and enforce
   assert.equal(JSON.parse(ws.sent[3]).code, 'FORBIDDEN');
   assert.equal(JSON.parse(ws.sent[4]).t, 'sub-end');
   assert.equal(JSON.parse(ws.sent[4]).code, 'FORBIDDEN');
+});
+
+void test('R1: invalid notify frame with 121-char title closes 4400', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+  ws.receive({ t: 'notify', title: 'a'.repeat(121), body: 'ok', sound: true });
+  assert.equal(ws.closedWith[0]?.code, 4400);
+});
+
+void test('R3: notify frame invokes onNotify and failures log warn without closing link', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const warns: Array<{ obj: Record<string, unknown>; msg: string }> = [];
+  const received: Array<{ title: string; body: string; sound: boolean }> = [];
+  let attempt = 0;
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    log: {
+      info: () => {},
+      warn: (obj, msg) => warns.push({ obj, msg }),
+      error: () => {},
+    },
+    onNotify: (notification) => {
+      received.push(notification);
+      attempt += 1;
+      if (attempt === 2) throw new Error('sync boom');
+      if (attempt === 3) return Promise.reject(new Error('async boom'));
+    },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+
+  ws.receive({ t: 'notify', title: 'Uno', body: 'ok', sound: true });
+  ws.receive({ t: 'notify', title: 'Due', body: 'sync', sound: false });
+  ws.receive({ t: 'notify', title: 'Tre', body: 'async', sound: true });
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(received, [
+    { title: 'Uno', body: 'ok', sound: true },
+    { title: 'Due', body: 'sync', sound: false },
+    { title: 'Tre', body: 'async', sound: true },
+  ]);
+  assert.equal(warns.length, 2);
+  assert.equal(ws.closedWith.length, 0);
+  assert.equal(ws.readyState, 1);
+});
+
+void test('R4: caelestia push opens theme.onCaelestia on open, deduplicates, stops on close, and restarts on reconnect', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const emitter = new EventEmitter();
+  let activeSubs = 0;
+  let abortedCount = 0;
+  let seenClient: unknown;
+
+  const schemeA = {
+    mode: 'dark' as const,
+    colors: {
+      background: '#101418',
+      foreground: '#E0E3E8',
+      surface: '#1C2024',
+      surfaceRaised: '#262A2F',
+      muted: '#31353A',
+      mutedForeground: '#C0C7CD',
+      border: '#40484C',
+      primary: '#8ECFF2',
+      primaryForeground: '#101418',
+      accent: '#8ECFF2',
+      success: '#7DD69A',
+      danger: '#FFB4AB',
+    },
+  };
+  const schemeB = { ...schemeA, colors: { ...schemeA.colors, primary: '#FFB4AB' } };
+
+  const appRouter = router({
+    theme: router({
+      onCaelestia: protectedProcedure.subscription(async function* ({ ctx, signal }) {
+        seenClient = ctx.client;
+        activeSubs += 1;
+        signal?.addEventListener('abort', () => {
+          abortedCount += 1;
+        });
+        yield schemeA;
+        try {
+          for await (const [nextScheme] of on(emitter, 'scheme', { signal })) {
+            yield nextScheme;
+          }
+        } finally {
+          activeSubs -= 1;
+        }
+      }),
+    }),
+  });
+
+  const jobs = createJobRunner(
+    db,
+    () => {
+      throw new Error('unexpected spawn');
+    },
+    1,
+  );
+  const baseContext = {
+    db,
+    run: createFakeDesktop(),
+    jobs,
+    config: emptyConfig,
+    files: createFiles(),
+    sockets: createDeviceSockets(),
+    nodeSockets: createNodeSockets(),
+    restart: () => false,
+  };
+
+  // Without theme module on, opening the socket never starts theme.onCaelestia.
+  const disabledLink = createNodeLink({
+    nodeId: 'pc-disabled',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    modules: [{ name: 'audio', status: 'on' }],
+    router: appRouter,
+    baseContext,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => disabledLink.stop());
+  assert.equal(await disabledLink.start(), true);
+  sockets[0].open();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(activeSubs, 0);
+  assert.equal(sockets[0].sent.length, 1);
+
+  sockets.length = 0;
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    reconnectMs: 25,
+    modules: [{ name: 'theme', status: 'on' }],
+    router: appRouter,
+    baseContext,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws1 = sockets[0];
+  ws1.open();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(activeSubs, 1);
+  assert.deepEqual(seenClient && typeof seenClient === 'object' ? { ...seenClient, expiresAt: 0 } : null, {
+    kind: 'device',
+    deviceId: 0,
+    expiresAt: 0,
+    scope: 'owner-desk',
+  });
+  assert.deepEqual(JSON.parse(ws1.sent[1] ?? '{}'), { t: 'caelestia', scheme: schemeA });
+
+  // Emitting the identical scheme deduplicates.
+  emitter.emit('scheme', { ...schemeA, colors: { ...schemeA.colors } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ws1.sent.length, 2);
+
+  emitter.emit('scheme', schemeB);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(JSON.parse(ws1.sent[2] ?? '{}'), { t: 'caelestia', scheme: schemeB });
+
+  // Closing the socket aborts the subscription cleanly, and reconnect starts a fresh push.
+  ws1.close(1006, 'lost');
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(abortedCount, 1);
+  assert.equal(activeSubs, 0);
+  const ws2 = sockets[1];
+  assert.ok(ws2);
+  ws2.open();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(activeSubs, 1);
+  assert.deepEqual(JSON.parse(ws2.sent[1] ?? '{}'), { t: 'caelestia', scheme: schemeA });
 });

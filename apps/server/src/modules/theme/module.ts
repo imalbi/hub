@@ -1,13 +1,18 @@
 import { defineModule } from '../../core/module.ts';
 import { createThemeRouter } from './router.ts';
-import { createCaelestiaTheme } from './caelestia.ts';
+import { createCaelestiaTheme, createRemoteCaelestiaTheme } from './caelestia.ts';
 import { createCustomThemesLive } from './router.ts';
 import { configSchema } from './config.ts';
 export const themeModule = defineModule({
   name: 'theme',
   coreDb: true,
   config: configSchema,
-  create({ db, config }) {
-    return { router: createThemeRouter(createCaelestiaTheme(config.caelestiaScheme), createCustomThemesLive(db)) };
+  create({ db, config, remoteCaelestia }) {
+    const customThemes = createCustomThemesLive(db);
+    if (remoteCaelestia) {
+      const caelestia = createRemoteCaelestiaTheme(remoteCaelestia);
+      return { router: createThemeRouter(caelestia, customThemes), close: caelestia.close };
+    }
+    return { router: createThemeRouter(createCaelestiaTheme(config.caelestiaScheme), customThemes) };
   },
 });

@@ -1,4 +1,4 @@
-import type { CaelestiaTheme } from './caelestia.ts';
+import type { CaelestiaSource } from './caelestia.ts';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -31,7 +31,7 @@ export function createCustomThemesLive(db: Db) {
 
 export type CustomThemesLive = ReturnType<typeof createCustomThemesLive>;
 
-export function createThemeRouter(caelestia: CaelestiaTheme, customThemes: CustomThemesLive) {
+export function createThemeRouter(caelestia: CaelestiaSource, customThemes: CustomThemesLive) {
   return router({
     caelestia: protectedProcedure.query(() => caelestia.read()),
     onCaelestia: protectedProcedure.subscription(({ signal }) => caelestia.subscribe(signal)),

@@ -23,8 +23,16 @@ export type { TrackJobFn, TrackedJob } from './jobs.ts';
 export const noopTrackJob: TrackJobFn = () => ({ id: crypto.randomUUID(), log: () => {}, finish: () => {} });
 import type { FocusHistory } from './focus-history.ts';
 import type { NodeRole } from './config-schema.ts';
+import type { DesktopNotification } from './node-protocol.ts';
 import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
+import type { ThemeValues } from '../modules/theme/values.ts';
 export { ollamaChat, ollamaUrl, ollamaSystemOne, ollamaSystemOneUrl, OllamaError } from './ollama.ts';
+
+export type DesktopNotify = (notification: DesktopNotification) => boolean;
+export type RemoteCaelestia = {
+  get: () => ThemeValues | null;
+  subscribe: (listener: () => void) => () => void;
+};
 
 export type ModuleRunsOn = 'any' | 'primary' | `capability:${string}`;
 
@@ -45,6 +53,8 @@ export type DiscoveredDeps = {
   trackJob: TrackJobFn;
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
+  desktopNotify?: DesktopNotify;
+  remoteCaelestia?: RemoteCaelestia;
 };
 /** What a public module gets: the discovered deps plus the core database. */
 export type ModuleDeps = DiscoveredDeps & { db: Db };

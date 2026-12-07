@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { EventEmitter, on } from 'node:events';
 import { TRPCError } from '@trpc/server';
@@ -6,6 +8,7 @@ import { parse as parseSemver } from 'semver';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
+import { themeValuesSchema, type ThemeValues } from '../modules/theme/values.ts';
 import type { NodeRole } from './config-schema.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
@@ -14,6 +17,7 @@ import {
   parseSecondaryFrame,
   skewFor,
   type ClockSkew,
+  type DesktopNotification,
   type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
@@ -183,21 +187,52 @@ function rawByteLength(raw: unknown): number | null {
   return null;
 }
 
+/** Resolves the persisted Caelestia scheme path beside a file-backed DB; `:memory:` returns `undefined`. */
+export function resolveCaelestiaSchemePath(dbPath: string): string | undefined {
+  // SQLite's ':memory:' has dirname '.', so only file-backed databases persist beside their DB file.
+  return dbPath === ':memory:' ? undefined : join(dirname(dbPath), 'caelestia-scheme.json');
+}
+
+function loadInitialCaelestia(filePath: string | undefined, log: NodeHubLog): ThemeValues | null {
+  if (!filePath) return null;
+  let text: string;
+  try {
+    text = readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return null;
+    log.warn({ err: error, caelestiaPath: filePath }, 'Failed to read persisted Caelestia scheme');
+    return null;
+  }
+  try {
+    const parsed = themeValuesSchema.nullable().safeParse(JSON.parse(text));
+    if (parsed.success) return parsed.data;
+    log.warn({ caelestiaPath: filePath }, 'Ignoring invalid persisted Caelestia scheme');
+    return null;
+  } catch (error) {
+    log.warn({ err: error, caelestiaPath: filePath }, 'Ignoring corrupt persisted Caelestia scheme');
+    return null;
+  }
+}
+
 /** Manages paired secondary WebSocket sessions, `hello` validation, clock skew, build drift, and heartbeat liveness. */
 export function createNodeHub({
   db,
   role,
   hubVersion = '1.0.0',
   buildId = 'unknown',
+  caelestiaPath,
   log = silentLog,
 }: {
   db: Db;
   role: NodeRole;
   hubVersion?: string;
   buildId?: string;
+  caelestiaPath?: string;
   log?: NodeHubLog;
 }) {
   let currentBuildId = buildId;
+  let currentCaelestia: ThemeValues | null = loadInitialCaelestia(caelestiaPath, log);
+  let currentCaelestiaJson = JSON.stringify(currentCaelestia);
   const active = new Map<string, ActiveConnection>();
   const metaByNode = new Map<string, PeerRuntimeMeta>();
   const desiredSubs = new Map<string, DesiredSubscription>();
@@ -205,6 +240,23 @@ export function createNodeHub({
 
   function notify() {
     events.emit('change');
+  }
+
+  function persistCaelestia(json: string) {
+    if (!caelestiaPath) return;
+    const tmpPath = `${caelestiaPath}.tmp`;
+    try {
+      mkdirSync(dirname(caelestiaPath), { recursive: true });
+      writeFileSync(tmpPath, json, 'utf8');
+      renameSync(tmpPath, caelestiaPath);
+    } catch (error) {
+      log.warn({ err: error, caelestiaPath }, 'Failed to persist Caelestia scheme');
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure for a missing temp file.
+      }
+    }
   }
 
   function setBuildId(nextBuildId: string) {
@@ -432,6 +484,15 @@ export function createNodeHub({
         activeConn.pongTimer = undefined;
         return;
       }
+      if (frame.t === 'caelestia') {
+        const nextJson = JSON.stringify(frame.scheme);
+        if (nextJson === currentCaelestiaJson) return;
+        currentCaelestia = frame.scheme;
+        currentCaelestiaJson = nextJson;
+        persistCaelestia(nextJson);
+        events.emit('caelestia');
+        return;
+      }
       if (frame.t === 'res' && activeConn) {
         const entry = activeConn.pending.get(frame.reqId);
         if (!entry) return;
@@ -586,6 +647,31 @@ export function createNodeHub({
     return null;
   }
 
+  function findDesktopPeer(): ActiveConnection | null {
+    for (const conn of active.values()) {
+      if (conn.socket.readyState !== WS_OPEN) continue;
+      if (metaByNode.get(conn.nodeId)?.capabilities.includes('desktop')) return conn;
+    }
+    return null;
+  }
+
+  function notifyDesktop(notification: DesktopNotification): boolean {
+    const conn = findDesktopPeer();
+    if (!conn) return false;
+    return sendFrame(conn.socket, { t: 'notify', ...notification });
+  }
+
+  function caelestia(): ThemeValues | null {
+    return currentCaelestia;
+  }
+
+  function subscribeCaelestia(listener: () => void): () => void {
+    events.on('caelestia', listener);
+    return () => {
+      events.off('caelestia', listener);
+    };
+  }
+
   function openSubscription({
     moduleName,
     capability,
@@ -678,7 +764,19 @@ export function createNodeHub({
     active.clear();
   }
 
-  return { attach, state, subscribe, revoke, setBuildId, request, openSubscription, close };
+  return {
+    attach,
+    state,
+    subscribe,
+    revoke,
+    setBuildId,
+    request,
+    openSubscription,
+    notifyDesktop,
+    caelestia,
+    subscribeCaelestia,
+    close,
+  };
 }
 
 export type NodeHub = ReturnType<typeof createNodeHub>;
