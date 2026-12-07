@@ -127,3 +127,7 @@ In `docs/agents/server-jobs.md`: read it before touching jobs.
 ## MCP agents
 
 In `docs/agents/server-mcp-agents.md`: read it before touching MCP, agents, agent calls or the assistant.
+
+## Node link
+
+In `docs/agents/server-node-link.md`: read it before touching `/node/ws`, node pairing, `peers`, `node-hub`, `node-link` or `node-token-file`.

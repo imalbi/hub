@@ -12,7 +12,8 @@
     "test": "node ../../scripts/run-tests.ts \"src/**/*.test.ts\"",
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
-    "smoke": "node src/smoke.ts"
+    "smoke": "node src/smoke.ts",
+    "node:pair": "node src/node-pair.ts"
   },
   "dependencies": {
     "@fastify/helmet": "^13.2.0",

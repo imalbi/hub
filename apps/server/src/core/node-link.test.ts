@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, mock, test } from 'node:test';
+import { z } from 'zod';
+import { buildServer } from '../server.ts';
+import { emptyConfig, type Config } from './config.ts';
+import { createNodeLink, type NodeClientSocket } from './node-link.ts';
+import { writeNodeTokenFile } from './node-token-file.ts';
+
+process.env.NODE_ENV = 'test';
+
+type FakeSocketEvent = { data: unknown; code: number; reason: string };
+
+class FakeClientSocket implements NodeClientSocket {
+  readyState = 0;
+  readonly url: string;
+  readonly headers: Record<string, string>;
+  readonly sent: string[] = [];
+  readonly closedWith: Array<{ code?: number; reason?: string }> = [];
+  private readonly listeners = new Map<string, Array<(event: FakeSocketEvent) => void>>();
+
+  constructor(url: string, headers: Record<string, string>) {
+    this.url = url;
+    this.headers = headers;
+  }
+
+  send(data: string) {
+    if (this.readyState !== 1) return;
+    this.sent.push(data);
+  }
+
+  close(code?: number, reason?: string) {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.closedWith.push({ code, reason });
+    this.emit('close', { data: undefined, code: code ?? 1000, reason: reason ?? '' });
+  }
+
+  addEventListener(type: string, listener: (event: FakeSocketEvent) => void) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  private emit(type: string, event: FakeSocketEvent) {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(event);
+    }
+  }
+
+  open() {
+    this.readyState = 1;
+    this.emit('open', { data: undefined, code: 0, reason: '' });
+  }
+
+  receive(frame: unknown) {
+    const raw = typeof frame === 'string' ? frame : JSON.stringify(frame);
+    this.emit('message', { data: raw, code: 0, reason: '' });
+  }
+
+  drop(code: number, reason = '') {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.emit('close', { data: undefined, code, reason });
+  }
+}
+
+async function createTokenFixture(t: test.TestContext, token = 'tok_a16_secret_value'): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-node-link-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tokenPath = join(dir, 'node-token');
+  await writeNodeTokenFile(tokenPath, token);
+  return tokenPath;
+}
+
+afterEach(() => {
+  mock.timers.reset();
+});
+
+void test('A16: sends hello on open, replies pong to ping, and reconnects after exact reconnectMs on 1006', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const token = 'tok_a16_reconnect';
+  const tokenPath = await createTokenFixture(t, token);
+  const sockets: FakeClientSocket[] = [];
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    reconnectMs: 5_000,
+    hubVersion: '1.0.0',
+    buildId: 'abc123def456',
+    modules: [
+      { name: 'audio', status: 'on' },
+      { name: 'notes', status: 'on' },
+    ],
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].url, 'wss://hub.example.test/node/ws');
+  assert.deepEqual(sockets[0].headers, { Authorization: `Bearer ${token}` });
+
+  sockets[0].open();
+  assert.equal(sockets[0].sent.length, 1);
+  assert.deepEqual(JSON.parse(sockets[0].sent[0]), {
+    t: 'hello',
+    nodeId: 'pc-main',
+    protocol: 1,
+    hubVersion: '1.0.0',
+    buildId: 'abc123def456',
+    nowMs: 1_700_000_000_000,
+    role: 'secondary',
+    capabilities: ['desktop'],
+    modules: [
+      { name: 'audio', status: 'on' },
+      { name: 'notes', status: 'on' },
+    ],
+  });
+
+  sockets[0].receive({ t: 'ping' });
+  assert.deepEqual(JSON.parse(sockets[0].sent[1]), { t: 'pong' });
+
+  sockets[0].drop(1006);
+  mock.timers.tick(4_999);
+  assert.equal(sockets.length, 1);
+
+  mock.timers.tick(1);
+  assert.equal(sockets.length, 2);
+  sockets[1].open();
+  assert.equal(sockets[1].sent.length, 1);
+  assert.equal(JSON.parse(sockets[1].sent[0]).t, 'hello');
+  assert.equal(JSON.parse(sockets[1].sent[0]).nowMs, 1_700_000_005_000);
+});
+
+void test('A16: close 4401 stops retrying and logs one fixed line without token', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const token = 'tok_a16_revoked_secret';
+  const tokenPath = await createTokenFixture(t, token);
+  const sockets: FakeClientSocket[] = [];
+  const logs: Array<{ level: string; obj: Record<string, unknown>; msg: string }> = [];
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    reconnectMs: 5_000,
+    log: {
+      info: (obj, msg) => logs.push({ level: 'info', obj, msg }),
+      warn: (obj, msg) => logs.push({ level: 'warn', obj, msg }),
+      error: (obj, msg) => logs.push({ level: 'error', obj, msg }),
+    },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  sockets[0].open();
+  sockets[0].drop(4401, 'Node revoked');
+
+  mock.timers.tick(60_000);
+  assert.equal(sockets.length, 1);
+  const errorLogs = logs.filter((entry) => entry.level === 'error');
+  assert.equal(errorLogs.length, 1);
+  assert.equal(errorLogs[0].msg, 'Node link rejected: token revoked or expired');
+  assert.equal(JSON.stringify(logs).includes(token), false);
+});
+
+void test('A16: close 4409 stops retrying (version mismatch is not transient)', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const tokenPath = await createTokenFixture(t, 'tok_a16_version');
+  const sockets: FakeClientSocket[] = [];
+  const logs: Array<{ level: string; obj: Record<string, unknown>; msg: string }> = [];
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    reconnectMs: 5_000,
+    log: {
+      info: (obj, msg) => logs.push({ level: 'info', obj, msg }),
+      warn: (obj, msg) => logs.push({ level: 'warn', obj, msg }),
+      error: (obj, msg) => logs.push({ level: 'error', obj, msg }),
+    },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  sockets[0].open();
+  sockets[0].drop(4409, 'Version mismatch');
+
+  mock.timers.tick(60_000);
+  assert.equal(sockets.length, 1);
+  const errorLogs = logs.filter((entry) => entry.level === 'error');
+  assert.equal(errorLogs.length, 1);
+  assert.equal(errorLogs[0].msg, 'Node link rejected: protocol or version mismatch');
+});
+
+void test('A16: 13 000 ms without a ping closes and reconnects', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const tokenPath = await createTokenFixture(t, 'tok_a16_watchdog');
+  const sockets: FakeClientSocket[] = [];
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    reconnectMs: 5_000,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  sockets[0].open();
+
+  // Ping at 10_000 ms resets the 13_000 ms silence window.
+  mock.timers.tick(10_000);
+  assert.equal(sockets[0].readyState, 1);
+  sockets[0].receive({ t: 'ping' });
+
+  mock.timers.tick(12_999);
+  assert.equal(sockets[0].readyState, 1);
+  assert.equal(sockets.length, 1);
+
+  mock.timers.tick(1);
+  assert.equal(sockets[0].readyState, 3);
+  assert.equal(sockets[0].closedWith[0]?.code, 4000);
+
+  mock.timers.tick(4_999);
+  assert.equal(sockets.length, 1);
+
+  mock.timers.tick(1);
+  assert.equal(sockets.length, 2);
+  sockets[1].open();
+  assert.equal(JSON.parse(sockets[1].sent[0]).t, 'hello');
+});
+
+void test('A16: real Node WebSocket connects to primary /node/ws with Bearer token and completes hello', async (t) => {
+  const primaryConfig: Config = {
+    ...emptyConfig,
+    server: { ...emptyConfig.server, role: 'primary' },
+  };
+  const app = buildServer({ dbPath: ':memory:', config: primaryConfig, deps: { buildId: 'abc123def456' } });
+  const port = Number(new URL(await app.listen({ host: '127.0.0.1', port: 0 })).port);
+  t.after(() => app.close());
+
+  const envelope = z.object({ result: z.object({ data: z.unknown() }) });
+  const codeRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/pairing.createCode',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ scope: 'node' }),
+  });
+  const code = z.object({ code: z.string() }).parse(envelope.parse(codeRes.json()).result.data).code;
+  const redeemRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/pairing.redeemNode',
+    remoteAddress: '192.0.2.20',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ code, nodeId: 'pc-main', name: 'PC Main' }),
+  });
+  const token = z.object({ token: z.string() }).parse(envelope.parse(redeemRes.json()).result.data).token;
+
+  const tokenPath = await createTokenFixture(t, token);
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: `http://127.0.0.1:${port}`,
+    tokenPath,
+    hubVersion: '1.0.0',
+    buildId: 'abc123def456',
+    modules: [{ name: 'audio', status: 'on' }],
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const stateRes = await app.inject({ method: 'GET', url: '/trpc/nodes.state' });
+    const state = z
+      .object({
+        peers: z.array(z.object({ nodeId: z.string(), online: z.boolean(), capabilities: z.array(z.string()) })),
+      })
+      .parse(envelope.parse(stateRes.json()).result.data);
+    if (state.peers[0]?.online) {
+      assert.deepEqual(state.peers[0].capabilities, ['desktop']);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail('peer did not come online');
+});

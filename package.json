@@ -32,7 +32,8 @@
     "server:deploy": "node deploy/server-deploy.ts",
     "assistant:eval": "node apps/server/src/assistant-eval.ts",
     "demo": "node scripts/demo.ts",
-    "voice:models": "node scripts/voice-models.ts"
+    "voice:models": "node scripts/voice-models.ts",
+    "node:pair": "node apps/server/src/node-pair.ts"
   },
   "devDependencies": {
     "oxlint": "^1.90.0",

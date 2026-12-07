@@ -12,7 +12,10 @@
     ]
   },
   "server": {
+    "role": "standalone",
     "host": "127.0.0.1",
+    "nodeId": "hub",
+    "nodeTokenTtlDays": 180,
     "deviceTokenTtlDays": 90,
     "allowedOrigins": ["http://hub.example.test:4180"],
     "wakeTargets": {
