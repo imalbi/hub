@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { emptyConfig, type Config } from './config.ts';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { NODE_PROTOCOL } from './node-protocol.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -171,7 +172,7 @@ function helloFrame(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
     t: 'hello',
     nodeId: 'pc-main',
-    protocol: 1,
+    protocol: NODE_PROTOCOL,
     hubVersion: '1.0.0',
     buildId: 'abc123456789',
     nowMs: Date.now(),

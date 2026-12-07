@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { createLiveHub } from '../../core/live.ts';
+import type { RemoteCaelestia } from '../../core/module.ts';
 import { themeColorsSchema, type ThemeValues } from './values.ts';
 
 // Caelestia writes bare hex (`08080D`), one flat object of Material roles plus its own extras.
@@ -96,6 +97,20 @@ export function createCaelestiaTheme(path: string | undefined, intervalMs = 2000
     return lastGood;
   }
   return { read, ...createLiveHub(read, intervalMs) };
+}
+
+export type CaelestiaSource = {
+  read: () => Promise<ThemeValues | null>;
+  subscribe: (signal?: AbortSignal) => AsyncIterable<ThemeValues | null>;
+};
+
+export function createRemoteCaelestiaTheme(remote: RemoteCaelestia): CaelestiaSource & { close: () => void } {
+  const read = async () => remote.get();
+  const live = createLiveHub(read, null);
+  const close = remote.subscribe(() => {
+    void live.notify();
+  });
+  return { read, subscribe: live.subscribe, close };
 }
 
 export type CaelestiaTheme = ReturnType<typeof createCaelestiaTheme>;

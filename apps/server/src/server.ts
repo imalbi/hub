@@ -33,6 +33,7 @@ import {
   type IsLoopback,
 } from './core/auth.ts';
 import { emptyConfig, type Config } from './core/config.ts';
+import { pomodoroChimePath } from './modules/pomodoro/live.ts';
 import { openDb } from './db/index.ts';
 import { run as realRun, streamSpawn, type Run, type StreamSpawn } from './core/exec.ts';
 import { createJobRunner } from './core/jobs.ts';
@@ -43,7 +44,7 @@ import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts
 import { createModuleStates } from './core/module-states.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
 import { readBuildId } from './core/build-id.ts';
-import { createNodeHub } from './core/node-hub.ts';
+import { createNodeHub, resolveCaelestiaSchemePath } from './core/node-hub.ts';
 import { createNodeLink } from './core/node-link.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
@@ -206,6 +207,7 @@ export function buildServer({
     role: config.server.role,
     hubVersion: deps.hubVersion ?? defaultHubVersion,
     buildId: deps.buildId ?? 'unknown',
+    caelestiaPath: config.server.role === 'primary' ? resolveCaelestiaSchemePath(dbPath) : undefined,
     log: app.log,
   });
   app.addHook('onClose', () => {
@@ -292,7 +294,17 @@ export function buildServer({
       capabilities: createCapabilityRegistry(),
       trackJob: jobs.track,
     };
-    const moduleDeps = { ...discoveredDeps, db, ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}) };
+    const moduleDeps = {
+      ...discoveredDeps,
+      db,
+      ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}),
+      ...(config.server.role === 'primary'
+        ? {
+            desktopNotify: nodeHub.notifyDesktop,
+            remoteCaelestia: { get: nodeHub.caelestia, subscribe: nodeHub.subscribeCaelestia },
+          }
+        : {}),
+    };
     const onClose = (close: () => void | Promise<void>) => {
       scope.addHook('onClose', close);
     };
@@ -446,6 +458,18 @@ export function buildServer({
           sockets,
           nodeSockets,
           restart: () => false,
+        },
+        onNotify: async ({ title, body, sound }) => {
+          const runNotifyCmd = async (bin: string, args: string[]) => {
+            const result = await run(bin, args);
+            if (result.code !== 0) {
+              app.log.warn({ bin, code: result.code, stderr: result.stderr }, 'Desktop notification command failed');
+            }
+          };
+          await Promise.all([
+            runNotifyCmd('notify-send', ['--app-name', 'Hub', '--', title, body]),
+            ...(sound ? [runNotifyCmd('pw-play', [pomodoroChimePath])] : []),
+          ]);
         },
         log: app.log,
       });

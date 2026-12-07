@@ -6,7 +6,8 @@ import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
   NODE_PROTOCOL,
-  primaryFrameSchema,
+  parsePrimaryFrame,
+  type DesktopNotification,
   type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
@@ -15,6 +16,7 @@ import {
 import { readNodeTokenFile } from './node-token-file.ts';
 import { checkRemotePolicy, type RemotePolicy } from './remote-policy.ts';
 import type { Context } from './trpc.ts';
+import { themeValuesSchema } from '../modules/theme/values.ts';
 
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const DEFAULT_RECONNECT_MS = 5_000;
@@ -76,25 +78,42 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   );
 }
 
-function messageDataToUtf8(data: unknown): string | null {
-  if (typeof data === 'string') return data;
-  if (Buffer.isBuffer(data)) return data.toString('utf8');
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8');
-  if (ArrayBuffer.isView(data)) return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('utf8');
-  return null;
-}
+async function consumeAsyncIterable(
+  iterator: AsyncIterator<unknown>,
+  signal: AbortSignal,
+  shouldStop: () => boolean,
+  onValue: (value: unknown) => void,
+  onError: (error: unknown) => void,
+  onDone: () => void,
+) {
+  const abortPromise = new Promise<{ kind: 'abort' }>((resolve) => {
+    if (signal.aborted) {
+      resolve({ kind: 'abort' });
+      return;
+    }
+    signal.addEventListener('abort', () => resolve({ kind: 'abort' }), { once: true });
+  });
 
-function parsePrimaryFrame(data: unknown): PrimaryFrame | null {
-  const text = messageDataToUtf8(data);
-  if (text === null) return null;
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(text);
-  } catch {
-    return null;
+  while (true) {
+    const nextPromise = iterator.next().then(
+      (step) => ({ kind: 'step' as const, step }),
+      (error: unknown) => ({ kind: 'error' as const, error }),
+    );
+    const outcome = await Promise.race([nextPromise, abortPromise]);
+    if (outcome.kind === 'abort' || signal.aborted || shouldStop()) {
+      await iterator.return?.();
+      return;
+    }
+    if (outcome.kind === 'error') {
+      onError(outcome.error);
+      return;
+    }
+    if (outcome.step.done) {
+      onDone();
+      return;
+    }
+    onValue(outcome.step.value);
   }
-  const parsed = primaryFrameSchema.safeParse(decoded);
-  return parsed.success ? parsed.data : null;
 }
 
 /** Outbound secondary WebSocket client: authenticates with the token file, sends `hello`, answers `ping`, and reconnects. */
@@ -111,6 +130,7 @@ export function createNodeLink({
   remotePolicy,
   router,
   baseContext,
+  onNotify,
   log = silentLog,
   connectSocket = (url, init) => new NodeWebSocket(url, init),
 }: {
@@ -126,6 +146,7 @@ export function createNodeLink({
   remotePolicy?: RemotePolicy;
   router?: AnyRouter;
   baseContext?: Omit<Context, 'client' | 'remoteAddress'>;
+  onNotify?: (notification: DesktopNotification) => void | Promise<void>;
   log?: NodeHubLog;
   connectSocket?: NodeSocketFactory;
 }) {
@@ -143,6 +164,7 @@ export function createNodeLink({
   let heartbeatTimer: NodeJS.Timeout | undefined;
   const inFlight = new Map<string, AbortController>();
   const subscriptions = new Map<string, AbortController>();
+  let caelestiaAbort: AbortController | null = null;
 
   function abortInFlight() {
     for (const controller of inFlight.values()) controller.abort();
@@ -152,6 +174,17 @@ export function createNodeLink({
   function abortSubscriptions() {
     for (const controller of subscriptions.values()) controller.abort();
     subscriptions.clear();
+  }
+
+  function abortCaelestia() {
+    caelestiaAbort?.abort();
+    caelestiaAbort = null;
+  }
+
+  function abortAllWork() {
+    abortInFlight();
+    abortSubscriptions();
+    abortCaelestia();
   }
 
   function sendFrame(ws: NodeClientSocket, frame: unknown): boolean {
@@ -196,6 +229,7 @@ export function createNodeLink({
       log.warn({ nodeId }, 'Node link heartbeat timed out');
       // Detach before closing so a synchronous or delayed close event cannot schedule a second timer.
       socket = null;
+      abortAllWork();
       try {
         ws.close(4000, 'Heartbeat timeout');
       } catch {
@@ -230,7 +264,66 @@ export function createNodeLink({
       };
       ws.send(JSON.stringify(hello));
       resetHeartbeatTimer(ws);
+      void startCaelestiaPush(ws);
     });
+
+    async function startCaelestiaPush(ws: NodeClientSocket) {
+      if (!router || !baseContext || !modules.some((mod) => mod.name === 'theme' && mod.status === 'on')) return;
+      abortCaelestia();
+      const controller = new AbortController();
+      caelestiaAbort = controller;
+      let lastJson: string | undefined;
+      try {
+        const result = await callTRPCProcedure({
+          router,
+          path: 'theme.onCaelestia',
+          type: 'subscription',
+          ctx: {
+            ...baseContext,
+            client: mapForwardedCaller({ kind: 'owner' }),
+            agentRequest: undefined,
+            remoteAddress: '',
+          },
+          getRawInput: async () => undefined,
+          signal: controller.signal,
+          batchIndex: 0,
+        });
+        if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) {
+          if (isAsyncIterable(result)) await result[Symbol.asyncIterator]().return?.();
+          return;
+        }
+        if (!isAsyncIterable(result)) {
+          log.warn({ nodeId }, 'Caelestia subscription did not return an async iterable');
+          return;
+        }
+        await consumeAsyncIterable(
+          result[Symbol.asyncIterator](),
+          controller.signal,
+          () => stopped || socket !== ws || ws.readyState !== WS_OPEN,
+          (value) => {
+            const parsed = themeValuesSchema.nullable().safeParse(value === undefined ? null : value);
+            if (!parsed.success) {
+              log.warn({ nodeId }, 'Ignoring invalid Caelestia value from local subscription');
+              return;
+            }
+            const nextJson = JSON.stringify(parsed.data);
+            if (nextJson === lastJson) return;
+            lastJson = nextJson;
+            sendFrame(ws, { t: 'caelestia', scheme: parsed.data });
+          },
+          (error) => {
+            log.warn({ err: error, nodeId }, 'Local Caelestia subscription errored');
+          },
+          () => {},
+        );
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          log.warn({ err: error, nodeId }, 'Failed to start local Caelestia subscription');
+        }
+      } finally {
+        if (caelestiaAbort === controller) caelestiaAbort = null;
+      }
+    }
 
     async function executeRequest(
       ws: NodeClientSocket,
@@ -367,51 +460,30 @@ export function createNodeLink({
           return;
         }
 
-        const iterator = result[Symbol.asyncIterator]();
-        const abortPromise = new Promise<{ kind: 'abort' }>((resolve) => {
-          if (controller.signal.aborted) {
-            resolve({ kind: 'abort' });
-            return;
-          }
-          controller.signal.addEventListener('abort', () => resolve({ kind: 'abort' }), { once: true });
-        });
-
-        while (true) {
-          const nextPromise = iterator.next().then(
-            (step) => ({ kind: 'step' as const, step }),
-            (error: unknown) => ({ kind: 'error' as const, error }),
-          );
-          const outcome = await Promise.race([nextPromise, abortPromise]);
-          if (
-            outcome.kind === 'abort' ||
-            controller.signal.aborted ||
-            stopped ||
-            socket !== ws ||
-            ws.readyState !== WS_OPEN
-          ) {
-            await iterator.return?.();
-            return;
-          }
-          if (outcome.kind === 'error') {
-            const trpcError = getTRPCErrorFromUnknown(outcome.error);
+        await consumeAsyncIterable(
+          result[Symbol.asyncIterator](),
+          controller.signal,
+          () => stopped || socket !== ws || ws.readyState !== WS_OPEN,
+          (value) => {
+            sendFrame(ws, {
+              t: 'sub-data',
+              subId: frame.subId,
+              data: value === undefined ? null : value,
+            });
+          },
+          (error) => {
+            const trpcError = getTRPCErrorFromUnknown(error);
             sendFrame(ws, {
               t: 'sub-end',
               subId: frame.subId,
               code: trpcError.code,
               message: trpcError.message,
             });
-            return;
-          }
-          if (outcome.step.done) {
+          },
+          () => {
             sendFrame(ws, { t: 'sub-end', subId: frame.subId });
-            return;
-          }
-          sendFrame(ws, {
-            t: 'sub-data',
-            subId: frame.subId,
-            data: outcome.step.value === undefined ? null : outcome.step.value,
-          });
-        }
+          },
+        );
       } catch (error) {
         if (controller.signal.aborted) return;
         const trpcError = getTRPCErrorFromUnknown(error);
@@ -470,6 +542,15 @@ export function createNodeLink({
         void executeSubscription(ws, frame, controller);
         return;
       }
+      if (frame.t === 'notify') {
+        if (!onNotify) return;
+        void Promise.resolve()
+          .then(() => onNotify({ title: frame.title, body: frame.body, sound: frame.sound }))
+          .catch((err: unknown) => {
+            log.warn({ err, nodeId }, 'Desktop notification handler failed');
+          });
+        return;
+      }
       if (frame.t === 'sub-stop') {
         const controller = subscriptions.get(frame.subId);
         if (controller) {
@@ -488,8 +569,7 @@ export function createNodeLink({
       if (socket !== ws) return;
       socket = null;
       clearHeartbeatTimer();
-      abortInFlight();
-      abortSubscriptions();
+      abortAllWork();
       if (stopped) return;
       if (event.code === 4401) {
         stopped = true;
@@ -532,8 +612,7 @@ export function createNodeLink({
     stopped = true;
     clearReconnectTimer();
     clearHeartbeatTimer();
-    abortInFlight();
-    abortSubscriptions();
+    abortAllWork();
     const current = socket;
     socket = null;
     if (current) {

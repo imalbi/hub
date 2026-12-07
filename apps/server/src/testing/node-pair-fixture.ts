@@ -26,7 +26,7 @@ type CallOptions = {
   remoteAddress?: string;
 };
 
-const trpcDataEnvelope = z.object({ result: z.object({ data: z.unknown() }) });
+const trpcDataEnvelope = z.object({ result: z.object({ data: z.unknown().optional() }) });
 const trpcErrorEnvelope = z.object({ error: z.object({ message: z.string(), data: z.object({ code: z.string() }) }) });
 const nodesStateSchema = z.object({
   peers: z.array(z.object({ nodeId: z.string(), online: z.boolean() })),
@@ -108,9 +108,11 @@ export async function startNodePairFixture(
     testModules = [],
     primaryFetch,
     primaryAssistant,
+    primaryPomodoro,
     primaryWakeTargets,
     primaryRemotePolicy,
     secondaryRemotePolicy,
+    secondaryTheme,
     captureFrames = false,
   }: {
     primaryRun?: Run;
@@ -119,9 +121,11 @@ export async function startNodePairFixture(
     testModules?: readonly ModuleDefinition[];
     primaryFetch?: typeof fetch;
     primaryAssistant?: Config['assistant'];
+    primaryPomodoro?: Config['pomodoro'];
     primaryWakeTargets?: Config['server']['wakeTargets'];
     primaryRemotePolicy?: Config['server']['remotePolicy'];
     secondaryRemotePolicy?: Config['server']['remotePolicy'];
+    secondaryTheme?: Config['theme'];
     captureFrames?: boolean;
   } = {},
 ) {
@@ -155,6 +159,7 @@ export async function startNodePairFixture(
   const primaryConfig: Config = {
     ...emptyConfig,
     ...(primaryAssistant && { assistant: primaryAssistant }),
+    ...(primaryPomodoro && { pomodoro: primaryPomodoro }),
     audio: audioConfig,
     server: {
       ...emptyConfig.server,
@@ -201,6 +206,7 @@ export async function startNodePairFixture(
   const secondaryConfig: Config = {
     ...emptyConfig,
     audio: audioConfig,
+    ...(secondaryTheme && { theme: secondaryTheme }),
     server: {
       ...emptyConfig.server,
       role: 'secondary',
@@ -278,6 +284,9 @@ export async function startNodePairFixture(
   };
 
   return {
+    dir,
+    primaryDb,
+    primaryConfig,
     primary,
     get secondary() {
       assert.ok(secondary);

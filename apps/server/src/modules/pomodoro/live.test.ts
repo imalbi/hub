@@ -5,7 +5,9 @@ import { emptyConfig } from '../../core/config.ts';
 import { openDb } from '../../db/index.ts';
 import { pomodoroSessions } from '../../db/schema.ts';
 import { createFakeDesktop } from '../../testing/fake-desktop.ts';
-import { createPomodoro } from './live.ts';
+import type { DesktopNotification } from '../../core/node-protocol.ts';
+import { copy } from './copy.ts';
+import { createPomodoro, pomodoroChimePath } from './live.ts';
 
 afterEach(() => mock.timers.reset());
 
@@ -298,4 +300,63 @@ void test('suspend catches up on the next wall-clock check without a state read'
   assert.equal(db.select().from(pomodoroSessions).all().length, 2);
   abort.abort();
   await sub.return();
+});
+
+void test('R2: completed phase on a primary calls desktopNotify, never run', (t) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 4, 10) });
+  const db = openDb(':memory:');
+  const notifications: string[][] = [];
+  const sounds: string[] = [];
+  const desktopNotifications: DesktopNotification[] = [];
+  const timer = createPomodoro(
+    db,
+    createFakeDesktop({ notifications, sounds }),
+    { ...emptyConfig.pomodoro, focusMinutes: 0.05, shortBreakMinutes: 0.05 },
+    () => {},
+    () => {},
+    (n) => {
+      desktopNotifications.push(n);
+      return true;
+    },
+  );
+  t.after(() => {
+    timer.close();
+    db.$client.close();
+  });
+
+  timer.act('start');
+  mock.timers.tick(3000);
+  assert.deepEqual(desktopNotifications, [{ ...copy.focusDone, sound: true }]);
+  assert.deepEqual(notifications, []);
+  assert.deepEqual(sounds, []);
+
+  timer.configure({ ...timer.state().settings, sound: false });
+  mock.timers.tick(3000);
+  assert.deepEqual(desktopNotifications, [
+    { ...copy.focusDone, sound: true },
+    { ...copy.breakDone, sound: false },
+  ]);
+  assert.deepEqual(notifications, []);
+  assert.deepEqual(sounds, []);
+});
+
+void test('R2: standalone keeps notify-send and pw-play', (t) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 4, 10) });
+  const db = openDb(':memory:');
+  const notifications: string[][] = [];
+  const sounds: string[] = [];
+  const timer = createPomodoro(db, createFakeDesktop({ notifications, sounds }), {
+    ...emptyConfig.pomodoro,
+    focusMinutes: 0.05,
+    shortBreakMinutes: 0.05,
+  });
+  t.after(() => {
+    timer.close();
+    db.$client.close();
+  });
+
+  timer.act('start');
+  mock.timers.tick(3000);
+  assert.deepEqual(notifications, [['--app-name', 'Hub', '--', copy.focusDone.title, copy.focusDone.body]]);
+  assert.deepEqual(sounds, [pomodoroChimePath]);
 });

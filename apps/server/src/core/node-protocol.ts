@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { themeValuesSchema } from '../modules/theme/values.ts';
 
-export const NODE_PROTOCOL = 1;
+export const NODE_PROTOCOL = 2;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 export const NODE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
@@ -81,12 +82,18 @@ export const pongFrameSchema = z.strictObject({
   t: z.literal('pong'),
 });
 
+export const caelestiaFrameSchema = z.strictObject({
+  t: z.literal('caelestia'),
+  scheme: themeValuesSchema.nullable(),
+});
+
 export const secondaryFrameSchema = z.discriminatedUnion('t', [
   helloFrameSchema,
   resFrameSchema,
   subDataFrameSchema,
   subEndFrameSchema,
   pongFrameSchema,
+  caelestiaFrameSchema,
 ]);
 
 export type SecondaryFrame = z.infer<typeof secondaryFrameSchema>;
@@ -117,9 +124,16 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('ping'),
   }),
+  z.strictObject({
+    t: z.literal('notify'),
+    title: z.string().min(1).max(120),
+    body: z.string().max(300),
+    sound: z.boolean(),
+  }),
 ]);
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;
+export type DesktopNotification = { title: string; body: string; sound: boolean };
 
 function rawToUtf8(raw: unknown): string | null {
   if (typeof raw === 'string') return raw;
@@ -128,11 +142,11 @@ function rawToUtf8(raw: unknown): string | null {
     return Buffer.concat(raw).toString('utf8');
   }
   if (raw instanceof ArrayBuffer) return Buffer.from(raw).toString('utf8');
+  if (ArrayBuffer.isView(raw)) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8');
   return null;
 }
 
-/** Parses an inbound frame from a secondary node; returns `null` when malformed or unrecognized. */
-export function parseSecondaryFrame(raw: unknown): SecondaryFrame | null {
+function parseFrame<T>(raw: unknown, schema: z.ZodType<T>): T | null {
   const text = rawToUtf8(raw);
   if (text === null) return null;
   let decoded: unknown;
@@ -141,6 +155,16 @@ export function parseSecondaryFrame(raw: unknown): SecondaryFrame | null {
   } catch {
     return null;
   }
-  const parsed = secondaryFrameSchema.safeParse(decoded);
+  const parsed = schema.safeParse(decoded);
   return parsed.success ? parsed.data : null;
+}
+
+/** Parses an inbound frame from a secondary node; returns `null` when malformed or unrecognized. */
+export function parseSecondaryFrame(raw: unknown): SecondaryFrame | null {
+  return parseFrame(raw, secondaryFrameSchema);
+}
+
+/** Parses an inbound frame from the primary node; returns `null` when malformed or unrecognized. */
+export function parsePrimaryFrame(raw: unknown): PrimaryFrame | null {
+  return parseFrame(raw, primaryFrameSchema);
 }

@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, mock, test } from 'node:test';
 import { openDb } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
-import { createNodeHub, type NodeSocket } from './node-hub.ts';
+import type { ThemeValues } from '../modules/theme/values.ts';
+import { createNodeHub, resolveCaelestiaSchemePath, type NodeSocket } from './node-hub.ts';
+import { NODE_PROTOCOL } from './node-protocol.ts';
 
 class FakeNodeSocket extends EventEmitter implements NodeSocket {
   readyState = 1;
@@ -69,7 +74,7 @@ function validHello(overrides: Record<string, unknown> = {}) {
   return {
     t: 'hello',
     nodeId: 'pc-main',
-    protocol: 1,
+    protocol: NODE_PROTOCOL,
     hubVersion: '1.0.0',
     buildId: 'abc123456789',
     nowMs: Date.now(),
@@ -124,7 +129,7 @@ void test('A9: protocol mismatch or hubVersion major mismatch closes 4409; minor
 
   const badProto = new FakeNodeSocket();
   hub.attach(peer, badProto);
-  badProto.receive(validHello({ protocol: 2 }));
+  badProto.receive(validHello({ protocol: NODE_PROTOCOL + 1 }));
   assert.equal(badProto.closedWith[0]?.code, 4409);
 
   const badMajor = new FakeNodeSocket();
@@ -352,4 +357,168 @@ void test('lastSeenAt is the connect time while online and the disconnect time o
   const restarted = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
   t.after(() => restarted.close());
   assert.equal((await restarted.state()).peers[0]?.lastSeenAt, connectedAt + 5_000);
+});
+
+void test('R1: hello with protocol 1 is refused with 4409 and invalid caelestia closes 4400', (t) => {
+  const { db, rows } = setupDb(t);
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => hub.close());
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+
+  const proto1 = new FakeNodeSocket();
+  hub.attach(peer, proto1);
+  proto1.receive(validHello({ protocol: 1 }));
+  assert.equal(proto1.closedWith[0]?.code, 4409);
+
+  const badCaelestia = new FakeNodeSocket();
+  hub.attach(peer, badCaelestia);
+  badCaelestia.receive(validHello({ protocol: 2 }));
+  assert.equal(badCaelestia.readyState, 1);
+  badCaelestia.receive({ t: 'caelestia', scheme: { mode: 'dark', colors: { background: 'bad' } } });
+  assert.equal(badCaelestia.closedWith[0]?.code, 4400);
+});
+
+void test('R2: notifyDesktop returns false with no online desktop peer and sends to online desktop peer', (t) => {
+  const { db, rows } = setupDb(t, ['pc-nodup', 'pc-desk']);
+  const logs: Array<{ level: string; msg: string }> = [];
+  const spyLog = {
+    info: (...args: unknown[]) => logs.push({ level: 'info', msg: String(args.at(-1)) }),
+    warn: (...args: unknown[]) => logs.push({ level: 'warn', msg: String(args.at(-1)) }),
+    error: (...args: unknown[]) => logs.push({ level: 'error', msg: String(args.at(-1)) }),
+  };
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: spyLog });
+  t.after(() => hub.close());
+
+  assert.equal(hub.notifyDesktop({ title: 'Pausa', body: 'Fatto', sound: true }), false);
+
+  const noCapSocket = new FakeNodeSocket();
+  hub.attach({ peerId: rows[0].id, nodeId: 'pc-nodup', expiresAt: rows[0].expiresAt.getTime() }, noCapSocket);
+  noCapSocket.receive(validHello({ nodeId: 'pc-nodup', capabilities: [] }));
+  assert.equal(hub.notifyDesktop({ title: 'Pausa', body: 'Fatto', sound: true }), false);
+  assert.equal(noCapSocket.sent.length, 0);
+
+  const logsBeforeOnline = logs.length;
+  const deskSocket = new FakeNodeSocket();
+  hub.attach({ peerId: rows[1].id, nodeId: 'pc-desk', expiresAt: rows[1].expiresAt.getTime() }, deskSocket);
+  deskSocket.receive(validHello({ nodeId: 'pc-desk', capabilities: ['desktop'] }));
+  assert.equal(hub.notifyDesktop({ title: 'Pausa', body: 'Fatto', sound: false }), true);
+  assert.deepEqual(JSON.parse(deskSocket.sent[0] ?? '{}'), {
+    t: 'notify',
+    title: 'Pausa',
+    body: 'Fatto',
+    sound: false,
+  });
+
+  deskSocket.close(1000, 'away');
+  const countAfterDisconnect = logs.length;
+  assert.equal(hub.notifyDesktop({ title: 'Dopo', body: 'Offline', sound: true }), false);
+  assert.equal(logs.length, countAfterDisconnect);
+  assert.equal(
+    logs.slice(0, logsBeforeOnline).every((entry) => entry.level !== 'warn' && entry.level !== 'error'),
+    true,
+  );
+});
+
+function sampleTheme(primary: `#${string}`): ThemeValues {
+  return {
+    mode: 'dark',
+    colors: {
+      background: '#101418',
+      foreground: '#E0E3E8',
+      surface: '#1C2024',
+      surfaceRaised: '#262A2F',
+      muted: '#31353A',
+      mutedForeground: '#C0C7CD',
+      border: '#40484C',
+      primary,
+      primaryForeground: '#101418',
+      accent: primary,
+      success: '#7DD69A',
+      danger: '#FFB4AB',
+    },
+  };
+}
+
+void test('R4: caelestia stores last scheme across peer disconnect, persists to caelestia-scheme.json, and handles corrupt file with warn and null', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-caelestia-hub-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const caelestiaPath = join(dir, 'caelestia-scheme.json');
+  assert.equal(resolveCaelestiaSchemePath(':memory:'), undefined);
+  assert.equal(resolveCaelestiaSchemePath(join(dir, 'hub.db')), caelestiaPath);
+
+  const { db, rows } = setupDb(t, ['pc-1', 'pc-2']);
+  const hub = createNodeHub({ db, role: 'primary', caelestiaPath, log: silentLog });
+  t.after(() => hub.close());
+
+  assert.equal(hub.caelestia(), null);
+  let notifications = 0;
+  const unsub = hub.subscribeCaelestia(() => {
+    notifications += 1;
+  });
+
+  const scheme1 = sampleTheme('#8ECFF2');
+  const s1 = new FakeNodeSocket();
+  hub.attach({ peerId: rows[0].id, nodeId: 'pc-1', expiresAt: rows[0].expiresAt.getTime() }, s1);
+  s1.receive(validHello({ nodeId: 'pc-1' }));
+  s1.receive({ t: 'caelestia', scheme: scheme1 });
+  assert.deepEqual(hub.caelestia(), scheme1);
+  assert.equal(notifications, 1);
+
+  // Duplicate payload must not re-notify subscribers.
+  s1.receive({ t: 'caelestia', scheme: scheme1 });
+  assert.equal(notifications, 1);
+
+  s1.close(1000, 'offline');
+  assert.deepEqual(hub.caelestia(), scheme1);
+  assert.deepEqual(JSON.parse(readFileSync(caelestiaPath, 'utf8')), scheme1);
+
+  const scheme2 = sampleTheme('#FFB4AB');
+  const s2 = new FakeNodeSocket();
+  hub.attach({ peerId: rows[1].id, nodeId: 'pc-2', expiresAt: rows[1].expiresAt.getTime() }, s2);
+  s2.receive(validHello({ nodeId: 'pc-2' }));
+  s2.receive({ t: 'caelestia', scheme: scheme2 });
+  assert.deepEqual(hub.caelestia(), scheme2);
+  assert.equal(notifications, 2);
+
+  unsub();
+
+  const reloaded = createNodeHub({ db, role: 'primary', caelestiaPath, log: silentLog });
+  t.after(() => reloaded.close());
+  assert.deepEqual(reloaded.caelestia(), scheme2);
+
+  writeFileSync(caelestiaPath, 'null', 'utf8');
+  const nullWarns: unknown[] = [];
+  const nullHub = createNodeHub({
+    db,
+    role: 'primary',
+    caelestiaPath,
+    log: { info: () => {}, warn: (obj) => nullWarns.push(obj), error: () => {} },
+  });
+  t.after(() => nullHub.close());
+  assert.equal(nullHub.caelestia(), null);
+  assert.equal(nullWarns.length, 0);
+
+  writeFileSync(caelestiaPath, '{corrupt', 'utf8');
+  const corruptWarns: unknown[] = [];
+  const corruptHub = createNodeHub({
+    db,
+    role: 'primary',
+    caelestiaPath,
+    log: { info: () => {}, warn: (obj) => corruptWarns.push(obj), error: () => {} },
+  });
+  t.after(() => corruptHub.close());
+  assert.equal(corruptHub.caelestia(), null);
+  assert.equal(corruptWarns.length, 1);
+
+  writeFileSync(caelestiaPath, JSON.stringify({ mode: 'invalid' }), 'utf8');
+  const invalidWarns: unknown[] = [];
+  const invalidHub = createNodeHub({
+    db,
+    role: 'primary',
+    caelestiaPath,
+    log: { info: () => {}, warn: (obj) => invalidWarns.push(obj), error: () => {} },
+  });
+  t.after(() => invalidHub.close());
+  assert.equal(invalidHub.caelestia(), null);
+  assert.equal(invalidWarns.length, 1);
 });

@@ -14,6 +14,7 @@ import { emptyConfig } from './core/config.ts';
 import { createFiles } from './core/files.ts';
 import { createJobRunner } from './core/jobs.ts';
 import { createNodeHub, type NodeSocket } from './core/node-hub.ts';
+import { NODE_PROTOCOL } from './core/node-protocol.ts';
 import { createNodeLink, type NodeClientSocket } from './core/node-link.ts';
 import { createProxyLiveHub, timeoutFor } from './core/node-proxy.ts';
 import { writeNodeTokenFile } from './core/node-token-file.ts';
@@ -143,7 +144,7 @@ void test('B8: timeout sends cancel and ignores a late res without throwing', (t
   socket.receive({
     t: 'hello',
     nodeId: 'pc-main',
-    protocol: 1,
+    protocol: NODE_PROTOCOL,
     hubVersion: '1.0.0',
     buildId: 'unknown',
     nowMs: Date.now(),
@@ -585,7 +586,7 @@ void test('B7: reconnect sends exactly 1 sub-start per active path even with N p
   const helloFrame = {
     t: 'hello',
     nodeId: 'pc-main',
-    protocol: 1,
+    protocol: NODE_PROTOCOL,
     hubVersion: '1.0.0',
     buildId: 'unknown',
     nowMs: Date.now(),
