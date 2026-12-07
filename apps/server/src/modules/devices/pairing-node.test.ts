@@ -157,3 +157,52 @@ void test('A4: the node token lifetime follows server.nodeTokenTtlDays', async (
   const { code } = codeShape.parse((await createCode('node')).data);
   assert.equal(nodeShape.parse((await redeemNode(code)).data).expiresAt, now + 30 * DAY);
 });
+
+void test('B1: first node pairing sets restarting when configured, while re-pairing does not', async (t) => {
+  const pairDir = mkdtempSync(join(tmpdir(), 'hub-node-restart-'));
+  t.after(() => rmSync(pairDir, { recursive: true, force: true }));
+  let restarts = 0;
+  const restartApp = buildServer({
+    dbPath: join(pairDir, 'hub.db'),
+    deps: { run: createFakeDesktop() },
+    config: emptyConfig,
+    settings: {
+      configPath: join(pairDir, 'config.json'),
+      onRestart: () => {
+        restarts += 1;
+      },
+    },
+  });
+  t.after(() => restartApp.close());
+
+  const callRestartApp = async (path: string, input: object) => {
+    const res = await restartApp.inject({
+      method: 'POST',
+      url: `/trpc/${path}`,
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(input),
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    return envelope.parse(res.json()).result?.data;
+  };
+
+  const redeemShape = nodeShape.extend({ restarting: z.boolean() });
+  const firstCode = codeShape.parse(await callRestartApp('pairing.createCode', { scope: 'node' })).code;
+  const first = redeemShape.parse(
+    await callRestartApp('pairing.redeemNode', { code: firstCode, nodeId: 'pc-main', name: 'PC' }),
+  );
+  assert.equal(first.restarting, true);
+
+  const secondCode = codeShape.parse(await callRestartApp('pairing.createCode', { scope: 'node' })).code;
+  const second = redeemShape.parse(
+    await callRestartApp('pairing.redeemNode', { code: secondCode, nodeId: 'pc-main', name: 'PC' }),
+  );
+  assert.equal(second.restarting, false);
+
+  const thirdCode = codeShape.parse(await callRestartApp('pairing.createCode', { scope: 'node' })).code;
+  const third = redeemShape.parse(
+    await callRestartApp('pairing.redeemNode', { code: thirdCode, nodeId: 'pc-second', name: 'PC 2' }),
+  );
+  assert.equal(third.restarting, false);
+  assert.equal(restarts, 1);
+});

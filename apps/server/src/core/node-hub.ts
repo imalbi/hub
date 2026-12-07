@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { EventEmitter, on } from 'node:events';
+import { TRPCError } from '@trpc/server';
 import { parse as parseSemver } from 'semver';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
@@ -12,6 +14,7 @@ import {
   parseSecondaryFrame,
   skewFor,
   type ClockSkew,
+  type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
 } from './node-protocol.ts';
@@ -80,11 +83,40 @@ type PeerRuntimeMeta = {
   modules: PeerModuleInfo[];
 };
 
+const TRPC_CODES: Record<string, TRPCError['code']> = {
+  PARSE_ERROR: 'PARSE_ERROR',
+  BAD_REQUEST: 'BAD_REQUEST',
+  INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
+  NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
+  BAD_GATEWAY: 'BAD_GATEWAY',
+  SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  GATEWAY_TIMEOUT: 'GATEWAY_TIMEOUT',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  METHOD_NOT_SUPPORTED: 'METHOD_NOT_SUPPORTED',
+  TIMEOUT: 'TIMEOUT',
+  CONFLICT: 'CONFLICT',
+  PRECONDITION_FAILED: 'PRECONDITION_FAILED',
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
+  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
+  UNPROCESSABLE_CONTENT: 'UNPROCESSABLE_CONTENT',
+  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
+  CLIENT_CLOSED_REQUEST: 'CLIENT_CLOSED_REQUEST',
+};
+
+type PendingRequest = {
+  timer: NodeJS.Timeout;
+  resolve: (data: unknown) => void;
+  reject: (error: TRPCError) => void;
+};
+
 type ActiveConnection = {
   nodeId: string;
   socket: NodeSocket;
   pingTimer?: NodeJS.Timeout;
   pongTimer?: NodeJS.Timeout;
+  pending: Map<string, PendingRequest>;
   cleanup: () => void;
 };
 
@@ -164,8 +196,17 @@ export function createNodeHub({
     }
   }
 
+  function rejectAllPending(conn: ActiveConnection) {
+    for (const [reqId, entry] of conn.pending) {
+      clearTimeout(entry.timer);
+      conn.pending.delete(reqId);
+      entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    }
+  }
+
   function dropConnection(conn: ActiveConnection, emitChange: boolean) {
     clearTimers(conn);
+    rejectAllPending(conn);
     conn.cleanup();
     if (active.get(conn.nodeId) === conn) {
       active.delete(conn.nodeId);
@@ -258,6 +299,7 @@ export function createNodeHub({
       const conn: ActiveConnection = {
         nodeId: peer.nodeId,
         socket,
+        pending: new Map(),
         cleanup: disposeListeners,
       };
       activeConn = conn;
@@ -311,6 +353,19 @@ export function createNodeHub({
       if (frame.t === 'pong' && activeConn?.pongTimer) {
         clearTimeout(activeConn.pongTimer);
         activeConn.pongTimer = undefined;
+        return;
+      }
+      if (frame.t === 'res' && activeConn) {
+        const entry = activeConn.pending.get(frame.reqId);
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        activeConn.pending.delete(frame.reqId);
+        if (frame.ok) {
+          entry.resolve(frame.data);
+          return;
+        }
+        const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
+        entry.reject(new TRPCError({ code: code ?? 'INTERNAL_SERVER_ERROR', message: frame.message }));
       }
     }
 
@@ -404,16 +459,76 @@ export function createNodeHub({
     notify();
   }
 
+  function findOnlinePeer(moduleName: string, capability?: string): ActiveConnection | null {
+    for (const conn of active.values()) {
+      if (conn.socket.readyState !== WS_OPEN) continue;
+      const meta = metaByNode.get(conn.nodeId);
+      if (!meta) continue;
+      if (capability && !meta.capabilities.includes(capability)) continue;
+      if (!meta.modules.some((mod) => mod.name === moduleName && mod.status === 'on')) continue;
+      return conn;
+    }
+    return null;
+  }
+
+  function request({
+    moduleName,
+    capability,
+    path,
+    kind,
+    input,
+    caller,
+    timeoutMs,
+  }: {
+    moduleName: string;
+    capability?: string;
+    path: string;
+    kind: 'query' | 'mutation';
+    input: unknown;
+    caller: ForwardedCaller;
+    timeoutMs: number;
+  }): Promise<unknown> {
+    const conn = findOnlinePeer(moduleName, capability);
+    if (!conn) return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    const reqId = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (!conn.pending.delete(reqId)) return;
+        if (conn.socket.readyState === WS_OPEN) {
+          try {
+            conn.socket.send(JSON.stringify({ t: 'cancel', reqId }));
+          } catch (error) {
+            log.warn({ err: error, nodeId: conn.nodeId, reqId }, 'Failed to send cancel frame');
+          }
+        }
+        reject(new TRPCError({ code: 'TIMEOUT', message: 'Peer node request timed out' }));
+      }, timeoutMs);
+      timer.unref();
+      conn.pending.set(reqId, { timer, resolve, reject });
+      try {
+        // shortcut: primaryFrameSchema uses strictObject so omitted undefined input fails parse; upgrade if optional later.
+        conn.socket.send(
+          JSON.stringify({ t: 'req', reqId, path, kind, input: input === undefined ? null : input, caller, timeoutMs }),
+        );
+      } catch (error) {
+        clearTimeout(timer);
+        conn.pending.delete(reqId);
+        reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline', cause: error }));
+      }
+    });
+  }
+
   function close() {
     for (const conn of active.values()) {
       clearTimers(conn);
+      rejectAllPending(conn);
       conn.cleanup();
       conn.socket.close(1001, 'Server closing');
     }
     active.clear();
   }
 
-  return { attach, state, subscribe, revoke, setBuildId, close };
+  return { attach, state, subscribe, revoke, setBuildId, request, close };
 }
 
 export type NodeHub = ReturnType<typeof createNodeHub>;

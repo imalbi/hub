@@ -1,18 +1,32 @@
+import { WebSocket as NodeWebSocket } from 'node:http';
+import { callTRPCProcedure, getTRPCErrorFromUnknown, type AnyRouter } from '@trpc/server';
+import type { Client } from './auth.ts';
 import type { NodeHubLog } from './node-hub.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
   NODE_PROTOCOL,
   primaryFrameSchema,
+  type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
   type PrimaryFrame,
 } from './node-protocol.ts';
 import { readNodeTokenFile } from './node-token-file.ts';
+import type { Context } from './trpc.ts';
 
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const DEFAULT_RECONNECT_MS = 5_000;
+const CALLER_TTL_MS = 60_000;
+const WS_OPEN = 1;
 const DESKTOP_CAPABILITY_MODULES = new Set(['audio', 'media', 'system']);
+
+function mapForwardedCaller(caller: ForwardedCaller, now = Date.now()): Client {
+  if (caller.kind === 'owner')
+    return { kind: 'device', deviceId: 0, expiresAt: now + CALLER_TTL_MS, scope: 'owner-desk' };
+  if (caller.kind === 'device') return { kind: 'device', deviceId: 0, expiresAt: now + CALLER_TTL_MS, scope: 'deck' };
+  return { kind: 'agent', agentId: 0, name: caller.name };
+}
 
 export type NodeClientSocket = {
   readonly readyState: number;
@@ -74,8 +88,10 @@ export function createNodeLink({
   buildId = 'unknown',
   capabilities,
   modules = [],
+  router,
+  baseContext,
   log = silentLog,
-  connectSocket = (url, init) => new WebSocket(url, init),
+  connectSocket = (url, init) => new NodeWebSocket(url, init),
 }: {
   nodeId: string;
   primaryUrl: string;
@@ -85,6 +101,8 @@ export function createNodeLink({
   buildId?: string;
   capabilities?: readonly string[];
   modules?: readonly PeerModuleInfo[];
+  router?: AnyRouter;
+  baseContext?: Omit<Context, 'client' | 'remoteAddress'>;
   log?: NodeHubLog;
   connectSocket?: NodeSocketFactory;
 }) {
@@ -97,6 +115,12 @@ export function createNodeLink({
   let socket: NodeClientSocket | null = null;
   let reconnectTimer: NodeJS.Timeout | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
+  const inFlight = new Map<string, AbortController>();
+
+  function abortInFlight() {
+    for (const controller of inFlight.values()) controller.abort();
+    inFlight.clear();
+  }
 
   function clearReconnectTimer() {
     if (reconnectTimer) {
@@ -165,6 +189,56 @@ export function createNodeLink({
       resetHeartbeatTimer(ws);
     });
 
+    async function executeRequest(
+      ws: NodeClientSocket,
+      frame: Extract<PrimaryFrame, { t: 'req' }>,
+      controller: AbortController,
+    ) {
+      if (!router || !baseContext) {
+        if (!controller.signal.aborted && !stopped && socket === ws && ws.readyState === WS_OPEN) {
+          ws.send(
+            JSON.stringify({
+              t: 'res',
+              reqId: frame.reqId,
+              ok: false,
+              code: 'INTERNAL_SERVER_ERROR',
+              message: 'Node router not configured',
+            }),
+          );
+        }
+        if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
+        return;
+      }
+      try {
+        const result = await callTRPCProcedure({
+          router,
+          path: frame.path,
+          type: frame.kind,
+          ctx: { ...baseContext, client: mapForwardedCaller(frame.caller), remoteAddress: '' },
+          // shortcut: paired with node-hub undefined->null mapping under strictObject req schema.
+          getRawInput: async () => (frame.input === null ? undefined : frame.input),
+          signal: controller.signal,
+          batchIndex: 0,
+        });
+        if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) return;
+        ws.send(JSON.stringify({ t: 'res', reqId: frame.reqId, ok: true, data: result === undefined ? null : result }));
+      } catch (error) {
+        if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) return;
+        const trpcError = getTRPCErrorFromUnknown(error);
+        ws.send(
+          JSON.stringify({
+            t: 'res',
+            reqId: frame.reqId,
+            ok: false,
+            code: trpcError.code,
+            message: trpcError.message,
+          }),
+        );
+      } finally {
+        if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
+      }
+    }
+
     ws.addEventListener('message', (event) => {
       if (stopped || socket !== ws) return;
       const frame = parsePrimaryFrame(event.data);
@@ -176,6 +250,20 @@ export function createNodeLink({
       if (frame.t === 'ping') {
         ws.send(JSON.stringify({ t: 'pong' }));
         resetHeartbeatTimer(ws);
+        return;
+      }
+      if (frame.t === 'cancel') {
+        const controller = inFlight.get(frame.reqId);
+        if (controller) {
+          controller.abort();
+          inFlight.delete(frame.reqId);
+        }
+        return;
+      }
+      if (frame.t === 'req') {
+        const controller = new AbortController();
+        inFlight.set(frame.reqId, controller);
+        void executeRequest(ws, frame, controller);
       }
     });
 
@@ -188,6 +276,7 @@ export function createNodeLink({
       if (socket !== ws) return;
       socket = null;
       clearHeartbeatTimer();
+      abortInFlight();
       if (stopped) return;
       if (event.code === 4401) {
         stopped = true;
@@ -230,6 +319,7 @@ export function createNodeLink({
     stopped = true;
     clearReconnectTimer();
     clearHeartbeatTimer();
+    abortInFlight();
     const current = socket;
     socket = null;
     if (current) {

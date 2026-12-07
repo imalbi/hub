@@ -2,7 +2,9 @@ import { createExtraction, startAutoMailExtraction } from './core/extraction.ts'
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
 import { createNodeHub, type NodeHub } from './core/node-hub.ts';
+import { createProxyRouter } from './core/node-proxy.ts';
 import { createNodesRouter } from './core/nodes-router.ts';
+import { peers } from './db/schema.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
 import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
 import { llmGate } from './core/llm-gate.ts';
@@ -72,6 +74,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
   const parsedCore = coreConfigSchema.parse(config);
+  const effectiveNodeHub = nodeHub ?? createNodeHub({ db: deps.db, role });
+  const hasPeers = role === 'primary' && deps.db.select({ id: peers.id }).from(peers).limit(1).all().length > 0;
   const entries = modules.map((definition) => {
     const info = {
       name: definition.name,
@@ -87,6 +91,16 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       return [definition.name, router({})];
     }
     if (!runsOnNode(definition.runsOn, role)) {
+      if (role === 'primary' && hasPeers && definition.runsOn?.startsWith('capability:')) {
+        const proxyRouter = createProxyRouter(definition, {
+          deps,
+          configSlice: config[definition.name],
+          wakeTargets: parsedCore.server.wakeTargets,
+          nodeHub: effectiveNodeHub,
+        });
+        states.set({ ...info, status: 'on', remote: true, schema: undefined });
+        return [definition.name, proxyRouter];
+      }
       states.set({ ...info, status: 'off', reason: 'other-node' });
       return [definition.name, router({})];
     }
@@ -194,7 +208,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
     catalog: createCatalogRouter(effectiveCatalog),
     extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
-    nodes: createNodesRouter(nodeHub ?? createNodeHub({ db: deps.db, role })),
+    nodes: createNodesRouter(effectiveNodeHub),
   });
 }
 

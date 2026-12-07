@@ -44,6 +44,8 @@ import { createModuleStates } from './core/module-states.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
 import { readBuildId } from './core/build-id.ts';
 import { createNodeHub } from './core/node-hub.ts';
+import { createNodeLink } from './core/node-link.ts';
+import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, type AppRouter } from './router.ts';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -408,6 +410,32 @@ export function buildServer({
     if (autoBackup) onClose(startDailyCheck(backup).stop);
     // Last hook of the scope, so it runs first: a copy in progress finishes before any module or core handle closes.
     onClose(() => backup.close());
+    if (config.server.role === 'secondary' && config.server.primary) {
+      const buildId = deps.buildId ?? (await readBuildId(repoRoot));
+      const nodeLink = createNodeLink({
+        nodeId: config.server.nodeId,
+        primaryUrl: config.server.primary.url,
+        tokenPath: resolveNodeTokenPath(dbPath, config.server.primary.tokenFile),
+        reconnectMs: config.server.primary.reconnectMs,
+        hubVersion: deps.hubVersion ?? defaultHubVersion,
+        buildId,
+        modules: states.list().map(({ name, status }) => ({ name, status })),
+        router: appRouter,
+        baseContext: {
+          db,
+          run,
+          jobs,
+          config,
+          files,
+          sockets,
+          nodeSockets,
+          restart: () => false,
+        },
+        log: app.log,
+      });
+      onClose(() => nodeLink.stop());
+      await nodeLink.start();
+    }
     if (config.mcp.enabled)
       registerMcp(scope, allowlist, isLoopback, db, appRouter, confirmations, {
         db,
