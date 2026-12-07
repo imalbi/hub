@@ -45,6 +45,9 @@ void test('allowedOrigins merges the configured origins with the dev origins', (
       deviceTokenTtlDays: 90,
       allowedOrigins: ['https://hub.example'],
       wakeTargets: {},
+      nodeId: 'hub',
+      nodeTokenTtlDays: 180,
+      remotePolicy: { allowDanger: false, denyActions: ['system.powerOff', 'system.reboot'] },
     },
   });
   assert.deepEqual(merged, [...DEV_ORIGINS, 'https://hub.example']);

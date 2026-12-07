@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Db } from '../db/index.ts';
 import { DEFAULT_DEVICE_TOKEN_TTL_DAYS } from './config-schema.ts';
-import { agents, devices, type DeviceScope } from '../db/schema.ts';
+import { agents, devices, peers, type DeviceScope } from '../db/schema.ts';
 
 export type { DeviceScope };
 
@@ -39,6 +39,23 @@ export async function resolveAgent(db: Db, token: string | null): Promise<Client
     .where(eq(agents.tokenHash, hashToken(token)))
     .limit(1);
   return agent ? { kind: 'agent', agentId: agent.id, name: agent.name } : { kind: 'anonymous' };
+}
+
+/** A secondary node's own token: only its `peers` row answers it, so a node token is never a device token. */
+export async function resolveNode(
+  db: Db,
+  token: string | null,
+): Promise<{ peerId: number; nodeId: string; expiresAt: number } | null> {
+  if (!token) return null;
+  const [peer] = await db
+    .select()
+    .from(peers)
+    .where(eq(peers.tokenHash, hashToken(token)))
+    .limit(1);
+  if (!peer) return null;
+  const now = Date.now();
+  if (now >= peer.expiresAt.getTime()) return null;
+  return { peerId: peer.id, nodeId: peer.nodeId, expiresAt: peer.expiresAt.getTime() };
 }
 
 /** `Authorization: Bearer <token>` over HTTP; a WebSocket cannot set headers from a browser, so it sends `token` in its connection params. */
@@ -125,3 +142,29 @@ export function createDeviceSockets() {
 }
 
 export type DeviceSockets = ReturnType<typeof createDeviceSockets>;
+
+/**
+ * The open sockets of each paired node. A node token has its own expiry, so revoking a node closes its sockets with
+ * 4401; there is no expiry timer here, the peer row decides when a token stops answering.
+ */
+export function createNodeSockets() {
+  const open = new Map<number, Set<Closable>>();
+
+  function track(peerId: number, socket: Closable) {
+    const sockets = open.get(peerId) ?? new Set<Closable>();
+    open.set(peerId, sockets);
+    sockets.add(socket);
+    socket.once('close', () => {
+      sockets.delete(socket);
+      if (sockets.size === 0) open.delete(peerId);
+    });
+  }
+
+  function closeAll(peerId: number) {
+    for (const socket of open.get(peerId) ?? []) socket.close(4401, 'Node revoked');
+  }
+
+  return { track, closeAll };
+}
+
+export type NodeSockets = ReturnType<typeof createNodeSockets>;

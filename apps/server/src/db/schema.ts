@@ -105,6 +105,20 @@ export const devices = sqliteTable('devices', {
   lastSeenIp: text('last_seen_ip'),
 });
 
+// A paired node (the PC as secondary). Only the SHA-256 of its token is stored; node tokens never live in `devices`.
+export const peers = sqliteTable('peers', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  nodeId: text('node_id').notNull().unique(),
+  name: text('name').notNull(),
+  role: text('role').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
+  lastSeenIp: text('last_seen_ip'),
+  lastManifestJson: text('last_manifest_json'),
+});
+
 // The owner's own themes. `values` is validated by `themeValuesSchema` on the way in and out; only hex colors reach CSS.
 export const themes = sqliteTable('themes', {
   id: integer('id').primaryKey({ autoIncrement: true }),
