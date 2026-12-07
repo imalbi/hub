@@ -22,6 +22,8 @@ type TileProps = {
   stale?: boolean;
   /** A count in the corner, like an app icon's. Decorative: say the number in `status` too. */
   badge?: number;
+  /** Starts a fresh grid row (used by the first tile of a Deck group). */
+  startRow?: boolean;
 };
 
 export function Tile({
@@ -38,12 +40,13 @@ export function Tile({
   error = false,
   stale = false,
   badge,
+  startRow = false,
 }: TileProps) {
   const shownState = error ? m.tile_error() : state;
   const name = `${accessibleLabel ?? label}: ${shownState}${status ? `, ${status}` : ''}`;
-  const look = `relative flex min-w-0 flex-col items-start gap-2xs rounded-lg border p-sm text-left ${
+  const look = `relative flex min-w-0 flex-col items-start gap-2xs rounded-lg border p-sm text-left ${startRow ? 'col-start-1' : ''} ${
     error ? 'border-danger' : 'border-border'
-  } ${stale ? 'opacity-60' : ''} bg-surface`;
+  } ${stale || disabled ? 'opacity-60' : ''} bg-surface`;
   const content = (
     <>
       <Icon className="size-icon" aria-hidden data-icon={iconName} data-weight={iconWeight} weight={iconWeight} />

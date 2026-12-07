@@ -478,6 +478,20 @@ export function createNodeHub({
     socket.on('message', onMessage);
     socket.on('error', onError);
     socket.once('close', () => {
+      if (activeConn && active.get(peer.nodeId) === activeConn) {
+        // While online lastSeenAt is the connect time; once offline it is the last contact.
+        const now = Date.now();
+        const meta = metaByNode.get(peer.nodeId);
+        if (meta) meta.lastSeenAt = now;
+        try {
+          db.update(peers)
+            .set({ lastSeenAt: new Date(now) })
+            .where(eq(peers.id, peer.peerId))
+            .run();
+        } catch (error) {
+          log.error({ err: error, nodeId: peer.nodeId }, 'Failed to persist peer last contact');
+        }
+      }
       if (activeConn) dropConnection(activeConn, true);
       else disposeListeners();
     });

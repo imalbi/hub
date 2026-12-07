@@ -1,19 +1,29 @@
 import { useMutation } from '@tanstack/react-query';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { Panel } from '../../components/panel.tsx';
+import { PcOffNote } from '../../components/pc-off-note.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
+import { useModuleOffline } from '../../lib/node-state.ts';
 import { useTRPC } from '../../lib/trpc.ts';
 import type { WidgetSize } from '../../lib/widget-size.ts';
 import { m } from '../../paraglide/messages.js';
 
 /** Lock and the two workspaces as plain buttons; suspend, reboot and power off only by holding. */
 export function ControlsWidget({ size }: { size: WidgetSize }) {
+  const offline = useModuleOffline('system');
   const trpc = useTRPC();
   const lock = useMutation(trpc.system.lock.mutationOptions());
   const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions());
   const suspend = useMutation(trpc.system.suspend.mutationOptions());
   const reboot = useMutation(trpc.system.reboot.mutationOptions());
   const powerOff = useMutation(trpc.system.powerOff.mutationOptions());
+  if (offline) {
+    return (
+      <Panel title={m.system_controls()} className="h-full">
+        <PcOffNote compact />
+      </Panel>
+    );
+  }
   return (
     <Panel title={m.system_controls()} className="h-full">
       <div className={`flex gap-lg ${size === 'large' ? 'flex-col' : 'flex-wrap items-center justify-between'}`}>

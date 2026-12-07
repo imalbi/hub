@@ -574,5 +574,13 @@
   "wake_title": "Accendi PC",
   "wake_state": "Invia segnale",
   "wake_no_target": "Nessun bersaglio configurato",
-  "wake_sent": "Segnale di accensione inviato"
+  "wake_sent": "Segnale di accensione inviato",
+  "wake_pending": "Invio",
+  "wake_success": "Segnale inviato",
+  "wake_retry": "Riprova",
+  "pc_off": "PC spento",
+  "pc_off_description": "Audio, media e comandi del PC tornano appena si riaccende.",
+  "pc_off_no_wake_hint": "Audio, media e comandi del PC tornano appena si riaccende. Nessun PC da accendere da qui: aggiungi il suo indirizzo MAC in Impostazioni, Accendi PC.",
+  "pc_off_compact_description": "Torna appena si riaccende.",
+  "node_clock_skew": "Orologio sfasato"
 }

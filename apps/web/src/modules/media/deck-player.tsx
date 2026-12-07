@@ -1,4 +1,5 @@
 import { FadingLine } from '../../components/ui/fading-line.tsx';
+import { useModuleOffline } from '../../lib/node-state.ts';
 import { m } from '../../paraglide/messages.js';
 import { Cover, Transport } from './controls.tsx';
 import { useMedia } from './media-provider.tsx';
@@ -6,7 +7,8 @@ import { useMedia } from './media-provider.tsx';
 /** The desk's player pill at phone size, on every deck page while a player has a track (playing or paused). */
 export function DeckPlayer() {
   const media = useMedia();
-  if (!media.state?.title || media.state.status === 'Stopped') return null;
+  const offline = useModuleOffline('media');
+  if (offline || !media.state?.title || media.state.status === 'Stopped') return null;
   return (
     <section
       aria-label={m.deck_player()}

@@ -134,9 +134,9 @@ export function ModulePage({ name }: { name: string }) {
             </ActionButton>
           </div>
         </div>
-        {info.status === 'off' && enabledEdit === null && (
+        {(info.status === 'off' || info.remote) && enabledEdit === null && (
           <p className="text-label text-muted-foreground">
-            {info.reason === 'other-node' ? m.settings_other_node_note() : m.settings_off_note()}
+            {info.reason === 'other-node' || info.remote ? m.settings_other_node_note() : m.settings_off_note()}
           </p>
         )}
         {info.status === 'failed' && <p className="text-label text-danger">{m.settings_failed_note()}</p>}

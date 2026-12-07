@@ -1,0 +1,370 @@
+import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
+import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
+
+const RESTARTED = { timeout: 30_000 };
+const TEST_TARGETS = {
+  'pc-main': {
+    mac: '00:00:5e:00:53:01',
+    broadcast: '192.0.2.255',
+  },
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+async function readNodeState(
+  pc: APIRequestContext,
+): Promise<{ role: string; peers: Array<{ nodeId: string; online: boolean }> } | null> {
+  try {
+    const res = await pc.get('/trpc/nodes.state');
+    if (!res.ok()) return null;
+    const body: unknown = await res.json();
+    if (!isRecord(body) || !isRecord(body.result) || !isRecord(body.result.data)) return null;
+    const data = body.result.data;
+    if (typeof data.role !== 'string' || !Array.isArray(data.peers)) return null;
+    const peers = data.peers.filter(
+      (item): item is { nodeId: string; online: boolean } =>
+        isRecord(item) && typeof item.nodeId === 'string' && typeof item.online === 'boolean',
+    );
+    return { role: data.role, peers };
+  } catch {
+    return null;
+  }
+}
+
+async function setNode(pc: APIRequestContext, body: { online?: boolean; skewMs?: number; reset?: boolean }) {
+  const res = await pc.post(`${SERVER_URL}/__fake/node`, { data: body });
+  expect(res.ok()).toBe(true);
+  const payload: unknown = await res.json();
+  const pendingRestart = isRecord(payload) && (payload.restarting === true || payload.resetting === true);
+  if (body.reset) {
+    const expectedRole = process.env.HUB_E2E_NODE === '1' ? 'primary' : 'standalone';
+    await expect
+      .poll(async () => {
+        const state = await readNodeState(pc);
+        if (!state || state.role !== expectedRole) return false;
+        return expectedRole === 'primary'
+          ? state.peers.some((peer) => peer.nodeId === 'pc-main' && peer.online)
+          : state.peers.length === 0;
+      }, RESTARTED)
+      .toBe(true);
+    return;
+  }
+  if (pendingRestart || body.online !== undefined) {
+    const expectedOnline = body.online ?? true;
+    await expect
+      .poll(async () => {
+        const state = await readNodeState(pc);
+        if (!state || state.role !== 'primary') return null;
+        return state.peers.find((peer) => peer.nodeId === 'pc-main')?.online ?? null;
+      }, RESTARTED)
+      .toBe(expectedOnline);
+  }
+}
+
+async function readTargets(pc: APIRequestContext): Promise<string[] | null> {
+  const res = await pc.get('/trpc/wake.targets');
+  if (!res.ok()) return null;
+  const body: unknown = await res.json();
+  if (!isRecord(body) || !isRecord(body.result) || !Array.isArray(body.result.data)) return null;
+  return body.result.data.filter((item): item is string => typeof item === 'string');
+}
+
+async function setWakeTargets(pc: APIRequestContext, targets: Record<string, { mac: string; broadcast?: string }>) {
+  const res = await pc.post(`${SERVER_URL}/__fake/wake`, { data: { clear: true, targets } });
+  expect(res.ok()).toBe(true);
+  const expected = Object.keys(targets).toSorted();
+  await expect
+    .poll(async () => {
+      try {
+        const current = await readTargets(pc);
+        return current ? current.toSorted().join(',') : null;
+      } catch {
+        return null;
+      }
+    }, RESTARTED)
+    .toBe(expected.join(','));
+}
+
+async function readWakePacketCount(pc: APIRequestContext): Promise<number> {
+  const res = await pc.get(`${SERVER_URL}/__fake/wake`);
+  expect(res.ok()).toBe(true);
+  const body: unknown = await res.json();
+  if (!isRecord(body) || !Array.isArray(body.packets)) return 0;
+  return body.packets.length;
+}
+
+async function openDeck(browser: {
+  newContext: (options: {
+    baseURL: string;
+    storageState: string;
+    viewport: { width: number; height: number };
+    deviceScaleFactor: number;
+  }) => Promise<{ newPage: () => Promise<Page>; close: () => Promise<void> }>;
+}) {
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    storageState: DECK_STATE,
+    viewport: { width: 375, height: 812 },
+    deviceScaleFactor: 3,
+  });
+  const page = await context.newPage();
+  return { context, page };
+}
+
+test.describe('node-link UI degradation', () => {
+  test.beforeEach(async ({ pc }) => {
+    await setNode(pc, { online: true, skewMs: 0 });
+  });
+
+  test.afterEach(async ({ pc }) => {
+    await setWakeTargets(pc, {});
+    await setNode(pc, { online: true, skewMs: 0 });
+  });
+
+  test.afterAll(async ({ pc }) => {
+    await setNode(pc, { reset: true });
+  });
+
+  test('C1: Deck PC tiles degrade to PC spento while Pomodoro and Accendi PC stay enabled and live-recover', async ({
+    pc,
+    browser,
+  }) => {
+    await setWakeTargets(pc, TEST_TARGETS);
+    await setNode(pc, { online: true });
+    const { context, page } = await openDeck(browser);
+    try {
+      await page.goto('/deck');
+      const audioTile = page.getByRole('button', { name: /^Audio:/ });
+      const micTile = page.getByRole('button', { name: /^Microfono:/ });
+      const hubTile = page.getByRole('button', { name: /^Hub:/ });
+      const lockTile = page.getByRole('button', { name: /^Blocca:/ });
+      const pomodoroTile = page.getByRole('button', { name: /^Pomodoro:/ });
+      const wakeTile = page.getByRole('button', { name: /^Accendi PC:/ });
+
+      await expect(audioTile).toBeEnabled();
+      await expect(audioTile).not.toHaveAccessibleName(/PC spento/);
+      await expect(pomodoroTile).toBeEnabled();
+      await expect(wakeTile).toBeEnabled();
+
+      // Secondary drops offline: tiles keep their slots, become disabled with "PC spento", and local tiles stay active.
+      await setNode(pc, { online: false });
+      await expect(page.getByRole('button', { name: 'Audio: PC spento' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Microfono: PC spento' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Hub: PC spento' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Blocca: PC spento' })).toBeDisabled();
+      await expect(audioTile).toBeDisabled();
+      await expect(micTile).toBeDisabled();
+      await expect(hubTile).toBeDisabled();
+      await expect(lockTile).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Chat: PC spento' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Lettore: PC spento' })).toBeDisabled();
+
+      // Local Pomodoro and Accendi PC stay enabled and working.
+      await expect(pomodoroTile).toBeEnabled();
+      await expect(wakeTile).toBeEnabled();
+      await wakeTile.click();
+      await expect.poll(() => readWakePacketCount(pc)).toBe(1);
+
+      // Reconnecting restores interactive controls live without reloading the page.
+      await setNode(pc, { online: true });
+      await expect(audioTile).toBeEnabled();
+      await expect(audioTile).not.toHaveAccessibleName(/PC spento/);
+      await expect(page.getByText('PC spento')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('C2: Deck now-playing hides offline and Sistema Sospendi/Riavvia/Spegni/Consumo degrade to PC spento', async ({
+    pc,
+    browser,
+  }) => {
+    const { context, page } = await openDeck(browser);
+    try {
+      await page.goto('/deck');
+      const nowPlaying = page.getByRole('region', { name: 'In riproduzione' });
+      await expect(nowPlaying).toBeVisible();
+
+      await page.getByRole('button', { name: 'Vai a Sistema' }).click();
+      const systemPage = page.getByRole('region', { name: 'Sistema', exact: true });
+      await expect(systemPage).toBeVisible();
+      await expect(systemPage.getByRole('button', { name: 'Tieni premuto per sospendere il PC' })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: 'Tieni premuto per riavviare il PC' })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: 'Tieni premuto per spegnere il PC' })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: /^Monitor verticale:/ })).toBeEnabled();
+
+      // Negative & offline check: now-playing bar disappears and Sistema power/monitor tiles become disabled PC spento tiles.
+      await setNode(pc, { online: false });
+      await expect(nowPlaying).toHaveCount(0);
+      await expect(systemPage.getByRole('button', { name: 'Monitor verticale: PC spento' })).toBeDisabled();
+      await expect(systemPage.getByRole('button', { name: 'Sospendi: PC spento' })).toBeDisabled();
+      await expect(systemPage.getByRole('button', { name: 'Riavvia: PC spento' })).toBeDisabled();
+      await expect(systemPage.getByRole('button', { name: 'Spegni: PC spento' })).toBeDisabled();
+      await expect(systemPage.getByText('Consumo')).toBeVisible();
+      await expect(systemPage.getByText('PC spento').first()).toBeVisible();
+
+      // Live recovery brings back now-playing bar and enabled Sistema actions.
+      await setNode(pc, { online: true });
+      await expect(nowPlaying).toBeVisible();
+      await expect(systemPage.getByRole('button', { name: 'Tieni premuto per sospendere il PC' })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: 'Tieni premuto per riavviare il PC' })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: 'Tieni premuto per spegnere il PC' })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: /^Monitor verticale:/ })).toBeEnabled();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('C3: Desk widgets Audio, Media, Controlli PC and Consumo render compact PcOffNote when PC is off', async ({
+    page,
+    pc,
+  }) => {
+    await setWakeTargets(pc, TEST_TARGETS);
+    await setNode(pc, { online: true });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const saveRes = await pc.post('/trpc/layout.save', {
+      data: {
+        zone: 'overview',
+        items: [
+          { widget: 'audio', size: 'small', x: 0, y: 0 },
+          { widget: 'media', size: 'small', x: 1, y: 0 },
+          { widget: 'power', size: 'small', x: 2, y: 0 },
+          { widget: 'controls', size: 'wide', x: 0, y: 1 },
+          { widget: 'pomodoro', size: 'small', x: 2, y: 1 },
+        ],
+      },
+    });
+    expect(saveRes.ok()).toBe(true);
+    try {
+      await page.goto('/desk');
+      const audioWidget = page.locator('[data-widget="audio"]');
+      const mediaWidget = page.locator('[data-widget="media"]');
+      const controlsWidget = page.locator('[data-widget="controls"]');
+      const powerWidget = page.locator('[data-widget="power"]');
+      const pomodoroWidget = page.locator('[data-widget="pomodoro"]');
+
+      await expect(audioWidget).toBeVisible();
+      await expect(mediaWidget).toBeVisible();
+      await expect(controlsWidget).toBeVisible();
+      await expect(powerWidget).toBeVisible();
+      await expect(pomodoroWidget).toBeVisible();
+
+      await setNode(pc, { online: false });
+      for (const widget of [audioWidget, mediaWidget, controlsWidget, powerWidget]) {
+        await expect(widget.getByText('PC spento')).toBeVisible();
+        await expect(widget.getByText('Torna appena si riaccende.')).toBeVisible();
+        await expect(widget.getByRole('button', { name: 'Accendi PC' })).toBeEnabled();
+      }
+      // Negative check: local Pomodoro widget does not degrade when the PC goes offline.
+      await expect(pomodoroWidget.getByText('PC spento')).toHaveCount(0);
+    } finally {
+      await pc.post('/trpc/layout.reset', {
+        data: { zone: 'overview' },
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+  });
+
+  test('C3: Desk Media at 4K shows PcOffNote with/without wake target, hides dock music chip, and logs no console or raw node errors', async ({
+    page,
+    pc,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400) consoleErrors.push(`${res.status()} ${res.url()}`);
+    });
+
+    await setWakeTargets(pc, TEST_TARGETS);
+    await setNode(pc, { online: true });
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk/media');
+
+    const dock = page.getByRole('complementary', { name: /^Dock: / });
+    await expect(dock.getByRole('button', { name: 'Title' })).toBeVisible();
+    // Wait for media.art to settle before dropping the peer so we do not race an in-flight cover request.
+    await expect(dock.locator('img').first()).toBeVisible();
+
+    // Go offline with wake target configured: PcOffNote renders with Accendi PC button and dock music chip disappears.
+    await setNode(pc, { online: false });
+    await expect(page.getByRole('heading', { name: 'PC spento' })).toBeVisible();
+    await expect(page.getByText('Audio, media e comandi del PC tornano appena si riaccende.')).toBeVisible();
+    const wakeBtn = page.getByRole('button', { name: 'Accendi PC' });
+    await expect(wakeBtn).toBeEnabled();
+    await expect(dock.getByRole('button', { name: 'Title' })).toHaveCount(0);
+    await expect(page.getByText('Connessione persa')).toHaveCount(0);
+    await expect(page.getByText(/PRECONDITION|Peer node offline/)).toHaveCount(0);
+
+    await wakeBtn.click();
+    await expect.poll(() => readWakePacketCount(pc)).toBe(1);
+
+    // Park off-app while /__fake/wake restarts the test server so the reload itself exercises normal WS setup.
+    await page.goto('about:blank');
+    await setWakeTargets(pc, {});
+    await page.goto('/desk/media');
+    await expect(page.getByRole('heading', { name: 'PC spento' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Accendi PC' })).toHaveCount(0);
+    await expect(page.getByText(/Impostazioni, Accendi PC/)).toBeVisible();
+    await expect(page.getByText('Connessione persa')).toHaveCount(0);
+    await expect(page.getByText(/PRECONDITION|Peer node offline/)).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('C4: Palette hides audio output action offline and restores it online while Pomodoro stays present', async ({
+    page,
+    pc,
+  }) => {
+    await setNode(pc, { online: false });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/desk');
+
+    const dock = page.getByRole('complementary', { name: /^Dock: / });
+    await dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+    await field.fill('Cambia uscita audio');
+    await expect(dock.getByRole('option', { name: /Cambia uscita audio/ })).toHaveCount(0);
+
+    await field.fill('Avvia Pomodoro');
+    await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toHaveCount(1);
+
+    await setNode(pc, { online: true });
+    await field.fill('Cambia uscita audio');
+    await expect(dock.getByRole('option', { name: /Cambia uscita audio/ })).toHaveCount(1);
+
+    await field.fill('Avvia Pomodoro');
+    await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toHaveCount(1);
+  });
+
+  test('C5: Sistema shows Server panel with PC peer row, skew badge at +10s/+1s, and PC panel switching live', async ({
+    page,
+    pc,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/desk/system');
+
+    const serverPanel = page.getByRole('region', { name: 'Server', exact: true });
+    const pcPanel = page.getByRole('region', { name: 'PC', exact: true });
+    const pcRow = serverPanel.getByRole('group', { name: 'PC', exact: true });
+
+    await expect(serverPanel).toBeVisible();
+    await expect(pcPanel).toBeVisible();
+    await expect(serverPanel.getByRole('group', { name: 'Nodo primario', exact: true })).toBeVisible();
+    await expect(pcRow).toContainText(/^PC.*Acceso|Acceso/);
+    await expect(pcRow.getByRole('status')).toHaveCount(0);
+    await expect(pcPanel.getByRole('group', { name: 'Monitor verticale' })).toBeVisible();
+
+    // Skew +10 s triggers warning badge; +1 s clears it.
+    await setNode(pc, { skewMs: 10_000 });
+    await expect(pcRow.getByText('Orologio sfasato')).toBeVisible();
+
+    await setNode(pc, { skewMs: 1_000 });
+    await expect(pcRow.getByText('Orologio sfasato')).toHaveCount(0);
+
+    // Offline replaces the right PC panel with PcOffNote and updates the PC row in Server panel to Spento.
+    await setNode(pc, { online: false });
+    await expect(pcRow).toContainText(/Spento/);
+    await expect(pcPanel.getByText('PC spento')).toBeVisible();
+  });
+});

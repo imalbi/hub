@@ -2,11 +2,13 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Panel } from '../../components/panel.tsx';
+import { PcOffNote } from '../../components/pc-off-note.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { FadingLine } from '../../components/ui/fading-line.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { useLiveModuleUIs, useIsOn } from '../../lib/enabled-modules.ts';
+import { useModuleOffline } from '../../lib/node-state.ts';
 import { useTRPC } from '../../lib/trpc.ts';
 import type { WidgetSize } from '../../lib/widget-size.ts';
 import { m } from '../../paraglide/messages.js';
@@ -16,6 +18,13 @@ import { time } from './player-bar.tsx';
 
 /** Musica on Panoramica: P3 cover+artist+play (Piccolo), P4 tall cover+seek+transport (Medio/Largo), P5 cover+seek+Prossimi 3 (Grande). */
 export function MediaWidget({ size }: { size: WidgetSize }) {
+  if (useModuleOffline('media')) {
+    return (
+      <Panel title={m.tile_media()} className="h-full">
+        <PcOffNote compact />
+      </Panel>
+    );
+  }
   if (size === 'small') return <SmallMedia />;
   if (size === 'large') return <LargeMedia />;
   return <MediumMedia />;

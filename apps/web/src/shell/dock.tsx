@@ -10,6 +10,7 @@ import { RegistryButton } from '../components/registry-button.tsx';
 import { Kbd } from '../components/ui/kbd.tsx';
 import { INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
 import { useIsOn } from '../lib/enabled-modules.ts';
+import { useModuleOffline } from '../lib/node-state.ts';
 import { PlayerBar } from '../modules/media/player-bar.tsx';
 import { AudioButton } from '../modules/media/audio-button.tsx';
 import { Cover } from '../modules/media/controls.tsx';
@@ -42,7 +43,8 @@ export function DeskDock({
   const { pathname } = useLocation();
   const router = useRouter();
   const isOn = useIsOn();
-  const mediaPage = pathname === '/desk/media' && isOn('media');
+  const mediaOffline = useModuleOffline('media');
+  const mediaPage = pathname === '/desk/media' && isOn('media') && !mediaOffline;
   const { items, probes } = useDockItems();
   const { pending } = usePendingProposals();
   const filled = useSlotContent(mediaSlot);

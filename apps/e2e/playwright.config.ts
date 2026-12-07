@@ -19,7 +19,12 @@ const moduleRoot =
       ? fileURLToPath(new URL('../../modules.example', import.meta.url))
       : '/tmp/hub-e2e-no-modules');
 // The fake server reads HUB_E2E_* from this process's environment (set by `tests/hosts.ts`); the Vite proxy reads HUB_PORT.
-const serverEnv = { HUB_PORT: String(SERVER_PORT), HUB_MODULES_ROOT: moduleRoot, HUB_EXAMPLE_MODULES: '0' };
+const serverEnv = {
+  HUB_PORT: String(SERVER_PORT),
+  HUB_MODULES_ROOT: moduleRoot,
+  HUB_EXAMPLE_MODULES: '0',
+  ...(process.env.HUB_E2E_NODE ? { HUB_E2E_NODE: process.env.HUB_E2E_NODE } : {}),
+};
 // Vite keeps its optimized-dependency cache per project; two runs whose config differs (module root, example flag) that
 // share it keep invalidating each other's, which reloads the page under a test and fails its in-flight requests.
 // A cache per variant is shared only by runs with the same config (the public shards), and stays warm between runs.
@@ -133,6 +138,8 @@ export default defineConfig({
               'settings.spec.ts',
               'primary-role.spec.ts',
               'node-status.spec.ts',
+              'node-link.spec.ts',
+              'node-link.visual.spec.ts',
               'catalog.spec.ts',
               'catalog.visual.spec.ts',
               'security.spec.ts',

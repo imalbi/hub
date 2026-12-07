@@ -3,8 +3,10 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { DeviceRow } from '../../components/device-row.tsx';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { Panel } from '../../components/panel.tsx';
+import { PcOffNote } from '../../components/pc-off-note.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { useIsOn, useLiveModuleUIs } from '../../lib/enabled-modules.ts';
+import { useModuleOffline, useNodeState } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { AudioRows } from '../audio/system-rows.tsx';
@@ -103,12 +105,13 @@ function Figure({ label, caption, children }: { label: string; caption?: string;
 }
 
 /** The two readings at the foot of Audio. Without a powerstat directory Consumo is not there and Server takes the row. */
-function Readings({ powerOn }: { powerOn: boolean }) {
+function Readings({ powerOn, showServer = true }: { powerOn: boolean; showServer?: boolean }) {
   const trpc = useTRPC();
   const power = useSubscription(trpc.system.onPower.subscriptionOptions(undefined, { enabled: powerOn }));
-  const health = useQuery(trpc.health.queryOptions());
+  const health = useQuery(trpc.health.queryOptions(undefined, { enabled: showServer }));
   const stale = useConnectionLost();
   const showPower = powerOn && power.data !== null;
+  if (!showPower && !showServer) return null;
   const { figure, today } = powerText(power.data);
   const server = health.data
     ? uptimeText(health.data.uptime)
@@ -117,14 +120,59 @@ function Readings({ powerOn }: { powerOn: boolean }) {
       : m.server_connecting();
   return (
     <div
-      className={`mt-auto grid gap-lg border-t border-dashed border-border pt-md ${!showPower ? 'grid-cols-1' : 'grid-cols-2'} ${stale ? 'opacity-60' : ''}`}
+      className={`mt-auto grid gap-lg border-t border-dashed border-border pt-md ${!(showPower && showServer) ? 'grid-cols-1' : 'grid-cols-2'} ${stale ? 'opacity-60' : ''}`}
     >
       {showPower && (
         <Figure label={m.power_title()} caption={m.power_label_today({ today })}>
           {figure ?? m.power_not_measured()}
         </Figure>
       )}
-      <Figure label={m.server_panel_title()}>{server}</Figure>
+      {showServer && <Figure label={m.server_panel_title()}>{server}</Figure>}
+    </div>
+  );
+}
+
+/** Sistema on a primary linked to a PC: Server + Audio (when online) on the left, PC rows or PcOffNote on the right. */
+function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: boolean }) {
+  const pcOffline = useModuleOffline('system') || !systemOn;
+  const audioOffline = useModuleOffline('audio') || !audioOn;
+  return (
+    <div className="grid flex-1 grid-cols-2 gap-lg">
+      <div className="flex min-w-0 flex-col gap-lg">
+        <Panel title={m.server_panel_title()} className="gap-sm">
+          <div className={rows}>
+            <ModuleRows />
+            <BackupRow />
+            <NodeRows />
+          </div>
+        </Panel>
+        {!audioOffline && (
+          <Panel title={m.audio_panel_title()} className="gap-sm">
+            <div className={rows}>
+              <AudioRows />
+            </div>
+            <Readings powerOn={!pcOffline} showServer={false} />
+          </Panel>
+        )}
+      </div>
+      <Panel title={m.system_pc_panel()} className="gap-sm">
+        {pcOffline ? (
+          <div className="flex flex-1 items-center justify-center">
+            <PcOffNote />
+          </div>
+        ) : (
+          <>
+            <div className={rows}>
+              <LockRow />
+              <WorkspaceRow name="communication" />
+              <WorkspaceRow name="music" />
+              <WebcamRow />
+              <MonitorRows />
+            </div>
+            <PowerHolds />
+          </>
+        )}
+      </Panel>
     </div>
   );
 }
@@ -132,8 +180,12 @@ function Readings({ powerOn }: { powerOn: boolean }) {
 /** Sistema in two inner panels of dashed rows (board "Righe", step 34): this PC, and audio with the readings at its foot. */
 export function SystemTab() {
   const isOn = useIsOn();
+  const nodesState = useNodeState();
   const systemOn = isOn('system');
   const audioOn = isOn('audio');
+  if (nodesState?.role === 'primary' && nodesState.peers.length > 0) {
+    return <LinkedSystemTab systemOn={systemOn} audioOn={audioOn} />;
+  }
   if (!systemOn && !audioOn) {
     return (
       <div className="grid flex-1 grid-cols-1 gap-lg">
