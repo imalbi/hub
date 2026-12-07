@@ -34,6 +34,31 @@ ssh <server-host> "curl -sS -X POST http://127.0.0.1:4180/trpc/pairing.createCod
 
 Open `/desk` in the remote computer's browser and enter the 6-digit code. Host-only operations (catalog installation and voice transcription) remain restricted to the server host itself.
 
+### Pair a secondary node
+
+On the secondary machine (for example your PC connecting to an always-on primary server), configure `server.role` as `secondary` with a distinct `server.nodeId` and `server.primary.url`:
+
+```json
+{
+  "server": {
+    "role": "secondary",
+    "nodeId": "pc-main",
+    "primary": {
+      "url": "https://hub.example.test"
+    }
+  }
+}
+```
+
+Mint a one-time node pairing code on the primary host loopback (from `/desk/devices` or over SSH), then run `node:pair` on the secondary:
+
+```bash
+ssh <server-host> "curl -sS -X POST http://127.0.0.1:4180/trpc/pairing.createCode -H 'content-type: application/json' -d '{\"scope\":\"node\"}'"
+pnpm node:pair --code <6 digits>
+```
+
+`node:pair` writes the node token atomically with `0600` permissions to `<dirname(HUB_DB)>/node-token` (or `server.primary.tokenFile` if configured) and prints only the node id and expiry. The secondary link refuses to read a token file that has any group or other permission bits set.
+
 ## 3. Add modules
 
 Read [Writing a module](modules.md) before changing a module. Optional trusted Git catalogs install into `modules.installed/`, with repository clones in `modules.repos/`. No catalog is registered by default. Personal modules belong in the gitignored `modules.local/`. <!-- guard-private: allow Repository-local module directory -->
