@@ -4,7 +4,7 @@ import { TRPCError, type AnyProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { Client } from './auth.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
-import { noopTrackJob, type ModuleDefinition, type ModuleDeps } from './module.ts';
+import { noopSeedSchedule, noopTrackJob, type ModuleDefinition, type ModuleDeps } from './module.ts';
 import type { NodeHub } from './node-hub.ts';
 import type { ForwardedCaller } from './node-protocol.ts';
 import { protectedProcedure, router, type ActionMeta } from './trpc.ts';
@@ -20,6 +20,7 @@ const actionMetaSchema = z.object({
   deviceForbidden: z.boolean().optional(),
   pageOnly: z.boolean().optional(),
   assistantRead: z.boolean().optional(),
+  schedulable: z.boolean().optional(),
   job: z.boolean().optional(),
   timeoutMs: z.number().int().positive().optional(),
 });
@@ -53,12 +54,14 @@ function isProxyTree(value: AnyProcedure | ProxyTree | undefined): value is Prox
 function applyMeta(rawMeta: unknown) {
   const parsed = actionMetaSchema.safeParse(rawMeta);
   if (!parsed.success) return { proc: protectedProcedure, timeoutMs: undefined };
-  const { label, description, danger, deviceForbidden, pageOnly, assistantRead, job, timeoutMs } = parsed.data;
+  const { label, description, danger, deviceForbidden, pageOnly, assistantRead, schedulable, job, timeoutMs } =
+    parsed.data;
   const shared: Omit<ActionMeta, 'label' | 'description'> & { label?: never; description?: never } = {
     ...(danger !== undefined && { danger }),
     ...(deviceForbidden !== undefined && { deviceForbidden }),
     ...(pageOnly !== undefined && { pageOnly }),
     ...(assistantRead !== undefined && { assistantRead }),
+    ...(schedulable !== undefined && { schedulable }),
     ...(job !== undefined && { job }),
     ...(timeoutMs !== undefined && { timeoutMs }),
   };
@@ -221,6 +224,7 @@ export function createProxyRouter(
     focusHistory: deps.focusHistory,
     capabilities: createCapabilityRegistry(),
     trackJob: noopTrackJob,
+    seedSchedule: noopSeedSchedule,
     wakeTargets,
     config: configSlice,
   });

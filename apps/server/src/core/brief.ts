@@ -195,6 +195,7 @@ export function createBriefRouter(brief: ReturnType<typeof createBrief>) {
       .meta({
         label: 'Aggiorna brief',
         description: 'Generate a fresh morning catch-up brief now',
+        schedulable: true,
       })
       .mutation(() => brief.refresh()),
   });

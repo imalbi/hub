@@ -21,6 +21,7 @@ export const HARD_DENIED_PREFIXES: ReadonlySet<string> = new Set([
   'modules',
   'nodes',
   'jobs',
+  'schedules',
 ]);
 
 export const DEFAULT_REMOTE_POLICY: RemotePolicy = {

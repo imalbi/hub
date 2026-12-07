@@ -254,3 +254,17 @@ export const extractionReviews = sqliteTable('extraction_reviews', {
   state: text('state', { enum: ['ready', 'executing', 'done', 'failed', 'superseded', 'rejected'] }).notNull(),
   outcomeJson: text('outcome_json'),
 });
+
+export const jobSchedules = sqliteTable('job_schedules', {
+  id: text('id').primaryKey(),
+  action: text('action').notNull(),
+  kind: text('kind', { enum: ['daily', 'every'] }).notNull(),
+  time: text('time'),
+  // Bitmask matching Date.getDay(): bit 0 = Sunday .. bit 6 = Saturday; null means every day.
+  weekdays: integer('weekdays'),
+  everyMinutes: integer('every_minutes'),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  lastRunAt: integer('last_run_at', { mode: 'timestamp_ms' }),
+  lastOutcome: text('last_outcome', { enum: ['ok', 'failed', 'skipped'] }),
+  lastMessage: text('last_message'),
+});

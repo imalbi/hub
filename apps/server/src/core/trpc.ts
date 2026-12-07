@@ -20,6 +20,8 @@ export type ActionMeta = {
   pageOnly?: boolean;
   /** Opt-in read-only query offered to the local assistant to answer questions from Hub data. */
   assistantRead?: boolean;
+  /** Takes no input and can be scheduled via `core/scheduler.ts`. */
+  schedulable?: boolean;
   job?: boolean;
   timeoutMs?: number;
 };
