@@ -7,7 +7,8 @@ const MAX_FAILURES = 5;
 const MAX_CODE_ATTEMPTS = 10;
 const WINDOW_MS = 60_000;
 
-export type RedeemResult = { ok: true; scope: DeviceScope } | { ok: false; reason: 'wrong' | 'limited' };
+export type PairingScope = DeviceScope | 'node';
+export type RedeemResult = { ok: true; scope: PairingScope } | { ok: false; reason: 'wrong' | 'limited' | 'kind' };
 
 const sameCode = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -56,11 +57,11 @@ export function bucketAddress(address: string) {
  * a code that lives two minutes. Wrong guesses lock out an IPv4 address / IPv6 /64 after 5 attempts and burn the code after 10.
  */
 export function createPairingCodes() {
-  let active: { code: string; expiresAt: number; attempts: number; scope: DeviceScope } | null = null;
+  let active: { code: string; expiresAt: number; attempts: number; scope: PairingScope } | null = null;
   const failures = new Map<string, { count: number; since: number }>();
 
   /** Replaces any code still active. */
-  function create(scope: DeviceScope = 'deck') {
+  function create(scope: PairingScope = 'deck') {
     active = {
       code: String(randomInt(1_000_000)).padStart(6, '0'),
       expiresAt: Date.now() + CODE_TTL_MS,
@@ -70,7 +71,12 @@ export function createPairingCodes() {
     return { code: active.code, expiresAt: active.expiresAt, scope: active.scope };
   }
 
-  function redeem(address: string, candidate: string): RedeemResult {
+  /** A code is redeemed as the kind of device it was created for: a node code is a node code, not a device code. */
+  function kindOf(scope: PairingScope): 'device' | 'node' {
+    return scope === 'node' ? 'node' : 'device';
+  }
+
+  function redeem(address: string, candidate: string, kind: 'device' | 'node' = 'device'): RedeemResult {
     const now = Date.now();
     for (const [key, record] of failures) if (now - record.since >= WINDOW_MS) failures.delete(key);
     const bucket = bucketAddress(address);
@@ -79,6 +85,8 @@ export function createPairingCodes() {
     if (record && record.count >= MAX_FAILURES) return { ok: false, reason: 'limited' };
 
     if (active && now < active.expiresAt && sameCode(active.code, candidate)) {
+      // A wrong kind keeps the code active and burns nothing: a guesser learns only that the code is wrong.
+      if (kindOf(active.scope) !== kind) return { ok: false, reason: 'kind' };
       const { scope } = active;
       active = null;
       return { ok: true, scope };

@@ -111,6 +111,7 @@ void test('every mutation carries an Italian label and an English description in
     'notes.restore',
     'pairing.createCode',
     'pairing.redeem',
+    'pairing.redeemNode',
     'pomodoro.configure',
     'pomodoro.pause',
     'pomodoro.resume',

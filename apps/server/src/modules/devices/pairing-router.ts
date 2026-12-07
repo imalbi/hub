@@ -1,8 +1,9 @@
 import type { PairingCodes } from './codes.ts';
+import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { hashToken, newToken } from '../../core/auth.ts';
-import { DEVICE_SCOPES, devices } from '../../db/schema.ts';
+import { DEVICE_SCOPES, devices, peers, type DeviceScope } from '../../db/schema.ts';
 import { ownerProcedure, publicProcedure, router } from '../../core/trpc.ts';
 
 export function createPairingRouter(pairing: PairingCodes) {
@@ -19,13 +20,14 @@ export function createPairingRouter(pairing: PairingCodes) {
         label: 'Genera codice di abbinamento',
         description: 'Create a one-time six-digit code, valid for two minutes, that pairs one new device',
       })
-      .input(z.object({ scope: z.enum(DEVICE_SCOPES).optional() }).optional())
+      .input(z.object({ scope: z.enum([...DEVICE_SCOPES, 'node']).optional() }).optional())
       .mutation(({ ctx, input }) => {
         const scope = input?.scope ?? 'deck';
-        if (scope === 'owner-desk' && ctx.client.kind !== 'loopback') {
+        // A node code and an owner-desk code are both host only: a paired device cannot mint either.
+        if ((scope === 'owner-desk' || scope === 'node') && ctx.client.kind !== 'loopback') {
           throw new TRPCError({
             code: 'FORBIDDEN',
-            message: 'Only the host machine can create an owner-desk code',
+            message: 'Only the host machine can create this code',
           });
         }
         return pairing.create(scope);
@@ -38,7 +40,7 @@ export function createPairingRouter(pairing: PairingCodes) {
       })
       .input(z.object({ code: z.string().regex(/^\d{6}$/), deviceName: z.string().trim().min(1).max(40) }))
       .mutation(async ({ ctx, input }) => {
-        const result = pairing.redeem(ctx.remoteAddress, input.code);
+        const result = pairing.redeem(ctx.remoteAddress, input.code, 'device');
         if (!result.ok) {
           if (result.reason === 'limited')
             throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'Too many wrong codes, try again in a minute' });
@@ -47,16 +49,66 @@ export function createPairingRouter(pairing: PairingCodes) {
 
         const token = newToken();
         const now = new Date();
+        // redeem(..., 'device') never hands back a node scope; refuse rather than mint a device token for one.
+        if (result.scope === 'node') throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+        const scope: DeviceScope = result.scope;
         await ctx.db.insert(devices).values({
           name: input.deviceName,
           tokenHash: hashToken(token),
-          scope: result.scope,
+          scope,
           createdAt: now,
           lastSeenAt: now,
           lastSeenIp: ctx.remoteAddress || null,
         });
         // The only time the token exists in the clear: the database keeps its hash.
-        return { token, scope: result.scope };
+        return { token, scope };
+      }),
+
+    redeemNode: publicProcedure
+      .meta({
+        label: 'Abbina nodo',
+        description: 'Exchange a valid node pairing code for the token of a secondary Hub node',
+      })
+      .input(
+        z.object({
+          code: z.string().regex(/^\d{6}$/),
+          nodeId: z.string().regex(/^[a-z][a-z0-9-]{1,31}$/),
+          name: z.string().trim().min(1).max(40),
+        }),
+      )
+      .mutation(({ ctx, input }) => {
+        const result = pairing.redeem(ctx.remoteAddress, input.code, 'node');
+        if (!result.ok) {
+          if (result.reason === 'limited')
+            throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'Too many wrong codes, try again in a minute' });
+          // A wrong kind says nothing more than a wrong code, so a guesser cannot tell a node code from a device code.
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid or expired code' });
+        }
+
+        const token = newToken();
+        const now = new Date();
+        const expiresAt = now.getTime() + ctx.config.server.nodeTokenTtlDays * 86_400_000;
+        let oldId: number | null = null;
+        ctx.db.transaction((tx) => {
+          const [existing] = tx.select().from(peers).where(eq(peers.nodeId, input.nodeId)).limit(1).all();
+          oldId = existing?.id ?? null;
+          if (existing) tx.delete(peers).where(eq(peers.id, existing.id)).run();
+          tx.insert(peers)
+            .values({
+              nodeId: input.nodeId,
+              name: input.name,
+              role: 'secondary',
+              tokenHash: hashToken(token),
+              createdAt: now,
+              lastSeenAt: now,
+              expiresAt: new Date(expiresAt),
+              lastSeenIp: ctx.remoteAddress || null,
+            })
+            .run();
+        });
+        // Re-pairing the same node id leaves one row and closes the sockets the old token opened.
+        if (oldId !== null) ctx.nodeSockets?.closeAll(oldId);
+        return { token, nodeId: input.nodeId, expiresAt };
       }),
   });
 }

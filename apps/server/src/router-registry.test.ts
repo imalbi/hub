@@ -30,7 +30,7 @@ void test('registry lists all public mutations with labels, descriptions and the
   assert.equal(actions.find((a: { path: string }) => a.path === 'settings.saveCore')?.kind, 'mutation');
   assert.equal(actions.find((a: { path: string }) => a.path === 'settings.save')?.kind, 'mutation');
   assert.equal(actions.find((a: { path: string }) => a.path === 'settings.restore')?.kind, 'mutation');
-  assert.equal(actions.length, 61);
+  assert.equal(actions.length, 62);
   assert.deepEqual(actions.find((a: { path: string }) => a.path === 'settings.save').schema.required, ['module']);
   assert.ok(!actions.some((a: { path: string }) => /^(study|music)\./.test(a.path)));
   // The palette runs an input-less action at once: a tag field here would turn "Avvia Pomodoro" into a form.
@@ -71,7 +71,7 @@ void test('registry is protected and automatically includes optional module acti
   const response = await app.inject('/trpc/registry.list');
   assert.equal(response.statusCode, 200);
   const actions = response.json().result.data;
-  assert.equal(actions.length, 61);
+  assert.equal(actions.length, 62);
   assert.ok(!actions.some((a: { path: string }) => a.path.startsWith('system.monitor.')));
   const configure = actions.find((a: { path: string }) => a.path === 'pomodoro.configure');
   assert.equal(configure.schema.properties.longBreakEvery.minimum, 0);

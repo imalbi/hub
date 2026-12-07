@@ -1,6 +1,6 @@
 import { z } from 'zod';
 export const DEFAULT_DEVICE_TOKEN_TTL_DAYS = 90;
-export type NodeRole = 'standalone' | 'primary';
+export type NodeRole = 'standalone' | 'primary' | 'secondary';
 
 export const coreConfigSchema = z.object({
   voice: z
@@ -98,18 +98,14 @@ export const coreConfigSchema = z.object({
   server: z
     .object({
       role: z
-        .enum(['standalone', 'primary'], {
-          error: (issue) =>
-            issue.input === 'secondary'
-              ? 'server.role "secondary" is not supported yet (requires the node link step)'
-              : undefined,
-        })
+        .enum(['standalone', 'primary', 'secondary'])
         .default('standalone')
         .meta({
           manual: true,
           title: 'Ruolo',
-          description: 'Modalità del nodo: standalone sul PC o primary sul server sempre acceso.',
-          optionLabels: { standalone: 'Standalone', primary: 'Primario' },
+          description:
+            'Modalità del nodo: standalone sul PC, primary sul server sempre acceso o secondario collegato al primario.',
+          optionLabels: { standalone: 'Standalone', primary: 'Primario', secondary: 'Secondario' },
         }),
       // Where to listen. Loopback until the deck is paired; `0.0.0.0` (or a LAN address) opens Hub to the home network.
       host: z.string().min(1).default('127.0.0.1').meta({
@@ -142,6 +138,57 @@ export const coreConfigSchema = z.object({
           title: 'Dispositivi Wake-on-LAN',
           description: 'Computer raggiungibili con pacchetto Wake-on-LAN (solo da file di configurazione).',
         }),
+      nodeId: z
+        .string()
+        .regex(/^[a-z][a-z0-9-]{1,31}$/)
+        .default('hub')
+        .meta({
+          manual: true,
+          title: 'Identità del nodo',
+          description: 'Nome del nodo su Hub; un secondario deve avere un id proprio.',
+        }),
+      nodeTokenTtlDays: z.number().int().min(1).max(365).default(180).meta({
+        manual: true,
+        title: 'Durata del token del nodo',
+        description: 'Giorni prima che il token del nodo richieda un nuovo abbinamento.',
+        unit: 'giorni',
+      }),
+      primary: z
+        .strictObject({
+          url: z.url({ protocol: /^https?$/ }).meta({ manual: true }),
+          tokenFile: z.string().min(1).optional().meta({ manual: true }),
+          reconnectMs: z.number().int().min(1000).max(60000).default(5000),
+        })
+        .optional()
+        .meta({
+          manual: true,
+          title: 'Nodo primario',
+          description: 'Indirizzo del server sempre acceso; solo per un nodo secondario.',
+        }),
+      remotePolicy: z
+        .strictObject({
+          allowDanger: z.boolean().default(false),
+          denyActions: z.array(z.string().min(1)).default(['system.powerOff', 'system.reboot']),
+          allowModules: z.array(z.string().min(1)).optional(),
+        })
+        .default({ allowDanger: false, denyActions: ['system.powerOff', 'system.reboot'] })
+        .meta({
+          manual: true,
+          title: 'Politica da remoto',
+          description: 'Azioni e moduli che un nodo collegato può usare o rifiutare.',
+        }),
+    })
+    .superRefine((server, ctx) => {
+      if (server.role === 'secondary' && !server.primary)
+        ctx.addIssue({ code: 'custom', path: ['primary'], message: 'server.role "secondary" needs server.primary' });
+      if (server.role === 'secondary' && server.nodeId === 'hub')
+        ctx.addIssue({ code: 'custom', path: ['nodeId'], message: 'a secondary needs its own server.nodeId' });
+      if (server.role !== 'secondary' && server.primary)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['primary'],
+          message: 'server.primary is only for server.role "secondary"',
+        });
     })
     .default({
       role: 'standalone',
@@ -149,6 +196,9 @@ export const coreConfigSchema = z.object({
       allowedOrigins: [],
       deviceTokenTtlDays: DEFAULT_DEVICE_TOKEN_TTL_DAYS,
       wakeTargets: {},
+      nodeId: 'hub',
+      nodeTokenTtlDays: 180,
+      remotePolicy: { allowDanger: false, denyActions: ['system.powerOff', 'system.reboot'] },
     }),
   files: z
     .object({

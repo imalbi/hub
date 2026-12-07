@@ -113,3 +113,12 @@ void test('only hashed build assets are immutable; HTML and config revalidate', 
   assert.match(fresh.body, /updated fixture/);
   assert.equal(fresh.headers['cache-control'], 'no-cache');
 });
+
+void test('A18: /node is never the app fallback', async () => {
+  for (const url of ['/node', '/node/ws', '/node/anything']) {
+    const res = await app.inject({ method: 'GET', url });
+    assert.equal(res.statusCode, 404, url);
+    // /node/ws is a WebSocket-only route since A7: a plain GET gets @fastify/websocket's bodiless 404.
+    if (url !== '/node/ws') assert.deepEqual(res.json(), { error: 'Not found' }, url);
+  }
+});

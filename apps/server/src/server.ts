@@ -21,10 +21,12 @@ import {
 } from '@trpc/server/adapters/fastify';
 import {
   createDeviceSockets,
+  createNodeSockets,
   extractToken,
   isLoopbackPeer,
   isSocket,
   resolveClient,
+  resolveNode,
   type IsLoopback,
 } from './core/auth.ts';
 import { emptyConfig, type Config } from './core/config.ts';
@@ -40,6 +42,8 @@ import { createBackup, startDailyCheck } from './core/backup.ts';
 import { createAppRouter, type AppRouter } from './router.ts';
 
 const stripQuery = (url: string | undefined) => (url ?? '').split('?')[0] ?? '';
+/** The node token travels only in `Authorization: Bearer`, never in the query string. */
+const bearerToken = (authorization: string | undefined) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1] ?? null;
 
 /** Fastify request log serializer that removes query strings so input payloads never reach journal logs. */
 export function serializeRequest(req: {
@@ -181,10 +185,27 @@ export function buildServer({
     }),
   );
   const sockets = createDeviceSockets();
+  const nodeSockets = createNodeSockets();
   const confirmations = createConfirmations();
   deps.onConfirmations?.(confirmations);
   // CORS does not cover WebSockets, so any page open in the browser could otherwise drive the desktop through
   // localhost. `verifyClient` runs inside the upgrade, before the connection is bound.
+  /** A node's token is read only from `Authorization: Bearer`, never the query string, and never logged. */
+  async function verifyNodeUpgrade(
+    req: IncomingMessage,
+    done: (verified: boolean, code?: number, message?: string) => void,
+  ) {
+    let peer: Awaited<ReturnType<typeof resolveNode>>;
+    try {
+      peer = await resolveNode(db, bearerToken(req.headers.authorization));
+    } catch (error) {
+      app.log.error({ err: error, url: '/node/ws' }, 'Node WebSocket upgrade failed');
+      return done(false, 500);
+    }
+    if (peer) return done(true);
+    app.log.warn({ url: '/node/ws' }, 'Node WebSocket upgrade refused: unauthorized');
+    return done(false, 401, 'Unauthorized');
+  }
   app.register(fastifyWebsocket, {
     options: {
       maxPayload: 1 << 20,
@@ -197,6 +218,15 @@ export function buildServer({
           app.log.warn({ url: stripQuery(req.url) }, 'WebSocket upgrade refused: host not allowed');
           return done(false, 421, 'Host not allowed');
         }
+        // A node upgrade is a WebSocket upgrade too: its token is only ever read from the Authorization header.
+        if (stripQuery(req.url) === '/node/ws') {
+          if (origin !== undefined) {
+            app.log.warn({ url: '/node/ws' }, 'Node WebSocket upgrade refused: origin not allowed');
+            return done(false, 403, 'Origin not allowed');
+          }
+          void verifyNodeUpgrade(req, done);
+          return;
+        }
         if (isAllowedOrigin(origin, allowlist)) return done(true);
         app.log.warn(
           { originPresent: origin !== undefined, url: stripQuery(req.url) },
@@ -205,6 +235,15 @@ export function buildServer({
         return done(false, 403, 'Origin not allowed');
       },
     },
+  });
+  // The secondary node's own WebSocket: only its token answers it, and it sends nothing until session A3.
+  // Inside a register so it is added after @fastify/websocket loads; a bare app.get would serve it as plain HTTP.
+  app.register(async (scope) => {
+    scope.get('/node/ws', { websocket: true }, async (socket, request) => {
+      const peer = await resolveNode(db, bearerToken(request.headers.authorization));
+      if (!peer) return socket.close(4401, 'Unauthorized');
+      nodeSockets.track(peer.peerId, socket);
+    });
   });
   // Registered after @fastify/websocket on purpose: the tRPC plugin's WebSocket route needs it.
   app.register(async (scope) => {
@@ -235,6 +274,7 @@ export function buildServer({
       'extraction',
       'jobs',
       'catalog',
+      'nodes',
     ];
     const registerModuleRoutes = (name: string, routes: NonNullable<ModuleInstance['routes']>) => {
       scope.register(
@@ -321,6 +361,7 @@ export function buildServer({
           config,
           files,
           sockets,
+          nodeSockets,
           client: { kind: 'loopback' },
           remoteAddress: '127.0.0.1',
           restart: () => false,
@@ -340,6 +381,7 @@ export function buildServer({
         config,
         files,
         sockets,
+        nodeSockets,
         restart: () => {
           if (!settings?.onRestart) return false;
           setTimeout(settings.onRestart, 200);
@@ -385,6 +427,7 @@ export function buildServer({
                   client,
                   remoteAddress: req.socket.remoteAddress ?? '',
                   sockets,
+                  nodeSockets,
                   restart: () => {
                     const exit = settings?.onRestart;
                     if (!exit) return false;
@@ -432,6 +475,8 @@ export function buildServer({
         !path.startsWith('/files') &&
         path !== '/m' &&
         !path.startsWith('/m/') &&
+        path !== '/node' &&
+        !path.startsWith('/node/') &&
         path !== '/mcp' &&
         !path.startsWith('/mcp/') &&
         !extname(path)

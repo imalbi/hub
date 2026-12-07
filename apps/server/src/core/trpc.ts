@@ -1,6 +1,6 @@
 import type { Files } from './files.ts';
 import { initTRPC, TRPCError } from '@trpc/server';
-import { isOwner, type Client, type DeviceSockets } from './auth.ts';
+import { isOwner, type Client, type DeviceSockets, type NodeSockets } from './auth.ts';
 import type { CoreConfig } from './config-schema.ts';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
@@ -38,6 +38,9 @@ export type Context = {
   assistantTurn?: AssistantTurn;
   remoteAddress: string;
   sockets: DeviceSockets;
+  /** The open sockets of each paired node, so re-pairing a node id can close the old ones. Optional only so test and
+   * module contexts need not build one; every context `server.ts` builds passes it. */
+  nodeSockets?: NodeSockets;
   /** Restart once the response to this request is sent (only a settings save asks); false when nothing will restart. */
   restart: () => boolean;
 };
