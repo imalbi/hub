@@ -302,3 +302,70 @@ void test('the form schema carries title, description, unit, optionLabels and de
   assert.deepEqual(props.mode?.optionLabels, { 1: 'In sede', 2: 'Remoto' });
   assert.deepEqual(props.modes?.optionLabels, { 1: 'In sede' });
 });
+
+void test('B13: settings.modules marks remote modules without schema while keeping off other-node unchanged', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-settings-remote-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'root', 'desktop-mod'), { recursive: true });
+  await writeFile(
+    join(dir, 'root', 'desktop-mod', 'server.ts'),
+    `import { defineModule } from ${JSON.stringify(new URL('./module.ts', import.meta.url).href)};
+     import { router, protectedProcedure } from ${JSON.stringify(new URL('./trpc.ts', import.meta.url).href)};
+     export default defineModule({
+       name: 'desktop-mod',
+       runsOn: 'capability:desktop',
+       create: () => ({ router: router({ ping: protectedProcedure.query(() => 'pong') }) }),
+     });`,
+  );
+
+  const dbPath = join(dir, 'hub.db');
+  const first = buildServer({ dbPath, deps: { run: createFakeDesktop() }, config: emptyConfig });
+  const codeRes = await first.inject({
+    method: 'POST',
+    url: '/trpc/pairing.createCode',
+    headers: { 'content-type': 'application/json' },
+    payload: { scope: 'node' },
+  });
+  const envelope = z.object({ result: z.object({ data: z.unknown() }) });
+  const code = z.object({ code: z.string() }).parse(envelope.parse(codeRes.json()).result.data).code;
+  await first.inject({
+    method: 'POST',
+    url: '/trpc/pairing.redeemNode',
+    headers: { 'content-type': 'application/json' },
+    payload: { code, nodeId: 'pc-main', name: 'PC' },
+  });
+  await first.close();
+
+  const primary = buildServer({
+    dbPath,
+    deps: { run: createFakeDesktop() },
+    moduleRoots: [join(dir, 'root')],
+    config: { ...emptyConfig, server: { ...emptyConfig.server, role: 'primary' } },
+  });
+  t.after(() => primary.close());
+
+  const res = await primary.inject({ method: 'GET', url: '/trpc/settings.modules' });
+  assert.equal(res.statusCode, 200);
+  const rows = z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        kind: z.enum(['public', 'private']),
+        status: z.enum(['on', 'off', 'failed']),
+        reason: z.enum(['other-node']).optional(),
+        remote: z.literal(true).optional(),
+        hasConfig: z.boolean(),
+        note: z.string().optional(),
+      }),
+    )
+    .parse(envelope.parse(res.json()).result.data);
+
+  assert.deepEqual(
+    rows.find((row) => row.name === 'audio'),
+    { name: 'audio', kind: 'public', status: 'on', remote: true, hasConfig: false },
+  );
+  assert.deepEqual(
+    rows.find((row) => row.name === 'desktop-mod'),
+    { name: 'desktop-mod', kind: 'private', status: 'off', reason: 'other-node', hasConfig: false },
+  );
+});

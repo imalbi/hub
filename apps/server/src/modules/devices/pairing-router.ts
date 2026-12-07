@@ -89,7 +89,9 @@ export function createPairingRouter(pairing: PairingCodes) {
         const now = new Date();
         const expiresAt = now.getTime() + ctx.config.server.nodeTokenTtlDays * 86_400_000;
         let oldId: number | null = null;
+        let hadPeers = false;
         ctx.db.transaction((tx) => {
+          hadPeers = tx.select({ id: peers.id }).from(peers).limit(1).all().length > 0;
           const [existing] = tx.select().from(peers).where(eq(peers.nodeId, input.nodeId)).limit(1).all();
           oldId = existing?.id ?? null;
           if (existing) tx.delete(peers).where(eq(peers.id, existing.id)).run();
@@ -108,7 +110,9 @@ export function createPairingRouter(pairing: PairingCodes) {
         });
         // Re-pairing the same node id leaves one row and closes the sockets the old token opened.
         if (oldId !== null) ctx.nodeSockets?.closeAll(oldId);
-        return { token, nodeId: input.nodeId, expiresAt };
+        // First pairing triggers a restart so primary mounts capability proxies on boot.
+        const restarting = hadPeers ? false : ctx.restart();
+        return { token, nodeId: input.nodeId, expiresAt, restarting };
       }),
   });
 }

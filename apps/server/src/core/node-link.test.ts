@@ -4,6 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, mock, test } from 'node:test';
 import { z } from 'zod';
+import { openDb } from '../db/index.ts';
+import { createFiles } from './files.ts';
+import { createJobRunner } from './jobs.ts';
+import { createDeviceSockets, createNodeSockets } from './auth.ts';
+import { protectedProcedure, router } from './trpc.ts';
+import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { buildServer } from '../server.ts';
 import { emptyConfig, type Config } from './config.ts';
 import { createNodeLink, type NodeClientSocket } from './node-link.ts';
@@ -309,4 +315,91 @@ void test('A16: real Node WebSocket connects to primary /node/ws with Bearer tok
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.fail('peer did not come online');
+});
+
+void test('B1: node link executes req frames via callTRPCProcedure, maps callers, and honours cancel', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const seenSignals: AbortSignal[] = [];
+  let seenClient: unknown;
+  const appRouter = router({
+    echo: protectedProcedure.input(z.object({ text: z.string() })).query(({ input, ctx }) => {
+      seenClient = ctx.client;
+      return { text: input.text };
+    }),
+    hang: protectedProcedure.mutation(
+      ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          if (signal) seenSignals.push(signal);
+          signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+        }),
+    ),
+  });
+  const jobs = createJobRunner(
+    db,
+    () => {
+      throw new Error('unexpected spawn');
+    },
+    1,
+  );
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    router: appRouter,
+    baseContext: {
+      db,
+      run: createFakeDesktop(),
+      jobs,
+      config: emptyConfig,
+      files: createFiles(),
+      sockets: createDeviceSockets(),
+      nodeSockets: createNodeSockets(),
+      restart: () => false,
+    },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+
+  ws.receive({
+    t: 'req',
+    reqId: 'r-1',
+    path: 'echo',
+    kind: 'query',
+    input: { text: 'ciao' },
+    caller: { kind: 'owner' },
+    timeoutMs: 4000,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(JSON.parse(ws.sent[1]), { t: 'res', reqId: 'r-1', ok: true, data: { text: 'ciao' } });
+  const mappedClient = z.object({ kind: z.literal('device'), scope: z.literal('owner-desk') }).parse(seenClient);
+  assert.equal(mappedClient.scope, 'owner-desk');
+
+  ws.receive({
+    t: 'req',
+    reqId: 'r-2',
+    path: 'hang',
+    kind: 'mutation',
+    input: null,
+    caller: { kind: 'device', scope: 'deck' },
+    timeoutMs: 4000,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(seenSignals[0]?.aborted, false);
+
+  ws.receive({ t: 'cancel', reqId: 'r-2' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(seenSignals[0]?.aborted, true);
+  // Cancelled request must not send a late res frame.
+  assert.equal(ws.sent.length, 2);
 });
