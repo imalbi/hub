@@ -506,10 +506,51 @@ void test('A2: re-arms hourly cap without premature execution for multi-hour wai
   assert.equal(ran, 1);
 });
 
-void test('A2: startup waits 30 s before catch-up, so a never-run interval schedule does not fire at boot', async (t) => {
+void test('A2: startup waits 30 s before catch-up for overdue interval schedule', async (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
-  const clock = withFakeClock(t, new Date(2026, 4, 5, 10, 0, 0, 0).getTime());
+  const startMs = new Date(2026, 4, 5, 10, 0, 0, 0).getTime();
+  const clock = withFakeClock(t, startMs);
+  db.insert(jobSchedules)
+    .values({
+      id: 'mail-check-overdue',
+      action: 'lavoro.mailCheck.run',
+      kind: 'every',
+      time: null,
+      weekdays: null,
+      everyMinutes: 30,
+      enabled: true,
+      lastRunAt: new Date(startMs - 40 * 60_000),
+      lastOutcome: 'ok',
+      lastMessage: null,
+    })
+    .run();
+
+  const fired: string[] = [];
+  const scheduler = createScheduler({
+    db,
+    log: noopLog(),
+    now: clock.now,
+    invoke: async (action) => {
+      fired.push(action);
+    },
+  });
+  t.after(() => scheduler.close());
+
+  scheduler.start();
+  await clock.advance(29_000);
+  await scheduler.flush();
+  assert.deepEqual(fired, []);
+  await clock.advance(1_000);
+  await scheduler.flush();
+  assert.deepEqual(fired, ['lavoro.mailCheck.run']);
+});
+
+void test('188 A: never-run every 30 schedule waits 1 minute after startup before firing', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const startMs = new Date(2026, 4, 5, 10, 0, 0, 0).getTime();
+  const clock = withFakeClock(t, startMs);
   db.insert(jobSchedules)
     .values({
       id: 'mail-check',
@@ -537,9 +578,17 @@ void test('A2: startup waits 30 s before catch-up, so a never-run interval sched
   t.after(() => scheduler.close());
 
   scheduler.start();
+  assert.deepEqual(fired, []);
+  assert.equal(scheduler.list()[0]?.nextRunAt, startMs + 60_000);
+
+  await clock.advance(30_000);
+  await scheduler.flush();
+  assert.deepEqual(fired, []);
+
   await clock.advance(29_000);
   await scheduler.flush();
   assert.deepEqual(fired, []);
+
   await clock.advance(1_000);
   await scheduler.flush();
   assert.deepEqual(fired, ['lavoro.mailCheck.run']);

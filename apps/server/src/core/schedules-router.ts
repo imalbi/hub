@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import type { BackupState } from './backup.ts';
 import { createLiveHub } from './live.ts';
 import { MIN_EVERY_MINUTES, type Scheduler, type SchedulerRecord } from './scheduler.ts';
 import { ownerProcedure, protectedProcedure, router } from './trpc.ts';
@@ -50,7 +51,11 @@ function toMutableItem(entry: SchedulerRecord): ScheduleListItem {
   return { ...entry, readonly: false, description: null };
 }
 
-function fixedBackupItem(): ScheduleListItem {
+function fixedBackupItem(state?: BackupState): ScheduleListItem {
+  const lastRunAt = state?.status === 'ok' ? state.at : null;
+  const lastOutcome = state?.status === 'ok' ? 'ok' : state?.status === 'failed' ? 'failed' : null;
+  const lastMessage = state?.status === 'failed' ? state.error : null;
+
   return {
     id: READONLY_BACKUP_SCHEDULE_ID,
     action: 'backup.run',
@@ -59,9 +64,9 @@ function fixedBackupItem(): ScheduleListItem {
     weekdays: null,
     everyMinutes: 60,
     enabled: true,
-    lastRunAt: null,
-    lastOutcome: null,
-    lastMessage: null,
+    lastRunAt,
+    lastOutcome,
+    lastMessage,
     nextRunAt: null,
     readonly: true,
     description: FIXED_BACKUP_DESCRIPTION,
@@ -72,18 +77,22 @@ export function createSchedulesRouter({
   scheduler,
   listSchedulable,
   hasAutoBackup = () => false,
+  backupState,
 }: {
   scheduler: Scheduler;
   listSchedulable: () => Promise<SchedulableAction[]> | SchedulableAction[];
   hasAutoBackup?: () => boolean;
+  backupState?: () => Promise<BackupState>;
 }) {
-  function readList(): ScheduleListItem[] {
+  async function readList(): Promise<ScheduleListItem[]> {
     const items = scheduler.list().map(toMutableItem);
-    if (hasAutoBackup()) items.push(fixedBackupItem());
+    if (hasAutoBackup()) {
+      items.push(fixedBackupItem(backupState ? await backupState() : undefined));
+    }
     return items;
   }
 
-  const live = createLiveHub(async () => readList(), null);
+  const live = createLiveHub(readList, null);
   scheduler.onChange(() => {
     void live.notify();
   });

@@ -105,14 +105,20 @@ function dailySlotForOffset(
   return slotDate.getTime();
 }
 
-export function nextRun(schedule: ScheduleTarget, now: Date | number): number | null {
+function firstEveryDue(everyMinutes: number, anchorMs: number): number {
+  return anchorMs + Math.min(everyMinutes, 1) * 60_000;
+}
+
+export function nextRun(schedule: ScheduleTarget, now: Date | number, anchorMs?: number): number | null {
   if (!schedule.enabled) return null;
   const nowMs = typeof now === 'number' ? now : now.getTime();
   const lastMs = toMs(schedule.lastRunAt);
 
   if (schedule.kind === 'every') {
     if (schedule.everyMinutes === null || schedule.everyMinutes < MIN_EVERY_MINUTES) return null;
-    if (lastMs === null) return nowMs;
+    if (lastMs === null) {
+      return anchorMs !== undefined ? Math.max(nowMs, firstEveryDue(schedule.everyMinutes, anchorMs)) : nowMs;
+    }
     return Math.max(nowMs, lastMs + schedule.everyMinutes * 60_000);
   }
 
@@ -192,7 +198,7 @@ function normalizeSpec(spec: {
   };
 }
 
-function toRecord(row: ScheduleRow, nowMs: number): SchedulerRecord {
+function toRecord(row: ScheduleRow, nowMs: number, anchorMs?: number): SchedulerRecord {
   return {
     id: row.id,
     action: row.action,
@@ -204,7 +210,7 @@ function toRecord(row: ScheduleRow, nowMs: number): SchedulerRecord {
     lastRunAt: row.lastRunAt ? row.lastRunAt.getTime() : null,
     lastOutcome: row.lastOutcome,
     lastMessage: row.lastMessage,
-    nextRunAt: nextRun(row, nowMs),
+    nextRunAt: nextRun(row, nowMs, anchorMs),
   };
 }
 
@@ -212,7 +218,7 @@ function isRowDueOnTick(row: ScheduleRow, nowMs: number, anchorMs: number): bool
   if (!row.enabled) return false;
   if (row.kind === 'every') {
     if (row.everyMinutes === null || row.everyMinutes < MIN_EVERY_MINUTES) return false;
-    if (row.lastRunAt === null) return true;
+    if (row.lastRunAt === null) return firstEveryDue(row.everyMinutes, anchorMs) <= nowMs;
     return row.lastRunAt.getTime() + row.everyMinutes * 60_000 <= nowMs;
   }
   const slot = latestDailySlotAtOrBefore(row, nowMs);
@@ -305,6 +311,10 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
     arm();
   }
 
+  function rowAnchor(id: string): number | undefined {
+    return seenSince.get(id) ?? (started ? startedAt : undefined);
+  }
+
   function arm() {
     clearTimer();
     if (closed || !started || !ready) return;
@@ -312,7 +322,7 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
     let nearest: number | null = null;
     for (const row of allRows()) {
       if (!row.enabled || inFlight.has(row.id)) continue;
-      const due = nextRun(row, nowMs);
+      const due = nextRun(row, nowMs, seenSince.get(row.id) ?? startedAt);
       if (due === null) continue;
       if (nearest === null || due < nearest) nearest = due;
     }
@@ -324,7 +334,7 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
 
   function list(): SchedulerRecord[] {
     const nowMs = now();
-    return allRows().map((row) => toRecord(row, nowMs));
+    return allRows().map((row) => toRecord(row, nowMs, rowAnchor(row.id)));
   }
 
   function create(input: CreateScheduleInput): SchedulerRecord {
@@ -350,7 +360,7 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
     arm();
     const row = db.select().from(jobSchedules).where(eq(jobSchedules.id, id)).get();
     if (!row) throw new Error('Inserted schedule missing');
-    return toRecord(row, nowMs);
+    return toRecord(row, nowMs, rowAnchor(row.id));
   }
 
   function update(input: UpdateScheduleInput): SchedulerRecord {
@@ -379,7 +389,7 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
     arm();
     const updated = db.select().from(jobSchedules).where(eq(jobSchedules.id, input.id)).get();
     if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Schedule not found' });
-    return toRecord(updated, nowMs);
+    return toRecord(updated, nowMs, rowAnchor(updated.id));
   }
 
   function remove(id: string): { deleted: boolean } {
@@ -450,12 +460,15 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
     for (const row of allRows()) {
       if (!seenSince.has(row.id)) seenSince.set(row.id, startedAt);
       if (!row.enabled || inFlight.has(row.id)) continue;
+      const anchorMs = seenSince.get(row.id) ?? startedAt;
       const shouldCatchUp =
         row.kind === 'daily'
           ? missedDailyRun(row, nowMs, TWELVE_HOURS_MS) !== null
           : row.everyMinutes !== null &&
             row.everyMinutes >= MIN_EVERY_MINUTES &&
-            (row.lastRunAt === null || row.lastRunAt.getTime() + row.everyMinutes * 60_000 <= nowMs);
+            (row.lastRunAt === null
+              ? firstEveryDue(row.everyMinutes, anchorMs) <= nowMs
+              : row.lastRunAt.getTime() + row.everyMinutes * 60_000 <= nowMs);
       if (shouldCatchUp) void executeRow(row);
     }
     arm();
