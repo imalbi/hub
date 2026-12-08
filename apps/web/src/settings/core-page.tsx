@@ -99,7 +99,6 @@ const editableSchema = z.object({
   // An emptied folder field means "next to the database": leave it out rather than send an empty string.
   backup: z.object({
     enabled: z.boolean(),
-    keep: z.number(),
     dir: z
       .string()
       .optional()

@@ -29,14 +29,14 @@ const stateSchema = z.object({
 });
 const today = localDate(new Date());
 
-async function setup(t: TestContext, backup: { dir?: string; keep?: number } = {}) {
+async function setup(t: TestContext, backup: { dir?: string } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'hub-backup-'));
   const dbPath = join(root, 'hub.db');
   const app = buildServer({
     dbPath,
     exampleModules: true,
     deps: { run: createFakeDesktop() },
-    config: { ...emptyConfig, backup: { enabled: true, keep: 14, ...backup } },
+    config: { ...emptyConfig, backup: { ...emptyConfig.backup, enabled: true, ...backup } },
     isLoopback: (peer) => peer.headers['x-test-remote'] !== 'yes',
   });
   t.after(async () => {
@@ -109,11 +109,95 @@ void test('a run copies the core and a module database; later writes stay out, t
   assert.deepEqual([state.status, state.date, state.copies], ['ok', today, 1]);
 });
 
-void test('the prune plan keeps the newest dates by count and ignores other names', () => {
-  assert.deepEqual(planPrune(['2026-11-01', 'notes', '2026-11-03', '2026-11-02', '2026-11-03.partial'], 2), [
-    '2026-11-01',
+void test('GFS prune keeps 7 daily backups and the newest backup of each of the last 4 ISO weeks across month boundaries', () => {
+  const names = [
+    '2026-12-08', // Tue W50 - daily 1, week 1
+    '2026-12-07', // Mon W50 - daily 2
+    '2026-12-06', // Sun W49 - daily 3, week 2
+    '2026-12-05', // Sat W49 - daily 4
+    '2026-12-04', // Fri W49 - daily 5
+    '2026-12-03', // Thu W49 - daily 6
+    '2026-12-02', // Wed W49 - daily 7
+    '2026-12-01', // Tue W49 - prune
+    '2026-11-30', // Mon W49 - prune
+    '2026-11-29', // Sun W48 - keep (week 3)
+    '2026-11-28', // Sat W48 - prune
+    '2026-11-23', // Mon W48 - prune
+    '2026-11-22', // Sun W47 - keep (week 4)
+    '2026-11-16', // Mon W47 - prune
+    '2026-11-15', // Sun W46 - prune
+  ];
+  assert.deepEqual(planPrune(names), [
+    '2026-12-01',
+    '2026-11-30',
+    '2026-11-28',
+    '2026-11-23',
+    '2026-11-16',
+    '2026-11-15',
   ]);
-  assert.deepEqual(planPrune(['2026-11-01'], 14), []);
+  assert.deepEqual(planPrune(['2026-11-01']), []);
+});
+
+void test('GFS prune groups ISO weeks accurately across year boundaries (week 52/53 into week 1)', () => {
+  // 2026-12-31 (Thu) and 2027-01-03 (Sun) share ISO week 2026-W53; 2027-01-04 (Mon) starts 2027-W01.
+  assert.deepEqual(planPrune(['2027-01-04', '2027-01-03', '2026-12-31', '2026-12-27'], { daily: 1, weekly: 2 }), [
+    '2026-12-31',
+    '2026-12-27',
+  ]);
+  // 2025-12-28 (Sun) is 2025-W52; 2025-12-31 (Wed) and 2026-01-02 (Fri) share ISO week 2026-W01.
+  assert.deepEqual(planPrune(['2026-01-02', '2025-12-31', '2025-12-28', '2025-12-21'], { daily: 1, weekly: 2 }), [
+    '2025-12-31',
+    '2025-12-21',
+  ]);
+});
+
+void test('GFS prune keeps the last 7 days with backups regardless of calendar gaps', () => {
+  const sparse = [
+    '2026-11-08',
+    '2026-11-01',
+    '2026-10-25',
+    '2026-10-18',
+    '2026-10-12',
+    '2026-10-07',
+    '2026-10-03',
+    '2026-10-01',
+  ];
+  assert.deepEqual(planPrune(sparse), ['2026-10-01']);
+});
+
+void test('GFS prune never produces duplicates and never touches non-date or invalid-date folders', () => {
+  const input = [
+    '2026-11-03',
+    '2026-11-03',
+    'notes',
+    '2026-11-03.partial',
+    '2026-11-03.previous',
+    '2026-02-30',
+    '2026-11-02',
+    '2026-11-01',
+    '2026-11-01',
+  ];
+  const pruned = planPrune(input, { daily: 1, weekly: 1 });
+  assert.deepEqual(pruned, ['2026-11-02', '2026-11-01']);
+  assert.equal(new Set(pruned).size, pruned.length);
+});
+
+void test('prune never removes the newest backup or today even under zero retention', async (t) => {
+  assert.equal(planPrune(['2026-11-01']).includes('2026-11-01'), false);
+  const root = await mkdtemp(join(tmpdir(), 'hub-backup-today-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const core = new DatabaseSync(':memory:');
+  t.after(() => core.close());
+  const dir = join(root, 'backups');
+  await mkdir(join(dir, '2026-01-01'), { recursive: true });
+  const service = createBackup({
+    dbPath: join(root, 'hub.db'),
+    core,
+    dir,
+    retention: { daily: 0, weekly: 0 },
+  });
+  assert.equal((await service.run()).status, 'ok');
+  assert.deepEqual(await readdir(dir), [today]);
 });
 
 void test('a failed copy keeps older copies, leaves no partial and answers a fixed sentence', async (t) => {
@@ -123,7 +207,7 @@ void test('a failed copy keeps older copies, leaves no partial and answers a fix
   t.after(() => core.close());
   const dir = join(root, 'backups');
   await mkdir(join(dir, '2026-01-01'), { recursive: true });
-  const service = createBackup({ dbPath: join(root, 'hub.db'), core, dir, keep: 1 });
+  const service = createBackup({ dbPath: join(root, 'hub.db'), core, dir, retention: { daily: 1, weekly: 0 } });
   // A file where the dated folder's parent must be: the copy cannot start.
   const blocked = join(root, 'blocked');
   await writeFile(blocked, 'x');
@@ -133,7 +217,7 @@ void test('a failed copy keeps older copies, leaves no partial and answers a fix
   assert.doesNotMatch(JSON.stringify(await failing.state()), /\//);
   // Pruning never runs before a copy: a failure leaves the old one in place, a success trims it.
   assert.deepEqual(await readdir(dir), ['2026-01-01']);
-  const bad = createBackup({ dbPath: join(root, 'hub.db'), core, dir, keep: 1 });
+  const bad = createBackup({ dbPath: join(root, 'hub.db'), core, dir, retention: { daily: 1, weekly: 0 } });
   bad.add('gone', new DatabaseSync(':memory:'));
   const closed = new DatabaseSync(':memory:');
   closed.close();
@@ -228,7 +312,7 @@ void test('closing the server during the start copy lets it finish before any da
     dbPath: join(root, 'hub.db'),
     exampleModules: true,
     deps: { run: createFakeDesktop() },
-    config: { ...emptyConfig, backup: { enabled: true, keep: 14 } },
+    config: { ...emptyConfig, backup: { ...emptyConfig.backup, enabled: true } },
     autoBackup: true,
   });
   await app.ready();

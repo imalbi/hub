@@ -9,13 +9,54 @@ const HOUR_MS = 3_600_000;
 /** The only failure text an answer carries: a driver message or a path could leak the folder layout. */
 const FAILED = 'Copia non riuscita';
 
-/** The newest `keep` dated folders stay; folders not named as a date are never listed for removal. */
-export function planPrune(names: readonly string[], keep: number) {
-  return names
-    .filter((name) => DATE_FOLDER.test(name))
-    .toSorted()
-    .toReversed()
-    .slice(keep);
+export type RetentionPolicy = {
+  daily: number;
+  weekly: number;
+};
+
+export const DEFAULT_RETENTION: RetentionPolicy = { daily: 7, weekly: 4 };
+
+const DAY_MS = 86_400_000;
+
+/** ISO week key (`YYYY-Www`) for a valid `YYYY-MM-DD` folder name, or undefined for invalid dates. */
+function isoWeekKey(name: string): string | undefined {
+  if (!DATE_FOLDER.test(name)) return undefined;
+  const [yearText, monthText, dayText] = name.split('-');
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) return undefined;
+  const dayOfWeek = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayOfWeek);
+  const isoYear = utc.getUTCFullYear();
+  const week = Math.ceil(((utc.getTime() - Date.UTC(isoYear, 0, 1)) / DAY_MS + 1) / 7);
+  return `${isoYear}-W${String(week).padStart(2, '0')}`;
+}
+
+/**
+ * Grandfather-father-son retention: keep the newest `daily` dated backups plus the newest backup
+ * of each of the last `weekly` ISO weeks (a week's newest backup counts even if already kept as daily).
+ * Folders not named as a valid date are never listed for removal.
+ */
+export function planPrune(names: readonly string[], policy: RetentionPolicy = DEFAULT_RETENTION): string[] {
+  const unique = new Set<string>();
+  for (const name of names) {
+    if (isoWeekKey(name) !== undefined) unique.add(name);
+  }
+  const dated = Array.from(unique).toSorted().toReversed();
+  const daily = Math.max(0, Math.floor(policy.daily));
+  const weekly = Math.max(0, Math.floor(policy.weekly));
+  const keep = new Set<string>(dated.slice(0, daily));
+  const seenWeeks = new Set<string>();
+  for (const name of dated) {
+    if (seenWeeks.size >= weekly) break;
+    const week = isoWeekKey(name);
+    if (!week || seenWeeks.has(week)) continue;
+    seenWeeks.add(week);
+    keep.add(name);
+  }
+  return dated.filter((name) => !keep.has(name));
 }
 
 /** The local day, `YYYY-MM-DD`: a copy per calendar day of the owner, not per UTC day. */
@@ -37,7 +78,7 @@ type BackupOptions = {
   core?: DatabaseSync;
   enabled?: boolean;
   dir?: string;
-  keep?: number;
+  retention?: RetentionPolicy;
   now?: () => Date;
   /** Fixture-local failures at the copy/publication boundaries. */
   operations?: Partial<{ backup: typeof backup; rename: typeof rename; rm: typeof rm }>;
@@ -49,7 +90,7 @@ export function createBackup({
   core,
   enabled = true,
   dir,
-  keep = 14,
+  retention = DEFAULT_RETENTION,
   now = () => new Date(),
   operations,
 }: BackupOptions) {
@@ -220,7 +261,8 @@ export function createBackup({
       verifiedNew = true;
       await io.rm(previous, { recursive: true, force: true });
       // Prune only after the replacement is verified and published.
-      for (const old of planPrune(await dates(), keep)) {
+      for (const old of planPrune(await dates(), retention)) {
+        if (old === date) continue;
         await bytesOf(join(folder, old));
         await io.rm(join(folder, old), { recursive: true, force: true });
       }
