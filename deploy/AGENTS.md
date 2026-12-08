@@ -20,6 +20,12 @@
 - On the always-on server, the owner sets `server.trustLoopback: false` in `config.local.json` so loopback requests without a token are never treated as owner.
 - To pair clients or nodes on that server over ssh, run `pnpm pairing:code [--scope deck|owner-desk|node]` (reads `host.token` next to the database).
 
+# Server migrate
+
+- `server-migrate.ts` (`pnpm server:migrate`) reuses target/ssh/rsync/restart/health helpers from `server-deployer.ts` plus `createBackup().sources()`, `snapshotDatabaseSources`, and `verifyReplicaDatabases` (`restore-pending.partial` -> `restore-pending`). Preview makes no remote calls unless `--check-secrets` is passed (prints key names and `present`/`missing` status only, never values).
+- `--apply` runs `backup.run`, stops local `hub.service`, snapshots via read-only `node:sqlite` (`immutable=1` when no `-wal`/`-shm` sidecars exist so PC state stays untouched), ships to `restore-pending.partial`, saves `last-migrate-manifest.json`, promotes to `restore-pending`, restarts the remote server, polls `/trpc/health` with `host.token`, and runs a read-only remote `verifyReplicaDatabases` check. It never restarts the PC unit or edits any config.
+- Failback: set PC `config.local.json` `server.role` back to `standalone` (removing `server.primary`) and run `systemctl --user start hub.service`. The PC state dir is untouched; the server retains the migrated copy and its pre-swap backup under `$HOME/.local/state/hub/backups/`.
+
 # Off-site backup
 
 - `backup-install.ts` (`pnpm backup:install`) and `backup-installer.ts` install `hub-backup.service` + `hub-backup.timer` under `systemd/user/` using `hub/backup-install.json` ownership tracking (same dry-run / `--apply` / `--uninstall --apply` / `.hub-backup-*` pattern as `installer.ts`).

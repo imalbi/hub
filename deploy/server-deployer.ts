@@ -26,12 +26,20 @@ export type ParsedTarget = {
   destination: string;
 };
 
-type DiscoveredModule = {
+export type DiscoveredModule = {
   name: string;
   rootName: string;
   localPath: string;
   hasServer: boolean;
   hasUi: boolean;
+};
+
+export type ResolvedDeployTarget = {
+  kind: TargetKind;
+  profile: (typeof TARGET_PROFILES)[TargetKind];
+  target: ParsedTarget;
+  remoteDir: string;
+  healthPort: number;
 };
 
 const TARGET_PROFILES = {
@@ -141,7 +149,28 @@ export function parseTarget(raw: string, defaultPort: number): ParsedTarget {
   return { user, host, port, destination: `${user}@${host}` };
 }
 
-function discoverModuleFolders(moduleRoots: readonly string[]): DiscoveredModule[] {
+export function resolveDeployTarget(deployConfig: DeployConfig | null, envTarget?: string): ResolvedDeployTarget {
+  const kind: TargetKind = deployConfig?.kind ?? 'termux';
+  const profile = TARGET_PROFILES[kind];
+  const rawTarget = envTarget?.trim() || deployConfig?.target;
+  if (!rawTarget) {
+    throw new Error('Missing deploy target: set deploy.target in config or HUB_SERVER=user@host:port');
+  }
+  const target = parseTarget(rawTarget, profile.defaultPort);
+  const remoteDir = validateRemoteDir(deployConfig?.remoteDir ?? 'hub');
+  const healthPort = deployConfig?.healthPort ?? 4180;
+  return { kind, profile, target, remoteDir, healthPort };
+}
+
+export function sshTransportFor(target: ParsedTarget): string {
+  return `ssh -p ${target.port} -o BatchMode=yes`;
+}
+
+export function sshArgsFor(target: ParsedTarget, command: string): string[] {
+  return ['-p', String(target.port), '-o', 'BatchMode=yes', target.destination, command];
+}
+
+export function discoverModuleFolders(moduleRoots: readonly string[]): DiscoveredModule[] {
   const seen = new Set<string>();
   const found: DiscoveredModule[] = [];
   for (const root of moduleRoots) {
@@ -247,7 +276,7 @@ function renderBootScript(template: string, remoteDir: string): string {
   return template.replaceAll('@REMOTE_DIR@', remoteDir);
 }
 
-function buildRemoteRestartCommand(remoteDir: string): string {
+export function buildRemoteRestartCommand(remoteDir: string): string {
   return [
     'set -eu',
     'STATE_DIR="$HOME/.local/state/hub"',
@@ -276,7 +305,12 @@ function buildRemoteRestartCommand(remoteDir: string): string {
   ].join('\n');
 }
 
-async function execOrThrow(
+export function buildRemoteHealthCommand(healthPort: number): string {
+  // The host secret (plan 185) keeps the poll working on a server with `trustLoopback: false`.
+  return `curl -fsS --max-time 3 -H "Authorization: Bearer $(cat "$HOME/.local/state/hub/host.token" 2>/dev/null)" http://127.0.0.1:${healthPort}/trpc/health`;
+}
+
+export async function execOrThrow(
   run: DeployRun,
   bin: string,
   args: string[],
@@ -289,6 +323,36 @@ async function execOrThrow(
     throw new Error(`${label} failed: ${detail}`);
   }
   return result;
+}
+
+export async function pollRemoteHealth({
+  run,
+  target,
+  healthPort,
+  pollAttempts = 10,
+  pollDelayMs = 1000,
+  sleep = (ms) => delay(ms),
+}: {
+  run: DeployRun;
+  target: ParsedTarget;
+  healthPort: number;
+  pollAttempts?: number;
+  pollDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<number> {
+  const healthCmd = buildRemoteHealthCommand(healthPort);
+  for (let attempt = 1; attempt <= pollAttempts; attempt++) {
+    const health = await run('ssh', sshArgsFor(target, healthCmd));
+    if (health.code === 0) return attempt;
+    if (attempt < pollAttempts && pollDelayMs > 0) await sleep(pollDelayMs);
+  }
+
+  const logResult = await run(
+    'ssh',
+    sshArgsFor(target, 'tail -n 30 "$HOME/.local/state/hub/hub.log" 2>/dev/null || true'),
+  );
+  const tail = logResult.stdout.trim() || logResult.stderr.trim() || '(no hub.log output)';
+  throw new Error(`Health check failed after ${pollAttempts} attempt(s). Last hub.log lines:\n${tail}`);
 }
 
 export async function runServerDeploy({
@@ -314,15 +378,7 @@ export async function runServerDeploy({
   pollDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
 }): Promise<string> {
-  const kind: TargetKind = deployConfig?.kind ?? 'termux';
-  const profile = TARGET_PROFILES[kind];
-  const rawTarget = envTarget?.trim() || deployConfig?.target;
-  if (!rawTarget) {
-    throw new Error('Missing deploy target: set deploy.target in config or HUB_SERVER=user@host:port');
-  }
-  const target = parseTarget(rawTarget, profile.defaultPort);
-  const remoteDir = validateRemoteDir(deployConfig?.remoteDir ?? 'hub');
-  const healthPort = deployConfig?.healthPort ?? 4180;
+  const { kind, profile, target, remoteDir, healthPort } = resolveDeployTarget(deployConfig, envTarget);
   const modules = resolveModules(moduleRoots, deployConfig?.modules);
 
   const gitStatus = await execOrThrow(run, 'git', ['status', '--porcelain'], 'git status', { cwd: repo });
@@ -332,21 +388,13 @@ export async function runServerDeploy({
 
   assertWebDistFresh(repo, modules);
 
-  const sshTransport = `ssh -p ${target.port} -o BatchMode=yes`;
-  const sshArgs = (command: string): string[] => [
-    '-p',
-    String(target.port),
-    '-o',
-    'BatchMode=yes',
-    target.destination,
-    command,
-  ];
+  const sshTransport = sshTransportFor(target);
+  const sshArgs = (command: string): string[] => sshArgsFor(target, command);
   const rootFiles = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.base.json'];
   const moduleSummary = modules.length > 0 ? modules.map((mod) => mod.name).join(', ') : 'none';
   const installCmd = `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`;
   const restartCmd = buildRemoteRestartCommand(remoteDir);
-  // The host secret (plan 185) keeps the poll working on a server with `trustLoopback: false`.
-  const healthCmd = `curl -fsS --max-time 3 -H "Authorization: Bearer $(cat "$HOME/.local/state/hub/host.token" 2>/dev/null)" http://127.0.0.1:${healthPort}/trpc/health`;
+  const healthCmd = buildRemoteHealthCommand(healthPort);
 
   const lines = [
     apply ? 'Apply server deploy' : 'Preview: no files or remote processes changed',
@@ -480,21 +528,10 @@ export async function runServerDeploy({
 
   await execOrThrow(run, 'ssh', sshArgs(restartCmd), 'ssh restart hub');
 
-  for (let attempt = 1; attempt <= pollAttempts; attempt++) {
-    const health = await run('ssh', sshArgs(healthCmd));
-    if (health.code === 0) {
-      return [
-        ...lines,
-        lockChanged
-          ? 'Install: ran pnpm install (lockfile changed)'
-          : 'Install: skipped pnpm install (lockfile unchanged)',
-        `Health: OK on attempt ${attempt}`,
-      ].join('\n');
-    }
-    if (attempt < pollAttempts && pollDelayMs > 0) await sleep(pollDelayMs);
-  }
-
-  const logResult = await run('ssh', sshArgs('tail -n 30 "$HOME/.local/state/hub/hub.log" 2>/dev/null || true'));
-  const tail = logResult.stdout.trim() || logResult.stderr.trim() || '(no hub.log output)';
-  throw new Error(`Health check failed after ${pollAttempts} attempt(s). Last hub.log lines:\n${tail}`);
+  const attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
+  return [
+    ...lines,
+    lockChanged ? 'Install: ran pnpm install (lockfile changed)' : 'Install: skipped pnpm install (lockfile unchanged)',
+    `Health: OK on attempt ${attempt}`,
+  ].join('\n');
 }

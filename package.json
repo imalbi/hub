@@ -32,6 +32,7 @@
     "backup:install": "node deploy/backup-install.ts",
     "backup:drill": "node scripts/restore-drill.ts",
     "server:deploy": "node deploy/server-deploy.ts",
+    "server:migrate": "node deploy/server-migrate.ts",
     "assistant:eval": "node apps/server/src/assistant-eval.ts",
     "demo": "node scripts/demo.ts",
     "voice:models": "node scripts/voice-models.ts",
