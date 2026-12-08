@@ -67,6 +67,7 @@ export type SchedulerDeps = {
 
 export const MIN_EVERY_MINUTES = 15;
 export const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+const STARTUP_GRACE_MS = 30_000;
 const MAX_TIMER_DELAY_MS = 60 * 60 * 1000;
 
 function toMs(value: Date | number | null): number | null {
@@ -226,7 +227,9 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
   const seenSince = new Map<string, number>();
   const listeners = new Set<() => void>();
   let timer: NodeJS.Timeout | undefined;
+  let startupTimer: NodeJS.Timeout | undefined;
   let started = false;
+  let ready = false;
   let startedAt = 0;
   let closed = false;
 
@@ -304,7 +307,7 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
 
   function arm() {
     clearTimer();
-    if (closed || !started) return;
+    if (closed || !started || !ready) return;
     const nowMs = now();
     let nearest: number | null = null;
     for (const row of allRows()) {
@@ -432,15 +435,27 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
     if (closed || started) return;
     started = true;
     startedAt = now();
+    for (const row of allRows()) seenSince.set(row.id, startedAt);
+    // Boot is busy (modules starting, node link dialing): catch-up and due runs wait a short grace, as the old mail timer did.
+    startupTimer = setTimeout(catchUp, STARTUP_GRACE_MS);
+    if (typeof startupTimer.unref === 'function') startupTimer.unref();
+  }
+
+  function catchUp(): void {
+    startupTimer = undefined;
+    if (closed) return;
+    ready = true;
+    // Evaluated at the end of the grace so a daily slot falling inside it is not lost.
+    const nowMs = now();
     for (const row of allRows()) {
-      seenSince.set(row.id, startedAt);
+      if (!seenSince.has(row.id)) seenSince.set(row.id, startedAt);
       if (!row.enabled || inFlight.has(row.id)) continue;
       const shouldCatchUp =
         row.kind === 'daily'
-          ? missedDailyRun(row, startedAt, TWELVE_HOURS_MS) !== null
+          ? missedDailyRun(row, nowMs, TWELVE_HOURS_MS) !== null
           : row.everyMinutes !== null &&
             row.everyMinutes >= MIN_EVERY_MINUTES &&
-            (row.lastRunAt === null || row.lastRunAt.getTime() + row.everyMinutes * 60_000 <= startedAt);
+            (row.lastRunAt === null || row.lastRunAt.getTime() + row.everyMinutes * 60_000 <= nowMs);
       if (shouldCatchUp) void executeRow(row);
     }
     arm();
@@ -462,6 +477,7 @@ export function createScheduler({ db, invoke, log, now = () => Date.now() }: Sch
   async function close(): Promise<void> {
     closed = true;
     clearTimer();
+    if (startupTimer) clearTimeout(startupTimer);
     await flush();
     listeners.clear();
   }
