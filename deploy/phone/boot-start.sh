@@ -9,6 +9,14 @@ if [ ! -f "$SSHD_PID" ] || ! kill -0 "$(cat "$SSHD_PID" 2>/dev/null)" 2>/dev/nul
   sshd
 fi
 
+# Tailscale (plan 185 B): the official static build is not PIE, so it must start without termux-exec's preload.
+# `tailscale serve` settings live in its state dir and come back with the daemon.
+TS_STATE="$HOME/.local/state/tailscale"
+if [ -x "$PREFIX_DIR/bin/tailscaled" ] && ! pgrep -f "$PREFIX_DIR/bin/tailscaled --" >/dev/null 2>&1; then
+  mkdir -p "$TS_STATE" "$PREFIX_DIR/var/run"
+  env -u LD_PRELOAD nohup "$PREFIX_DIR/bin/tailscaled" --tun=userspace-networking --socket="$PREFIX_DIR/var/run/tailscaled.sock" --statedir="$TS_STATE" < /dev/null >> "$TS_STATE/tailscaled.log" 2>&1 &
+fi
+
 STATE_DIR="$HOME/.local/state/hub"
 PID_FILE="$STATE_DIR/hub.pid"
 LOG_FILE="$STATE_DIR/hub.log"
