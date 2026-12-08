@@ -73,10 +73,23 @@ export type RemoteModuleState = {
   nodeId: string;
 };
 
+export type FallbackStateInfo = {
+  since: number;
+  replicaAt: number;
+};
+
+export type FallbackNoticeInfo = {
+  backupDate: string;
+  backupFolder: string;
+  at: number;
+};
+
 export type NodesState = {
   role: NodeRole;
   peers: NodePeerState[];
   remoteModules: Record<string, RemoteModuleState>;
+  fallback?: FallbackStateInfo;
+  fallbackNotice?: FallbackNoticeInfo;
 };
 
 type PeerRuntimeMeta = {
@@ -235,6 +248,9 @@ export function createNodeHub({
   const desiredSubs = new Map<string, DesiredSubscription>();
   const capabilityListeners = new Map<string, Set<() => void>>();
   let assistantAskHandler: AssistantAskHandler | undefined;
+  let currentFallback: FallbackStateInfo | undefined;
+  let currentFallbackNotice: FallbackNoticeInfo | undefined;
+  let fallbackNoticeDismissHandler: (() => Promise<void>) | undefined;
   const events = new EventEmitter();
 
   function notify() {
@@ -678,9 +694,16 @@ export function createNodeHub({
     });
   }
 
+  function fallbackExtras(): Pick<NodesState, 'fallback' | 'fallbackNotice'> {
+    return {
+      ...(currentFallback ? { fallback: currentFallback } : {}),
+      ...(currentFallbackNotice ? { fallbackNotice: currentFallbackNotice } : {}),
+    };
+  }
+
   async function state(): Promise<NodesState> {
     if (role !== 'primary') {
-      return { role, peers: [], remoteModules: {} };
+      return { role, peers: [], remoteModules: {}, ...fallbackExtras() };
     }
     const rows = db.select().from(peers).orderBy(asc(peers.createdAt), asc(peers.nodeId)).all();
     const localVer = parseSemver(hubVersion);
@@ -724,7 +747,7 @@ export function createNodeHub({
       }
     }
 
-    return { role, peers: peerStates, remoteModules };
+    return { role, peers: peerStates, remoteModules, ...fallbackExtras() };
   }
 
   async function* subscribe(signal?: AbortSignal): AsyncIterable<NodesState> {
@@ -948,17 +971,38 @@ export function createNodeHub({
     assistantAskHandler = handler;
   }
 
+  function setFallback(next: FallbackStateInfo | undefined) {
+    currentFallback = next;
+    notify();
+  }
+
+  function setFallbackNotice(next: FallbackNoticeInfo | undefined) {
+    currentFallbackNotice = next;
+    notify();
+  }
+
+  function setFallbackNoticeDismiss(handler: () => Promise<void>) {
+    fallbackNoticeDismissHandler = handler;
+  }
+
+  async function dismissFallbackNotice() {
+    await fallbackNoticeDismissHandler?.();
+    currentFallbackNotice = undefined;
+    notify();
+  }
+
   function close() {
     desiredSubs.clear();
     capabilityListeners.clear();
-    for (const conn of active.values()) {
+    const conns = [...active.values()];
+    active.clear();
+    for (const conn of conns) {
       clearTimers(conn);
       rejectAllPending(conn);
       detachSubscriptions(conn);
       conn.cleanup();
       conn.socket.close(1001, 'Server closing');
     }
-    active.clear();
   }
 
   return {
@@ -972,6 +1016,10 @@ export function createNodeHub({
     notifyDesktop,
     llmFetch,
     setAssistantAsk,
+    setFallback,
+    setFallbackNotice,
+    setFallbackNoticeDismiss,
+    dismissFallbackNotice,
     caelestia,
     subscribeCaelestia,
     onCapability,

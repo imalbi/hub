@@ -137,6 +137,7 @@ export function createNodeLink({
   router,
   baseContext,
   onNotify,
+  onStatusChange,
   llmFetch = fetch,
   llmGate,
   probeLocalLlm,
@@ -156,6 +157,7 @@ export function createNodeLink({
   router?: AnyRouter;
   baseContext?: Omit<Context, 'client' | 'remoteAddress'>;
   onNotify?: (notification: DesktopNotification) => void | Promise<void>;
+  onStatusChange?: (connected: boolean) => void;
   llmFetch?: typeof fetch;
   llmGate?: typeof defaultLlmGate;
   probeLocalLlm?: () => Promise<boolean>;
@@ -173,6 +175,13 @@ export function createNodeLink({
   let token: string | null = null;
   let probedLocalLlm = false;
   let socket: NodeClientSocket | null = null;
+  let connected = false;
+
+  function setConnected(next: boolean) {
+    if (connected === next) return;
+    connected = next;
+    onStatusChange?.(next);
+  }
   let reconnectTimer: NodeJS.Timeout | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
   let llmQueue: Promise<void> = Promise.resolve();
@@ -267,6 +276,7 @@ export function createNodeLink({
       log.warn({ nodeId }, 'Node link heartbeat timed out');
       // Detach before closing so a synchronous or delayed close event cannot schedule a second timer.
       socket = null;
+      setConnected(false);
       abortAllWork();
       try {
         ws.close(4000, 'Heartbeat timeout');
@@ -304,6 +314,7 @@ export function createNodeLink({
         modules: [...modules],
       };
       ws.send(JSON.stringify(hello));
+      setConnected(true);
       resetHeartbeatTimer(ws);
       void startCaelestiaPush(ws);
     });
@@ -696,6 +707,7 @@ export function createNodeLink({
     ws.addEventListener('close', (event) => {
       if (socket !== ws) return;
       socket = null;
+      setConnected(false);
       clearHeartbeatTimer();
       abortAllWork();
       if (stopped) return;
@@ -749,6 +761,7 @@ export function createNodeLink({
   function stop() {
     sessionGeneration += 1;
     stopped = true;
+    setConnected(false);
     clearReconnectTimer();
     clearHeartbeatTimer();
     abortAllWork();

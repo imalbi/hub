@@ -7,7 +7,8 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createBackup } from './backup.ts';
 import { extractReplicaArchive, manifestsMatch } from './replica-archive.ts';
-import { createReplicaPrimary } from './replica-primary.ts';
+import { restorePendingDirPath, restorePendingPartialDirPath } from './replica-boot.ts';
+import { createReplicaPrimary, StageRestoreError } from './replica-primary.ts';
 
 void test('replica primary builds snapshot for core + modules, caches when unchanged, and rebuilds on same- or cross-connection write', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'hub-rep-primary-'));
@@ -101,4 +102,70 @@ void test('replica primary builds snapshot for core + modules, caches when uncha
 
   await primary.close();
   assert.equal(existsSync(join(root, '.replica-snapshot')), false);
+});
+
+void test('replica primary stageRestore stages valid archive, rejects tampered/oversized archives, and blocks conflicts', async (t) => {
+  const srcRoot = await mkdtemp(join(tmpdir(), 'hub-stage-src-'));
+  const destRoot = await mkdtemp(join(tmpdir(), 'hub-stage-dest-'));
+  t.after(() =>
+    Promise.all([rm(srcRoot, { recursive: true, force: true }), rm(destRoot, { recursive: true, force: true })]),
+  );
+
+  const srcDbPath = join(srcRoot, 'hub.db');
+  const srcDb = new DatabaseSync(srcDbPath);
+  srcDb.exec('PRAGMA journal_mode = WAL; CREATE TABLE items (id INTEGER PRIMARY KEY, body TEXT);');
+  srcDb.prepare('INSERT INTO items (body) VALUES (?)').run('pc-write');
+
+  const destDbPath = join(destRoot, 'hub.db');
+  const destDb = new DatabaseSync(destDbPath);
+  destDb.exec('PRAGMA journal_mode = WAL; CREATE TABLE items (id INTEGER PRIMARY KEY, body TEXT);');
+
+  t.after(() => {
+    srcDb.close();
+    destDb.close();
+  });
+
+  const srcBackup = createBackup({ dbPath: srcDbPath, core: srcDb });
+  const srcService = createReplicaPrimary({ dbPath: srcDbPath, sources: () => srcBackup.sources() });
+
+  const destBackup = createBackup({ dbPath: destDbPath, core: destDb });
+  const destService = createReplicaPrimary({ dbPath: destDbPath, sources: () => destBackup.sources() });
+
+  const { stream: validStream } = await srcService.openArchive();
+  const staged = await destService.stageRestore(validStream);
+  assert.equal(staged.files, 1);
+  assert.equal(existsSync(restorePendingDirPath(destDbPath)), true);
+  assert.equal(existsSync(restorePendingPartialDirPath(destDbPath)), false);
+
+  // Second restore while pending fails with 409 conflict.
+  const { stream: conflictStream } = await srcService.openArchive();
+  await assert.rejects(
+    () => destService.stageRestore(conflictStream),
+    (err: unknown) => err instanceof StageRestoreError && err.status === 409,
+  );
+
+  await rm(restorePendingDirPath(destDbPath), { recursive: true, force: true });
+
+  // Oversized archive fails with 413 and cleans partial dir.
+  const { stream: bigStream } = await srcService.openArchive();
+  await assert.rejects(
+    () => destService.stageRestore(bigStream, { maxBytes: 128 }),
+    (err: unknown) => err instanceof StageRestoreError && err.status === 413,
+  );
+  assert.equal(existsSync(restorePendingPartialDirPath(destDbPath)), false);
+  assert.equal(existsSync(restorePendingDirPath(destDbPath)), false);
+
+  // Tampered/corrupt archive fails with 400 and cleans partial dir.
+  async function* corruptBytes() {
+    yield Buffer.from('NOT_A_VALID_ARCHIVE');
+  }
+  await assert.rejects(
+    () => destService.stageRestore(corruptBytes()),
+    (err: unknown) => err instanceof StageRestoreError && err.status === 400,
+  );
+  assert.equal(existsSync(restorePendingPartialDirPath(destDbPath)), false);
+  assert.equal(existsSync(restorePendingDirPath(destDbPath)), false);
+
+  await srcService.close();
+  await destService.close();
 });

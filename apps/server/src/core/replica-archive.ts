@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { lstat, mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Readable } from 'node:stream';
 import { createGunzip, createGzip } from 'node:zlib';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { z } from 'zod';
 export const REPLICA_MAGIC = Buffer.from('HUBREP1\0', 'ascii');
 export const MAX_MANIFEST_BYTES = 1_048_576;
 export const DEFAULT_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
+export const TIMESTAMP_FOLDER = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/;
 
 export const replicaFileEntrySchema = z.strictObject({
   name: z.string().regex(/^(hub\.db|modules\/[a-z][a-z\d-]{0,39}\.db)$/),
@@ -276,5 +278,24 @@ export async function extractReplicaArchive(
     input.off('error', forwardError);
     if (!input.destroyed) input.destroy();
     await reader.close();
+  }
+}
+
+export async function verifyReplicaDatabases(dir: string, manifest: ReplicaManifest): Promise<void> {
+  for (const file of manifest.files) {
+    const target = join(dir, file.name);
+    const entry = await lstat(target);
+    if (!entry.isFile() || entry.size === 0) {
+      throw new Error('Replica database missing or empty');
+    }
+    const handle = new DatabaseSync(target, { readOnly: true });
+    try {
+      const rows = handle.prepare('PRAGMA integrity_check').all();
+      if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok') {
+        throw new Error('Replica database integrity check failed');
+      }
+    } finally {
+      handle.close();
+    }
   }
 }

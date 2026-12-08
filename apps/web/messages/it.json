@@ -645,5 +645,8 @@
   "schedules_day_thu_full": "Giovedì",
   "schedules_day_fri_full": "Venerdì",
   "schedules_day_sat_full": "Sabato",
-  "schedules_day_sun_full": "Domenica"
+  "schedules_day_sun_full": "Domenica",
+  "fallback_banner": "Server non raggiungibile: lavori sulla copia del {time}",
+  "fallback_notice": "Il server era cambiato: le modifiche fatte durante l'interruzione sono nella copia del {date}",
+  "fallback_notice_dismiss": "Chiudi"
 }

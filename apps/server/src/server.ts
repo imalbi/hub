@@ -9,6 +9,7 @@ import { createConfirmations } from './core/confirmations.ts';
 import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { extname, relative } from 'node:path';
@@ -45,10 +46,19 @@ import { createCatalogService } from './core/catalog.ts';
 import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts';
 import { createModuleStates } from './core/module-states.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
-import { createReplicaPrimary } from './core/replica-primary.ts';
+import { DEFAULT_MAX_ARCHIVE_BYTES } from './core/replica-archive.ts';
+import {
+  clearFallbackNotice,
+  resolveBackupRoot,
+  type FallbackNotice,
+  type FallbackRuntime,
+} from './core/replica-boot.ts';
+import { createFallbackEnterWatcher, createFallbackReturnWatcher } from './core/replica-fallback.ts';
+import { createReplicaPrimary, StageRestoreError } from './core/replica-primary.ts';
 import { createReplicaSecondary, startReplicaSchedule } from './core/replica-secondary.ts';
+import { RESTART_EXIT_CODE } from './core/settings-router.ts';
 import { readBuildId } from './core/build-id.ts';
-import { createNodeHub, resolveCaelestiaSchemePath } from './core/node-hub.ts';
+import { createNodeHub, resolveCaelestiaSchemePath, type NodeHub } from './core/node-hub.ts';
 import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
 import { createNodeLink, type NodeLink } from './core/node-link.ts';
 import type { RemoteAssistant } from './core/voice-router.ts';
@@ -65,6 +75,23 @@ const defaultHubVersion = pkgVersionSchema.parse(
 const stripQuery = (url: string | undefined) => (url ?? '').split('?')[0] ?? '';
 /** The node token travels only in `Authorization: Bearer`, never in the query string. */
 const bearerToken = (authorization: string | undefined) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1] ?? null;
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return value !== null && typeof value === 'object' && Symbol.asyncIterator in value;
+}
+
+async function* limitArchiveStream(source: AsyncIterable<unknown>, maxBytes: number): AsyncGenerator<Uint8Array> {
+  let received = 0;
+  for await (const chunk of source) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : chunk instanceof Uint8Array ? chunk : null;
+    if (!bytes) throw new StageRestoreError(400, 'Invalid restore stream chunk');
+    received += bytes.byteLength;
+    if (received > maxBytes) {
+      throw new StageRestoreError(413, 'Restore archive exceeds size limit');
+    }
+    yield bytes;
+  }
+}
 
 /** Fastify request log serializer that removes query strings so input payloads never reach journal logs. */
 export function serializeRequest(req: {
@@ -103,6 +130,8 @@ export function buildServer({
   settings,
   catalog,
   autoBackup = false,
+  fallback,
+  fallbackNotice,
 }: {
   dbPath: string;
   deps?: {
@@ -123,6 +152,11 @@ export function buildServer({
     sendUdp?: import('./modules/wake/wol.ts').SendUdp;
     buildId?: string;
     hubVersion?: string;
+    exit?: (code: number) => void;
+    onNodeHub?: (hub: NodeHub) => void;
+    fallbackReturnMs?: number;
+    maxRestoreBytes?: number;
+    replicaNow?: () => Date;
   };
   config?: Config;
   isLoopback?: IsLoopback;
@@ -147,6 +181,8 @@ export function buildServer({
   };
   /** Starts the daily copy check. Only `index.ts` sets it: tests and the e2e fake run a copy through `backup.run`. */
   autoBackup?: boolean;
+  fallback?: FallbackRuntime;
+  fallbackNotice?: FallbackNotice;
 }) {
   const run = deps.run ?? realRun;
   const db = openDb(dbPath);
@@ -220,7 +256,19 @@ export function buildServer({
     caelestiaPath: config.server.role === 'primary' ? resolveCaelestiaSchemePath(dbPath) : undefined,
     log: app.log,
   });
-  app.addHook('onClose', () => {
+  deps.onNodeHub?.(nodeHub);
+  if (fallback) {
+    nodeHub.setFallback({ since: fallback.since, replicaAt: fallback.replicaAt });
+  } else if (fallbackNotice) {
+    nodeHub.setFallbackNotice({
+      backupDate: fallbackNotice.backupDate,
+      backupFolder: fallbackNotice.backupFolder,
+      at: fallbackNotice.at,
+    });
+    nodeHub.setFallbackNoticeDismiss(() => clearFallbackNotice(dbPath));
+  }
+  // Registered before fastifyWebsocket so FIFO `preClose` runs nodeHub.close() before client sockets close.
+  app.addHook('preClose', () => {
     nodeHub.close();
   });
   if (deps.buildId === undefined) {
@@ -484,10 +532,20 @@ export function buildServer({
     onClose(() => scheduler.close());
     if (autoBackup) onClose(startDailyCheck(backup).stop);
     if (config.server.role === 'primary') {
-      const replicaPrimary = createReplicaPrimary({ dbPath, sources: () => backup.sources(), log: app.log });
+      const maxRestoreBytes = deps.maxRestoreBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
+      const replicaPrimary = createReplicaPrimary({
+        dbPath,
+        sources: () => backup.sources(),
+        now: deps.replicaNow,
+        log: app.log,
+        maxRestoreBytes,
+      });
       onClose(() => replicaPrimary.close());
       scope.register(
         async (backupScope) => {
+          backupScope.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
+            done(null, payload);
+          });
           backupScope.addHook('onRequest', async (req, reply) => {
             if (req.headers.origin !== undefined) {
               app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: origin not allowed');
@@ -510,14 +568,66 @@ export function buildServer({
             reply.header('Cache-Control', 'no-store');
             return reply.send(stream);
           });
+          backupScope.post('/restore', { bodyLimit: maxRestoreBytes }, async (req, reply) => {
+            const contentType = req.headers['content-type'];
+            const mediaType = typeof contentType === 'string' ? contentType.split(';')[0]?.trim().toLowerCase() : '';
+            if (mediaType !== 'application/octet-stream') {
+              return reply.code(415).send({ error: 'Content-Type must be application/octet-stream' });
+            }
+            if (!isAsyncIterable(req.body)) {
+              return reply.code(400).send({ error: 'Missing archive body' });
+            }
+            try {
+              const staged = await replicaPrimary.stageRestore(
+                Readable.from(limitArchiveStream(req.body, maxRestoreBytes)),
+                {
+                  maxBytes: maxRestoreBytes,
+                },
+              );
+              if (deps.exit) {
+                reply.raw.once('finish', () => deps.exit?.(RESTART_EXIT_CODE));
+              }
+              return { ok: true, files: staged.files, bytes: staged.bytes };
+            } catch (error) {
+              if (error instanceof StageRestoreError) {
+                return reply.code(error.status).send({ error: error.message });
+              }
+              throw error;
+            }
+          });
         },
         { prefix: '/node/backup' },
       );
+    }
+    if (fallback) {
+      const returnWatcher = createFallbackReturnWatcher({
+        fallback,
+        backupRoot: resolveBackupRoot(fallback.normalDbPath, config.backup.dir),
+        sources: () => backup.sources(),
+        intervalMs: deps.fallbackReturnMs,
+        fetchFn: baseFetch,
+        now: deps.replicaNow,
+        log: app.log,
+        onExit: () => deps.exit?.(RESTART_EXIT_CODE),
+      });
+      returnWatcher.start();
+      onClose(() => returnWatcher.close());
     }
     // Last hook of the scope, so it runs first: a copy in progress finishes before any module or core handle closes.
     onClose(() => backup.close());
     if (replicaSecondary) onClose(() => replicaSecondary.close());
     if (config.server.role === 'secondary' && config.server.primary) {
+      const enterWatcher = replicaSecondary
+        ? createFallbackEnterWatcher({
+            dbPath,
+            afterMs: config.server.fallbackAfterMs,
+            latestReplica: () => replicaSecondary.latestReplica(),
+            onEnter: () => deps.exit?.(RESTART_EXIT_CODE),
+            now: deps.replicaNow,
+            log: app.log,
+          })
+        : undefined;
+      if (enterWatcher) onClose(() => enterWatcher.close());
       const buildId = deps.buildId ?? (await readBuildId(repoRoot));
       const secondaryModules = [...publicModules, ...(deps.testModules ?? [])];
       const capabilityModules = secondaryModules
@@ -567,6 +677,7 @@ export function buildServer({
             ...(sound ? [runNotifyCmd('pw-play', [pomodoroChimePath])] : []),
           ]);
         },
+        onStatusChange: (connected) => enterWatcher?.notifyConnected(connected),
         llmFetch: baseFetch,
         llmGate: gate,
         probeLocalLlm: deps.probeLocalLlm ?? (() => probeLocalLlm(baseFetch)),
@@ -574,7 +685,10 @@ export function buildServer({
       });
       nodeLink = createdNodeLink;
       onClose(() => createdNodeLink.stop());
-      await createdNodeLink.start();
+      const started = await createdNodeLink.start();
+      if (started) {
+        enterWatcher?.notifyConnected(createdNodeLink.isConnected());
+      }
       if (replicaSecondary && autoBackup) onClose(startReplicaSchedule(replicaSecondary).stop);
     }
     if (config.mcp.enabled)

@@ -1,12 +1,13 @@
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { readNodeTokenFile } from './node-token-file.ts';
 import {
   extractReplicaArchive,
   manifestsMatch,
   replicaManifestSchema,
+  TIMESTAMP_FOLDER,
+  verifyReplicaDatabases,
   type ReplicaManifest,
   type ReplicaState,
 } from './replica-archive.ts';
@@ -14,7 +15,6 @@ import {
 export const REPLICA_KEEP = 3;
 export const REPLICA_INTERVAL_MS = 3_600_000;
 
-const TIMESTAMP_FOLDER = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/;
 const PARTIAL_SUFFIX = '.partial';
 
 type Log = {
@@ -106,25 +106,6 @@ async function assertNoSymlinkTree(path: string) {
     const entry = await lstat(full);
     if (entry.isDirectory()) await assertNoSymlinkTree(full);
     else if (!entry.isFile()) throw new Error('Unsafe entry inside replica directory');
-  }
-}
-
-async function verifyDatabases(dir: string, manifest: ReplicaManifest): Promise<void> {
-  for (const file of manifest.files) {
-    const target = join(dir, file.name);
-    const entry = await lstat(target);
-    if (!entry.isFile() || entry.size === 0) {
-      throw new Error('Replica database missing or empty');
-    }
-    const handle = new DatabaseSync(target, { readOnly: true });
-    try {
-      const rows = handle.prepare('PRAGMA integrity_check').all();
-      if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok') {
-        throw new Error('Replica database integrity check failed');
-      }
-    } finally {
-      handle.close();
-    }
   }
 }
 
@@ -284,7 +265,7 @@ export function createReplicaSecondary({
         partialDir,
         { maxBytes: maxArchiveBytes },
       );
-      await verifyDatabases(partialDir, extractedManifest);
+      await verifyReplicaDatabases(partialDir, extractedManifest);
       await writeFile(join(partialDir, 'manifest.json'), JSON.stringify(extractedManifest), { mode: 0o600 });
 
       const finalDir = join(replicasDir, folderName);
@@ -323,8 +304,30 @@ export function createReplicaSecondary({
     }
   }
 
+  async function latestReplica(): Promise<{
+    folder: string;
+    folderName: string;
+    at: number;
+    manifest: ReplicaManifest;
+  } | null> {
+    try {
+      const valid = await listValidDirs();
+      const newest = valid.at(-1);
+      if (!newest) return null;
+      return {
+        folder: join(replicasDir, newest.name),
+        folderName: newest.name,
+        at: newest.at,
+        manifest: newest.manifest,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   return {
     state: () => serial(readState),
+    latestReplica: () => serial(latestReplica),
     pull() {
       running ??= serial(doPull).finally(() => {
         running = undefined;
