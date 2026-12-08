@@ -9,6 +9,7 @@ import fastify from 'fastify';
 import fastifyWebsocket from '@fastify/websocket';
 import { z } from 'zod';
 import { emptyConfig, type Config } from '../core/config.ts';
+import type { createConfirmations } from '../core/confirmations.ts';
 import type { Run } from '../core/exec.ts';
 import type { ModuleDefinition } from '../core/module.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
@@ -113,6 +114,7 @@ export async function startNodePairFixture(
     primaryPomodoro,
     primaryWakeTargets,
     primaryRemotePolicy,
+    primaryOnConfirmations,
     secondaryRemotePolicy,
     secondaryTheme,
     captureFrames = false,
@@ -128,6 +130,7 @@ export async function startNodePairFixture(
     primaryPomodoro?: Config['pomodoro'];
     primaryWakeTargets?: Config['server']['wakeTargets'];
     primaryRemotePolicy?: Config['server']['remotePolicy'];
+    primaryOnConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
     secondaryRemotePolicy?: Config['server']['remotePolicy'];
     secondaryTheme?: Config['theme'];
     captureFrames?: boolean;
@@ -197,7 +200,13 @@ export async function startNodePairFixture(
 
   const primary = buildServer({
     dbPath: primaryDb,
-    deps: { run: recordedPrimaryRun, buildId: 'test-build', testModules, ...(primaryFetch && { fetch: primaryFetch }) },
+    deps: {
+      run: recordedPrimaryRun,
+      buildId: 'test-build',
+      testModules,
+      ...(primaryFetch && { fetch: primaryFetch }),
+      ...(primaryOnConfirmations && { onConfirmations: primaryOnConfirmations }),
+    },
     config: primaryConfig,
   });
   await primary.listen({ host: '127.0.0.1', port: 0 });

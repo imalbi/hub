@@ -446,7 +446,7 @@ export function buildServer({
         catalog: catalogService,
         nodeHub,
         scheduler,
-        assistantFetch: baseFetch,
+        assistantFetch: effectiveFetch,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
       },

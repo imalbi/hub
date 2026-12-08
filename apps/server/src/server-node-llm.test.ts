@@ -84,13 +84,16 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   assert.equal(primarySeenUrls.includes('https://external.example.test/data'), true);
   assert.equal(secondarySeenUrls.includes('https://external.example.test/data'), false);
 
-  // Assistant stays untouched on primary (uses baseFetch directly, never /node/ws).
+  // Assistant on primary routes through /node/ws to secondaryFetch (never baseFetch).
   const secondaryCountBeforeWarm = secondarySeenUrls.length;
   const warmRes = await fx.primaryCall('POST', 'assistant.warm');
   assert.equal(warmRes.ok, true);
-  await sleep(25);
-  assert.equal(primarySeenUrls.includes(ollamaUrl), true);
-  assert.equal(secondarySeenUrls.length, secondaryCountBeforeWarm);
+  for (let i = 0; i < 40 && secondarySeenUrls.length === secondaryCountBeforeWarm; i += 1) {
+    await sleep(10);
+  }
+  assert.equal(primarySeenUrls.includes(ollamaUrl), false);
+  assert.ok(secondarySeenUrls.length > secondaryCountBeforeWarm);
+  assert.equal(secondarySeenUrls.includes(ollamaUrl), true);
 
   // When secondary goes offline, primary ModuleDeps.fetch for an LLM URL throws Peer node offline.
   await fx.stopSecondary();

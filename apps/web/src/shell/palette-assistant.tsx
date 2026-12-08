@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTRPCClient } from '../lib/trpc.ts';
+import { formatPeerError } from '../lib/peer-error.ts';
 import { m } from '../paraglide/messages.js';
 
 type Answer = Awaited<ReturnType<ReturnType<typeof useTRPCClient>['assistant']['ask']['mutate']>>;
@@ -11,6 +12,7 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
   const [answer, setAnswer] = useState(initial);
   const [reply, setReply] = useState('');
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed' | 'cancelled'>('idle');
+  const [error, setError] = useState<unknown>(null);
   const request = useRef<AbortController | null>(null);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -22,6 +24,7 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
     const controller = new AbortController();
     request.current = controller;
     setStatus('pending');
+    setError(null);
     try {
       const result = await client.assistant.ask.mutate(
         { text, clarification: { question: answer.clarification, reply: reply.trim(), historyId: answer.historyId } },
@@ -31,8 +34,11 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
         setAnswer(result);
         setStatus('idle');
       }
-    } catch {
-      if (!controller.signal.aborted) setStatus('failed');
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err);
+        setStatus('failed');
+      }
     } finally {
       void cache.invalidateQueries();
     }
@@ -100,7 +106,11 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
         </button>
       )}
       <output className="text-caption text-muted-foreground">
-        {status === 'failed' ? m.palette_error() : status === 'cancelled' ? m.assistant_cancelled() : ''}
+        {status === 'failed'
+          ? formatPeerError(error, m.pc_off(), m.palette_error())
+          : status === 'cancelled'
+            ? m.assistant_cancelled()
+            : ''}
       </output>
     </div>
   );

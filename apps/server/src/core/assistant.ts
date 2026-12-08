@@ -96,6 +96,10 @@ export type AssistantOption = z.infer<typeof assistantOptionSchema>;
 type AssistantStep = z.infer<typeof assistantStepSchema>;
 export type AssistantAnswer = z.infer<typeof assistantAnswerSchema>;
 
+function isPeerOfflineError(error: unknown): error is TRPCError {
+  return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
+}
+
 function boundedResult(value: unknown) {
   try {
     const text = JSON.stringify(value) ?? 'null';
@@ -288,7 +292,8 @@ export function createAssistantRouter(
               },
               { counted: false, front: true, timeoutMs: chatTimeoutMs },
             );
-          } catch {
+          } catch (error) {
+            if (isPeerOfflineError(error)) throw error;
             return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
               steps: [],
               text: 'Il modello locale non è disponibile.',
@@ -348,7 +353,8 @@ export function createAssistantRouter(
               );
               const risk = decision.answers.risk;
               forceConfirm = risk?.type === 'choice' && risk.choice === 'high';
-            } catch {
+            } catch (error) {
+              if (isPeerOfflineError(error)) throw error;
               log.warn(
                 { event: 'assistant.sentinel.failed' },
                 'Assistant risk assessment failed; keeping action safeguards',
@@ -480,7 +486,8 @@ export function createAssistantRouter(
                   }),
                 { counted: false, front: true, timeoutMs: chatTimeoutMs },
               );
-            } catch {
+            } catch (error) {
+              if (isPeerOfflineError(error)) throw error;
               return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
                 steps,
                 text: 'Il modello locale non è disponibile.',
@@ -537,7 +544,11 @@ export function createAssistantRouter(
           });
         } catch (error) {
           turn.update({
-            status: requestSignal?.aborted ? 'cancelled' : 'action_failed',
+            status: requestSignal?.aborted
+              ? 'cancelled'
+              : isPeerOfflineError(error)
+                ? 'model_unavailable'
+                : 'action_failed',
             actions: steps.map(({ path, status }) => ({ path, status })),
           });
           throw error;

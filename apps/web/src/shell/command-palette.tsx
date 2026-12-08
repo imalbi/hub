@@ -5,6 +5,7 @@ import { getUntypedClient } from '@trpc/client';
 import { LightningIcon } from '@phosphor-icons/react';
 import { CommandPalette, type CommandItem } from '../components/ui/command-palette.tsx';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
+import { formatPeerError } from '../lib/peer-error.ts';
 import { WebcamDialog } from '../modules/system/webcam.tsx';
 import { useLiveModuleUIs, useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
@@ -276,6 +277,7 @@ export function DeskCommandPalette({
           pending: m.action_pending(),
           failed: m.palette_error(),
         }}
+        formatError={(error) => formatPeerError(error, m.pc_off(), m.palette_error())}
       />
     </>
   );
