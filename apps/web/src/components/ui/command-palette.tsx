@@ -122,6 +122,8 @@ export interface CommandPaletteProps {
   belowField?: React.ReactNode;
   /** Hub: shortcut hint shown inside the right edge of the empty root field. */
   shortcutHint?: React.ReactNode;
+  /** Hub: formats a failed row error into safe user-facing copy. */
+  formatError?: (error: unknown) => string;
 }
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
@@ -472,6 +474,7 @@ export function CommandPalette({
   open: openProp = false,
   belowField,
   shortcutHint,
+  formatError,
 }: CommandPaletteProps) {
   const rail = trigger === 'rail' || trigger === 'dock-icon';
   const dock = trigger === 'dock' || trigger === 'dock-icon';
@@ -482,7 +485,7 @@ export function CommandPalette({
   const [stack, setStack] = React.useState<Page[]>([]);
   const [active, setActive] = React.useState(0);
   const [run, setRun] = React.useState<RunState | null>(null);
-  const [failed, setFailed] = React.useState(false);
+  const [failedMessage, setFailedMessage] = React.useState<string | null>(null);
   // The pill's box the palette grows from, and the pixels in a rem, read when it opens.
   const [from, setFrom] = React.useState<Rect | null>(null);
   const [unit, setUnit] = React.useState(16);
@@ -524,7 +527,7 @@ export function CommandPalette({
     setStack([]);
     setActive(0);
     setRun(null);
-    setFailed(false);
+    setFailedMessage(null);
     setLeaving([]);
     setHighlight({ top: 0, ready: false });
   };
@@ -741,7 +744,7 @@ export function CommandPalette({
     if (!row || run) return;
     const { item } = row;
     setActive(i);
-    setFailed(false);
+    setFailedMessage(null);
     if (item.target) {
       target.current = item.target;
       return setOpen(false);
@@ -761,10 +764,10 @@ export function CommandPalette({
       }
       setRun({ id: item.id, state: 'done' });
       timer.current = window.setTimeout(() => setOpen(false), reduced ? 0 : 520);
-    } catch {
+    } catch (error) {
       if (session.current !== mine) return;
       setRun(null);
-      setFailed(true);
+      setFailedMessage(formatError ? formatError(error) : copy.failed);
       rowRefs.current[i]?.animate(
         [
           { transform: 'none' },
@@ -881,7 +884,7 @@ export function CommandPalette({
         onChange={(e) => {
           setQuery(e.target.value);
           setActive(0);
-          setFailed(false);
+          setFailedMessage(null);
         }}
         placeholder={view ? '' : page ? page.title : copy.search}
         aria-label={copy.search}
@@ -961,7 +964,7 @@ export function CommandPalette({
       style={{ height: `${FOOTER}rem` }}
     >
       <p aria-live="polite" className="min-w-0 truncate">
-        {run?.state === 'pending' ? copy.pending : failed ? copy.failed : ''}
+        {run?.state === 'pending' ? copy.pending : (failedMessage ?? '')}
       </p>
       <span className="ml-auto flex shrink-0 items-center gap-md">
         {!view && (

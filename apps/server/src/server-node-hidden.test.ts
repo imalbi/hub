@@ -76,12 +76,13 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
   };
 
   const fx = await startNodePairFixture(t, {
-    primaryFetch: fakeFetch,
+    secondaryFetch: fakeFetch,
+    secondaryProbeLocalLlm: async () => true,
     primaryAssistant: { ...emptyConfig.assistant, enabled: true, model: 'test-model', numCtx: 8192 },
     primaryWakeTargets: { pc: { mac: '00:00:5e:00:53:01', broadcast: '192.0.2.255' } },
   });
 
-  async function snapshotVisibleTools() {
+  async function snapshotVisibleTools(expectAssistantOnline: boolean) {
     const regRes = await fx.primaryCall('GET', 'registry.list');
     assert.equal(regRes.ok, true);
     const registryPaths = actionListSchema.parse(regRes.data).map((a) => a.path);
@@ -89,14 +90,22 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
     const mcpPaths = await listMcpToolNames(fx.primary);
 
     const askRes = await fx.primaryCall('POST', 'assistant.ask', { text: 'ciao' });
-    assert.equal(askRes.ok, true);
-    const assistantToolNames = capturedToolsByTurn.at(-1) ?? [];
+    if (expectAssistantOnline) {
+      assert.equal(askRes.ok, true);
+    } else {
+      assert.equal(askRes.ok, false);
+      if (!askRes.ok) {
+        assert.equal(askRes.code, 'PRECONDITION_FAILED');
+        assert.equal(askRes.message, 'Peer node offline');
+      }
+    }
+    const assistantToolNames = expectAssistantOnline ? (capturedToolsByTurn.at(-1) ?? []) : [];
 
     return { registryPaths, mcpPaths, assistantToolNames };
   }
 
   // Online: audio.*, media.*, system.* present alongside notes.* and wake.*.
-  const online = await snapshotVisibleTools();
+  const online = await snapshotVisibleTools(true);
   for (const prefix of ['audio.', 'media.', 'system.', 'notes.', 'wake.']) {
     assert.ok(
       online.registryPaths.some((p) => p.startsWith(prefix)),
@@ -115,10 +124,13 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
   }
 
   // Offline: audio.*, media.*, system.* absent everywhere; notes.* and wake.* remain.
+  // assistant.ask fails with Peer node offline on primary while peer is offline.
   await fx.stopSecondary();
   await fx.waitForPeerOnline(false);
 
-  const offline = await snapshotVisibleTools();
+  const turnsBeforeOffline = capturedToolsByTurn.length;
+  const offline = await snapshotVisibleTools(false);
+  assert.equal(capturedToolsByTurn.length, turnsBeforeOffline);
   for (const prefix of ['audio.', 'media.', 'system.']) {
     assert.equal(
       offline.registryPaths.some((p) => p.startsWith(prefix)),
@@ -131,13 +143,6 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
       `expected offline MCP tools/list to hide ${prefix}`,
     );
   }
-  for (const prefix of ['audio_', 'media_', 'system_']) {
-    assert.equal(
-      offline.assistantToolNames.some((n) => n.startsWith(prefix)),
-      false,
-      `expected offline assistant tools to hide ${prefix}`,
-    );
-  }
   for (const prefix of ['notes.', 'wake.']) {
     assert.ok(
       offline.registryPaths.some((p) => p.startsWith(prefix)),
@@ -148,18 +153,12 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
       `expected offline MCP to keep ${prefix}`,
     );
   }
-  for (const prefix of ['notes_', 'wake_']) {
-    assert.ok(
-      offline.assistantToolNames.some((n) => n.startsWith(prefix)),
-      `expected offline assistant to keep ${prefix}`,
-    );
-  }
 
   // Back online: remote paths return.
   await fx.startSecondary();
   await fx.waitForPeerOnline(true);
 
-  const reconnected = await snapshotVisibleTools();
+  const reconnected = await snapshotVisibleTools(true);
   assert.ok(reconnected.registryPaths.some((p) => p.startsWith('audio.')));
   assert.ok(reconnected.mcpPaths.some((p) => p.startsWith('media.')));
   assert.ok(reconnected.assistantToolNames.some((n) => n.startsWith('system_')));

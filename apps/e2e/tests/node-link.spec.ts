@@ -367,4 +367,21 @@ test.describe('node-link UI degradation', () => {
     await expect(pcRow).toContainText(/Spento/);
     await expect(pcPanel.getByText('PC spento')).toBeVisible();
   });
+
+  test('A3: Desk palette assistant shows PC spento when peer is offline', async ({ page, pc }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+    try {
+      await setNode(pc, { online: false });
+      await page.goto('/desk');
+      const dock = page.getByRole('complementary', { name: /^Dock: / });
+      await dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+      await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('aggiungi nota spesa');
+      await dock.getByRole('option', { name: 'Chiedi a Hub: «aggiungi nota spesa»' }).click();
+      await expect(dock.getByText('PC spento')).toBeVisible();
+      await expect(dock.getByText(/Peer node offline|PRECONDITION/)).toHaveCount(0);
+    } finally {
+      await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+    }
+  });
 });
