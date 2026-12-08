@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Db } from '../db/index.ts';
 import { DEFAULT_DEVICE_TOKEN_TTL_DAYS } from './config-schema.ts';
@@ -30,6 +30,14 @@ export const isLoopbackPeer: IsLoopback = ({ socket }) => LOOPBACK_ADDRESSES.has
 
 export const newToken = () => randomBytes(32).toString('base64url');
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** Accepts the per-boot host secret only when the TCP peer itself is loopback. */
+export function isHostTokenPeer(peer: Peer, token: string | null, hostToken?: string): boolean {
+  if (!hostToken || !token || !isLoopbackPeer(peer)) return false;
+  const candidate = Buffer.from(token, 'utf8');
+  const expected = Buffer.from(hostToken, 'utf8');
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
 
 export async function resolveAgent(db: Db, token: string | null): Promise<Client> {
   if (!token) return { kind: 'anonymous' };
@@ -76,8 +84,9 @@ export async function resolveClient(
   peer: Peer,
   token: string | null,
   ttlDays = DEFAULT_DEVICE_TOKEN_TTL_DAYS,
+  hostToken?: string,
 ): Promise<Client> {
-  if (isLoopback(peer)) return { kind: 'loopback' };
+  if (isLoopback(peer) || isHostTokenPeer(peer, token, hostToken)) return { kind: 'loopback' };
   if (!token) return { kind: 'anonymous' };
   const [device] = await db
     .select()

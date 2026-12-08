@@ -80,7 +80,7 @@ In `docs/agents/server-fake-desktop.md`: read it before touching the fake deskto
 
 ## Trust, pairing and the LAN
 
-In `docs/agents/server-trust.md`: read it before touching auth, pairing, device tokens, procedure kinds or LAN binding.
+In `docs/agents/server-trust.md`: read it before touching auth, pairing, device tokens, procedure kinds or LAN binding. Always-on servers set `server.trustLoopback: false` and mint pairing codes over ssh via `pnpm pairing:code` using the per-boot 0600 `host.token` (`core/host-token.ts`).
 
 ## Database: Drizzle v1 + SQLite (`node:sqlite`)
 

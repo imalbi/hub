@@ -42,6 +42,7 @@ void test('allowedOrigins merges the configured origins with the dev origins', (
     server: {
       role: 'standalone',
       host: '127.0.0.1',
+      trustLoopback: true,
       deviceTokenTtlDays: 90,
       allowedOrigins: ['https://hub.example'],
       wakeTargets: {},

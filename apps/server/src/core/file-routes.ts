@@ -14,6 +14,7 @@ export async function registerFiles(
     db,
     files,
     isLoopback,
+    hostToken,
     maxUploadMb,
     deviceTokenTtlDays,
     origins,
@@ -21,6 +22,7 @@ export async function registerFiles(
     db: Db;
     files: Files;
     isLoopback: IsLoopback;
+    hostToken?: string;
     maxUploadMb: number;
     deviceTokenTtlDays?: number;
     origins: readonly string[];
@@ -42,6 +44,7 @@ export async function registerFiles(
       req,
       extractToken(req.headers.authorization, null),
       deviceTokenTtlDays,
+      hostToken,
     );
     if (client.kind === 'anonymous') return reply.code(401).send({ error: 'Pair this device first' });
     return undefined;
