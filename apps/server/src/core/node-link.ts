@@ -1,6 +1,8 @@
 import { WebSocket as NodeWebSocket } from 'node:http';
 import { callTRPCProcedure, getTRPCErrorFromUnknown, type AnyRouter } from '@trpc/server';
 import type { Client } from './auth.ts';
+import type { llmGate as defaultLlmGate } from './llm-gate.ts';
+import { validateLlmFetchRequest } from './llm-remote.ts';
 import type { NodeHubLog } from './node-hub.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
@@ -131,6 +133,9 @@ export function createNodeLink({
   router,
   baseContext,
   onNotify,
+  llmFetch = fetch,
+  llmGate,
+  probeLocalLlm,
   log = silentLog,
   connectSocket = (url, init) => new NodeWebSocket(url, init),
 }: {
@@ -147,6 +152,9 @@ export function createNodeLink({
   router?: AnyRouter;
   baseContext?: Omit<Context, 'client' | 'remoteAddress'>;
   onNotify?: (notification: DesktopNotification) => void | Promise<void>;
+  llmFetch?: typeof fetch;
+  llmGate?: typeof defaultLlmGate;
+  probeLocalLlm?: () => Promise<boolean>;
   log?: NodeHubLog;
   connectSocket?: NodeSocketFactory;
 }) {
@@ -159,9 +167,11 @@ export function createNodeLink({
   let stopped = true;
   let sessionGeneration = 0;
   let token: string | null = null;
+  let probedLocalLlm = false;
   let socket: NodeClientSocket | null = null;
   let reconnectTimer: NodeJS.Timeout | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
+  let llmQueue: Promise<void> = Promise.resolve();
   const inFlight = new Map<string, AbortController>();
   const subscriptions = new Map<string, AbortController>();
   let caelestiaAbort: AbortController | null = null;
@@ -251,6 +261,9 @@ export function createNodeLink({
 
     ws.addEventListener('open', () => {
       if (stopped || socket !== ws) return;
+      const advertisedCapabilities = probedLocalLlm
+        ? [...new Set([...resolvedCapabilities, 'local-llm'])]
+        : [...resolvedCapabilities];
       const hello: HelloFrame = {
         t: 'hello',
         nodeId,
@@ -259,7 +272,7 @@ export function createNodeLink({
         buildId,
         nowMs: Date.now(),
         role: 'secondary',
-        capabilities: [...resolvedCapabilities],
+        capabilities: advertisedCapabilities,
         modules: [...modules],
       };
       ws.send(JSON.stringify(hello));
@@ -322,6 +335,59 @@ export function createNodeLink({
         }
       } finally {
         if (caelestiaAbort === controller) caelestiaAbort = null;
+      }
+    }
+
+    async function executeLlmFetch(
+      ws: NodeClientSocket,
+      frame: Extract<PrimaryFrame, { t: 'llm-fetch' }>,
+      urlName: string,
+      controller: AbortController,
+    ) {
+      if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) {
+        if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
+        return;
+      }
+      const startedAt = Date.now();
+      const headers = frame.contentType ? { 'content-type': frame.contentType } : undefined;
+      const runCall = (signal: AbortSignal) =>
+        llmFetch(frame.url, {
+          method: frame.method,
+          headers,
+          body: frame.method === 'POST' ? frame.body : undefined,
+          signal,
+        });
+      try {
+        const res = await (llmGate
+          ? llmGate(0, (gateSignal) => runCall(AbortSignal.any([controller.signal, gateSignal])), {
+              counted: false,
+              timeoutMs: 120_000,
+            })
+          : runCall(controller.signal));
+        const body = await res.text();
+        if (controller.signal.aborted) return;
+        const contentType = res.headers.get('content-type') ?? undefined;
+        log.info({ nodeId, urlName, status: res.status, durationMs: Date.now() - startedAt }, 'Forwarded llm-fetch');
+        sendFrame(ws, {
+          t: 'llm-res',
+          reqId: frame.reqId,
+          ok: true,
+          status: res.status,
+          ...(contentType ? { contentType } : {}),
+          body,
+        });
+      } catch {
+        if (controller.signal.aborted) return;
+        log.warn({ nodeId, urlName, durationMs: Date.now() - startedAt }, 'Forwarded llm-fetch failed');
+        sendFrame(ws, {
+          t: 'llm-res',
+          reqId: frame.reqId,
+          ok: false,
+          code: 'BAD_GATEWAY',
+          message: 'Local LLM request failed',
+        });
+      } finally {
+        if (inFlight.get(frame.reqId) === controller) inFlight.delete(frame.reqId);
       }
     }
 
@@ -531,6 +597,24 @@ export function createNodeLink({
         void executeRequest(ws, frame, controller);
         return;
       }
+      if (frame.t === 'llm-fetch') {
+        const validation = validateLlmFetchRequest({ url: frame.url, method: frame.method, body: frame.body });
+        if (!validation.ok) {
+          log.warn({ nodeId, urlName: 'unknown', reason: validation.message }, 'Refused invalid llm-fetch frame');
+          sendFrame(ws, {
+            t: 'llm-res',
+            reqId: frame.reqId,
+            ok: false,
+            code: validation.code,
+            message: validation.message,
+          });
+          return;
+        }
+        const controller = new AbortController();
+        inFlight.set(frame.reqId, controller);
+        llmQueue = llmQueue.then(() => executeLlmFetch(ws, frame, validation.urlName, controller));
+        return;
+      }
       if (frame.t === 'sub-start') {
         const existing = subscriptions.get(frame.subId);
         if (existing) {
@@ -600,6 +684,17 @@ export function createNodeLink({
       stopped = true;
       return false;
     }
+
+    let hasLocalLlm = false;
+    if (probeLocalLlm) {
+      try {
+        hasLocalLlm = await probeLocalLlm();
+      } catch {
+        hasLocalLlm = false;
+      }
+      if (gen !== sessionGeneration) return false;
+    }
+    probedLocalLlm = hasLocalLlm;
 
     token = read.token;
     stopped = false;

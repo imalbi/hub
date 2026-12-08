@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { themeValuesSchema } from '../modules/theme/values.ts';
 
-export const NODE_PROTOCOL = 2;
+export const NODE_PROTOCOL = 3;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 export const NODE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
@@ -87,6 +87,27 @@ export const caelestiaFrameSchema = z.strictObject({
   scheme: themeValuesSchema.nullable(),
 });
 
+const llmResOkFrameSchema = z.strictObject({
+  t: z.literal('llm-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(true),
+  status: z.number().int().min(100).max(599),
+  contentType: z.string().max(200).optional(),
+  body: z.string(),
+});
+
+const llmResErrFrameSchema = z.strictObject({
+  t: z.literal('llm-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(false),
+  code: z.string().min(1),
+  message: z.string().max(300),
+});
+
+export const llmResFrameSchema = z.discriminatedUnion('ok', [llmResOkFrameSchema, llmResErrFrameSchema]);
+
+export type LlmResFrame = z.infer<typeof llmResFrameSchema>;
+
 export const secondaryFrameSchema = z.discriminatedUnion('t', [
   helloFrameSchema,
   resFrameSchema,
@@ -94,9 +115,21 @@ export const secondaryFrameSchema = z.discriminatedUnion('t', [
   subEndFrameSchema,
   pongFrameSchema,
   caelestiaFrameSchema,
+  llmResFrameSchema,
 ]);
 
 export type SecondaryFrame = z.infer<typeof secondaryFrameSchema>;
+
+export const llmFetchFrameSchema = z.strictObject({
+  t: z.literal('llm-fetch'),
+  reqId: z.string().min(1),
+  url: z.string().min(1),
+  method: z.enum(['GET', 'POST']),
+  contentType: z.string().max(200).optional(),
+  body: z.string().optional(),
+});
+
+export type LlmFetchFrame = z.infer<typeof llmFetchFrameSchema>;
 
 export const primaryFrameSchema = z.discriminatedUnion('t', [
   z.strictObject({
@@ -130,6 +163,7 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
     body: z.string().max(300),
     sound: z.boolean(),
   }),
+  llmFetchFrameSchema,
 ]);
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;

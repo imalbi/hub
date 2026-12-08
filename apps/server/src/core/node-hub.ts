@@ -116,6 +116,18 @@ type PendingRequest = {
   reject: (error: TRPCError) => void;
 };
 
+type PendingLlmResult = {
+  status: number;
+  contentType?: string;
+  body: string;
+};
+
+type PendingLlmRequest = {
+  resolve: (result: PendingLlmResult) => void;
+  reject: (error: unknown) => void;
+  cleanupSignal?: () => void;
+};
+
 type DesiredSubscription = {
   id: string;
   moduleName: string;
@@ -132,6 +144,7 @@ type ActiveConnection = {
   pingTimer?: NodeJS.Timeout;
   pongTimer?: NodeJS.Timeout;
   pending: Map<string, PendingRequest>;
+  pendingLlm: Map<string, PendingLlmRequest>;
   subscriptions: Map<string, DesiredSubscription>;
   cleanup: () => void;
 };
@@ -280,6 +293,11 @@ export function createNodeHub({
       conn.pending.delete(reqId);
       entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
     }
+    for (const [reqId, entry] of conn.pendingLlm) {
+      conn.pendingLlm.delete(reqId);
+      entry.cleanupSignal?.();
+      entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    }
   }
 
   function sendFrame(socket: NodeSocket, frame: unknown): boolean {
@@ -414,6 +432,7 @@ export function createNodeHub({
         nodeId: peer.nodeId,
         socket,
         pending: new Map(),
+        pendingLlm: new Map(),
         subscriptions: new Map(),
         cleanup: disposeListeners,
       };
@@ -500,6 +519,19 @@ export function createNodeHub({
         activeConn.pending.delete(frame.reqId);
         if (frame.ok) {
           entry.resolve(frame.data);
+          return;
+        }
+        const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
+        entry.reject(new TRPCError({ code: code ?? 'INTERNAL_SERVER_ERROR', message: frame.message }));
+        return;
+      }
+      if (frame.t === 'llm-res' && activeConn) {
+        const entry = activeConn.pendingLlm.get(frame.reqId);
+        if (!entry) return;
+        activeConn.pendingLlm.delete(frame.reqId);
+        entry.cleanupSignal?.();
+        if (frame.ok) {
+          entry.resolve({ status: frame.status, contentType: frame.contentType, body: frame.body });
           return;
         }
         const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
@@ -647,18 +679,75 @@ export function createNodeHub({
     return null;
   }
 
-  function findDesktopPeer(): ActiveConnection | null {
+  function findCapabilityPeer(capability: string): ActiveConnection | null {
     for (const conn of active.values()) {
       if (conn.socket.readyState !== WS_OPEN) continue;
-      if (metaByNode.get(conn.nodeId)?.capabilities.includes('desktop')) return conn;
+      if (metaByNode.get(conn.nodeId)?.capabilities.includes(capability)) return conn;
     }
     return null;
   }
 
   function notifyDesktop(notification: DesktopNotification): boolean {
-    const conn = findDesktopPeer();
+    const conn = findCapabilityPeer('desktop');
     if (!conn) return false;
     return sendFrame(conn.socket, { t: 'notify', ...notification });
+  }
+
+  function llmFetch({
+    url,
+    method,
+    contentType,
+    body,
+    signal,
+  }: {
+    url: string;
+    method: 'GET' | 'POST';
+    contentType?: string;
+    body?: string;
+    signal?: AbortSignal;
+  }): Promise<PendingLlmResult> {
+    if (signal?.aborted) {
+      return Promise.reject(
+        signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'),
+      );
+    }
+    const conn = findCapabilityPeer('local-llm');
+    if (!conn) return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    const reqId = randomUUID();
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        if (!conn.pendingLlm.delete(reqId)) return;
+        sendFrame(conn.socket, { t: 'cancel', reqId });
+        reject(
+          signal?.reason instanceof Error
+            ? signal.reason
+            : new DOMException('The operation was aborted.', 'AbortError'),
+        );
+      };
+      const cleanupSignal = signal
+        ? () => {
+            signal.removeEventListener('abort', onAbort);
+          }
+        : undefined;
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      conn.pendingLlm.set(reqId, { resolve, reject, cleanupSignal });
+      try {
+        conn.socket.send(
+          JSON.stringify({
+            t: 'llm-fetch',
+            reqId,
+            url,
+            method,
+            ...(contentType !== undefined && { contentType }),
+            ...(body !== undefined && { body }),
+          }),
+        );
+      } catch (error) {
+        conn.pendingLlm.delete(reqId);
+        cleanupSignal?.();
+        reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline', cause: error }));
+      }
+    });
   }
 
   function caelestia(): ThemeValues | null {
@@ -773,6 +862,7 @@ export function createNodeHub({
     request,
     openSubscription,
     notifyDesktop,
+    llmFetch,
     caelestia,
     subscribeCaelestia,
     close,
