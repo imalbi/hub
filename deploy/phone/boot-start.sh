@@ -35,3 +35,21 @@ if command -v setsid >/dev/null 2>&1; then
 else
   nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
 fi
+
+# Optional local battery guard: started only when the owner placed it on the server.
+BG_PID_FILE="$STATE_DIR/battery-guard.pid"
+BG_LOG_FILE="$STATE_DIR/battery-guard.log"
+if [ -f "$HOME/battery-guard.mjs" ]; then
+  if [ -f "$BG_PID_FILE" ]; then
+    OLD_BG_PID="$(cat "$BG_PID_FILE" 2>/dev/null || true)"
+    if [ -n "$OLD_BG_PID" ] && kill -0 "$OLD_BG_PID" 2>/dev/null; then
+      kill "$OLD_BG_PID" 2>/dev/null || true
+      sleep 1
+    fi
+  fi
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$BG_PID_FILE" node "$HOME/battery-guard.mjs" < /dev/null >> "$BG_LOG_FILE" 2>&1 &
+  else
+    nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$BG_PID_FILE" node "$HOME/battery-guard.mjs" < /dev/null >> "$BG_LOG_FILE" 2>&1 &
+  fi
+fi
