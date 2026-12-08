@@ -452,6 +452,7 @@ void test('A2: catch-up at startup runs daily schedule missed by < 12h once and 
   t.after(() => scheduler.close());
 
   scheduler.start();
+  await clock.advance(30_000);
   await scheduler.flush();
   assert.deepEqual(fired, ['brief.refresh']);
 });
@@ -503,4 +504,43 @@ void test('A2: re-arms hourly cap without premature execution for multi-hour wai
   await clock.advance(60 * 60_000); // 13:00 (fires!)
   await scheduler.flush();
   assert.equal(ran, 1);
+});
+
+void test('A2: startup waits 30 s before catch-up, so a never-run interval schedule does not fire at boot', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const clock = withFakeClock(t, new Date(2026, 4, 5, 10, 0, 0, 0).getTime());
+  db.insert(jobSchedules)
+    .values({
+      id: 'mail-check',
+      action: 'lavoro.mailCheck.run',
+      kind: 'every',
+      time: null,
+      weekdays: null,
+      everyMinutes: 30,
+      enabled: true,
+      lastRunAt: null,
+      lastOutcome: null,
+      lastMessage: null,
+    })
+    .run();
+
+  const fired: string[] = [];
+  const scheduler = createScheduler({
+    db,
+    log: noopLog(),
+    now: clock.now,
+    invoke: async (action) => {
+      fired.push(action);
+    },
+  });
+  t.after(() => scheduler.close());
+
+  scheduler.start();
+  await clock.advance(29_000);
+  await scheduler.flush();
+  assert.deepEqual(fired, []);
+  await clock.advance(1_000);
+  await scheduler.flush();
+  assert.deepEqual(fired, ['lavoro.mailCheck.run']);
 });
