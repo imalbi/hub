@@ -20,9 +20,9 @@ A copy goes to `<date>.partial`. After verifying all expected files, a same-day 
 
 After an interruption, the next state read or copy recovers `<date>.previous` first: prefer a verified published directory when both are valid; otherwise restore a verified previous directory. If neither covers the current set, retain both and report failure for manual inspection. Never remove recovery candidates by hand until their contents have been checked. An abandoned safe partial directory can be replaced on the next copy. Unsafe roots, ancestor links, symlinks inside copies and non-directory dated entries are refused; no recursive size accounting traverses a link. Correct the unsafe structure before retrying. Real filesystem errors are failures; only a missing backup root is an empty initial state.
 
-The newest `backup.keep` dated folders stay (default 14, 1 to 365). Older ones are removed only after verified publication. The `copies` state field counts retained dated directories; it does not certify every historical copy. Only the newest dated directory is checked for `ok`; there is no periodic all-history scrub. Other names are ignored except the service-owned `.partial` and `.previous` recovery directories.
+Retention follows a fixed grandfather-father-son schedule: Hub keeps the newest dated copy of each of the last 7 days that have one, plus the newest copy of each of the last 4 ISO weeks (a week's newest copy counts for that week even if it is already kept as a daily). Fixed retention chosen by the owner on 2026-12-08 to keep the local footprint around 300 MB. Older dated folders are removed only after verified publication, and today's copy is never pruned. The `copies` state field counts retained dated directories; it does not certify every historical copy. Only the newest dated directory is checked for `ok`; there is no periodic all-history scrub. Other names are ignored except the service-owned `.partial` and `.previous` recovery directories.
 
-Settings: Impostazioni > Sistema e agenti > Backup (`enabled`, `dir`, `keep`). With an in-memory core database (tests, the e2e fake) the service does nothing.
+Settings: Impostazioni > Sistema e agenti > Backup (`enabled`, `dir`; retention is fixed). With an in-memory core database (tests, the e2e fake) the service does nothing.
 
 ## Before migrations
 

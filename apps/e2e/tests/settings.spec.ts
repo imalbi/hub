@@ -167,24 +167,14 @@ if (!example) {
     }
   });
 
-  test('the backup section shows its three fields in Italian and refuses zero copies', async ({ page, pc }) => {
+  test('the backup section shows its two fields in Italian and omits removed keep', async ({ page }) => {
     await page.goto('/desk/settings/core');
     const backup = page.getByRole('region', { name: 'Backup' });
     await expect(backup.getByRole('switch', { name: 'Attivo' })).toBeChecked();
     await expect(backup.getByText('Cartella', { exact: true })).toBeVisible();
     await expect(backup.getByRole('textbox', { name: 'Cartella' })).toBeVisible();
-    const keep = backup.getByRole('group', { name: 'Copie da tenere' });
-    await expect(keep.getByRole('status')).toHaveText('14');
-    // The stepper stops at 1; the server refuses 0 on its own, so a hand-made request cannot slip it in.
-    const refused = await pc.post('/trpc/settings.saveCore', {
-      data: {
-        mcp: { enabled: true, client: 'claude' },
-        jobs: { maxConcurrent: 2 },
-        backup: { enabled: true, keep: 0 },
-      },
-    });
-    expect(refused.status()).toBe(400);
-    expect(await refused.text()).toMatch(/too small/i);
+    await expect(backup.getByText('Copie da tenere')).toHaveCount(0);
+    await expect(backup.getByRole('group', { name: 'Copie da tenere' })).toHaveCount(0);
   });
 
   test('the list has all general pages and a row per module with its state', async ({ page, pc }) => {

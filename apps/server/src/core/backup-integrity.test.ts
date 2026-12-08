@@ -191,7 +191,7 @@ for (const point of [
   'prune',
 ]) {
   void test(`${point} failure retains a usable copy, reports safely and permits recovery`, async (t) => {
-    const { core, service, init, path, dir } = await fixture(t, { keep: 1 });
+    const { core, service, init, path, dir } = await fixture(t, { retention: { daily: 1, weekly: 0 } });
     assert.equal((await service.run()).status, 'ok');
     await mkdir(join(dir, '2026-11-26'));
     core.exec("insert into probe values ('after')");

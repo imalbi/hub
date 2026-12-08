@@ -97,7 +97,7 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
   const path = join(dir, 'config.json');
   const initial = {
     server: { host: '127.0.0.1', allowedOrigins: ['https://example.test'], deviceTokenTtlDays: 30 },
-    backup: { enabled: false, dir: '/tmp/hub-backups', keep: 10 },
+    backup: { enabled: false, dir: '/tmp/hub-backups' },
     assistant: { enabled: true, model: 'chat-test', decisionModel: 'decision-test', numCtx: 8192 },
     mcp: { enabled: true, client: 'codex' },
     modulesOff: ['example'],
@@ -133,14 +133,15 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
   assert.equal(getAt(core.schema, ['properties', 'mcp', 'properties', 'enabled', 'manual']), true);
   assert.deepEqual(await agent.modules(), []);
   assert.equal(
-    (await agent.saveCore({ jobs: { maxConcurrent: 3 }, assistant: { model: 'new-chat' }, backup: { keep: 20 } })).ok,
+    (await agent.saveCore({ jobs: { maxConcurrent: 3 }, assistant: { model: 'new-chat' }, backup: { enabled: true } }))
+      .ok,
     true,
   );
   const saved = {
     ...initial,
     jobs: { maxConcurrent: 3 },
     assistant: { ...initial.assistant, model: 'new-chat' },
-    backup: { ...initial.backup, keep: 20 },
+    backup: { ...initial.backup, enabled: true },
   };
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), saved);
   const confirmedAgent = settings.createCaller({ ...context, client: { kind: 'loopback' }, agentRequest: true });

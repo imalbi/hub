@@ -155,7 +155,6 @@ export function buildServer({
     core: db.$client,
     enabled: config.backup.enabled,
     dir: config.backup.dir,
-    keep: config.backup.keep,
   });
   const jobs = createJobRunner(db, deps.spawn ?? streamSpawn, config.jobs.maxConcurrent);
   deps.onJobs?.(jobs);

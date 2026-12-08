@@ -88,12 +88,8 @@ export const coreConfigSchema = z.object({
         description:
           'Dove salvare le copie; se vuota, accanto al database di Hub. Sullo stesso disco protegge da una migrazione sbagliata o da una cancellazione, non da un guasto: indica un altro disco o una cartella sincronizzata.',
       }),
-      keep: z.number().int().min(1).max(365).default(14).meta({
-        title: 'Copie da tenere',
-        description: 'Quante copie giornaliere restano; le più vecchie vengono tolte.',
-      }),
     })
-    .default({ enabled: true, keep: 14 })
+    .default({ enabled: true })
     .meta({ title: 'Backup', description: 'Copia giornaliera dei database di Hub.' }),
   server: z
     .object({

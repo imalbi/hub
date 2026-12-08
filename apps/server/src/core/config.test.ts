@@ -18,7 +18,7 @@ void test('a missing config file is an empty config', () => {
   assert.deepEqual(loadConfig(join(dir, 'missing.json')), {
     assistant: { enabled: false, model: 'gemma4:12b-it-qat', numCtx: 16384, decisionModel: '' },
     audio: { outputs: [] },
-    backup: { enabled: true, keep: 14 },
+    backup: { enabled: true },
     jobs: { maxConcurrent: 2 },
     mcp: { enabled: true, client: 'claude' },
     modulesOff: [],
@@ -170,4 +170,10 @@ void test('server.wakeTargets validates MACs, defaults broadcast, and keeps expl
       ),
     /wakeTargets/,
   );
+});
+
+void test('legacy backup.keep is ignored and dropped when parsing config', () => {
+  const parsed = loadConfig(configFile(JSON.stringify({ backup: { enabled: true, keep: 14 } })));
+  assert.deepEqual(parsed.backup, { enabled: true });
+  assert.equal('keep' in parsed.backup, false);
 });
