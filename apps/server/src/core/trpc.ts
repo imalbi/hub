@@ -24,6 +24,8 @@ export type ActionMeta = {
   schedulable?: boolean;
   /** Single-action node placement override (e.g. `capability:desktop`) forwarded from primary to secondary. */
   runsOn?: `capability:${string}`;
+  /** Fire-and-forget primary action callable by a paired secondary via a `report` node-link frame. */
+  nodeReport?: boolean;
   job?: boolean;
   timeoutMs?: number;
 };

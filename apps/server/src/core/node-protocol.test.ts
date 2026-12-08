@@ -21,8 +21,8 @@ const validScheme = {
   },
 };
 
-void test('R1: NODE_PROTOCOL is 4 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
-  assert.equal(NODE_PROTOCOL, 4);
+void test('R1: NODE_PROTOCOL is 5 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
+  assert.equal(NODE_PROTOCOL, 5);
 
   const notify = parsePrimaryFrame(
     JSON.stringify({ t: 'notify', title: 'Concentrazione completata', body: '', sound: true }),
@@ -209,4 +209,28 @@ void test('B1: assistant-ask, assistant-res, and bidirectional cancel frames val
     ),
     null,
   );
+});
+
+void test('186: report frames validate strictly', () => {
+  assert.deepEqual(
+    parseSecondaryFrame(
+      JSON.stringify({
+        t: 'report',
+        action: 'music.recordPlayed',
+        input: { id: 'abcdefghijk', title: 'Song', artist: 'Artist', cover: null, playedAt: 1000 },
+      }),
+    ),
+    {
+      t: 'report',
+      action: 'music.recordPlayed',
+      input: { id: 'abcdefghijk', title: 'Song', artist: 'Artist', cover: null, playedAt: 1000 },
+    },
+  );
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify({ t: 'report', action: 'music.ping' })), {
+    t: 'report',
+    action: 'music.ping',
+  });
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'report', action: '' })), null);
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'report', action: 'music.recordPlayed', extra: 1 })), null);
+  assert.equal(parsePrimaryFrame(JSON.stringify({ t: 'report', action: 'music.recordPlayed' })), null);
 });

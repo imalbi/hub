@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { themeValuesSchema } from '../modules/theme/values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
-export const NODE_PROTOCOL = 4;
+export const NODE_PROTOCOL = 5;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 export const NODE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
@@ -123,6 +123,14 @@ export const assistantAskFrameSchema = z.strictObject({
 
 export type AssistantAskFrame = z.infer<typeof assistantAskFrameSchema>;
 
+export const reportFrameSchema = z.strictObject({
+  t: z.literal('report'),
+  action: z.string().min(1),
+  input: z.unknown().optional(),
+});
+
+export type ReportFrame = z.infer<typeof reportFrameSchema>;
+
 export const secondaryFrameSchema = z.discriminatedUnion('t', [
   helloFrameSchema,
   resFrameSchema,
@@ -132,6 +140,7 @@ export const secondaryFrameSchema = z.discriminatedUnion('t', [
   caelestiaFrameSchema,
   llmResFrameSchema,
   assistantAskFrameSchema,
+  reportFrameSchema,
   cancelFrameSchema,
 ]);
 

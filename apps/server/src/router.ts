@@ -315,6 +315,9 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     schedules: schedulesRouter,
   });
   finalRouter = appRouter;
+  if (role === 'primary' && invokeAction) {
+    effectiveNodeHub.setReportTarget({ router: appRouter, invokeAction });
+  }
   return appRouter;
 }
 
