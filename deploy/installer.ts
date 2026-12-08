@@ -280,7 +280,7 @@ function writeChange(path: string, before: string | null, after: string | null):
   }
 }
 
-function diff(path: string, before: string | null, after: string | null): string {
+export function diff(path: string, before: string | null, after: string | null): string {
   const oldLines = before === null ? [] : before.split('\n').slice(0, before.endsWith('\n') ? -1 : undefined);
   const newLines = after === null ? [] : after.split('\n').slice(0, after.endsWith('\n') ? -1 : undefined);
   let prefix = 0;

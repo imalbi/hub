@@ -29,6 +29,8 @@
     "smoke": "pnpm --filter @hub/server smoke",
     "serve": "pnpm --filter @hub/web build && pnpm --filter @hub/server start",
     "desktop:install": "node deploy/install.ts",
+    "backup:install": "node deploy/backup-install.ts",
+    "backup:drill": "node scripts/restore-drill.ts",
     "server:deploy": "node deploy/server-deploy.ts",
     "assistant:eval": "node apps/server/src/assistant-eval.ts",
     "demo": "node scripts/demo.ts",
