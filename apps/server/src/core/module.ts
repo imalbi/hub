@@ -62,6 +62,7 @@ export type DiscoveredDeps = {
   remoteCaelestia?: RemoteCaelestia;
   onCapability?: (capability: string, listener: () => void) => () => void;
   invokeAction?: (action: string, input?: unknown) => Promise<unknown>;
+  reportToPrimary?: (action: string, input?: unknown) => boolean;
 };
 /** What a public module gets: the discovered deps plus the core database. */
 export type ModuleDeps = DiscoveredDeps & { db: Db };

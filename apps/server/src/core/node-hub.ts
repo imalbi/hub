@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { EventEmitter, on } from 'node:events';
-import { getTRPCErrorFromUnknown, TRPCError } from '@trpc/server';
+import { getTRPCErrorFromUnknown, TRPCError, type AnyProcedure, type AnyRouter } from '@trpc/server';
 import { parse as parseSemver } from 'semver';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
@@ -122,6 +122,17 @@ type PendingLlmRequest = {
 };
 
 type AssistantAskHandler = (text: string, signal: AbortSignal) => Promise<AssistantAnswer>;
+
+type ReportTarget = {
+  router: AnyRouter;
+  invokeAction: (action: string, input?: unknown) => Promise<unknown>;
+};
+
+const nodeReportMetaSchema = z.object({ nodeReport: z.literal(true) });
+
+function isProcedure(value: unknown): value is AnyProcedure {
+  return typeof value === 'function' && '_def' in value;
+}
 
 type DesiredSubscription = {
   id: string;
@@ -248,6 +259,7 @@ export function createNodeHub({
   const desiredSubs = new Map<string, DesiredSubscription>();
   const capabilityListeners = new Map<string, Set<() => void>>();
   let assistantAskHandler: AssistantAskHandler | undefined;
+  let reportTarget: ReportTarget | undefined;
   let currentFallback: FallbackStateInfo | undefined;
   let currentFallbackNotice: FallbackNoticeInfo | undefined;
   let fallbackNoticeDismissHandler: (() => Promise<void>) | undefined;
@@ -557,6 +569,26 @@ export function createNodeHub({
       }
     }
 
+    async function executeReport(nodeId: string, action: string, input: unknown) {
+      if (!reportTarget) {
+        log.warn({ nodeId, action }, 'Dropped node report: handler unavailable');
+        return;
+      }
+      // oxlint-disable-next-line no-underscore-dangle -- tRPC exposes registered procedures and metadata through _def.
+      const procedure: unknown = reportTarget.router._def.procedures[action];
+      // oxlint-disable-next-line no-underscore-dangle -- tRPC exposes procedure metadata through _def.
+      if (!isProcedure(procedure) || !nodeReportMetaSchema.safeParse(procedure._def.meta).success) {
+        log.warn({ nodeId, action }, 'Dropped node report: action not marked nodeReport');
+        return;
+      }
+      try {
+        await reportTarget.invokeAction(action, input);
+      } catch (error) {
+        const trpcError = getTRPCErrorFromUnknown(error);
+        log.warn({ nodeId, action, code: trpcError.code }, 'Node report action failed');
+      }
+    }
+
     function closeInvalid(reason: string) {
       if (activeConn) dropConnection(activeConn, true);
       else disposeListeners();
@@ -641,6 +673,10 @@ export function createNodeHub({
         conn.assistantQueue = conn.assistantQueue.then(() =>
           executeAssistantAsk(conn, frame.reqId, frame.text, controller),
         );
+        return;
+      }
+      if (frame.t === 'report' && activeConn) {
+        void executeReport(activeConn.nodeId, frame.action, frame.input);
         return;
       }
       if (frame.t === 'sub-data' && activeConn) {
@@ -971,6 +1007,10 @@ export function createNodeHub({
     assistantAskHandler = handler;
   }
 
+  function setReportTarget(target: ReportTarget) {
+    reportTarget = target;
+  }
+
   function setFallback(next: FallbackStateInfo | undefined) {
     currentFallback = next;
     notify();
@@ -1016,6 +1056,7 @@ export function createNodeHub({
     notifyDesktop,
     llmFetch,
     setAssistantAsk,
+    setReportTarget,
     setFallback,
     setFallbackNotice,
     setFallbackNoticeDismiss,

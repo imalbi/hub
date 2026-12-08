@@ -380,6 +380,7 @@ export function buildServer({
     const baseFetch = deps.fetch ?? fetch;
     const effectiveFetch =
       config.server.role === 'primary' ? createRemoteLlmFetch(nodeHub, baseFetch, app.log) : baseFetch;
+    let nodeLink: NodeLink | undefined;
     const discoveredDeps = {
       run,
       fetch: effectiveFetch,
@@ -391,6 +392,9 @@ export function buildServer({
       seedSchedule: scheduler.seed,
       invokeAction,
       ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
+      ...(config.server.role === 'secondary'
+        ? { reportToPrimary: (action: string, input?: unknown) => nodeLink?.report(action, input) ?? false }
+        : {}),
     };
     const moduleDeps = {
       ...discoveredDeps,
@@ -481,7 +485,6 @@ export function buildServer({
     });
     onClose(() => catalogService.close());
     deps.configureCapabilities?.(discoveredDeps.capabilities);
-    let nodeLink: NodeLink | undefined;
     const replicaSecondary =
       config.server.role === 'secondary' && config.server.primary && (dbPath !== ':memory:' || config.backup.dir)
         ? createReplicaSecondary({

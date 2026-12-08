@@ -830,7 +830,13 @@ export function createNodeLink({
     });
   }
 
-  return { start, stop, isConnected, askAssistant };
+  function report(action: string, input?: unknown): boolean {
+    const ws = socket;
+    if (!ws) return false;
+    return sendFrame(ws, { t: 'report', action, ...(input !== undefined && { input }) });
+  }
+
+  return { start, stop, isConnected, askAssistant, report };
 }
 
 export type NodeLink = ReturnType<typeof createNodeLink>;

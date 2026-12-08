@@ -4,11 +4,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, mock, test } from 'node:test';
+import { TRPCError } from '@trpc/server';
 import { openDb } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
 import type { ThemeValues } from '../modules/theme/values.ts';
 import { createNodeHub, resolveCaelestiaSchemePath, type NodeSocket } from './node-hub.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
+import { protectedProcedure, router } from './trpc.ts';
 
 class FakeNodeSocket extends EventEmitter implements NodeSocket {
   readyState = 1;
@@ -653,4 +655,73 @@ void test('B1: node-hub serializes assistant-ask per link, aborts on cancel, and
   const serializedLogs = JSON.stringify(logs);
   assert.equal(serializedLogs.includes('SECRET_FIRST'), false);
   assert.equal(serializedLogs.includes('SECRET_ANSWER_ONE'), false);
+});
+
+void test('186: report invokes only meta.nodeReport procedures, warns on non-reportable or failed actions, and keeps socket open', async (t) => {
+  const { db, rows } = setupDb(t);
+  const warnings: Array<{ obj: Record<string, unknown>; msg: string }> = [];
+  const hub = createNodeHub({
+    db,
+    role: 'primary',
+    hubVersion: '1.0.0',
+    buildId: 'abc',
+    log: {
+      info: () => {},
+      warn: (obj, msg) => warnings.push({ obj, msg }),
+      error: () => {},
+    },
+  });
+  t.after(() => hub.close());
+
+  const invoked: Array<{ action: string; input: unknown }> = [];
+  const testRouter = router({
+    demo: router({
+      allowed: protectedProcedure
+        .meta({ label: 'Allowed', description: 'Allowed report action', nodeReport: true, pageOnly: true })
+        .mutation(() => {}),
+      disallowed: protectedProcedure.meta({ label: 'Disallowed', description: 'Normal mutation' }).mutation(() => {}),
+      failing: protectedProcedure
+        .meta({ label: 'Failing', description: 'Throws validation error', nodeReport: true, pageOnly: true })
+        .mutation(() => {}),
+    }),
+  });
+  hub.setReportTarget({
+    router: testRouter,
+    invokeAction: async (action, input) => {
+      invoked.push({ action, input });
+      if (action === 'demo.failing') {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid input' });
+      }
+    },
+  });
+
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+  const s1 = new FakeNodeSocket();
+  hub.attach(peer, s1);
+  s1.receive(validHello());
+
+  s1.receive({ t: 'report', action: 'demo.allowed', input: { id: 'abcdefghijk' } });
+  s1.receive({ t: 'report', action: 'demo.disallowed', input: { secret: 'do-not-log' } });
+  s1.receive({ t: 'report', action: 'demo.missing', input: {} });
+  s1.receive({ t: 'report', action: 'demo.failing', input: { bad: 'payload-secret' } });
+
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.deepEqual(invoked, [
+    { action: 'demo.allowed', input: { id: 'abcdefghijk' } },
+    { action: 'demo.failing', input: { bad: 'payload-secret' } },
+  ]);
+  assert.equal(s1.readyState, 1);
+  assert.deepEqual(s1.closedWith, []);
+  assert.equal(warnings.length, 3);
+  assert.equal(warnings[0]?.msg, 'Dropped node report: action not marked nodeReport');
+  assert.equal(warnings[0]?.obj.action, 'demo.disallowed');
+  assert.equal(warnings[1]?.msg, 'Dropped node report: action not marked nodeReport');
+  assert.equal(warnings[1]?.obj.action, 'demo.missing');
+  assert.equal(warnings[2]?.msg, 'Node report action failed');
+  assert.equal(warnings[2]?.obj.action, 'demo.failing');
+  assert.equal(warnings[2]?.obj.code, 'BAD_REQUEST');
+  const serializedWarnings = JSON.stringify(warnings);
+  assert.equal(serializedWarnings.includes('do-not-log'), false);
+  assert.equal(serializedWarnings.includes('payload-secret'), false);
 });
