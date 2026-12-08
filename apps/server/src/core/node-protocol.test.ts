@@ -21,8 +21,8 @@ const validScheme = {
   },
 };
 
-void test('R1: NODE_PROTOCOL is 3 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
-  assert.equal(NODE_PROTOCOL, 3);
+void test('R1: NODE_PROTOCOL is 4 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
+  assert.equal(NODE_PROTOCOL, 4);
 
   const notify = parsePrimaryFrame(
     JSON.stringify({ t: 'notify', title: 'Concentrazione completata', body: '', sound: true }),
@@ -127,6 +127,85 @@ void test('R1: notify with 121-char title and caelestia with bad hex color parse
   assert.equal(
     parseSecondaryFrame(
       JSON.stringify({ t: 'llm-res', reqId: 'req-1', ok: false, code: 'FORBIDDEN', message: 'a'.repeat(301) }),
+    ),
+    null,
+  );
+});
+
+void test('B1: assistant-ask, assistant-res, and bidirectional cancel frames validate strictly', () => {
+  assert.deepEqual(
+    parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'a-1', text: '  che ore sono  ' })),
+    {
+      t: 'assistant-ask',
+      reqId: 'a-1',
+      text: 'che ore sono',
+    },
+  );
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify({ t: 'cancel', reqId: 'a-1' })), { t: 'cancel', reqId: 'a-1' });
+  assert.deepEqual(parsePrimaryFrame(JSON.stringify({ t: 'cancel', reqId: 'a-1' })), { t: 'cancel', reqId: 'a-1' });
+
+  const answer = {
+    steps: [{ path: 'calendar.range', label: 'Calendario', status: 'done' as const }],
+    text: 'Hai Riunione alle 10:00.',
+    historyId: 7,
+  };
+  assert.deepEqual(parsePrimaryFrame(JSON.stringify({ t: 'assistant-res', reqId: 'a-1', ok: true, answer })), {
+    t: 'assistant-res',
+    reqId: 'a-1',
+    ok: true,
+    answer,
+  });
+  assert.deepEqual(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'assistant-res',
+        reqId: 'a-1',
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        message: 'Peer node offline',
+      }),
+    ),
+    {
+      t: 'assistant-res',
+      reqId: 'a-1',
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      message: 'Peer node offline',
+    },
+  );
+
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'a-1', text: '' })), null);
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'a-1', text: '   ' })), null);
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'a-1', text: 'a'.repeat(301) })), null);
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'a-1', text: 'ciao', confirmed: true })),
+    null,
+  );
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'a-1', text: 'ciao', action: 'notes.add' })),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'assistant-res',
+        reqId: 'a-1',
+        ok: false,
+        code: 'TIMEOUT',
+        message: 'x'.repeat(301),
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'assistant-res',
+        reqId: 'a-1',
+        ok: true,
+        answer: { steps: [] },
+        extra: 1,
+      }),
     ),
     null,
   );

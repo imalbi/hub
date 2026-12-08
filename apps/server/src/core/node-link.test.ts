@@ -978,3 +978,70 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   assert.equal(serializedLogs.includes('SECRET_PROMPT_1'), false);
   assert.equal(serializedLogs.includes('SECRET_FIRST'), false);
 });
+
+void test('B1: askAssistant enforces 45s timeout, sends cancel, and never logs transcript or answer', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const tokenPath = await createTokenFixture(t, 'tok_voice_link');
+  const sockets: FakeClientSocket[] = [];
+  const logs: Array<{ level: string; obj: Record<string, unknown>; msg: string }> = [];
+  const log = {
+    info: (obj: Record<string, unknown>, msg: string) => logs.push({ level: 'info', obj, msg }),
+    warn: (obj: Record<string, unknown>, msg: string) => logs.push({ level: 'warn', obj, msg }),
+    error: (obj: Record<string, unknown>, msg: string) => logs.push({ level: 'error', obj, msg }),
+  };
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    log,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(link.isConnected(), false);
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+  assert.equal(link.isConnected(), true);
+
+  const okPromise = link.askAssistant('SECRET_VOICE_TRANSCRIPT');
+  const askFrame = z
+    .object({ t: z.literal('assistant-ask'), reqId: z.string(), text: z.string() })
+    .parse(JSON.parse(ws.sent[1] ?? '{}'));
+  assert.equal(askFrame.text, 'SECRET_VOICE_TRANSCRIPT');
+
+  ws.receive({
+    t: 'assistant-res',
+    reqId: askFrame.reqId,
+    ok: true,
+    answer: { steps: [], text: 'SECRET_VOICE_ANSWER' },
+  });
+  assert.deepEqual(await okPromise, { steps: [], text: 'SECRET_VOICE_ANSWER' });
+
+  const timeoutPromise = link.askAssistant('never-answered');
+  const timeoutFrame = z
+    .object({ t: z.literal('assistant-ask'), reqId: z.string(), text: z.string() })
+    .parse(JSON.parse(ws.sent[2] ?? '{}'));
+
+  for (let i = 0; i < 4; i += 1) {
+    mock.timers.tick(10_000);
+    ws.receive({ t: 'ping' });
+  }
+  mock.timers.tick(5_000);
+  await assert.rejects(timeoutPromise, { code: 'TIMEOUT', message: 'Primary assistant request timed out' });
+  const cancelFrames = ws.sent.slice(3).map((raw) => JSON.parse(raw));
+  assert.equal(
+    cancelFrames.some((frame) => frame.t === 'cancel' && frame.reqId === timeoutFrame.reqId),
+    true,
+  );
+
+  const serializedLogs = JSON.stringify(logs);
+  assert.equal(serializedLogs.includes('SECRET_VOICE_TRANSCRIPT'), false);
+  assert.equal(serializedLogs.includes('SECRET_VOICE_ANSWER'), false);
+  assert.equal(serializedLogs.includes('never-answered'), false);
+});

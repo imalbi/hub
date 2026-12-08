@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { WebSocket as NodeWebSocket } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { emptyConfig } from './core/config.ts';
 import type { createConfirmations } from './core/confirmations.ts';
 import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
 import { defineModule } from './core/module.ts';
+import { parseSecondaryFrame } from './core/node-protocol.ts';
 import { ollamaSystemOneUrl, ollamaUrl } from './core/ollama.ts';
 import { ownerProcedure, router } from './core/trpc.ts';
+import type { VoiceDeps } from './core/voice.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
@@ -341,5 +347,317 @@ void test('A3: direct hold on system.suspend forwards when allowDanger is true w
   assert.equal(
     fx.secondaryRunCalls.some(({ cmd, args }) => cmd === 'systemctl' && args[0] === 'poweroff'),
     false,
+  );
+});
+
+const voiceStateSchema = z.object({
+  phase: z.string(),
+  error: z.string().nullable(),
+  text: z.string(),
+  answer: answerSchema.nullable(),
+});
+
+function createFakeVoiceDeps(transcript: string, spoken: string[] = []): VoiceDeps {
+  return {
+    session: async () => ({
+      accept: async () => true,
+      transcribe: async () => transcript,
+      synthesize: async (text) => {
+        spoken.push(text);
+        return { samples: new Float32Array(1), sampleRate: 22050 };
+      },
+      close: async () => {},
+    }),
+    capture: async function* () {
+      yield new Uint8Array(2048);
+    },
+    play: async () => {},
+  };
+}
+
+async function waitForVoiceSettled(
+  secondaryCall: (method: 'GET' | 'POST', path: string, input?: object) => Promise<{ ok: boolean; data?: unknown }>,
+) {
+  for (let i = 0; i < 200; i += 1) {
+    const res = await secondaryCall('GET', 'voice.state');
+    if (res.ok) {
+      const state = voiceStateSchema.parse(res.data);
+      if (['idle', 'disabled', 'muted', 'error'].includes(state.phase)) return state;
+    }
+    await sleep(15);
+  }
+  throw new Error('Timed out waiting for voice turn to settle');
+}
+
+void test('B3: voice turn on secondary answers from primary calendar fixtures and records history once on primary only', async (t) => {
+  let chatCalls = 0;
+  const spoken: string[] = [];
+
+  const fx = await startNodePairFixture(t, {
+    captureFrames: true,
+    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
+    secondaryVoiceDeps: createFakeVoiceDeps('cosa ho oggi in calendario', spoken),
+    secondaryFetch: async (input) => {
+      const url = requestUrl(input);
+      if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === ollamaUrl) {
+        chatCalls += 1;
+        if (chatCalls === 1) {
+          return Response.json({
+            prompt_eval_count: 140,
+            message: {
+              content: '',
+              tool_calls: [
+                { function: { name: 'calendar_range', arguments: { from: '2026-12-08', to: '2026-12-08' } } },
+              ],
+            },
+          });
+        }
+        return Response.json({ prompt_eval_count: 170, message: { content: 'Hai Riunione oggi alle 10.' } });
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+
+  const addRes = await fx.primaryCall('POST', 'calendar.add', {
+    title: 'Riunione',
+    day: '2026-12-08',
+    start: '10:00',
+    end: '11:00',
+  });
+  assert.equal(addRes.ok, true);
+
+  const startRes = await fx.secondaryCall('POST', 'voice.start', {});
+  assert.equal(startRes.ok, true);
+  const voiceState = await waitForVoiceSettled(fx.secondaryCall);
+  assert.equal(voiceState.phase, 'idle');
+  assert.equal(voiceState.error, null);
+  assert.equal(voiceState.answer?.steps[0]?.path, 'calendar.range');
+  assert.equal(voiceState.answer?.steps[0]?.status, 'done');
+  assert.equal(voiceState.answer?.text, 'Hai Riunione oggi alle 10.');
+  assert.equal(spoken.length, 1);
+
+  assert.equal(
+    fx.capturedFrames.some(
+      ({ direction, frame }) =>
+        direction === 'secondary->primary' &&
+        typeof frame === 'object' &&
+        frame !== null &&
+        't' in frame &&
+        frame.t === 'assistant-ask',
+    ),
+    true,
+  );
+  assert.equal(
+    fx.capturedFrames.some(
+      ({ direction, frame }) =>
+        direction === 'primary->secondary' &&
+        typeof frame === 'object' &&
+        frame !== null &&
+        't' in frame &&
+        frame.t === 'assistant-res',
+    ),
+    true,
+  );
+
+  const primaryHistoryRes = await fx.primaryCall('GET', 'assistant.history');
+  assert.equal(primaryHistoryRes.ok, true);
+  const primaryTurns = z
+    .array(z.object({ source: z.string(), request: z.string().nullable(), status: z.string() }))
+    .parse(primaryHistoryRes.data);
+  assert.equal(primaryTurns.length, 1);
+  assert.equal(primaryTurns[0]?.source, 'voice');
+  assert.equal(primaryTurns[0]?.request, 'cosa ho oggi in calendario');
+  assert.equal(primaryTurns[0]?.status, 'success');
+
+  const secondaryHistoryRes = await fx.secondaryCall('GET', 'assistant.history');
+  assert.equal(secondaryHistoryRes.ok, true);
+  assert.deepEqual(secondaryHistoryRes.data, []);
+});
+
+void test('B3: voice.cancel on secondary sends cancel frame and aborts primary assistant ask', async (t) => {
+  let ollamaStartedResolve!: () => void;
+  const ollamaStarted = new Promise<void>((resolve) => {
+    ollamaStartedResolve = resolve;
+  });
+  let primaryAbortedResolve!: () => void;
+  const primaryAborted = new Promise<void>((resolve) => {
+    primaryAbortedResolve = resolve;
+  });
+
+  const fx = await startNodePairFixture(t, {
+    captureFrames: true,
+    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
+    secondaryVoiceDeps: createFakeVoiceDeps('annulla questa richiesta'),
+    secondaryFetch: async (input, init) => {
+      const url = requestUrl(input);
+      if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === ollamaUrl) {
+        ollamaStartedResolve();
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              primaryAbortedResolve();
+              reject(new Error('aborted'));
+            },
+            { once: true },
+          );
+        });
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+
+  const startRes = await fx.secondaryCall('POST', 'voice.start', {});
+  assert.equal(startRes.ok, true);
+
+  await ollamaStarted;
+  const cancelRes = await fx.secondaryCall('POST', 'voice.cancel', {});
+  assert.equal(cancelRes.ok, true);
+  await primaryAborted;
+
+  const askFrame = fx.capturedFrames.find(
+    ({ direction, frame }) =>
+      direction === 'secondary->primary' &&
+      typeof frame === 'object' &&
+      frame !== null &&
+      't' in frame &&
+      frame.t === 'assistant-ask',
+  );
+  assert.ok(askFrame);
+  const askReqId = z.object({ reqId: z.string() }).parse(askFrame.frame).reqId;
+  assert.equal(
+    fx.capturedFrames.some(
+      ({ direction, frame }) =>
+        direction === 'secondary->primary' &&
+        typeof frame === 'object' &&
+        frame !== null &&
+        't' in frame &&
+        frame.t === 'cancel' &&
+        'reqId' in frame &&
+        frame.reqId === askReqId,
+    ),
+    true,
+  );
+});
+
+void test('B3: link down on secondary falls back to local assistant and records local history', async (t) => {
+  const fx = await startNodePairFixture(t, {
+    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
+    secondaryVoiceDeps: createFakeVoiceDeps('aggiungi nota locale'),
+    secondaryFetch: async (input) => {
+      const url = requestUrl(input);
+      if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === ollamaUrl) {
+        return Response.json({
+          prompt_eval_count: 100,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Nota offline locale' } } }],
+          },
+        });
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+
+  await fx.stopPrimary();
+  await sleep(50);
+
+  const startRes = await fx.secondaryCall('POST', 'voice.start', {});
+  assert.equal(startRes.ok, true);
+  const state = await waitForVoiceSettled(fx.secondaryCall);
+  assert.equal(state.phase, 'idle');
+  assert.equal(state.answer?.steps[0]?.path, 'notes.add');
+  assert.equal(state.answer?.steps[0]?.status, 'done');
+
+  const notesRes = await fx.secondaryCall('GET', 'notes.open');
+  assert.equal(notesRes.ok, true);
+  const notes = z.array(z.object({ text: z.string() })).parse(notesRes.data);
+  assert.ok(notes.some((note) => note.text === 'Nota offline locale'));
+
+  const historyRes = await fx.secondaryCall('GET', 'assistant.history');
+  assert.equal(historyRes.ok, true);
+  const turns = z
+    .array(z.object({ source: z.string(), request: z.string().nullable(), status: z.string() }))
+    .parse(historyRes.data);
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0]?.source, 'voice');
+  assert.equal(turns[0]?.status, 'success');
+});
+
+void test('B3: assistant-ask is unreachable from /trpc, MCP, and device tokens, and oversize text is rejected by zod', async (t) => {
+  const fx = await startNodePairFixture(t, {
+    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    primaryMcp: { ...emptyConfig.mcp, enabled: true },
+  });
+
+  // Not exposed on /trpc or registry.list.
+  const trpcRes = await fx.primaryCall('POST', 'assistant-ask', { reqId: 'r1', text: 'ciao' });
+  assert.equal(trpcRes.ok, false);
+  if (!trpcRes.ok) assert.equal(trpcRes.code, 'NOT_FOUND');
+
+  const registryRes = await fx.primaryCall('GET', 'registry.list');
+  assert.equal(registryRes.ok, true);
+  const actions = z.array(z.object({ path: z.string() })).parse(registryRes.data);
+  assert.equal(
+    actions.some((a) => a.path.includes('assistant-ask')),
+    false,
+  );
+
+  // Not exposed on MCP tools/list.
+  const addr = fx.primary.server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const mcpClient = new Client({ name: 'test', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${addr.port}/mcp`));
+  await mcpClient.connect(transport);
+  t.after(async () => {
+    await mcpClient.close();
+  });
+  const listedTools = await mcpClient.listTools();
+  assert.equal(
+    listedTools.tools.some((tool) => tool.name.includes('assistant-ask')),
+    false,
+  );
+
+  // Paired device token cannot open /node/ws (401) or call assistant.ask (FORBIDDEN).
+  const codeRes = await fx.primaryCall('POST', 'pairing.createCode', { scope: 'deck' });
+  assert.equal(codeRes.ok, true);
+  const { code } = z.object({ code: z.string() }).parse(codeRes.data);
+  const redeemRes = await fx.primaryCall('POST', 'pairing.redeem', { code, deviceName: 'Deck' });
+  assert.equal(redeemRes.ok, true);
+  const deviceToken = z.object({ token: z.string() }).parse(redeemRes.data).token;
+
+  const deviceAsk = await fx.primaryCall(
+    'POST',
+    'assistant.ask',
+    { text: 'ciao' },
+    { remoteAddress: '192.0.2.30', headers: { authorization: `Bearer ${deviceToken}` } },
+  );
+  assert.equal(deviceAsk.ok, false);
+  if (!deviceAsk.ok) assert.equal(deviceAsk.code, 'FORBIDDEN');
+
+  await new Promise<void>((resolve, reject) => {
+    const ws = new NodeWebSocket(`ws://127.0.0.1:${addr.port}/node/ws`, {
+      headers: { Authorization: `Bearer ${deviceToken}` },
+    });
+    ws.addEventListener('open', () => {
+      ws.close();
+      reject(new Error('Device token should not be allowed on /node/ws'));
+    });
+    ws.addEventListener('error', () => resolve());
+  });
+
+  // Oversize text (> 300 chars) is refused by zod.
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'assistant-ask', reqId: 'r-big', text: 'a'.repeat(301) })),
+    null,
   );
 });
