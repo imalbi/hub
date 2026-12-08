@@ -305,9 +305,84 @@ export function buildRemoteRestartCommand(remoteDir: string): string {
   ].join('\n');
 }
 
+function buildLoopbackTrpcCommand(healthPort: number, path: string): string {
+  // The host secret (plan 185) keeps loopback calls working on a server with `trustLoopback: false`.
+  return `curl -fsS --max-time 3 -H "Authorization: Bearer $(cat "$HOME/.local/state/hub/host.token" 2>/dev/null)" http://127.0.0.1:${healthPort}/trpc/${path}`;
+}
+
 export function buildRemoteHealthCommand(healthPort: number): string {
-  // The host secret (plan 185) keeps the poll working on a server with `trustLoopback: false`.
-  return `curl -fsS --max-time 3 -H "Authorization: Bearer $(cat "$HOME/.local/state/hub/host.token" 2>/dev/null)" http://127.0.0.1:${healthPort}/trpc/health`;
+  return buildLoopbackTrpcCommand(healthPort, 'health');
+}
+
+export function buildRemoteModuleStatesCommand(healthPort: number): string {
+  return buildLoopbackTrpcCommand(healthPort, 'settings.modules');
+}
+
+export function moduleHasDependencies(mod: Pick<DiscoveredModule, 'name' | 'localPath'>): boolean {
+  const pkgPath = join(mod.localPath, 'package.json');
+  if (!existsSync(pkgPath)) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  } catch {
+    throw new Error(`Invalid package.json in module "${mod.name}"`);
+  }
+  if (!isRecord(parsed)) {
+    throw new Error(`Invalid package.json in module "${mod.name}"`);
+  }
+  const hasDeps = isRecord(parsed.dependencies) && Object.keys(parsed.dependencies).length > 0;
+  if (hasDeps && !existsSync(join(mod.localPath, 'pnpm-lock.yaml'))) {
+    throw new Error(`Module "${mod.name}" declares dependencies in package.json but is missing pnpm-lock.yaml`);
+  }
+  return hasDeps;
+}
+
+export function buildModuleInstallCommand(remoteDir: string, mod: Pick<DiscoveredModule, 'rootName' | 'name'>): string {
+  return `pnpm install --dir "$HOME/${remoteDir}/${mod.rootName}/${mod.name}" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false`;
+}
+
+export function parseRemoteModuleStates(stdout: string): Array<{ name: string; status: string }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error('Invalid JSON from remote /trpc/settings.modules');
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.result) || !Array.isArray(parsed.result.data)) {
+    throw new Error('Unexpected response shape from remote /trpc/settings.modules');
+  }
+  return parsed.result.data.map((entry) => {
+    if (!isRecord(entry) || typeof entry.name !== 'string' || typeof entry.status !== 'string') {
+      throw new Error('Unexpected module entry in remote /trpc/settings.modules');
+    }
+    return { name: entry.name, status: entry.status };
+  });
+}
+
+export async function checkRemoteModuleStates({
+  run,
+  target,
+  healthPort,
+  deployedModules,
+}: {
+  run: DeployRun;
+  target: ParsedTarget;
+  healthPort: number;
+  deployedModules: readonly Pick<DiscoveredModule, 'name'>[];
+}): Promise<void> {
+  if (deployedModules.length === 0) return;
+  const result = await execOrThrow(
+    run,
+    'ssh',
+    sshArgsFor(target, buildRemoteModuleStatesCommand(healthPort)),
+    'ssh check module states',
+  );
+  const states = parseRemoteModuleStates(result.stdout);
+  const deployedNames = new Set(deployedModules.map((mod) => mod.name));
+  const failed = states.filter((entry) => deployedNames.has(entry.name) && entry.status === 'failed');
+  if (failed.length > 0) {
+    throw new Error(`Deployed module(s) failed to load on server: ${failed.map((mod) => mod.name).join(', ')}`);
+  }
 }
 
 export async function execOrThrow(
@@ -395,6 +470,24 @@ export async function runServerDeploy({
   const installCmd = `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`;
   const restartCmd = buildRemoteRestartCommand(remoteDir);
   const healthCmd = buildRemoteHealthCommand(healthPort);
+  const modulesWithDeps = modules.filter((mod) => moduleHasDependencies(mod));
+  const moduleInstallCommands = modulesWithDeps.map((mod) => ({
+    mod,
+    cmd: buildModuleInstallCommand(remoteDir, mod),
+  }));
+  const moduleStatesCmd = buildRemoteModuleStatesCommand(healthPort);
+
+  const commandSteps = [
+    'Check remote pnpm-lock.yaml sha256 and ensure target directories exist',
+    'Sync server sources, root workspace files, web dist, module folders, and boot script via rsync',
+    `If pnpm-lock.yaml changed: ${installCmd}`,
+    ...moduleInstallCommands.map(
+      ({ mod, cmd }) => `If ${mod.name}/pnpm-lock.yaml changed (or node_modules missing): ${cmd}`,
+    ),
+    'Restart Hub via $HOME/.local/state/hub/hub.pid (detached setsid/nohup)',
+    `Poll ${healthCmd}`,
+    ...(modules.length > 0 ? [`Check deployed module states via ${moduleStatesCmd}`] : []),
+  ];
 
   const lines = [
     apply ? 'Apply server deploy' : 'Preview: no files or remote processes changed',
@@ -410,11 +503,7 @@ export async function runServerDeploy({
     ),
     `  - boot script -> ${target.destination}:${profile.bootScriptRemotePath}`,
     'Commands:',
-    `  1. Check remote pnpm-lock.yaml sha256 and ensure target directories exist`,
-    `  2. Sync server sources, root workspace files, web dist, module folders, and boot script via rsync`,
-    `  3. If pnpm-lock.yaml changed: ${installCmd}`,
-    `  4. Restart Hub via $HOME/.local/state/hub/hub.pid (detached setsid/nohup)`,
-    `  5. Poll ${healthCmd}`,
+    ...commandSteps.map((step, index) => `  ${index + 1}. ${step}`),
   ];
 
   if (!apply) return lines.join('\n');
@@ -483,13 +572,24 @@ export async function runServerDeploy({
     'rsync apps/web/dist',
   );
 
+  const modulesWithDepsSet = new Set(modulesWithDeps.map((mod) => mod.name));
+  const remoteModuleLockHashes = new Map<string, string>();
   for (const mod of modules) {
-    await execOrThrow(
-      run,
-      'ssh',
-      sshArgs(`mkdir -p "$HOME/${remoteDir}/${mod.rootName}/${mod.name}"`),
-      `ssh mkdir ${mod.name}`,
-    );
+    const remoteModuleDir = `$HOME/${remoteDir}/${mod.rootName}/${mod.name}`;
+    if (modulesWithDepsSet.has(mod.name)) {
+      // Read the existing remote lockfile hash before rsync overwrites it; missing node_modules always triggers install.
+      const modPrep = await execOrThrow(
+        run,
+        'ssh',
+        sshArgs(
+          `mkdir -p "${remoteModuleDir}" && ([ -d "${remoteModuleDir}/node_modules" ] && sha256sum "${remoteModuleDir}/pnpm-lock.yaml" 2>/dev/null || true)`,
+        ),
+        `ssh mkdir ${mod.name}`,
+      );
+      remoteModuleLockHashes.set(mod.name, modPrep.stdout.trim().split(/\s+/)[0] ?? '');
+    } else {
+      await execOrThrow(run, 'ssh', sshArgs(`mkdir -p "${remoteModuleDir}"`), `ssh mkdir ${mod.name}`);
+    }
     await execOrThrow(
       run,
       'rsync',
@@ -526,12 +626,31 @@ export async function runServerDeploy({
     await execOrThrow(run, 'ssh', sshArgs(installCmd), 'ssh pnpm install');
   }
 
+  const moduleInstallSummary: string[] = [];
+  for (const { mod, cmd } of moduleInstallCommands) {
+    const localModLockHash = createHash('sha256')
+      .update(readFileSync(join(mod.localPath, 'pnpm-lock.yaml')))
+      .digest('hex');
+    const remoteModLockHash = remoteModuleLockHashes.get(mod.name) ?? '';
+    if (remoteModLockHash !== localModLockHash) {
+      await execOrThrow(run, 'ssh', sshArgs(cmd), `ssh pnpm install ${mod.name}`);
+      moduleInstallSummary.push(
+        `Module install (${mod.name}): ran pnpm install (lockfile changed or node_modules missing)`,
+      );
+    } else {
+      moduleInstallSummary.push(`Module install (${mod.name}): skipped pnpm install (lockfile unchanged)`);
+    }
+  }
+
   await execOrThrow(run, 'ssh', sshArgs(restartCmd), 'ssh restart hub');
 
   const attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
+  await checkRemoteModuleStates({ run, target, healthPort, deployedModules: modules });
   return [
     ...lines,
     lockChanged ? 'Install: ran pnpm install (lockfile changed)' : 'Install: skipped pnpm install (lockfile unchanged)',
+    ...moduleInstallSummary,
     `Health: OK on attempt ${attempt}`,
+    ...(modules.length > 0 ? [`Modules state: OK (${modules.map((mod) => mod.name).join(', ')})`] : []),
   ].join('\n');
 }
