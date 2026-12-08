@@ -22,6 +22,8 @@ export type ActionMeta = {
   assistantRead?: boolean;
   /** Takes no input and can be scheduled via `core/scheduler.ts`. */
   schedulable?: boolean;
+  /** Single-action node placement override (e.g. `capability:desktop`) forwarded from primary to secondary. */
+  runsOn?: `capability:${string}`;
   job?: boolean;
   timeoutMs?: number;
 };

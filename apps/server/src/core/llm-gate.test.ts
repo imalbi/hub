@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { TRPCError } from '@trpc/server';
 import { openDb } from '../db/index.ts';
 import { createLlmUsageStore } from '../db/llm-usage.ts';
 import { createLlmGate } from './llm-gate.ts';
@@ -183,4 +184,23 @@ void test('custom timeoutMs overrides the default 30s timeout', async (t) => {
   t.mock.timers.tick(90_000);
   await assert.rejects(result, { reason: 'timeout' });
   assert.equal(signal?.aborted, true);
+});
+
+void test('a call refused because the LLM peer is offline gives its daily slot back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 1, 12) });
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const store = createLlmUsageStore(db);
+  for (const gate of [createLlmGate(store), createLlmGate()]) {
+    await assert.rejects(
+      gate(1, () => Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }))),
+      { message: 'Peer node offline' },
+    );
+    assert.equal(gate.used(), 0);
+    await assert.rejects(
+      gate(1, () => Promise.reject(new Error('model crashed'))),
+      /model crashed/,
+    );
+    assert.equal(gate.used(), 1);
+  }
 });

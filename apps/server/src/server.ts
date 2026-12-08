@@ -49,6 +49,7 @@ import { readBuildId } from './core/build-id.ts';
 import { createNodeHub, resolveCaelestiaSchemePath } from './core/node-hub.ts';
 import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
 import { createNodeLink } from './core/node-link.ts';
+import { listActionCapabilities } from './core/remote-policy.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
 
@@ -331,6 +332,7 @@ export function buildServer({
       capabilities: createCapabilityRegistry(),
       trackJob: jobs.track,
       seedSchedule: scheduler.seed,
+      ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
     };
     const moduleDeps = {
       ...discoveredDeps,
@@ -460,13 +462,14 @@ export function buildServer({
         .filter((mod) => mod.runsOn?.startsWith('capability:'))
         .map((mod) => mod.name);
       const capabilities = [
-        ...new Set(
-          secondaryModules.flatMap((mod) =>
+        ...new Set([
+          ...secondaryModules.flatMap((mod) =>
             mod.runsOn?.startsWith('capability:') && states.get(mod.name)?.status === 'on'
               ? [mod.runsOn.slice('capability:'.length)]
               : [],
           ),
-        ),
+          ...listActionCapabilities(appRouter, (modName) => states.get(modName)?.status === 'on'),
+        ]),
       ];
       const nodeLink = createNodeLink({
         nodeId: config.server.nodeId,

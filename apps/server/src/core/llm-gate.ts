@@ -1,9 +1,16 @@
+import { TRPCError } from '@trpc/server';
 import { localDay } from './day.ts';
 
 export type LlmUsageStore = {
   read(day: string): number;
   increment(day: string): number;
+  decrement?(day: string): void;
 };
+
+/** A call that never reached a model: the peer holding the local LLM is offline. */
+function isPeerOffline(error: unknown): boolean {
+  return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
+}
 
 export class LlmGateError extends Error {
   readonly reason: 'cap' | 'timeout';
@@ -48,10 +55,12 @@ export function createLlmGate(store?: LlmUsageStore) {
           setTimeout(start, delay);
           return;
         }
+        let countedDay: string | undefined;
         try {
           if (counted && used() >= cap) throw new LlmGateError('cap');
           if (counted) {
-            if (store) store.increment(localDay(new Date()));
+            countedDay = localDay(new Date());
+            if (store) store.increment(countedDay);
             else count++;
           }
         } catch (error) {
@@ -74,10 +83,20 @@ export function createLlmGate(store?: LlmUsageStore) {
           next();
           return;
         }
-        void work.then(resolve, reject).finally(() => {
-          clearTimeout(timer);
-          next();
-        });
+        const refund = (error: unknown) => {
+          if (countedDay === undefined || !isPeerOffline(error)) return;
+          if (store) store.decrement?.(countedDay);
+          else if (day === countedDay) count = Math.max(0, count - 1);
+        };
+        void work
+          .then(resolve, (error: unknown) => {
+            refund(error);
+            reject(error);
+          })
+          .finally(() => {
+            clearTimeout(timer);
+            next();
+          });
       }
       if (active && front) queue.unshift(start);
       else if (active) queue.push(start);

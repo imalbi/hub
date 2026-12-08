@@ -21,6 +21,10 @@ const actionMetaSchema = z.object({
   pageOnly: z.boolean().optional(),
   assistantRead: z.boolean().optional(),
   schedulable: z.boolean().optional(),
+  runsOn: z
+    .string()
+    .regex(/^capability:[a-z][a-z\d-]{0,39}$/)
+    .optional(),
   job: z.boolean().optional(),
   timeoutMs: z.number().int().positive().optional(),
 });
@@ -53,7 +57,7 @@ function isProxyTree(value: AnyProcedure | ProxyTree | undefined): value is Prox
 
 function applyMeta(rawMeta: unknown) {
   const parsed = actionMetaSchema.safeParse(rawMeta);
-  if (!parsed.success) return { proc: protectedProcedure, timeoutMs: undefined };
+  if (!parsed.success) return { proc: protectedProcedure, timeoutMs: undefined, deviceForbidden: false };
   const { label, description, danger, deviceForbidden, pageOnly, assistantRead, schedulable, job, timeoutMs } =
     parsed.data;
   const shared: Omit<ActionMeta, 'label' | 'description'> & { label?: never; description?: never } = {
@@ -65,10 +69,11 @@ function applyMeta(rawMeta: unknown) {
     ...(job !== undefined && { job }),
     ...(timeoutMs !== undefined && { timeoutMs }),
   };
-  if (label !== undefined && description !== undefined) {
-    return { proc: protectedProcedure.meta({ ...shared, label, description }), timeoutMs };
-  }
-  return { proc: protectedProcedure.meta(shared), timeoutMs };
+  const proc =
+    label !== undefined && description !== undefined
+      ? protectedProcedure.meta({ ...shared, label, description })
+      : protectedProcedure.meta(shared);
+  return { proc, timeoutMs, deviceForbidden: Boolean(deviceForbidden) };
 }
 
 /** Shares one upstream node-link subscription across all primary clients subscribed to a path. */
@@ -141,7 +146,7 @@ function buildProxyProcedure(
   nodeHub: NodeHub,
 ): AnyProcedure | null {
   const kind = procedure._def.type;
-  const { proc, timeoutMs } = applyMeta(procedure._def.meta);
+  const { proc, timeoutMs, deviceForbidden } = applyMeta(procedure._def.meta);
   const zodInputs = procedure._def.inputs.filter((parser): parser is z.ZodType => parser instanceof z.ZodType);
 
   if (kind === 'subscription') {
@@ -154,16 +159,31 @@ function buildProxyProcedure(
   }
   if (kind !== 'query' && kind !== 'mutation') return null;
 
-  const forward = (client: Client, input: unknown) =>
-    nodeHub.request({
-      moduleName,
-      capability,
-      path: fullPath,
-      kind,
-      input,
-      caller: mapPrimaryCaller(client),
-      timeoutMs: timeoutMs ?? timeoutFor(fullPath),
-    });
+  const forward = async (client: Client, input: unknown) => {
+    try {
+      return await nodeHub.request({
+        moduleName,
+        capability,
+        path: fullPath,
+        kind,
+        input,
+        caller: mapPrimaryCaller(client),
+        timeoutMs: timeoutMs ?? timeoutFor(fullPath),
+      });
+    } catch (error) {
+      // Do not leak peer-offline state to a deck caller on a deviceForbidden action; let online calls still validate on secondary.
+      if (
+        deviceForbidden &&
+        client.kind === 'device' &&
+        client.scope !== 'owner-desk' &&
+        error instanceof TRPCError &&
+        error.code === 'PRECONDITION_FAILED'
+      ) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
+      }
+      throw error;
+    }
+  };
 
   if (zodInputs.length === 0) {
     return kind === 'query'
@@ -241,5 +261,36 @@ export function createProxyRouter(
     if (built) setNestedProcedure(tree, relPath.split('.'), built);
   }
   void inertInstance.close?.();
+  return router(tree);
+}
+
+/** Replaces only procedures marked with `meta.runsOn: 'capability:<name>'` inside a primary-local module router. */
+export function wrapCapabilityActions<T extends AnyRouter | AnyProcedure>(
+  moduleName: string,
+  localRouter: T,
+  nodeHub: NodeHub,
+): T | AnyRouter {
+  if (!('_def' in localRouter) || !('procedures' in localRouter._def)) return localRouter;
+  const entries = Object.entries<unknown>(localRouter._def.procedures);
+  const hasCapabilityAction = entries.some(([, proc]) => {
+    if (!isProcedure(proc)) return false;
+    const parsed = actionMetaSchema.safeParse(proc._def.meta);
+    return parsed.success && Boolean(parsed.data.runsOn?.startsWith('capability:'));
+  });
+  if (!hasCapabilityAction) return localRouter;
+
+  const tree: ProxyTree = {};
+  for (const [relPath, procedure] of entries) {
+    if (!isProcedure(procedure)) continue;
+    const parsed = actionMetaSchema.safeParse(procedure._def.meta);
+    const runsOn = parsed.success ? parsed.data.runsOn : undefined;
+    if (runsOn?.startsWith('capability:')) {
+      const capability = runsOn.slice('capability:'.length);
+      const built = buildProxyProcedure(moduleName, capability, `${moduleName}.${relPath}`, procedure, nodeHub);
+      if (built) setNestedProcedure(tree, relPath.split('.'), built);
+      continue;
+    }
+    setNestedProcedure(tree, relPath.split('.'), procedure);
+  }
   return router(tree);
 }

@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 export class OllamaError extends Error {
@@ -84,7 +85,7 @@ export async function ollamaSystemOne(
     }
     return parsed;
   } catch (error) {
-    if (error instanceof OllamaError) throw error;
+    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
     throw new OllamaError();
   }
 }
@@ -213,7 +214,7 @@ async function strataChat(fetcher: typeof fetch, input: ChatInput) {
       promptEvalCount: parsed.usage?.prompt_tokens,
     };
   } catch (error) {
-    if (error instanceof OllamaError) throw error;
+    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
     throw new OllamaError();
   }
 }
@@ -246,7 +247,7 @@ export async function ollamaChat(fetcher: typeof fetch, input: ChatInput) {
       promptEvalCount: parsed.prompt_eval_count,
     };
   } catch (error) {
-    if (error instanceof OllamaError) throw error;
+    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
     throw new OllamaError();
   }
 }

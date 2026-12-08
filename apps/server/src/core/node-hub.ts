@@ -249,10 +249,23 @@ export function createNodeHub({
   const active = new Map<string, ActiveConnection>();
   const metaByNode = new Map<string, PeerRuntimeMeta>();
   const desiredSubs = new Map<string, DesiredSubscription>();
+  const capabilityListeners = new Map<string, Set<() => void>>();
   const events = new EventEmitter();
 
   function notify() {
     events.emit('change');
+  }
+
+  function emitCapability(capability: string) {
+    const listeners = capabilityListeners.get(capability);
+    if (!listeners) return;
+    for (const listener of Array.from(listeners)) {
+      try {
+        listener();
+      } catch (error) {
+        log.warn({ err: error, capability }, 'Capability listener failed');
+      }
+    }
   }
 
   function persistCaelestia(json: string) {
@@ -422,6 +435,12 @@ export function createNodeHub({
       welcomed = true;
 
       // Detach the previous socket first so its close handler does not emit a false offline state.
+      const capsBefore = new Set<string>();
+      for (const [id, activePeer] of active.entries()) {
+        if (activePeer.socket.readyState !== WS_OPEN) continue;
+        for (const cap of metaByNode.get(id)?.capabilities ?? []) capsBefore.add(cap);
+      }
+
       const previous = active.get(peer.nodeId);
       if (previous) {
         dropConnection(previous, false);
@@ -466,6 +485,10 @@ export function createNodeHub({
         attachSubToConnection(entry, conn);
       }
       notify();
+      for (const cap of liveMeta.capabilities) {
+        if (capsBefore.has(cap)) continue;
+        emitCapability(cap);
+      }
     }
 
     function closeInvalid(reason: string) {
@@ -761,6 +784,21 @@ export function createNodeHub({
     };
   }
 
+  function onCapability(capability: string, listener: () => void): () => void {
+    let listeners = capabilityListeners.get(capability);
+    if (!listeners) {
+      listeners = new Set();
+      capabilityListeners.set(capability, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      const current = capabilityListeners.get(capability);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) capabilityListeners.delete(capability);
+    };
+  }
+
   function openSubscription({
     moduleName,
     capability,
@@ -843,6 +881,7 @@ export function createNodeHub({
 
   function close() {
     desiredSubs.clear();
+    capabilityListeners.clear();
     for (const conn of active.values()) {
       clearTimers(conn);
       rejectAllPending(conn);
@@ -865,6 +904,7 @@ export function createNodeHub({
     llmFetch,
     caelestia,
     subscribeCaelestia,
+    onCapability,
     close,
   };
 }

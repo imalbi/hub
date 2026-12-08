@@ -29,11 +29,14 @@ export const DEFAULT_REMOTE_POLICY: RemotePolicy = {
   denyActions: ['system.powerOff', 'system.reboot'],
 };
 
+const capabilityRunsOnSchema = z.string().regex(/^capability:[a-z][a-z\d-]{0,39}$/);
+
 const remoteMetaSchema = z.object({
   danger: z.boolean().optional(),
   pageOnly: z.boolean().optional(),
   job: z.boolean().optional(),
   deviceForbidden: z.boolean().optional(),
+  runsOn: capabilityRunsOnSchema.optional(),
 });
 
 function isProcedure(value: unknown): value is AnyProcedure {
@@ -60,7 +63,20 @@ export function checkRemotePolicy({
   if (!firstSegment || HARD_DENIED_PREFIXES.has(firstSegment)) {
     return { allowed: false, reason: 'Action blocked by remote policy' };
   }
-  if (!allowedModules.has(firstSegment)) {
+
+  const procedure: unknown = router._def.procedures[path];
+  const rawMeta: unknown = isProcedure(procedure) ? procedure._def.meta : undefined;
+  // Fail closed: metadata the gate cannot read might carry danger, pageOnly, job or runsOn.
+  const meta = rawMeta !== undefined ? remoteMetaSchema.safeParse(rawMeta) : undefined;
+  if (meta && !meta.success) return { allowed: false, reason: 'Unreadable action metadata' };
+
+  const hasCapabilityAction =
+    isProcedure(procedure) &&
+    (kind === 'query' || kind === 'mutation') &&
+    (procedure._def.type === 'query' || procedure._def.type === 'mutation') &&
+    Boolean(meta?.success && meta.data.runsOn?.startsWith('capability:'));
+
+  if (!allowedModules.has(firstSegment) && !hasCapabilityAction) {
     return { allowed: false, reason: 'Module not remote-callable' };
   }
   if (policy.allowModules !== undefined && !policy.allowModules.includes(firstSegment)) {
@@ -70,14 +86,7 @@ export function checkRemotePolicy({
     return { allowed: false, reason: 'Action denied by remote policy' };
   }
 
-  const procedure: unknown = router._def.procedures[path];
-  if (!isProcedure(procedure)) return { allowed: true };
-
-  const rawMeta: unknown = procedure._def.meta;
-  if (rawMeta === undefined) return { allowed: true };
-  // Fail closed: metadata the gate cannot read might carry danger, pageOnly or job.
-  const meta = remoteMetaSchema.safeParse(rawMeta);
-  if (!meta.success) return { allowed: false, reason: 'Unreadable action metadata' };
+  if (!isProcedure(procedure) || !meta?.success) return { allowed: true };
 
   if (meta.data.pageOnly) return { allowed: false, reason: 'Page-only action denied remotely' };
   if (meta.data.job) return { allowed: false, reason: 'Job action denied remotely' };
@@ -86,4 +95,23 @@ export function checkRemotePolicy({
     return { allowed: false, reason: 'Device-forbidden subscription denied remotely' };
   }
   return { allowed: true };
+}
+
+/** Collects `capability:<name>` values declared on enabled per-action procedures so secondary advertises them in hello. */
+export function listActionCapabilities(
+  appRouter: AnyRouter,
+  isModuleEnabled: (moduleName: string) => boolean,
+): string[] {
+  const result = new Set<string>();
+  for (const [path, procedure] of Object.entries<unknown>(appRouter._def.procedures)) {
+    const modName = path.split('.')[0] ?? '';
+    if (!isModuleEnabled(modName) || !isProcedure(procedure)) continue;
+    const kind = procedure._def.type;
+    if (kind !== 'query' && kind !== 'mutation') continue;
+    const meta = remoteMetaSchema.safeParse(procedure._def.meta);
+    if (meta.success && meta.data.runsOn?.startsWith('capability:')) {
+      result.add(meta.data.runsOn.slice('capability:'.length));
+    }
+  }
+  return [...result];
 }

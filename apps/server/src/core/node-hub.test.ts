@@ -522,3 +522,44 @@ void test('R4: caelestia stores last scheme across peer disconnect, persists to 
   assert.equal(invalidHub.caelestia(), null);
   assert.equal(invalidWarns.length, 1);
 });
+
+void test('onCapability emits once when a peer starts advertising a capability', (t) => {
+  const { db, rows } = setupDb(t);
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => hub.close());
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+
+  let fires = 0;
+  const unsub = hub.onCapability('local-llm', () => {
+    fires++;
+  });
+
+  const s1 = new FakeNodeSocket();
+  hub.attach(peer, s1);
+  s1.receive(validHello({ capabilities: ['desktop'] }));
+  assert.equal(fires, 0);
+
+  const s2 = new FakeNodeSocket();
+  hub.attach(peer, s2);
+  s2.receive(validHello({ capabilities: ['desktop', 'local-llm'] }));
+  assert.equal(fires, 1);
+
+  const s3 = new FakeNodeSocket();
+  hub.attach(peer, s3);
+  s3.receive(validHello({ capabilities: ['desktop', 'local-llm'] }));
+  assert.equal(fires, 1);
+
+  s3.close(1000, 'offline');
+
+  const s4 = new FakeNodeSocket();
+  hub.attach(peer, s4);
+  s4.receive(validHello({ capabilities: ['desktop', 'local-llm'] }));
+  assert.equal(fires, 2);
+
+  unsub();
+  s4.close(1000, 'offline');
+  const s5 = new FakeNodeSocket();
+  hub.attach(peer, s5);
+  s5.receive(validHello({ capabilities: ['desktop', 'local-llm'] }));
+  assert.equal(fires, 2);
+});
