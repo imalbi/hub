@@ -77,6 +77,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodeHub,
     scheduler,
     autoBackup = false,
+    hasAutoBackup = () => autoBackup,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -94,6 +95,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodeHub?: NodeHub;
     scheduler?: Scheduler;
     autoBackup?: boolean;
+    hasAutoBackup?: () => boolean;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -225,7 +227,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   if (!scheduler) onClose(() => effectiveScheduler.close());
   const schedulesRouter = createSchedulesRouter({
     scheduler: effectiveScheduler,
-    hasAutoBackup: () => autoBackup,
+    hasAutoBackup,
     listSchedulable: async () => {
       const hidden = await hiddenRemote();
       return listActions(registered, hidden)

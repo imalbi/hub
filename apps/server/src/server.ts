@@ -36,7 +36,7 @@ import {
 } from './core/auth.ts';
 import { emptyConfig, type Config } from './core/config.ts';
 import { pomodoroChimePath } from './modules/pomodoro/live.ts';
-import { openDb } from './db/index.ts';
+import { openDb, type Db } from './db/index.ts';
 import { run as realRun, streamSpawn, type Run, type StreamSpawn } from './core/exec.ts';
 import { createJobRunner } from './core/jobs.ts';
 import { publicModules } from './modules.ts';
@@ -108,6 +108,9 @@ export function buildServer({
     spawn?: StreamSpawn;
     onJobs?: (jobs: ReturnType<typeof createJobRunner>) => void;
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
+    schedulerNow?: () => number;
+    hasAutoBackup?: () => boolean;
+    onScheduler?: (ctx: { scheduler: ReturnType<typeof createScheduler>; db: Db }) => void;
     testRouters?: Record<string, AnyRouter>;
     testModules?: readonly ModuleDefinition[];
     configureCapabilities?: (capabilities: CapabilityRegistry) => void;
@@ -307,11 +310,13 @@ export function buildServer({
     const scheduler = createScheduler({
       db,
       log: app.log,
+      now: deps.schedulerNow,
       invoke: (action) => {
         if (!scheduledRouter) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Router not ready' });
         return invokeScheduledAction(scheduledRouter, ownerContext, action, states);
       },
     });
+    deps.onScheduler?.({ scheduler, db });
     const discoveredDeps = {
       run,
       fetch: deps.fetch ?? fetch,
@@ -433,6 +438,7 @@ export function buildServer({
         nodeHub,
         scheduler,
         autoBackup,
+        hasAutoBackup: deps.hasAutoBackup,
       },
     );
     scheduledRouter = appRouter;

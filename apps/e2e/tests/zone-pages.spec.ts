@@ -621,6 +621,7 @@ test('top island appears on multi-tab pages, hides on single-tab pages without a
   const tabs = page.getByRole('tablist', { name: 'Sezioni' });
   const systemTab = tabs.getByRole('tab', { name: 'Sistema' });
   const jobsTab = tabs.getByRole('tab', { name: 'Job' });
+  const schedulesTab = tabs.getByRole('tab', { name: 'Programmati' });
   await expect(page.locator('[data-page-island]')).toHaveCount(1);
   await expect(systemTab).toHaveAttribute('aria-selected', 'true');
   await systemTab.focus();
@@ -629,7 +630,7 @@ test('top island appears on multi-tab pages, hides on single-tab pages without a
   await page.keyboard.press('ArrowLeft');
   await expect(systemTab).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('End');
-  await expect(jobsTab).toHaveAttribute('aria-selected', 'true');
+  await expect(schedulesTab).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
   await expect(systemTab).toHaveAttribute('aria-selected', 'true');
 

@@ -6,11 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fastify, { type FastifyInstance } from 'fastify';
 import fastifyWebsocket from '@fastify/websocket';
+import { eq } from 'drizzle-orm';
 import type { IsLoopback } from '../core/auth.ts';
 import { z } from 'zod';
 import { configSchema, emptyConfig, type Config } from '../core/config.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
-import { protectedProcedure, router } from '../core/trpc.ts';
+import type { createScheduler } from '../core/scheduler.ts';
+import { ownerProcedure, protectedProcedure, router } from '../core/trpc.ts';
+import type { Db } from '../db/index.ts';
+import { jobSchedules } from '../db/schema.ts';
 import { createFakeDesktop, fakeMonitors, fakeStreamSpawn } from './fake-desktop.ts';
 import type { createJobRunner } from '../core/jobs.ts';
 import { buildServer } from '../server.ts';
@@ -106,6 +110,9 @@ const dbPath = join(storageDir, 'hub-e2e.db');
 // How long the server stays down on a restart, long enough for the page to show it.
 const restartDelayMs = Number(process.env.HUB_E2E_RESTART_MS ?? 1500);
 let jobs: ReturnType<typeof createJobRunner> | undefined;
+let schedulerCtx: { scheduler: ReturnType<typeof createScheduler>; db: Db } | undefined;
+let fakeAutoBackup = false;
+let fakeSchedulerNow: number | null = null;
 const systemCalls: string[][] = [];
 const player = { gone: false, name: 'spotify' };
 const monitors = fakeMonitors();
@@ -143,6 +150,38 @@ const fakeMusicRouter = router({
       if (exact) return { status: 'playing' as const, song: exact };
       return { status: 'multiple' as const, query: input.query, matches: fakeMusicSongs };
     }),
+});
+
+const fakeLavoroRouter = router({
+  raccogli: ownerProcedure
+    .meta({
+      label: 'Raccogli offerte',
+      description: 'Collect fake job offers',
+      pageOnly: true,
+      schedulable: true,
+    })
+    .mutation(() => ({ ok: true })),
+  mailCheck: router({
+    run: ownerProcedure
+      .meta({
+        label: 'Controlla posta',
+        description: 'Check fake mailbox',
+        pageOnly: true,
+        schedulable: true,
+      })
+      .mutation(() => ({ ok: true })),
+  }),
+});
+
+const fakeNewsRouter = router({
+  refresh: ownerProcedure
+    .meta({
+      label: 'Aggiorna notizie',
+      description: 'Refresh fake news feed',
+      pageOnly: true,
+      schedulable: true,
+    })
+    .mutation(() => ({ ok: true })),
 });
 
 /** YouTube artwork answer from fixtures; anything else goes to the real network as before. */
@@ -216,9 +255,17 @@ function build() {
       sendUdp: async (packet, port, address) => {
         wakePackets.push({ packetHex: Buffer.from(packet).toString('hex'), port, address });
       },
-      ...(!process.env.HUB_MODULES_ROOT || !existsSync(join(process.env.HUB_MODULES_ROOT, 'music'))
-        ? { testRouters: { music: fakeMusicRouter } }
-        : {}),
+      testRouters: {
+        ...(!process.env.HUB_MODULES_ROOT || !existsSync(join(process.env.HUB_MODULES_ROOT, 'music'))
+          ? { music: fakeMusicRouter }
+          : {}),
+        ...(!process.env.HUB_MODULES_ROOT || !existsSync(join(process.env.HUB_MODULES_ROOT, 'lavoro'))
+          ? { lavoro: fakeLavoroRouter }
+          : {}),
+        ...(!process.env.HUB_MODULES_ROOT || !existsSync(join(process.env.HUB_MODULES_ROOT, 'news'))
+          ? { news: fakeNewsRouter }
+          : {}),
+      },
       configureCapabilities: (capabilities) => {
         if (!capabilities.has('mail')) capabilities.register('mail', extraction.mail);
       },
@@ -226,6 +273,11 @@ function build() {
         bin === 'fake-catalog-build' ? catalog.spawn(bin, args, line, end) : fakeStreamSpawn(bin, args, line, end),
       onJobs: (runner) => {
         jobs = runner;
+      },
+      schedulerNow: () => fakeSchedulerNow ?? Date.now(),
+      hasAutoBackup: () => fakeAutoBackup,
+      onScheduler: (ctx) => {
+        schedulerCtx = ctx;
       },
     },
     config: effectiveConfig,
@@ -406,6 +458,81 @@ function hooks(server: typeof app) {
     }
     const action = z.object({ action: z.enum(['audio.cycleOutput', 'fake.job']) }).safeParse(request.body);
     return { jobId: jobs?.start(action.success ? action.data.action : 'fake.job', 'fake-job', []) };
+  });
+  server.post('/__fake/schedules', (request, reply) => {
+    if (!schedulerCtx) return reply.code(503).send();
+    const { scheduler, db } = schedulerCtx;
+    const clearAll = () => {
+      for (const item of scheduler.list()) {
+        scheduler.remove(item.id);
+      }
+    };
+    const clearBody = z
+      .object({
+        clear: z.literal(true),
+        autoBackup: z.boolean().optional(),
+        nowMs: z.number().nullable().optional(),
+      })
+      .safeParse(request.body);
+    if (clearBody.success) {
+      fakeAutoBackup = clearBody.data.autoBackup ?? false;
+      fakeSchedulerNow = clearBody.data.nowMs ?? null;
+      clearAll();
+      return { cleared: true };
+    }
+    const seedBody = z
+      .object({
+        seedBoard: z.literal(true),
+        nowMs: z.number(),
+        autoBackup: z.boolean().optional(),
+      })
+      .safeParse(request.body);
+    if (!seedBody.success) return reply.code(400).send();
+    const { nowMs, autoBackup = true } = seedBody.data;
+    fakeSchedulerNow = nowMs;
+    fakeAutoBackup = autoBackup;
+    clearAll();
+
+    const dayOffset = (offsetDays: number, hour: number, minute: number) => {
+      const date = new Date(nowMs);
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() + offsetDays);
+      date.setHours(hour, minute, 0, 0);
+      return date;
+    };
+
+    const raccogli = scheduler.create({
+      action: 'lavoro.raccogli',
+      kind: 'daily',
+      time: '02:30',
+      weekdays: null,
+    });
+    const mail = scheduler.create({
+      action: 'lavoro.mailCheck.run',
+      kind: 'every',
+      everyMinutes: 30,
+    });
+    const news = scheduler.create({
+      action: 'news.refresh',
+      kind: 'daily',
+      time: '07:00',
+      weekdays: 42,
+    });
+
+    db.update(jobSchedules)
+      .set({ lastRunAt: dayOffset(0, 2, 30), lastOutcome: 'ok', lastMessage: null })
+      .where(eq(jobSchedules.id, raccogli.id))
+      .run();
+    db.update(jobSchedules)
+      .set({ lastRunAt: new Date(nowMs), lastOutcome: 'skipped', lastMessage: 'Peer node offline' })
+      .where(eq(jobSchedules.id, mail.id))
+      .run();
+    db.update(jobSchedules)
+      .set({ lastRunAt: dayOffset(-5, 7, 0), lastOutcome: 'failed', lastMessage: 'Remote feed timeout' })
+      .where(eq(jobSchedules.id, news.id))
+      .run();
+    scheduler.update({ id: raccogli.id, enabled: true });
+    return { seeded: true, ids: [raccogli.id, mail.id, news.id] };
   });
   // No player at all (as when nothing was ever started), or back to the first track: the activity ball follows it.
   server.post('/__fake/player', (request, reply) => {

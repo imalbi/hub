@@ -132,6 +132,7 @@ export default defineConfig({
               'calendar-views.visual.spec.ts',
               'today.spec.ts',
               'jobs.spec.ts',
+              'schedules.spec.ts',
               'system.spec.ts',
               'audio-error.spec.ts',
               'music.spec.ts',
