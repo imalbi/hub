@@ -52,3 +52,30 @@ Restore is rare and destructive, so there is no action for it.
 When `server.role === 'primary'`, the primary exposes two read-only HTTP endpoints over the node link: `GET /node/backup/manifest` and `GET /node/backup/latest`. Both authenticate with the paired node token only (the same check used by `/node/ws`, refusing any other credential or disallowed Origin with `403`). The manifest hashes a cached verified `node:sqlite` `backup()` snapshot of `hub.db` and open `modules/*.db` files, rebuilding only when a cheap database change signal moves (`PRAGMA data_version`, `PRAGMA schema_version`, `SELECT total_changes()`, or `.db`/`-wal` file size and `mtimeNs`). `latest` streams a gzipped length-prefixed snapshot archive (`HUBREP1\0`), never live DB files, `config.local.json`, or token files.
 
 When `server.role === 'secondary'` with a configured primary, the PC checks the primary manifest every 60 minutes while the node link is up (unref'd timer) and whenever `backup.run` runs. If every SHA-256 hash matches the latest local replica, nothing is written; otherwise the secondary downloads the archive into `<backup dir>/replicas/primary/<timestamp>.partial`, verifies every entry's SHA-256 and `PRAGMA integrity_check` via a read-only handle, atomically renames the folder, and prunes older replicas to keep only the newest 3. Failed verification deletes the partial folder and keeps previous replicas untouched. On a secondary, the Sistema page's Backup row shows `"Copia del server: <relative time>"` (or `"Copia del server: mai"`).
+
+## Off-site backup (R2 + restic)
+
+The PC pushes both its dated backup folders and `replicas/primary/` off-site nightly via restic (`deploy/restic-backup.ts`), `deploy/hub-backup.service`, and `deploy/hub-backup.timer` (`Persistent=true`, `RandomizedDelaySec=30m`). Retention is `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, followed by `restic check --read-data-subset=5%`.
+
+One-time setup by the owner:
+
+1. Create a Cloudflare R2 bucket and an R2 API token with object read/write access to that bucket.
+2. Copy `deploy/hub-backup.env.example` to `~/.config/hub/restic.env` (`chmod 0600`), store the repository passphrase in a separate `0600` file referenced by `RESTIC_PASSWORD_FILE` (and keep a copy in your password manager), and replace every placeholder (`RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`).
+3. Initialize the repository once with `set -a; source ~/.config/hub/restic.env; set +a; restic init`.
+4. Preview the systemd user units with `pnpm backup:install`, then enable the timer with `pnpm backup:install --apply`. `backup:install --apply` refuses to enable `hub-backup.timer` if the env file is missing, symlinked, or still contains placeholders. Remove the units with `pnpm backup:install --uninstall --apply`.
+
+## Restore drill
+
+`scripts/restore-drill.ts` verifies that a copy actually restores and boots without touching live data:
+
+1. Copy a dated backup or replica folder into a temporary directory, or pass `--restic` (with the restic env loaded) to run `restic restore latest --target <tmp>` first.
+2. Run `PRAGMA integrity_check` on `hub.db` and every `modules/*.db`.
+3. Boot an isolated `standalone` server on a free loopback port (`HUB_DB`, empty `HUB_CONFIG`, `HUB_PORT`), verify `/trpc/health` answers `ok: true` with `role: 'standalone'`, stop it by PID, check `notes`, `calendar_events`, and `devices` row counts, and delete the temporary directory.
+
+```bash
+pnpm backup:drill ~/.local/state/hub/backups/2026-12-08
+pnpm backup:drill ~/.local/state/hub/backups/2026-12-08 --require-non-empty
+pnpm backup:drill --restic --require-non-empty
+```
+
+Periodic owner chore (quarterly): run `pnpm backup:drill --restic --require-non-empty` with `~/.config/hub/restic.env` loaded to verify the off-site snapshot restores cleanly and boots.

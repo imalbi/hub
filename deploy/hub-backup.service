@@ -1,0 +1,13 @@
+# >>> hub-backup
+[Unit]
+Description=Hub off-site backup (restic)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+EnvironmentFile=@ENV_FILE@
+ExecStart=:"@NODE@" "@REPO@/deploy/restic-backup.ts" "--backup-dir" "@BACKUP_DIR@"
+# <<< hub-backup

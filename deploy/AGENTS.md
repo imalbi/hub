@@ -17,3 +17,9 @@
 - Target settings live under top-level `deploy` in `config.local.json` (`kind`, `target`, `remoteDir`, `modules`, `healthPort`, with `HUB_SERVER=user@host:port` override), never under `server` (`server` already holds `role`, `host`, `deviceTokenTtlDays`, `allowedOrigins`). Target-specific paths sit behind `TARGET_PROFILES` (`kind: 'termux'`).
 - Without `--apply`, only `git status --porcelain` runs (no ssh, rsync, or temp files). Apply requires a clean git tree, a fresh `apps/web/dist`, and every UI-bearing module included in `deploy.modules`.
 - Remote `pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false` runs only when `pnpm-lock.yaml` sha256 differs. Restart stops only the PID in `$HOME/.local/state/hub/hub.pid` (never a name pattern) and launches Node detached with `setsid`/`nohup` and `< /dev/null` (`deploy/phone/boot-start.sh` uses the same pid-file and detachment pattern).
+
+# Off-site backup
+
+- `backup-install.ts` (`pnpm backup:install`) and `backup-installer.ts` install `hub-backup.service` + `hub-backup.timer` under `systemd/user/` using `hub/backup-install.json` ownership tracking (same dry-run / `--apply` / `--uninstall --apply` / `.hub-backup-*` pattern as `installer.ts`).
+- `hub-backup.env.example` holds placeholders only (`RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). `backup-installer.ts` refuses `--apply` while the target env file (default `restic.env` under XDG config `hub/`) is missing, a symlink, relative for `RESTIC_PASSWORD_FILE`, or still has placeholders.
+- `restic-backup.ts` runs `restic backup` on dated `YYYY-MM-DD` folders plus `replicas/primary`, `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, and `restic check --read-data-subset=5%` via argument arrays only. Tests inject fake `fs` and `exec`.
