@@ -123,6 +123,7 @@ export function buildServer({
   deps = {},
   config = emptyConfig,
   isLoopback = isLoopbackPeer,
+  hostToken,
   webRoot,
   moduleRoots = [],
   exampleModules = process.env.HUB_EXAMPLE_MODULES === '1',
@@ -160,6 +161,8 @@ export function buildServer({
   };
   config?: Config;
   isLoopback?: IsLoopback;
+  /** Per-boot host secret checked only against real loopback TCP peers; `index.ts` generates and writes it. */
+  hostToken?: string;
   /** The built web app (`apps/web/dist`). Without it the server answers the API only. */
   webRoot?: string;
   moduleRoots?: readonly string[];
@@ -184,6 +187,7 @@ export function buildServer({
   fallback?: FallbackRuntime;
   fallbackNotice?: FallbackNotice;
 }) {
+  const effectiveIsLoopback: IsLoopback = config.server.trustLoopback ? isLoopback : () => false;
   const run = deps.run ?? realRun;
   const db = openDb(dbPath);
   const gate = deps.llmGate ?? createLlmGate();
@@ -240,7 +244,8 @@ export function buildServer({
     registerFiles(scope, {
       db,
       files,
-      isLoopback,
+      isLoopback: effectiveIsLoopback,
+      hostToken,
       maxUploadMb: config.files?.maxUploadMb ?? 25,
       deviceTokenTtlDays: config.server.deviceTokenTtlDays,
       origins: allowlist,
@@ -424,10 +429,11 @@ export function buildServer({
               return reply.code(403).send({ error: 'Cross-site request not allowed' });
             const client = await resolveClient(
               db,
-              isLoopback,
+              effectiveIsLoopback,
               req,
               extractToken(req.headers.authorization, null),
               config.server.deviceTokenTtlDays,
+              hostToken,
             );
             if (client.kind === 'anonymous') return reply.code(401).send({ error: 'Pair this device first' });
             return undefined;
@@ -695,7 +701,7 @@ export function buildServer({
       registerMcp(
         scope,
         allowlist,
-        isLoopback,
+        effectiveIsLoopback,
         db,
         appRouter,
         confirmations,
@@ -714,6 +720,7 @@ export function buildServer({
           },
         },
         createHiddenRemoteModules(states, nodeHub),
+        hostToken,
       );
     scope.register(
       (trpcScope, _opts, done) => {
@@ -738,10 +745,11 @@ export function buildServer({
               createContext: async ({ req, res, info }: CreateFastifyContextOptions) => {
                 const client = await resolveClient(
                   db,
-                  isLoopback,
+                  effectiveIsLoopback,
                   req,
                   extractToken(req.headers.authorization, info.connectionParams),
                   config.server.deviceTokenTtlDays,
+                  hostToken,
                 );
                 // For a WebSocket `res` is the socket, whatever the typings say.
                 if (client.kind === 'device' && isSocket(res)) sockets.track(client.deviceId, res, client.expiresAt);

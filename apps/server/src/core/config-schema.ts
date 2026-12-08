@@ -109,6 +109,12 @@ export const coreConfigSchema = z.object({
         title: 'Indirizzo di ascolto',
         description: 'Dove Hub accetta connessioni; 127.0.0.1 solo questo computer, 0.0.0.0 anche la rete di casa.',
       }),
+      trustLoopback: z.boolean().default(true).meta({
+        manual: true,
+        title: 'Fidati di loopback',
+        description:
+          'Considera proprietarie le richieste da 127.0.0.1 senza token. Disattivalo sul server sempre acceso.',
+      }),
       deviceTokenTtlDays: z.number().int().min(1).max(365).default(DEFAULT_DEVICE_TOKEN_TTL_DAYS).meta({
         title: 'Durata abbinamento',
         description:
@@ -194,6 +200,7 @@ export const coreConfigSchema = z.object({
     .default({
       role: 'standalone',
       host: '127.0.0.1',
+      trustLoopback: true,
       allowedOrigins: [],
       deviceTokenTtlDays: DEFAULT_DEVICE_TOKEN_TTL_DAYS,
       wakeTargets: {},

@@ -26,6 +26,7 @@ void test('a missing config file is an empty config', () => {
       role: 'standalone',
       deviceTokenTtlDays: 90,
       host: '127.0.0.1',
+      trustLoopback: true,
       allowedOrigins: [],
       wakeTargets: {},
       nodeId: 'hub',
@@ -75,6 +76,11 @@ void test('server.host defaults to loopback and can be set', () => {
   assert.equal(loadConfig(configFile('{ "server": { "host": "0.0.0.0" } }')).server.host, '0.0.0.0');
 });
 
+void test('server.trustLoopback defaults to true and can be set to false', () => {
+  assert.equal(loadConfig(join(dir, 'missing.json')).server.trustLoopback, true);
+  assert.equal(loadConfig(configFile('{ "server": { "trustLoopback": false } }')).server.trustLoopback, false);
+});
+
 void test('startup refuses a LAN host with an empty origin allowlist, and says what to add', () => {
   const lan = loadConfig(configFile('{ "server": { "host": "0.0.0.0" } }'));
   assert.throws(() => assertCanListen(lan), /allowedOrigins.*http:\/\/<pc-name>\.local:4180/);
@@ -88,6 +94,7 @@ void test('startup refuses a LAN host with an empty origin allowlist, and says w
         role: 'standalone',
         deviceTokenTtlDays: 90,
         host: '0.0.0.0',
+        trustLoopback: true,
         allowedOrigins: ['http://hub.example:4180'],
         wakeTargets: {},
         nodeId: 'hub',

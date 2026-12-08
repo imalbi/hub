@@ -17,6 +17,8 @@
 - Target settings live under top-level `deploy` in `config.local.json` (`kind`, `target`, `remoteDir`, `modules`, `healthPort`, with `HUB_SERVER=user@host:port` override), never under `server` (`server` already holds `role`, `host`, `deviceTokenTtlDays`, `allowedOrigins`). Target-specific paths sit behind `TARGET_PROFILES` (`kind: 'termux'`).
 - Without `--apply`, only `git status --porcelain` runs (no ssh, rsync, or temp files). Apply requires a clean git tree, a fresh `apps/web/dist`, and every UI-bearing module included in `deploy.modules`.
 - Remote `pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false` runs only when `pnpm-lock.yaml` sha256 differs. Restart stops only the PID in `$HOME/.local/state/hub/hub.pid` (never a name pattern) and launches Node detached with `setsid`/`nohup` and `< /dev/null` (`deploy/phone/boot-start.sh` uses the same pid-file and detachment pattern).
+- On the always-on server, the owner sets `server.trustLoopback: false` in `config.local.json` so loopback requests without a token are never treated as owner.
+- To pair clients or nodes on that server over ssh, run `pnpm pairing:code [--scope deck|owner-desk|node]` (reads `host.token` next to the database).
 
 # Off-site backup
 

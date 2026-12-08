@@ -11,7 +11,7 @@ import {
 import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import type { FastifyInstance } from 'fastify';
 import { isAllowedOrigin } from './origin.ts';
-import { extractToken, resolveAgent, type IsLoopback } from './auth.ts';
+import { extractToken, isHostTokenPeer, resolveAgent, type IsLoopback } from './auth.ts';
 import type { Db } from '../db/index.ts';
 import { listActions } from './registry.ts';
 import { callAgentAction } from './agent-action.ts';
@@ -27,12 +27,15 @@ export function registerMcp(
   confirmations: ReturnType<typeof createConfirmations>,
   baseContext: Omit<Context, 'client' | 'remoteAddress'>,
   hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
+  hostToken?: string,
 ) {
   app.all('/mcp', async (req, reply) => {
     if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, origins))
       return reply.code(403).send({ error: 'Origin not allowed' });
-    const resolved = await resolveAgent(db, extractToken(req.headers.authorization, null));
-    if (!isLoopback(req) && resolved.kind !== 'agent') return reply.code(401).send({ error: 'Agent token required' });
+    const token = extractToken(req.headers.authorization, null);
+    const resolved = await resolveAgent(db, token);
+    const isLocal = isLoopback(req) || isHostTokenPeer(req, token, hostToken);
+    if (!isLocal && resolved.kind !== 'agent') return reply.code(401).send({ error: 'Agent token required' });
     const client = resolved.kind === 'agent' ? resolved : { kind: 'agent' as const, agentId: 0, name: 'Locale' };
     if (req.method === 'GET') return reply.code(405).send();
     const server = new Server({ name: 'hub', version: '1' }, { capabilities: { tools: {}, resources: {} } });
