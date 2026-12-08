@@ -76,6 +76,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     voiceContext,
     nodeHub,
     scheduler,
+    assistantFetch = deps.fetch,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
   }: {
@@ -94,6 +95,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     voiceContext?: Context;
     nodeHub?: NodeHub;
     scheduler?: Scheduler;
+    assistantFetch?: typeof fetch;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
   } = {},
@@ -238,7 +240,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const assistant = createAssistantRouter(
     () => registered,
     confirmations,
-    deps.fetch,
+    assistantFetch,
     deps.log,
     gate,
     history,

@@ -169,7 +169,7 @@ void test('B10: raw req and sub-start frames for hard-denied modules, non-capabi
 
   const secondary = buildServer({
     dbPath: ':memory:',
-    deps: { run: createFakeDesktop(), buildId: 'test-build' },
+    deps: { run: createFakeDesktop(), buildId: 'test-build', probeLocalLlm: async () => false },
     config: secondaryConfig,
   });
   t.after(() => secondary.close());

@@ -372,7 +372,7 @@ void test('R1: hello with protocol 1 is refused with 4409 and invalid caelestia 
 
   const badCaelestia = new FakeNodeSocket();
   hub.attach(peer, badCaelestia);
-  badCaelestia.receive(validHello({ protocol: 2 }));
+  badCaelestia.receive(validHello({ protocol: NODE_PROTOCOL }));
   assert.equal(badCaelestia.readyState, 1);
   badCaelestia.receive({ t: 'caelestia', scheme: { mode: 'dark', colors: { background: 'bad' } } });
   assert.equal(badCaelestia.closedWith[0]?.code, 4400);

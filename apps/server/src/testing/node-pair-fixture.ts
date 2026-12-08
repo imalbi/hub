@@ -107,6 +107,8 @@ export async function startNodePairFixture(
     nodeId = 'pc-main',
     testModules = [],
     primaryFetch,
+    secondaryFetch,
+    secondaryProbeLocalLlm,
     primaryAssistant,
     primaryPomodoro,
     primaryWakeTargets,
@@ -120,6 +122,8 @@ export async function startNodePairFixture(
     nodeId?: string;
     testModules?: readonly ModuleDefinition[];
     primaryFetch?: typeof fetch;
+    secondaryFetch?: typeof fetch;
+    secondaryProbeLocalLlm?: () => Promise<boolean>;
     primaryAssistant?: Config['assistant'];
     primaryPomodoro?: Config['pomodoro'];
     primaryWakeTargets?: Config['server']['wakeTargets'];
@@ -223,7 +227,13 @@ export async function startNodePairFixture(
     if (secondary && !secondaryClosed) return;
     secondary = buildServer({
       dbPath: secondaryDb,
-      deps: { run: recordedSecondaryRun, buildId: 'test-build', testModules },
+      deps: {
+        run: recordedSecondaryRun,
+        buildId: 'test-build',
+        testModules,
+        ...(secondaryFetch && { fetch: secondaryFetch }),
+        probeLocalLlm: secondaryProbeLocalLlm ?? (secondaryFetch ? undefined : async () => false),
+      },
       config: secondaryConfig,
     });
     secondaryClosed = false;

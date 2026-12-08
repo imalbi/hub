@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NODE_PROTOCOL, parsePrimaryFrame, parseSecondaryFrame } from './node-protocol.ts';
+import { ollamaUrl } from './ollama.ts';
 
 const validScheme = {
   mode: 'dark' as const,
@@ -20,8 +21,8 @@ const validScheme = {
   },
 };
 
-void test('R1: NODE_PROTOCOL is 2 and both notify and caelestia frames parse', () => {
-  assert.equal(NODE_PROTOCOL, 2);
+void test('R1: NODE_PROTOCOL is 3 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
+  assert.equal(NODE_PROTOCOL, 3);
 
   const notify = parsePrimaryFrame(
     JSON.stringify({ t: 'notify', title: 'Concentrazione completata', body: '', sound: true }),
@@ -33,6 +34,61 @@ void test('R1: NODE_PROTOCOL is 2 and both notify and caelestia frames parse', (
 
   const caelestiaNull = parseSecondaryFrame(JSON.stringify({ t: 'caelestia', scheme: null }));
   assert.deepEqual(caelestiaNull, { t: 'caelestia', scheme: null });
+
+  const llmFetch = parsePrimaryFrame(
+    JSON.stringify({
+      t: 'llm-fetch',
+      reqId: 'req-1',
+      url: ollamaUrl,
+      method: 'POST',
+      contentType: 'application/json',
+      body: '{"model":"test"}',
+    }),
+  );
+  assert.deepEqual(llmFetch, {
+    t: 'llm-fetch',
+    reqId: 'req-1',
+    url: ollamaUrl,
+    method: 'POST',
+    contentType: 'application/json',
+    body: '{"model":"test"}',
+  });
+
+  const llmResOk = parseSecondaryFrame(
+    JSON.stringify({
+      t: 'llm-res',
+      reqId: 'req-1',
+      ok: true,
+      status: 200,
+      contentType: 'application/json',
+      body: '{"ok":true}',
+    }),
+  );
+  assert.deepEqual(llmResOk, {
+    t: 'llm-res',
+    reqId: 'req-1',
+    ok: true,
+    status: 200,
+    contentType: 'application/json',
+    body: '{"ok":true}',
+  });
+
+  const llmResErr = parseSecondaryFrame(
+    JSON.stringify({
+      t: 'llm-res',
+      reqId: 'req-1',
+      ok: false,
+      code: 'FORBIDDEN',
+      message: 'LLM URL not allowed',
+    }),
+  );
+  assert.deepEqual(llmResErr, {
+    t: 'llm-res',
+    reqId: 'req-1',
+    ok: false,
+    code: 'FORBIDDEN',
+    message: 'LLM URL not allowed',
+  });
 });
 
 void test('R1: notify with 121-char title and caelestia with bad hex color parse as null', () => {
@@ -52,6 +108,25 @@ void test('R1: notify with 121-char title and caelestia with bad hex color parse
         t: 'caelestia',
         scheme: { ...validScheme, colors: { ...validScheme.colors, accent: 'not-hex' } },
       }),
+    ),
+    null,
+  );
+
+  assert.equal(
+    parsePrimaryFrame(JSON.stringify({ t: 'llm-fetch', reqId: 'req-1', url: ollamaUrl, method: 'DELETE' })),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(JSON.stringify({ t: 'llm-fetch', reqId: 'req-1', url: ollamaUrl, method: 'GET', extra: 1 })),
+    null,
+  );
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'llm-res', reqId: 'req-1', ok: true, status: 99, body: '' })),
+    null,
+  );
+  assert.equal(
+    parseSecondaryFrame(
+      JSON.stringify({ t: 'llm-res', reqId: 'req-1', ok: false, code: 'FORBIDDEN', message: 'a'.repeat(301) }),
     ),
     null,
   );

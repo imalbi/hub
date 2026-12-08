@@ -47,6 +47,7 @@ import { createModuleStates } from './core/module-states.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
 import { readBuildId } from './core/build-id.ts';
 import { createNodeHub, resolveCaelestiaSchemePath } from './core/node-hub.ts';
+import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
 import { createNodeLink } from './core/node-link.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
@@ -105,6 +106,7 @@ export function buildServer({
     run?: Run;
     llmGate?: ReturnType<typeof createLlmGate>;
     fetch?: typeof fetch;
+    probeLocalLlm?: () => Promise<boolean>;
     spawn?: StreamSpawn;
     onJobs?: (jobs: ReturnType<typeof createJobRunner>) => void;
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
@@ -317,9 +319,12 @@ export function buildServer({
       },
     });
     deps.onScheduler?.({ scheduler, db });
+    const baseFetch = deps.fetch ?? fetch;
+    const effectiveFetch =
+      config.server.role === 'primary' ? createRemoteLlmFetch(nodeHub, baseFetch, app.log) : baseFetch;
     const discoveredDeps = {
       run,
-      fetch: deps.fetch ?? fetch,
+      fetch: effectiveFetch,
       log: app.log,
       zones: new Set(publicModules.flatMap((m) => m.zones ?? [])),
       focusHistory: createFocusHistory(db),
@@ -437,6 +442,7 @@ export function buildServer({
         catalog: catalogService,
         nodeHub,
         scheduler,
+        assistantFetch: baseFetch,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
       },
@@ -496,6 +502,9 @@ export function buildServer({
             ...(sound ? [runNotifyCmd('pw-play', [pomodoroChimePath])] : []),
           ]);
         },
+        llmFetch: baseFetch,
+        llmGate: gate,
+        probeLocalLlm: deps.probeLocalLlm ?? (() => probeLocalLlm(baseFetch)),
         log: app.log,
       });
       onClose(() => nodeLink.stop());

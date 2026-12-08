@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
+import { emptyConfig } from './core/config.ts';
+import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
+import { defineModule } from './core/module.ts';
+import { ollamaUrl } from './core/ollama.ts';
+import { protectedProcedure, router } from './core/trpc.ts';
+import { buildServer } from './server.ts';
+import { createFakeDesktop } from './testing/fake-desktop.ts';
+import { startNodePairFixture } from './testing/node-pair-fixture.ts';
+
+const briefResultSchema = z.object({
+  status: z.string(),
+  bullets: z.array(z.string()),
+});
+
+const fetchProbeModule = defineModule({
+  name: 'llmprobe',
+  runsOn: 'primary',
+  create: ({ fetch: modFetch }) => ({
+    router: router({
+      callUrl: protectedProcedure.input(z.object({ url: z.string() })).mutation(async ({ input }) => {
+        const res = await modFetch(input.url, { method: 'POST', body: '{"probe":true}' });
+        return { status: res.status, body: await res.text() };
+      }),
+    }),
+  }),
+});
+
+void test('A3: brief.refresh and module fetch on primary route LLM calls to secondary and keep non-LLM URLs local', async (t) => {
+  const primarySeenUrls: string[] = [];
+  const secondarySeenUrls: string[] = [];
+
+  const fx = await startNodePairFixture(t, {
+    testModules: [fetchProbeModule],
+    primaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 2048,
+      decisionModel: '',
+    },
+    primaryFetch: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      primarySeenUrls.push(url);
+      if (url === 'https://external.example.test/data') {
+        return new Response('local-ok', { status: 200 });
+      }
+      return Response.json({ message: { content: '{"bullets":["Local"]}' } });
+    },
+    secondaryFetch: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      secondarySeenUrls.push(url);
+      if (url === OLLAMA_TAGS_URL) {
+        return Response.json({ models: [{ name: 'test-model' }] });
+      }
+      if (url === ollamaUrl) {
+        return Response.json({
+          message: { content: JSON.stringify({ bullets: ['Mattina libera'] }) },
+          prompt_eval_count: 10,
+        });
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+
+  // Secondary probed OLLAMA_TAGS_URL and advertised local-llm.
+  assert.equal(secondarySeenUrls.includes(OLLAMA_TAGS_URL), true);
+
+  // brief.refresh on primary is answered by the fake Ollama on secondary.
+  const briefRes = await fx.primaryCall('POST', 'brief.refresh');
+  assert.equal(briefRes.ok, true);
+  const brief = briefResultSchema.parse(briefRes.data);
+  assert.equal(brief.status, 'ready');
+  assert.deepEqual(brief.bullets, ['Mattina libera']);
+  assert.equal(primarySeenUrls.includes(ollamaUrl), false);
+  assert.equal(secondarySeenUrls.includes(ollamaUrl), true);
+
+  // Non-LLM URL through ModuleDeps.fetch stays local on primary.
+  const externalRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: 'https://external.example.test/data' });
+  assert.equal(externalRes.ok, true);
+  assert.deepEqual(externalRes.data, { status: 200, body: 'local-ok' });
+  assert.equal(primarySeenUrls.includes('https://external.example.test/data'), true);
+  assert.equal(secondarySeenUrls.includes('https://external.example.test/data'), false);
+
+  // Assistant stays untouched on primary (uses baseFetch directly, never /node/ws).
+  const secondaryCountBeforeWarm = secondarySeenUrls.length;
+  const warmRes = await fx.primaryCall('POST', 'assistant.warm');
+  assert.equal(warmRes.ok, true);
+  await sleep(25);
+  assert.equal(primarySeenUrls.includes(ollamaUrl), true);
+  assert.equal(secondarySeenUrls.length, secondaryCountBeforeWarm);
+
+  // When secondary goes offline, primary ModuleDeps.fetch for an LLM URL throws Peer node offline.
+  await fx.stopSecondary();
+  await fx.waitForPeerOnline(false);
+
+  const offlineRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: ollamaUrl });
+  assert.equal(offlineRes.ok, false);
+  if (!offlineRes.ok) {
+    assert.equal(offlineRes.code, 'PRECONDITION_FAILED');
+    assert.equal(offlineRes.message, 'Peer node offline');
+  }
+});
+
+void test('A2: standalone keeps baseFetch unwrapped for Ollama URLs', async (t) => {
+  const seenUrls: string[] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: {
+      run: createFakeDesktop(),
+      testModules: [fetchProbeModule],
+      fetch: async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        seenUrls.push(url);
+        return new Response('standalone-ok', { status: 200 });
+      },
+    },
+    config: { ...emptyConfig, server: { ...emptyConfig.server, role: 'standalone' } },
+  });
+  t.after(() => app.close());
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/llmprobe.callUrl',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ url: ollamaUrl }),
+  });
+  assert.equal(res.statusCode, 200);
+  const parsed = z
+    .object({ result: z.object({ data: z.object({ status: z.number(), body: z.string() }) }) })
+    .parse(res.json());
+  assert.deepEqual(parsed.result.data, { status: 200, body: 'standalone-ok' });
+  assert.deepEqual(seenUrls, [ollamaUrl]);
+});

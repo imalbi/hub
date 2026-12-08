@@ -725,7 +725,7 @@ async function startSecondaryNode() {
   };
   secondaryApp = buildServer({
     dbPath: secondaryDbPath,
-    deps: { run: secondaryRun },
+    deps: { run: secondaryRun, probeLocalLlm: async () => false },
     config: secondaryConfig,
     isLoopback,
   });

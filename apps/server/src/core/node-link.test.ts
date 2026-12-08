@@ -16,6 +16,7 @@ import { emptyConfig, type Config } from './config.ts';
 import { createNodeLink, type NodeClientSocket } from './node-link.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
+import { ollamaUrl, strataUrl } from './ollama.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -826,4 +827,154 @@ void test('R4: caelestia push opens theme.onCaelestia on open, deduplicates, sto
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(activeSubs, 1);
   assert.deepEqual(JSON.parse(ws2.sent[1] ?? '{}'), { t: 'caelestia', scheme: schemeA });
+});
+
+void test('A3: secondary advertises local-llm only when probe succeeds, serializes llm-fetch, checks allowlist, and forwards cancel', async (t) => {
+  const tokenPath = await createTokenFixture(t, 'tok_llm_link');
+  const sockets: FakeClientSocket[] = [];
+  const logs: Array<{ level: string; obj: Record<string, unknown>; msg: string }> = [];
+  const log = {
+    info: (obj: Record<string, unknown>, msg: string) => logs.push({ level: 'info', obj, msg }),
+    warn: (obj: Record<string, unknown>, msg: string) => logs.push({ level: 'warn', obj, msg }),
+    error: (obj: Record<string, unknown>, msg: string) => logs.push({ level: 'error', obj, msg }),
+  };
+
+  const probeFalseLink = createNodeLink({
+    nodeId: 'pc-no-llm',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    probeLocalLlm: async () => false,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => probeFalseLink.stop());
+  assert.equal(await probeFalseLink.start(), true);
+  sockets[0].open();
+  assert.deepEqual(JSON.parse(sockets[0].sent[0] ?? '{}').capabilities, []);
+
+  sockets.length = 0;
+  let activeCalls = 0;
+  let maxConcurrent = 0;
+  let releaseFirst!: () => void;
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let notifyFirstStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    notifyFirstStarted = resolve;
+  });
+  let callNum = 0;
+  const seenHeaders: Array<RequestInit['headers'] | undefined> = [];
+
+  const link = createNodeLink({
+    nodeId: 'pc-llm',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    probeLocalLlm: async () => true,
+    llmFetch: async (url, init) => {
+      callNum += 1;
+      seenHeaders.push(init?.headers);
+      activeCalls += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeCalls);
+      try {
+        if (callNum === 1) {
+          notifyFirstStarted();
+          await firstBlocked;
+          return new Response('{"first":"SECRET_FIRST"}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url === strataUrl) {
+          return new Promise<Response>((_res, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+          });
+        }
+        return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
+      } finally {
+        activeCalls -= 1;
+      }
+    },
+    log,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+  assert.deepEqual(JSON.parse(ws.sent[0] ?? '{}').capabilities, ['local-llm']);
+
+  // Non-allowlisted URL is refused without invoking llmFetch.
+  ws.receive({
+    t: 'llm-fetch',
+    reqId: 'bad-url',
+    url: 'http://127.0.0.1:11434/api/tags',
+    method: 'GET',
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(JSON.parse(ws.sent[1] ?? '{}'), {
+    t: 'llm-res',
+    reqId: 'bad-url',
+    ok: false,
+    code: 'FORBIDDEN',
+    message: 'LLM URL not allowed',
+  });
+
+  // Send two valid calls back-to-back and a third queued call that gets cancelled before running.
+  ws.receive({
+    t: 'llm-fetch',
+    reqId: 'req-1',
+    url: ollamaUrl,
+    method: 'POST',
+    contentType: 'application/json',
+    body: '{"prompt":"SECRET_PROMPT_1"}',
+  });
+  ws.receive({
+    t: 'llm-fetch',
+    reqId: 'req-queued-cancel',
+    url: ollamaUrl,
+    method: 'POST',
+    body: '{"prompt":"cancelled-before-start"}',
+  });
+  ws.receive({
+    t: 'llm-fetch',
+    reqId: 'req-3',
+    url: strataUrl,
+    method: 'POST',
+    body: '{"prompt":"abort-in-flight"}',
+  });
+
+  await firstStarted;
+  assert.equal(activeCalls, 1);
+  ws.receive({ t: 'cancel', reqId: 'req-queued-cancel' });
+  releaseFirst();
+  await new Promise((r) => setTimeout(r, 25));
+
+  // req-1 completed, req-queued-cancel skipped, req-3 is now in flight; cancel req-3.
+  assert.equal(maxConcurrent, 1);
+  assert.deepEqual(seenHeaders, [{ 'content-type': 'application/json' }, undefined]);
+  const res1 = z.record(z.string(), z.unknown()).parse(JSON.parse(ws.sent[2] ?? '{}'));
+  assert.equal(res1.t, 'llm-res');
+  assert.equal(res1.reqId, 'req-1');
+  assert.equal(res1.ok, true);
+  assert.equal(res1.status, 200);
+  assert.equal(res1.body, '{"first":"SECRET_FIRST"}');
+
+  ws.receive({ t: 'cancel', reqId: 'req-3' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(activeCalls, 0);
+  // Cancelled calls emit no llm-res frame.
+  assert.equal(ws.sent.length, 3);
+
+  const serializedLogs = JSON.stringify(logs);
+  assert.equal(serializedLogs.includes('SECRET_PROMPT_1'), false);
+  assert.equal(serializedLogs.includes('SECRET_FIRST'), false);
 });
