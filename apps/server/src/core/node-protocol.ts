@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 import { themeValuesSchema } from '../modules/theme/values.ts';
+import { assistantAnswerSchema } from './assistant.ts';
 
-export const NODE_PROTOCOL = 3;
+export const NODE_PROTOCOL = 4;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 export const NODE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
@@ -108,6 +110,19 @@ export const llmResFrameSchema = z.discriminatedUnion('ok', [llmResOkFrameSchema
 
 export type LlmResFrame = z.infer<typeof llmResFrameSchema>;
 
+export const cancelFrameSchema = z.strictObject({
+  t: z.literal('cancel'),
+  reqId: z.string().min(1),
+});
+
+export const assistantAskFrameSchema = z.strictObject({
+  t: z.literal('assistant-ask'),
+  reqId: z.string().min(1),
+  text: z.string().trim().min(1).max(300),
+});
+
+export type AssistantAskFrame = z.infer<typeof assistantAskFrameSchema>;
+
 export const secondaryFrameSchema = z.discriminatedUnion('t', [
   helloFrameSchema,
   resFrameSchema,
@@ -116,6 +131,8 @@ export const secondaryFrameSchema = z.discriminatedUnion('t', [
   pongFrameSchema,
   caelestiaFrameSchema,
   llmResFrameSchema,
+  assistantAskFrameSchema,
+  cancelFrameSchema,
 ]);
 
 export type SecondaryFrame = z.infer<typeof secondaryFrameSchema>;
@@ -131,6 +148,28 @@ export const llmFetchFrameSchema = z.strictObject({
 
 export type LlmFetchFrame = z.infer<typeof llmFetchFrameSchema>;
 
+const assistantResOkFrameSchema = z.strictObject({
+  t: z.literal('assistant-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(true),
+  answer: assistantAnswerSchema,
+});
+
+const assistantResErrFrameSchema = z.strictObject({
+  t: z.literal('assistant-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(false),
+  code: z.string().min(1),
+  message: z.string().max(300),
+});
+
+export const assistantResFrameSchema = z.discriminatedUnion('ok', [
+  assistantResOkFrameSchema,
+  assistantResErrFrameSchema,
+]);
+
+export type AssistantResFrame = z.infer<typeof assistantResFrameSchema>;
+
 export const primaryFrameSchema = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('req'),
@@ -141,10 +180,7 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
     caller: forwardedCallerSchema,
     timeoutMs: z.number().int().positive(),
   }),
-  z.strictObject({
-    t: z.literal('cancel'),
-    reqId: z.string().min(1),
-  }),
+  cancelFrameSchema,
   z.strictObject({
     t: z.literal('sub-start'),
     subId: z.string().min(1),
@@ -164,10 +200,38 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
     sound: z.boolean(),
   }),
   llmFetchFrameSchema,
+  assistantResFrameSchema,
 ]);
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;
 export type DesktopNotification = { title: string; body: string; sound: boolean };
+
+const TRPC_CODES: Record<string, TRPCError['code']> = {
+  PARSE_ERROR: 'PARSE_ERROR',
+  BAD_REQUEST: 'BAD_REQUEST',
+  INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
+  NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
+  BAD_GATEWAY: 'BAD_GATEWAY',
+  SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  GATEWAY_TIMEOUT: 'GATEWAY_TIMEOUT',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  METHOD_NOT_SUPPORTED: 'METHOD_NOT_SUPPORTED',
+  TIMEOUT: 'TIMEOUT',
+  CONFLICT: 'CONFLICT',
+  PRECONDITION_FAILED: 'PRECONDITION_FAILED',
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
+  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
+  UNPROCESSABLE_CONTENT: 'UNPROCESSABLE_CONTENT',
+  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
+  CLIENT_CLOSED_REQUEST: 'CLIENT_CLOSED_REQUEST',
+};
+
+/** Maps a wire error code string to a known `TRPCError` code, defaulting to `INTERNAL_SERVER_ERROR`. */
+export function toTrpcErrorCode(code: string): TRPCError['code'] {
+  return (Object.hasOwn(TRPC_CODES, code) ? TRPC_CODES[code] : undefined) ?? 'INTERNAL_SERVER_ERROR';
+}
 
 function rawToUtf8(raw: unknown): string | null {
   if (typeof raw === 'string') return raw;

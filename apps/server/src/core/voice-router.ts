@@ -1,24 +1,34 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { assistantClarificationInputSchema, type createAssistantRouter } from './assistant.ts';
+import { assistantClarificationInputSchema, type AssistantAnswer, type createAssistantRouter } from './assistant.ts';
 import type { AssistantTurn } from './assistant-history.ts';
 import type { createVoice } from './voice.ts';
 import { hostLocalProcedure, router, type Context } from './trpc.ts';
 
+export type RemoteAssistant = {
+  isConnected: () => boolean;
+  ask: (text: string, signal: AbortSignal) => Promise<AssistantAnswer>;
+};
+
 export function createVoiceRouter(
   voice: ReturnType<typeof createVoice>,
   assistant: ReturnType<typeof createAssistantRouter>,
+  remoteAssistant?: RemoteAssistant,
 ) {
   const local = hostLocalProcedure.use(({ ctx, next }) => {
     if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
     return next();
   });
   function ask(ctx: Context, clarification?: z.infer<typeof assistantClarificationInputSchema>) {
-    return (text: string, signal: AbortSignal, assistantTurn?: AssistantTurn) =>
-      assistant.createCaller({ ...ctx, assistantTurn }, { signal }).ask({
+    return (text: string, signal: AbortSignal, assistantTurn?: AssistantTurn) => {
+      if (!clarification && !assistantTurn && remoteAssistant?.isConnected()) {
+        return remoteAssistant.ask(text, signal);
+      }
+      return assistant.createCaller({ ...ctx, assistantTurn }, { signal }).ask({
         text,
         ...(clarification ? { clarification } : {}),
       });
+    };
   }
   return router({
     state: local.meta({ pageOnly: true }).query(() => voice.state()),

@@ -563,3 +563,94 @@ void test('onCapability emits once when a peer starts advertising a capability',
   s5.receive(validHello({ capabilities: ['desktop', 'local-llm'] }));
   assert.equal(fires, 2);
 });
+
+void test('B1: node-hub serializes assistant-ask per link, aborts on cancel, and aborts on close', async (t) => {
+  const { db, rows } = setupDb(t);
+  const logs: Array<Record<string, unknown>> = [];
+  const hub = createNodeHub({
+    db,
+    role: 'primary',
+    hubVersion: '1.0.0',
+    buildId: 'abc',
+    log: { info: (obj) => logs.push(obj), warn: (obj) => logs.push(obj), error: (obj) => logs.push(obj) },
+  });
+  t.after(() => hub.close());
+
+  let activeCalls = 0;
+  let maxConcurrent = 0;
+  let releaseFirst!: () => void;
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let notifyFirstStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    notifyFirstStarted = resolve;
+  });
+  let notifyThirdStarted!: () => void;
+  const thirdStarted = new Promise<void>((resolve) => {
+    notifyThirdStarted = resolve;
+  });
+  let thirdAborted = false;
+
+  hub.setAssistantAsk(async (text, signal) => {
+    activeCalls += 1;
+    maxConcurrent = Math.max(maxConcurrent, activeCalls);
+    try {
+      if (text === 'SECRET_FIRST') {
+        notifyFirstStarted();
+        await firstBlocked;
+        return { steps: [], text: 'SECRET_ANSWER_ONE' };
+      }
+      if (text === 'abort-me-on-close') {
+        notifyThirdStarted();
+        return await new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              thirdAborted = true;
+              reject(new Error('aborted'));
+            },
+            { once: true },
+          );
+        });
+      }
+      return { steps: [], text: `saw ${text}` };
+    } finally {
+      activeCalls -= 1;
+    }
+  });
+
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+  const s1 = new FakeNodeSocket();
+  hub.attach(peer, s1);
+  s1.receive(validHello());
+
+  s1.receive({ t: 'assistant-ask', reqId: 'ask-1', text: 'SECRET_FIRST' });
+  s1.receive({ t: 'assistant-ask', reqId: 'ask-2-cancel', text: 'cancelled-while-queued' });
+  s1.receive({ t: 'assistant-ask', reqId: 'ask-3-close', text: 'abort-me-on-close' });
+
+  await firstStarted;
+  assert.equal(activeCalls, 1);
+
+  s1.receive({ t: 'cancel', reqId: 'ask-2-cancel' });
+  releaseFirst();
+  await thirdStarted;
+
+  assert.equal(maxConcurrent, 1);
+  assert.equal(s1.sent.length, 1);
+  assert.deepEqual(JSON.parse(s1.sent[0] ?? '{}'), {
+    t: 'assistant-res',
+    reqId: 'ask-1',
+    ok: true,
+    answer: { steps: [], text: 'SECRET_ANSWER_ONE' },
+  });
+
+  s1.close(1000, 'bye');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(thirdAborted, true);
+  assert.equal(activeCalls, 0);
+
+  const serializedLogs = JSON.stringify(logs);
+  assert.equal(serializedLogs.includes('SECRET_FIRST'), false);
+  assert.equal(serializedLogs.includes('SECRET_ANSWER_ONE'), false);
+});

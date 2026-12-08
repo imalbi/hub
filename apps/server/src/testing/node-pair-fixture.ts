@@ -12,6 +12,7 @@ import { emptyConfig, type Config } from '../core/config.ts';
 import type { createConfirmations } from '../core/confirmations.ts';
 import type { Run } from '../core/exec.ts';
 import type { ModuleDefinition } from '../core/module.ts';
+import type { VoiceDeps } from '../core/voice.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from './fake-desktop.ts';
@@ -111,10 +112,14 @@ export async function startNodePairFixture(
     secondaryFetch,
     secondaryProbeLocalLlm,
     primaryAssistant,
+    primaryMcp,
     primaryPomodoro,
     primaryWakeTargets,
     primaryRemotePolicy,
     primaryOnConfirmations,
+    secondaryAssistant,
+    secondaryVoice,
+    secondaryVoiceDeps,
     secondaryRemotePolicy,
     secondaryTheme,
     captureFrames = false,
@@ -127,10 +132,14 @@ export async function startNodePairFixture(
     secondaryFetch?: typeof fetch;
     secondaryProbeLocalLlm?: () => Promise<boolean>;
     primaryAssistant?: Config['assistant'];
+    primaryMcp?: Config['mcp'];
     primaryPomodoro?: Config['pomodoro'];
     primaryWakeTargets?: Config['server']['wakeTargets'];
     primaryRemotePolicy?: Config['server']['remotePolicy'];
     primaryOnConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
+    secondaryAssistant?: Config['assistant'];
+    secondaryVoice?: Config['voice'];
+    secondaryVoiceDeps?: VoiceDeps;
     secondaryRemotePolicy?: Config['server']['remotePolicy'];
     secondaryTheme?: Config['theme'];
     captureFrames?: boolean;
@@ -166,6 +175,7 @@ export async function startNodePairFixture(
   const primaryConfig: Config = {
     ...emptyConfig,
     ...(primaryAssistant && { assistant: primaryAssistant }),
+    ...(primaryMcp && { mcp: primaryMcp }),
     ...(primaryPomodoro && { pomodoro: primaryPomodoro }),
     audio: audioConfig,
     server: {
@@ -219,6 +229,8 @@ export async function startNodePairFixture(
   const secondaryConfig: Config = {
     ...emptyConfig,
     audio: audioConfig,
+    ...(secondaryAssistant && { assistant: secondaryAssistant }),
+    ...(secondaryVoice && { voice: secondaryVoice }),
     ...(secondaryTheme && { theme: secondaryTheme }),
     server: {
       ...emptyConfig.server,
@@ -231,6 +243,7 @@ export async function startNodePairFixture(
 
   let secondary: ReturnType<typeof buildServer> | null = null;
   let secondaryClosed = true;
+  let primaryClosed = false;
 
   async function startSecondary() {
     if (secondary && !secondaryClosed) return;
@@ -241,6 +254,7 @@ export async function startNodePairFixture(
         buildId: 'test-build',
         testModules,
         ...(secondaryFetch && { fetch: secondaryFetch }),
+        ...(secondaryVoiceDeps && { voice: secondaryVoiceDeps }),
         probeLocalLlm: secondaryProbeLocalLlm ?? (secondaryFetch ? undefined : async () => false),
       },
       config: secondaryConfig,
@@ -253,6 +267,12 @@ export async function startNodePairFixture(
     if (!secondary || secondaryClosed) return;
     secondaryClosed = true;
     await secondary.close();
+  }
+
+  async function stopPrimary() {
+    if (primaryClosed) return;
+    primaryClosed = true;
+    await primary.close();
   }
 
   async function waitForPeerOnline(expected: boolean, timeoutMs = 3000) {
@@ -269,7 +289,7 @@ export async function startNodePairFixture(
 
   t.after(async () => {
     await stopSecondary();
-    await primary.close();
+    await stopPrimary();
   });
 
   await startSecondary();
@@ -316,6 +336,7 @@ export async function startNodePairFixture(
     capturedFrames,
     startSecondary,
     stopSecondary,
+    stopPrimary,
     waitForPeerOnline,
     primaryCall: (method: 'GET' | 'POST', path: string, input?: object, callOpts?: CallOptions) =>
       injectTrpc(primary, method, path, input, callOpts),

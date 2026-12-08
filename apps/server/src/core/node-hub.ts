@@ -3,12 +3,13 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { EventEmitter, on } from 'node:events';
-import { TRPCError } from '@trpc/server';
+import { getTRPCErrorFromUnknown, TRPCError } from '@trpc/server';
 import { parse as parseSemver } from 'semver';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
 import { themeValuesSchema, type ThemeValues } from '../modules/theme/values.ts';
+import type { AssistantAnswer } from './assistant.ts';
 import type { NodeRole } from './config-schema.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
@@ -16,6 +17,7 @@ import {
   NODE_PROTOCOL,
   parseSecondaryFrame,
   skewFor,
+  toTrpcErrorCode,
   type ClockSkew,
   type DesktopNotification,
   type ForwardedCaller,
@@ -88,28 +90,6 @@ type PeerRuntimeMeta = {
   modules: PeerModuleInfo[];
 };
 
-const TRPC_CODES: Record<string, TRPCError['code']> = {
-  PARSE_ERROR: 'PARSE_ERROR',
-  BAD_REQUEST: 'BAD_REQUEST',
-  INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
-  NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
-  BAD_GATEWAY: 'BAD_GATEWAY',
-  SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
-  GATEWAY_TIMEOUT: 'GATEWAY_TIMEOUT',
-  UNAUTHORIZED: 'UNAUTHORIZED',
-  FORBIDDEN: 'FORBIDDEN',
-  NOT_FOUND: 'NOT_FOUND',
-  METHOD_NOT_SUPPORTED: 'METHOD_NOT_SUPPORTED',
-  TIMEOUT: 'TIMEOUT',
-  CONFLICT: 'CONFLICT',
-  PRECONDITION_FAILED: 'PRECONDITION_FAILED',
-  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
-  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
-  UNPROCESSABLE_CONTENT: 'UNPROCESSABLE_CONTENT',
-  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
-  CLIENT_CLOSED_REQUEST: 'CLIENT_CLOSED_REQUEST',
-};
-
 type PendingRequest = {
   timer: NodeJS.Timeout;
   resolve: (data: unknown) => void;
@@ -128,6 +108,8 @@ type PendingLlmRequest = {
   cleanupSignal?: () => void;
 };
 
+type AssistantAskHandler = (text: string, signal: AbortSignal) => Promise<AssistantAnswer>;
+
 type DesiredSubscription = {
   id: string;
   moduleName: string;
@@ -145,6 +127,8 @@ type ActiveConnection = {
   pongTimer?: NodeJS.Timeout;
   pending: Map<string, PendingRequest>;
   pendingLlm: Map<string, PendingLlmRequest>;
+  assistantQueue: Promise<void>;
+  inFlightAssistant: Map<string, AbortController>;
   subscriptions: Map<string, DesiredSubscription>;
   cleanup: () => void;
 };
@@ -250,6 +234,7 @@ export function createNodeHub({
   const metaByNode = new Map<string, PeerRuntimeMeta>();
   const desiredSubs = new Map<string, DesiredSubscription>();
   const capabilityListeners = new Map<string, Set<() => void>>();
+  let assistantAskHandler: AssistantAskHandler | undefined;
   const events = new EventEmitter();
 
   function notify() {
@@ -310,6 +295,10 @@ export function createNodeHub({
       conn.pendingLlm.delete(reqId);
       entry.cleanupSignal?.();
       entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    }
+    for (const [reqId, controller] of conn.inFlightAssistant) {
+      conn.inFlightAssistant.delete(reqId);
+      controller.abort();
     }
   }
 
@@ -452,6 +441,8 @@ export function createNodeHub({
         socket,
         pending: new Map(),
         pendingLlm: new Map(),
+        assistantQueue: Promise.resolve(),
+        inFlightAssistant: new Map(),
         subscriptions: new Map(),
         cleanup: disposeListeners,
       };
@@ -488,6 +479,65 @@ export function createNodeHub({
       for (const cap of liveMeta.capabilities) {
         if (capsBefore.has(cap)) continue;
         emitCapability(cap);
+      }
+    }
+
+    async function executeAssistantAsk(
+      conn: ActiveConnection,
+      reqId: string,
+      text: string,
+      controller: AbortController,
+    ) {
+      if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+        if (conn.inFlightAssistant.get(reqId) === controller) conn.inFlightAssistant.delete(reqId);
+        return;
+      }
+      const startedAt = Date.now();
+      if (!assistantAskHandler) {
+        log.warn({ nodeId: conn.nodeId, outcome: 'unavailable', durationMs: 0 }, 'Handled assistant-ask');
+        sendFrame(conn.socket, {
+          t: 'assistant-res',
+          reqId,
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          message: 'Assistant unavailable',
+        });
+        if (conn.inFlightAssistant.get(reqId) === controller) conn.inFlightAssistant.delete(reqId);
+        return;
+      }
+      try {
+        const answer = await assistantAskHandler(text, controller.signal);
+        if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+          log.info(
+            { nodeId: conn.nodeId, outcome: 'cancelled', durationMs: Date.now() - startedAt },
+            'Handled assistant-ask',
+          );
+          return;
+        }
+        log.info({ nodeId: conn.nodeId, outcome: 'ok', durationMs: Date.now() - startedAt }, 'Handled assistant-ask');
+        sendFrame(conn.socket, { t: 'assistant-res', reqId, ok: true, answer });
+      } catch (error) {
+        if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+          log.info(
+            { nodeId: conn.nodeId, outcome: 'cancelled', durationMs: Date.now() - startedAt },
+            'Handled assistant-ask',
+          );
+          return;
+        }
+        const trpcError = getTRPCErrorFromUnknown(error);
+        log.warn(
+          { nodeId: conn.nodeId, outcome: 'error', code: trpcError.code, durationMs: Date.now() - startedAt },
+          'Handled assistant-ask',
+        );
+        sendFrame(conn.socket, {
+          t: 'assistant-res',
+          reqId,
+          ok: false,
+          code: trpcError.code,
+          message: trpcError.message.slice(0, 300),
+        });
+      } finally {
+        if (conn.inFlightAssistant.get(reqId) === controller) conn.inFlightAssistant.delete(reqId);
       }
     }
 
@@ -544,8 +594,7 @@ export function createNodeHub({
           entry.resolve(frame.data);
           return;
         }
-        const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
-        entry.reject(new TRPCError({ code: code ?? 'INTERNAL_SERVER_ERROR', message: frame.message }));
+        entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
         return;
       }
       if (frame.t === 'llm-res' && activeConn) {
@@ -557,8 +606,25 @@ export function createNodeHub({
           entry.resolve({ status: frame.status, contentType: frame.contentType, body: frame.body });
           return;
         }
-        const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
-        entry.reject(new TRPCError({ code: code ?? 'INTERNAL_SERVER_ERROR', message: frame.message }));
+        entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
+        return;
+      }
+      if (frame.t === 'cancel' && activeConn) {
+        const controller = activeConn.inFlightAssistant.get(frame.reqId);
+        if (controller) {
+          activeConn.inFlightAssistant.delete(frame.reqId);
+          controller.abort();
+        }
+        return;
+      }
+      if (frame.t === 'assistant-ask' && activeConn) {
+        if (activeConn.inFlightAssistant.has(frame.reqId)) return;
+        const conn = activeConn;
+        const controller = new AbortController();
+        conn.inFlightAssistant.set(frame.reqId, controller);
+        conn.assistantQueue = conn.assistantQueue.then(() =>
+          executeAssistantAsk(conn, frame.reqId, frame.text, controller),
+        );
         return;
       }
       if (frame.t === 'sub-data' && activeConn) {
@@ -576,10 +642,9 @@ export function createNodeHub({
         }
         if (frame.code) {
           desiredSubs.delete(entry.id);
-          const code = Object.hasOwn(TRPC_CODES, frame.code) ? TRPC_CODES[frame.code] : undefined;
           entry.onError(
             new TRPCError({
-              code: code ?? 'INTERNAL_SERVER_ERROR',
+              code: toTrpcErrorCode(frame.code),
               message: frame.message ?? 'Upstream subscription ended',
             }),
           );
@@ -879,6 +944,10 @@ export function createNodeHub({
     });
   }
 
+  function setAssistantAsk(handler: AssistantAskHandler) {
+    assistantAskHandler = handler;
+  }
+
   function close() {
     desiredSubs.clear();
     capabilityListeners.clear();
@@ -902,6 +971,7 @@ export function createNodeHub({
     openSubscription,
     notifyDesktop,
     llmFetch,
+    setAssistantAsk,
     caelestia,
     subscribeCaelestia,
     onCapability,

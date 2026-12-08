@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { WebSocket as NodeWebSocket } from 'node:http';
-import { callTRPCProcedure, getTRPCErrorFromUnknown, type AnyRouter } from '@trpc/server';
+import { callTRPCProcedure, getTRPCErrorFromUnknown, TRPCError, type AnyRouter } from '@trpc/server';
+import type { AssistantAnswer } from './assistant.ts';
 import type { Client } from './auth.ts';
 import type { llmGate as defaultLlmGate } from './llm-gate.ts';
 import { validateLlmFetchRequest } from './llm-remote.ts';
@@ -9,6 +11,7 @@ import {
   HEARTBEAT_TIMEOUT_MS,
   NODE_PROTOCOL,
   parsePrimaryFrame,
+  toTrpcErrorCode,
   type DesktopNotification,
   type ForwardedCaller,
   type HelloFrame,
@@ -21,6 +24,7 @@ import type { Context } from './trpc.ts';
 import { themeValuesSchema } from '../modules/theme/values.ts';
 
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
+const ASSISTANT_ASK_TIMEOUT_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 5_000;
 const CALLER_TTL_MS = 60_000;
 const MAX_FRAME_BYTES = 1 << 20;
@@ -173,12 +177,35 @@ export function createNodeLink({
   let heartbeatTimer: NodeJS.Timeout | undefined;
   let llmQueue: Promise<void> = Promise.resolve();
   const inFlight = new Map<string, AbortController>();
+  const pendingAssistant = new Map<
+    string,
+    {
+      timer: NodeJS.Timeout;
+      startedAt: number;
+      resolve: (answer: AssistantAnswer) => void;
+      reject: (error: unknown) => void;
+      cleanupSignal?: () => void;
+    }
+  >();
   const subscriptions = new Map<string, AbortController>();
   let caelestiaAbort: AbortController | null = null;
 
   function abortInFlight() {
     for (const controller of inFlight.values()) controller.abort();
     inFlight.clear();
+  }
+
+  function rejectPendingAssistant() {
+    for (const [reqId, entry] of pendingAssistant) {
+      pendingAssistant.delete(reqId);
+      clearTimeout(entry.timer);
+      entry.cleanupSignal?.();
+      log.warn(
+        { nodeId, outcome: 'offline', durationMs: Date.now() - entry.startedAt },
+        'Forwarded assistant-ask failed',
+      );
+      entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Primary node offline' }));
+    }
   }
 
   function abortSubscriptions() {
@@ -193,6 +220,7 @@ export function createNodeLink({
 
   function abortAllWork() {
     abortInFlight();
+    rejectPendingAssistant();
     abortSubscriptions();
     abortCaelestia();
   }
@@ -641,6 +669,22 @@ export function createNodeLink({
           subscriptions.delete(frame.subId);
           controller.abort();
         }
+        return;
+      }
+      if (frame.t === 'assistant-res') {
+        const entry = pendingAssistant.get(frame.reqId);
+        if (!entry) return;
+        pendingAssistant.delete(frame.reqId);
+        clearTimeout(entry.timer);
+        entry.cleanupSignal?.();
+        const durationMs = Date.now() - entry.startedAt;
+        if (frame.ok) {
+          log.info({ nodeId, outcome: 'ok', durationMs }, 'Forwarded assistant-ask');
+          entry.resolve(frame.answer);
+          return;
+        }
+        log.warn({ nodeId, outcome: 'error', code: frame.code, durationMs }, 'Forwarded assistant-ask');
+        entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
       }
     });
 
@@ -719,7 +763,61 @@ export function createNodeLink({
     }
   }
 
-  return { start, stop };
+  function isConnected(): boolean {
+    return !stopped && socket !== null && socket.readyState === WS_OPEN;
+  }
+
+  function askAssistant(text: string, signal?: AbortSignal): Promise<AssistantAnswer> {
+    if (signal?.aborted) {
+      return Promise.reject(
+        signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'),
+      );
+    }
+    const ws = socket;
+    if (stopped || !ws || ws.readyState !== WS_OPEN) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Primary node offline' }));
+    }
+    const reqId = randomUUID();
+    const startedAt = Date.now();
+    return new Promise((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => {
+        if (!pendingAssistant.delete(reqId)) return;
+        if (timer) clearTimeout(timer);
+        sendFrame(ws, { t: 'cancel', reqId });
+        log.info({ nodeId, outcome: 'cancelled', durationMs: Date.now() - startedAt }, 'Forwarded assistant-ask');
+        reject(
+          signal?.reason instanceof Error
+            ? signal.reason
+            : new DOMException('The operation was aborted.', 'AbortError'),
+        );
+      };
+      const cleanupSignal = signal
+        ? () => {
+            signal.removeEventListener('abort', onAbort);
+          }
+        : undefined;
+      timer = setTimeout(() => {
+        if (!pendingAssistant.delete(reqId)) return;
+        cleanupSignal?.();
+        sendFrame(ws, { t: 'cancel', reqId });
+        log.warn({ nodeId, outcome: 'timeout', durationMs: Date.now() - startedAt }, 'Forwarded assistant-ask');
+        reject(new TRPCError({ code: 'TIMEOUT', message: 'Primary assistant request timed out' }));
+      }, ASSISTANT_ASK_TIMEOUT_MS);
+      timer.unref();
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      pendingAssistant.set(reqId, { timer, startedAt, resolve, reject, cleanupSignal });
+      if (!sendFrame(ws, { t: 'assistant-ask', reqId, text })) {
+        pendingAssistant.delete(reqId);
+        clearTimeout(timer);
+        cleanupSignal?.();
+        log.warn({ nodeId, outcome: 'offline', durationMs: Date.now() - startedAt }, 'Forwarded assistant-ask');
+        reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Primary node offline' }));
+      }
+    });
+  }
+
+  return { start, stop, isConnected, askAssistant };
 }
 
 export type NodeLink = ReturnType<typeof createNodeLink>;

@@ -18,7 +18,7 @@ import { createAssistantRouter } from './core/assistant.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
-import { createVoiceRouter } from './core/voice-router.ts';
+import { createVoiceRouter, type RemoteAssistant } from './core/voice-router.ts';
 import type { Context } from './core/trpc.ts';
 import { createConfirmations } from './core/confirmations.ts';
 import { createConfirmationsRouter } from './core/confirmations-router.ts';
@@ -78,6 +78,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodeHub,
     scheduler,
     assistantFetch = deps.fetch,
+    remoteAssistant,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
   }: {
@@ -97,6 +98,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodeHub?: NodeHub;
     scheduler?: Scheduler;
     assistantFetch?: typeof fetch;
+    remoteAssistant?: RemoteAssistant;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
   } = {},
@@ -268,16 +270,34 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     history,
     hiddenRemote,
   );
-  const voice = createVoice(parsedCore, voiceDeps, history);
+  const voice = createVoice(
+    parsedCore,
+    voiceDeps,
+    history,
+    remoteAssistant ? () => remoteAssistant.isConnected() : undefined,
+  );
   onClose(() => voice.close());
+  if (role === 'primary' && voiceContext) {
+    effectiveNodeHub.setAssistantAsk(async (text, signal) => {
+      if (!parsedCore.assistant.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+      const turn = history.begin('voice', text);
+      try {
+        return await assistant.createCaller({ ...voiceContext, assistantTurn: turn }, { signal }).ask({ text });
+      } finally {
+        turn.finish();
+      }
+    });
+  }
   if (voiceContext)
     voice.listen((text, signal, assistantTurn) =>
-      assistant.createCaller({ ...voiceContext, assistantTurn }, { signal }).ask({ text }),
+      !assistantTurn && remoteAssistant?.isConnected()
+        ? remoteAssistant.ask(text, signal)
+        : assistant.createCaller({ ...voiceContext, assistantTurn }, { signal }).ask({ text }),
     );
   const appRouter = router({
     ...app._def.record,
     assistant,
-    voice: createVoiceRouter(voice, assistant),
+    voice: createVoiceRouter(voice, assistant, remoteAssistant),
     registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,
     agents: agentsRouter,

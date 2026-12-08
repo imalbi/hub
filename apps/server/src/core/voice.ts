@@ -48,7 +48,12 @@ export function spokenAnswer(answer: AssistantAnswer) {
     : 'Nessuna azione eseguita. Leggi la risposta sullo schermo.';
 }
 
-export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: ReturnType<typeof createAssistantHistory>) {
+export function createVoice(
+  config: CoreConfig,
+  deps: VoiceDeps,
+  history?: ReturnType<typeof createAssistantHistory>,
+  skipHistory?: () => boolean,
+) {
   const enabled = config.assistant.enabled && config.voice?.enabled === true;
   let state: VoiceState = {
     enabled,
@@ -120,7 +125,10 @@ export function createVoice(config: CoreConfig, deps: VoiceDeps, history?: Retur
     previousWake?: Promise<void>,
     resumeHistory?: boolean,
   ) {
-    const record = resumeHistory ? undefined : history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
+    const record =
+      resumeHistory || skipHistory?.()
+        ? undefined
+        : history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
     let stopStage = text === undefined ? record?.time('captureMs') : undefined;
     let session: VoiceSession | undefined;
     const signal = controller.signal;

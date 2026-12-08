@@ -48,7 +48,8 @@ import { createBackup, startDailyCheck } from './core/backup.ts';
 import { readBuildId } from './core/build-id.ts';
 import { createNodeHub, resolveCaelestiaSchemePath } from './core/node-hub.ts';
 import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
-import { createNodeLink } from './core/node-link.ts';
+import { createNodeLink, type NodeLink } from './core/node-link.ts';
+import type { RemoteAssistant } from './core/voice-router.ts';
 import { listActionCapabilities } from './core/remote-policy.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
@@ -424,6 +425,18 @@ export function buildServer({
     });
     onClose(() => catalogService.close());
     deps.configureCapabilities?.(discoveredDeps.capabilities);
+    let nodeLink: NodeLink | undefined;
+    const remoteAssistant: RemoteAssistant | undefined =
+      config.server.role === 'secondary' && config.server.primary
+        ? {
+            isConnected: () => nodeLink?.isConnected() ?? false,
+            ask: (text, signal) => {
+              if (!nodeLink)
+                return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+              return nodeLink.askAssistant(text, signal);
+            },
+          }
+        : undefined;
     const appRouter = createAppRouter(
       [...publicModules, ...(deps.testModules ?? [])],
       moduleDeps,
@@ -447,6 +460,7 @@ export function buildServer({
         nodeHub,
         scheduler,
         assistantFetch: effectiveFetch,
+        remoteAssistant,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
       },
@@ -473,7 +487,7 @@ export function buildServer({
           ...listActionCapabilities(appRouter, (modName) => states.get(modName)?.status === 'on'),
         ]),
       ];
-      const nodeLink = createNodeLink({
+      const createdNodeLink = createNodeLink({
         nodeId: config.server.nodeId,
         primaryUrl: config.server.primary.url,
         tokenPath: resolveNodeTokenPath(dbPath, config.server.primary.tokenFile),
@@ -512,8 +526,9 @@ export function buildServer({
         probeLocalLlm: deps.probeLocalLlm ?? (() => probeLocalLlm(baseFetch)),
         log: app.log,
       });
-      onClose(() => nodeLink.stop());
-      await nodeLink.start();
+      nodeLink = createdNodeLink;
+      onClose(() => createdNodeLink.stop());
+      await createdNodeLink.start();
     }
     if (config.mcp.enabled)
       registerMcp(
