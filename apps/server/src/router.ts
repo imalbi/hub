@@ -25,6 +25,7 @@ import { createConfirmationsRouter } from './core/confirmations-router.ts';
 import { agentsRouter } from './core/agents-router.ts';
 import { createJobRunner } from './core/jobs.ts';
 import { createBackup, createBackupRouter, type Backup } from './core/backup.ts';
+import type { ReplicaSecondary } from './core/replica-secondary.ts';
 import { createJobsRouter } from './core/jobs-router.ts';
 import { streamSpawn } from './core/exec.ts';
 import { createEnabledRouter, createSettingsRouter } from './core/settings-router.ts';
@@ -71,6 +72,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     jobs = createJobRunner(deps.db, streamSpawn, 2),
     confirmations = createConfirmations(),
     backup = createBackup({ dbPath }),
+    replicaSecondary,
     catalog,
     gate = llmGate,
     voiceDeps = voiceRuntime,
@@ -91,6 +93,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     jobs?: ReturnType<typeof createJobRunner>;
     confirmations?: ReturnType<typeof createConfirmations>;
     backup?: Backup;
+    replicaSecondary?: ReplicaSecondary;
     catalog?: CatalogService;
     gate?: typeof llmGate;
     voiceDeps?: VoiceDeps;
@@ -181,7 +184,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     jobs: ReturnType<typeof createJobsRouter>;
   });
   const settings = createSettingsRouter({ states, configPath });
-  const backupRouter = createBackupRouter(backup);
+  const backupRouter = createBackupRouter(backup, replicaSecondary);
   const confirmationRouter = createConfirmationsRouter(confirmations);
   const effectiveCatalog =
     catalog ??

@@ -11,7 +11,7 @@ import { HoldButton } from '../../components/hold-button.tsx';
 import { useNow } from '../../lib/use-now.ts';
 import { QrSection } from './qr-section.tsx';
 import { AgentsSection } from './agents-section.tsx';
-import { lastSeen } from './last-seen.ts';
+import { lastSeen } from '../../lib/last-seen.ts';
 import { ServicesPanel } from './services-panel.tsx';
 
 export function usePairing() {

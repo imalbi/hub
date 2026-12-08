@@ -3,7 +3,9 @@ import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { DeviceRow } from '../../components/device-row.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
+import { lastSeen } from '../../lib/last-seen.ts';
 import { useTRPC } from '../../lib/trpc.ts';
+import { useNow } from '../../lib/use-now.ts';
 import { m } from '../../paraglide/messages.js';
 
 type BackupState = inferRouterOutputs<AppRouter>['backup']['state'];
@@ -39,8 +41,17 @@ export function BackupRow() {
   const queryClient = useQueryClient();
   const state = useQuery(trpc.backup.state.queryOptions());
   const run = useMutation(trpc.backup.run.mutationOptions());
+  const replica = state.data?.replica;
+  const now = useNow(replica?.at !== null && replica?.at !== undefined ? 'clock' : null);
+  const replicaLine = replica ? (
+    <p className="text-caption text-muted-foreground tabular-nums">
+      {replica.at === null
+        ? m.system_backup_replica_never()
+        : m.system_backup_replica({ when: lastSeen(replica.at, now) })}
+    </p>
+  ) : undefined;
   return (
-    <DeviceRow label={m.system_backup_row()} state={stateText(state.data)}>
+    <DeviceRow label={m.system_backup_row()} state={stateText(state.data)} below={replicaLine}>
       <RegistryButton
         secondary
         label={m.system_backup_action()}

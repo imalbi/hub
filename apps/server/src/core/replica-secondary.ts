@@ -1,0 +1,354 @@
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Readable } from 'node:stream';
+import { readNodeTokenFile } from './node-token-file.ts';
+import {
+  extractReplicaArchive,
+  manifestsMatch,
+  replicaManifestSchema,
+  type ReplicaManifest,
+  type ReplicaState,
+} from './replica-archive.ts';
+
+export const REPLICA_KEEP = 3;
+export const REPLICA_INTERVAL_MS = 3_600_000;
+
+const TIMESTAMP_FOLDER = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/;
+const PARTIAL_SUFFIX = '.partial';
+
+type Log = {
+  info(obj: Record<string, unknown>, msg: string): void;
+  warn(obj: Record<string, unknown>, msg: string): void;
+  error(obj: Record<string, unknown>, msg: string): void;
+};
+
+const silentLog: Log = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+export type ReplicaPullOutcome = 'pulled' | 'unchanged' | 'offline' | 'failed';
+export type ReplicaPullResult = {
+  outcome: ReplicaPullOutcome;
+  bytes?: number;
+  at: number | null;
+};
+
+export function formatReplicaTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const pad3 = (n: number) => String(n).padStart(3, '0');
+  return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}${pad3(d.getUTCMilliseconds())}Z`;
+}
+
+export function parseReplicaTimestamp(name: string): number | null {
+  const match = TIMESTAMP_FOLDER.exec(name);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const ms = Number(match[7]);
+  const utc = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  const check = new Date(utc);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour ||
+    check.getUTCMinutes() !== minute ||
+    check.getUTCSeconds() !== second ||
+    check.getUTCMilliseconds() !== ms
+  ) {
+    return null;
+  }
+  return utc;
+}
+
+async function* webBodyToAsyncIterable(body: NonNullable<Response['body']>): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      if (value) yield value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+async function info(path: string) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+async function directory(path: string, missing = false) {
+  const entry = await info(path);
+  if ((!entry && !missing) || (entry && !entry.isDirectory())) {
+    throw new Error('Unsafe replica directory path');
+  }
+  return entry;
+}
+
+async function assertNoSymlinkTree(path: string) {
+  await directory(path);
+  for (const name of await readdir(path)) {
+    const full = join(path, name);
+    const entry = await lstat(full);
+    if (entry.isDirectory()) await assertNoSymlinkTree(full);
+    else if (!entry.isFile()) throw new Error('Unsafe entry inside replica directory');
+  }
+}
+
+async function verifyDatabases(dir: string, manifest: ReplicaManifest): Promise<void> {
+  for (const file of manifest.files) {
+    const target = join(dir, file.name);
+    const entry = await lstat(target);
+    if (!entry.isFile() || entry.size === 0) {
+      throw new Error('Replica database missing or empty');
+    }
+    const handle = new DatabaseSync(target, { readOnly: true });
+    try {
+      const rows = handle.prepare('PRAGMA integrity_check').all();
+      if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok') {
+        throw new Error('Replica database integrity check failed');
+      }
+    } finally {
+      handle.close();
+    }
+  }
+}
+
+export function createReplicaSecondary({
+  backupRoot,
+  primaryUrl,
+  tokenPath,
+  readToken,
+  isLinkUp,
+  fetch: fetchFn = fetch,
+  now = () => new Date(),
+  log = silentLog,
+  keep = REPLICA_KEEP,
+  maxArchiveBytes,
+}: {
+  backupRoot: string;
+  primaryUrl: string;
+  tokenPath: string;
+  readToken?: () => Promise<{ ok: true; token: string } | { ok: false }>;
+  isLinkUp?: () => boolean;
+  fetch?: typeof fetch;
+  now?: () => Date;
+  log?: Log;
+  keep?: number;
+  maxArchiveBytes?: number;
+}) {
+  const replicasDir = join(resolve(backupRoot), 'replicas', 'primary');
+  let pending = Promise.resolve();
+  let running: Promise<ReplicaPullResult> | undefined;
+
+  function serial<T>(task: () => Promise<T>): Promise<T> {
+    const result = pending.then(task);
+    pending = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  async function ensureSafeAncestors() {
+    const ancestors = [replicasDir];
+    while (dirname(ancestors[0]) !== ancestors[0]) ancestors.unshift(dirname(ancestors[0]));
+    for (const path of ancestors) await directory(path, true);
+  }
+
+  async function listValidDirs(): Promise<{ name: string; at: number; manifest: ReplicaManifest }[]> {
+    await ensureSafeAncestors();
+    if (!(await info(replicasDir))) return [];
+    const entries: { name: string; at: number; manifest: ReplicaManifest }[] = [];
+    for (const name of (await readdir(replicasDir)).toSorted()) {
+      const at = parseReplicaTimestamp(name);
+      if (at === null) continue;
+      const dir = join(replicasDir, name);
+      const dirInfo = await info(dir);
+      if (!dirInfo || !dirInfo.isDirectory()) continue;
+      const manifestPath = join(dir, 'manifest.json');
+      const manifestInfo = await info(manifestPath);
+      if (!manifestInfo || !manifestInfo.isFile()) continue;
+      try {
+        const raw: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+        const manifest = replicaManifestSchema.parse(raw);
+        let filesPresent = true;
+        for (const file of manifest.files) {
+          const fInfo = await info(join(dir, file.name));
+          if (!fInfo || !fInfo.isFile() || fInfo.size === 0) {
+            filesPresent = false;
+            break;
+          }
+        }
+        if (filesPresent) entries.push({ name, at, manifest });
+      } catch {
+        // Ignore corrupt or incomplete replica directory.
+      }
+    }
+    return entries;
+  }
+
+  async function readState(): Promise<ReplicaState> {
+    try {
+      const valid = await listValidDirs();
+      const newest = valid.at(-1);
+      return { at: newest?.at ?? null, copies: valid.length };
+    } catch {
+      return { at: null, copies: 0 };
+    }
+  }
+
+  async function cleanPartials() {
+    if (!(await info(replicasDir))) return;
+    for (const name of await readdir(replicasDir)) {
+      if (!name.endsWith(PARTIAL_SUFFIX)) continue;
+      const full = join(replicasDir, name);
+      await assertNoSymlinkTree(full);
+      await rm(full, { recursive: true, force: true });
+    }
+  }
+
+  async function doPull(): Promise<ReplicaPullResult> {
+    const startedAt = now().getTime();
+    let latest: { name: string; at: number; manifest: ReplicaManifest } | undefined;
+    try {
+      const existing = await listValidDirs();
+      latest = existing.at(-1);
+    } catch {
+      log.warn(
+        { outcome: 'failed', durationMs: Math.max(0, now().getTime() - startedAt) },
+        'Primary replica pull failed',
+      );
+      return { outcome: 'failed', at: null };
+    }
+
+    if (isLinkUp && !isLinkUp()) {
+      log.info(
+        { outcome: 'offline', durationMs: Math.max(0, now().getTime() - startedAt) },
+        'Primary replica pull skipped',
+      );
+      return { outcome: 'offline', at: latest?.at ?? null };
+    }
+
+    const tokenResult = readToken ? await readToken() : await readNodeTokenFile(tokenPath);
+    if (!tokenResult.ok) {
+      log.warn(
+        { outcome: 'failed', durationMs: Math.max(0, now().getTime() - startedAt) },
+        'Primary replica pull failed',
+      );
+      return { outcome: 'failed', at: latest?.at ?? null };
+    }
+
+    const headers = { Authorization: `Bearer ${tokenResult.token}` };
+    let partialDir: string | null = null;
+    try {
+      const manifestRes = await fetchFn(new URL('/node/backup/manifest', primaryUrl), { headers });
+      if (!manifestRes.ok) throw new Error('Manifest request failed');
+      const remoteManifest = replicaManifestSchema.parse(await manifestRes.json());
+
+      if (latest && manifestsMatch(remoteManifest, latest.manifest)) {
+        const durationMs = Math.max(0, now().getTime() - startedAt);
+        log.info({ outcome: 'unchanged', bytes: 0, durationMs }, 'Primary replica pull unchanged');
+        return { outcome: 'unchanged', bytes: 0, at: latest.at };
+      }
+
+      const archiveRes = await fetchFn(new URL('/node/backup/latest', primaryUrl), { headers });
+      if (!archiveRes.ok || !archiveRes.body) throw new Error('Archive request failed');
+
+      await ensureSafeAncestors();
+      await mkdir(replicasDir, { recursive: true, mode: 0o700 });
+      await cleanPartials();
+
+      const nowMs = now().getTime();
+      const targetMs = latest && nowMs <= latest.at ? latest.at + 1 : nowMs;
+      const folderName = formatReplicaTimestamp(targetMs);
+      partialDir = join(replicasDir, `${folderName}${PARTIAL_SUFFIX}`);
+      await mkdir(partialDir, { recursive: true, mode: 0o700 });
+
+      const { manifest: extractedManifest, totalBytes } = await extractReplicaArchive(
+        Readable.from(webBodyToAsyncIterable(archiveRes.body)),
+        partialDir,
+        { maxBytes: maxArchiveBytes },
+      );
+      await verifyDatabases(partialDir, extractedManifest);
+      await writeFile(join(partialDir, 'manifest.json'), JSON.stringify(extractedManifest), { mode: 0o600 });
+
+      const finalDir = join(replicasDir, folderName);
+      await rename(partialDir, finalDir);
+      partialDir = null;
+
+      const allValid = await listValidDirs();
+      const maxKeep = Math.max(1, Math.floor(keep));
+      if (allValid.length > maxKeep) {
+        const toRemove = allValid.slice(0, allValid.length - maxKeep);
+        for (const old of toRemove) {
+          const oldPath = join(replicasDir, old.name);
+          await assertNoSymlinkTree(oldPath);
+          await rm(oldPath, { recursive: true, force: true });
+        }
+      }
+
+      const durationMs = Math.max(0, now().getTime() - startedAt);
+      log.info({ outcome: 'pulled', bytes: totalBytes, durationMs }, 'Primary replica pull succeeded');
+      return { outcome: 'pulled', bytes: totalBytes, at: targetMs };
+    } catch {
+      if (partialDir) {
+        try {
+          await ensureSafeAncestors();
+          if (await info(partialDir)) {
+            await assertNoSymlinkTree(partialDir);
+            await rm(partialDir, { recursive: true, force: true });
+          }
+        } catch {
+          // Leave unsafe partial tree untouched if symlink checks fail.
+        }
+      }
+      const durationMs = Math.max(0, now().getTime() - startedAt);
+      log.warn({ outcome: 'failed', durationMs }, 'Primary replica pull failed');
+      return { outcome: 'failed', at: latest?.at ?? null };
+    }
+  }
+
+  return {
+    state: () => serial(readState),
+    pull() {
+      running ??= serial(doPull).finally(() => {
+        running = undefined;
+      });
+      return running;
+    },
+    async close() {
+      await pending;
+    },
+  };
+}
+
+export type ReplicaSecondary = ReturnType<typeof createReplicaSecondary>;
+
+const hourly = (task: () => Promise<void>) => {
+  const timer = setInterval(() => void task(), REPLICA_INTERVAL_MS);
+  timer.unref();
+  return () => clearInterval(timer);
+};
+
+export function startReplicaSchedule(service: Pick<ReplicaSecondary, 'pull'>, schedule = hourly) {
+  return {
+    stop: schedule(async () => {
+      await service.pull();
+    }),
+  };
+}

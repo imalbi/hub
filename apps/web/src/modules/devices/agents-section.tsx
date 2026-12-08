@@ -10,7 +10,7 @@ import { useNow } from '../../lib/use-now.ts';
 import { z } from '../../lib/zod-csp.ts';
 import { m } from '../../paraglide/messages.js';
 import { AssistantHistory } from './assistant-history.tsx';
-import { lastSeen } from './last-seen.ts';
+import { lastSeen } from '../../lib/last-seen.ts';
 
 const coreClientSchema = z.object({ mcp: z.object({ client: z.enum(['claude', 'codex']) }) });
 

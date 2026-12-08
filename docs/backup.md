@@ -46,3 +46,9 @@ Restore is rare and destructive, so there is no action for it.
 2. Keep the current files aside (`~/.local/state/hub/hub.db`, `-wal`, `-shm`, and `modules/`).
 3. Copy the dated `hub.db` and `modules/*.db` over the live ones, and delete the old `-wal` and `-shm` files next to them.
 4. Start the service.
+
+## Server replica on the PC
+
+When `server.role === 'primary'`, the primary exposes two read-only HTTP endpoints over the node link: `GET /node/backup/manifest` and `GET /node/backup/latest`. Both authenticate with the paired node token only (the same check used by `/node/ws`, refusing any other credential or disallowed Origin with `403`). The manifest hashes a cached verified `node:sqlite` `backup()` snapshot of `hub.db` and open `modules/*.db` files, rebuilding only when a cheap database change signal moves (`PRAGMA data_version`, `PRAGMA schema_version`, `SELECT total_changes()`, or `.db`/`-wal` file size and `mtimeNs`). `latest` streams a gzipped length-prefixed snapshot archive (`HUBREP1\0`), never live DB files, `config.local.json`, or token files.
+
+When `server.role === 'secondary'` with a configured primary, the PC checks the primary manifest every 60 minutes while the node link is up (unref'd timer) and whenever `backup.run` runs. If every SHA-256 hash matches the latest local replica, nothing is written; otherwise the secondary downloads the archive into `<backup dir>/replicas/primary/<timestamp>.partial`, verifies every entry's SHA-256 and `PRAGMA integrity_check` via a read-only handle, atomically renames the folder, and prunes older replicas to keep only the newest 3. Failed verification deletes the partial folder and keeps previous replicas untouched. On a secondary, the Sistema page's Backup row shows `"Copia del server: <relative time>"` (or `"Copia del server: mai"`).
