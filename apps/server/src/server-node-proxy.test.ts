@@ -16,9 +16,10 @@ import { createJobRunner } from './core/jobs.ts';
 import { createNodeHub, type NodeSocket } from './core/node-hub.ts';
 import { NODE_PROTOCOL } from './core/node-protocol.ts';
 import { createNodeLink, type NodeClientSocket } from './core/node-link.ts';
+import { defineModule } from './core/module.ts';
 import { createProxyLiveHub, timeoutFor } from './core/node-proxy.ts';
 import { writeNodeTokenFile } from './core/node-token-file.ts';
-import { protectedProcedure, router } from './core/trpc.ts';
+import { ownerProcedure, protectedProcedure, router } from './core/trpc.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
 
@@ -636,4 +637,142 @@ void test('B7: reconnect sends exactly 1 sub-start per active path even with N p
   s2.receive({ t: 'sub-data', subId: subId2, data: { step: 2 } });
   assert.deepEqual((await second1).value, { step: 2 });
   assert.deepEqual((await second2).value, { step: 2 });
+});
+
+void test('B1: per-action capability placement forwards desktop actions, blocks offline with Peer node offline, keeps secondary restricted, and preserves deck FORBIDDEN', async (t) => {
+  const localRuns: string[] = [];
+  const desktopRuns: string[] = [];
+
+  const hybridModule = defineModule({
+    name: 'hybrid',
+    create: ({ config: _unused }) => ({
+      router: router({
+        localQuery: protectedProcedure.meta({ label: 'Locale', description: 'Read local state' }).query(() => {
+          localRuns.push('localQuery');
+          return { side: 'primary-local' };
+        }),
+        ownerLocal: ownerProcedure
+          .meta({ label: 'Locale owner', description: 'Owner-only local action' })
+          .mutation(() => {
+            localRuns.push('ownerLocal');
+            return { ok: true };
+          }),
+        desktopLaunch: ownerProcedure
+          .meta({
+            label: 'Apri desktop',
+            description: 'Launch on desktop',
+            runsOn: 'capability:desktop',
+          })
+          .input(z.strictObject({ target: z.string().min(1) }))
+          .mutation(({ input }) => {
+            desktopRuns.push(input.target);
+            return { launched: input.target };
+          }),
+      }),
+    }),
+  });
+
+  const fx = await startNodePairFixture(t, { testModules: [hybridModule] });
+
+  // Pair a deck device on primary to check caller auth on both sides.
+  const deckCodeRes = await fx.primaryCall('POST', 'pairing.createCode', { scope: 'deck' });
+  assert.equal(deckCodeRes.ok, true);
+  const { code: deckCode } = z.object({ code: z.string() }).parse(deckCodeRes.data);
+  const deckRedeemRes = await fx.primaryCall('POST', 'pairing.redeem', {
+    code: deckCode,
+    deviceName: 'Deck',
+  });
+  assert.equal(deckRedeemRes.ok, true);
+  const { token: deckToken } = z.object({ token: z.string() }).parse(deckRedeemRes.data);
+  const deckCallOpts = {
+    remoteAddress: '192.0.2.20',
+    headers: { authorization: `Bearer ${deckToken}` },
+  };
+
+  // 1. Primary with peer online: localQuery runs locally, desktopLaunch forwards to secondary.
+  const localOnline = await fx.primaryCall('GET', 'hybrid.localQuery');
+  assert.equal(localOnline.ok, true);
+  assert.equal(localRuns.length, 1);
+
+  const launchOnline = await fx.primaryCall('POST', 'hybrid.desktopLaunch', { target: 'folder-1' });
+  assert.equal(launchOnline.ok, true);
+  assert.deepEqual(launchOnline.data, { launched: 'folder-1' });
+  assert.deepEqual(desktopRuns, ['folder-1']);
+
+  // 2. Deck caller gets FORBIDDEN when online (forwarded and rejected by secondary ownerProcedure).
+  const deckOnline = await fx.primaryCall('POST', 'hybrid.desktopLaunch', { target: 'blocked' }, deckCallOpts);
+  assert.equal(deckOnline.ok, false);
+  assert.equal(deckOnline.code, 'FORBIDDEN');
+  assert.deepEqual(desktopRuns, ['folder-1']);
+
+  // 3. Secondary link rejects non-capability action of primary-placed module via remote policy.
+  const db = openDb(fx.primaryDb);
+  t.after(() => db.$client.close());
+  const hubRes = await fx.primaryCall('GET', 'nodes.state');
+  assert.equal(hubRes.ok, true);
+
+  // Direct check on secondary's remote-policy behavior via buildServer testModules or standalone parity:
+  // Verify standalone keeps both local and desktop actions local without forwarding.
+  const standaloneDir = mkdtempSync(join(tmpdir(), 'hub-b1-standalone-'));
+  t.after(() => rmSync(standaloneDir, { recursive: true, force: true }));
+  const standalone = (await import('./server.ts')).buildServer({
+    dbPath: join(standaloneDir, 'standalone.db'),
+    deps: {
+      run: async () => ({ stdout: '', stderr: '', code: 0 }),
+      testModules: [hybridModule],
+    },
+    config: { ...emptyConfig, server: { ...emptyConfig.server, role: 'standalone' } },
+  });
+  t.after(() => standalone.close());
+  const standaloneLaunch = await standalone.inject({
+    method: 'POST',
+    url: '/trpc/hybrid.desktopLaunch',
+    headers: { 'content-type': 'application/json' },
+    payload: { target: 'standalone-folder' },
+  });
+  assert.equal(standaloneLaunch.statusCode, 200);
+  assert.deepEqual(desktopRuns, ['folder-1', 'standalone-folder']);
+
+  // 4. Primary with peer offline: localQuery still works, desktopLaunch fails with PRECONDITION_FAILED Peer node offline,
+  //    and deck caller still gets FORBIDDEN even when peer is offline.
+  await fx.stopSecondary();
+  await fx.waitForPeerOnline(false);
+
+  const localOffline = await fx.primaryCall('GET', 'hybrid.localQuery');
+  assert.equal(localOffline.ok, true);
+  assert.equal(localRuns.length, 2);
+
+  const launchOffline = await fx.primaryCall('POST', 'hybrid.desktopLaunch', { target: 'folder-2' });
+  assert.equal(launchOffline.ok, false);
+  assert.equal(launchOffline.code, 'PRECONDITION_FAILED');
+  assert.equal(launchOffline.message, 'Peer node offline');
+
+  const deckOffline = await fx.primaryCall('POST', 'hybrid.desktopLaunch', { target: 'blocked' }, deckCallOpts);
+  assert.equal(deckOffline.ok, false);
+  assert.equal(deckOffline.code, 'FORBIDDEN');
+
+  // 5. Primary with no peers paired at all: desktopLaunch still fails with PRECONDITION_FAILED Peer node offline.
+  const noPeerDir = mkdtempSync(join(tmpdir(), 'hub-b1-nopeer-'));
+  t.after(() => rmSync(noPeerDir, { recursive: true, force: true }));
+  const noPeerPrimary = (await import('./server.ts')).buildServer({
+    dbPath: join(noPeerDir, 'nopeer.db'),
+    deps: {
+      run: async () => ({ stdout: '', stderr: '', code: 0 }),
+      testModules: [hybridModule],
+    },
+    config: { ...emptyConfig, server: { ...emptyConfig.server, role: 'primary' } },
+  });
+  t.after(() => noPeerPrimary.close());
+  const noPeerLaunch = await noPeerPrimary.inject({
+    method: 'POST',
+    url: '/trpc/hybrid.desktopLaunch',
+    headers: { 'content-type': 'application/json' },
+    payload: { target: 'folder-3' },
+  });
+  assert.equal(noPeerLaunch.statusCode, 412);
+  const noPeerErr = z
+    .object({ error: z.object({ message: z.string(), data: z.object({ code: z.string() }) }) })
+    .parse(noPeerLaunch.json());
+  assert.equal(noPeerErr.error.data.code, 'PRECONDITION_FAILED');
+  assert.equal(noPeerErr.error.message, 'Peer node offline');
 });

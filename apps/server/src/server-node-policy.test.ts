@@ -10,7 +10,7 @@ import { hashToken } from './core/auth.ts';
 import { emptyConfig, type Config } from './core/config.ts';
 import { defineModule } from './core/module.ts';
 import { writeNodeTokenFile } from './core/node-token-file.ts';
-import { jobProcedure, protectedProcedure, router } from './core/trpc.ts';
+import { jobProcedure, ownerProcedure, protectedProcedure, router } from './core/trpc.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
@@ -227,4 +227,113 @@ void test('B10: raw req and sub-start frames for hard-denied modules, non-capabi
   const subEnd = await sendRawSub('sub-denied', 'settings.onChange');
   assert.equal(subEnd.code, 'FORBIDDEN');
   assert.equal(hashToken('unused').length, 64);
+});
+
+void test('B1: secondary exposes only capability:* actions of a primary-placed module to the primary link and keeps deck FORBIDDEN', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-b1-secondary-link-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tokenPath = join(dir, 'node.token');
+  await writeNodeTokenFile(tokenPath, 'tok_b1_secondary_link_12345');
+
+  const helloSchema = z.object({
+    t: z.literal('hello'),
+    capabilities: z.array(z.string()),
+  });
+  let peerSocket: { send(data: string): void } | undefined;
+  let helloCapabilities: string[] = [];
+  let signalConnected: (() => void) | undefined;
+  const connected = new Promise<void>((resolve) => {
+    signalConnected = resolve;
+  });
+  const pendingRes = new Map<string, (frame: z.infer<typeof resFrameSchema>) => void>();
+
+  const fakePrimary = fastify({ logger: false });
+  fakePrimary.register(fastifyWebsocket);
+  fakePrimary.register(async (scope) => {
+    scope.get('/node/ws', { websocket: true }, (socket) => {
+      peerSocket = socket;
+      socket.on('message', (raw: unknown) => {
+        const text = typeof raw === 'string' ? raw : Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+        const frame: unknown = JSON.parse(text);
+        const resParsed = resFrameSchema.safeParse(frame);
+        if (resParsed.success) {
+          pendingRes.get(resParsed.data.reqId)?.(resParsed.data);
+          pendingRes.delete(resParsed.data.reqId);
+          return;
+        }
+        const helloParsed = helloSchema.safeParse(frame);
+        if (helloParsed.success) {
+          helloCapabilities = helloParsed.data.capabilities;
+          signalConnected?.();
+        }
+      });
+    });
+  });
+  await fakePrimary.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => fakePrimary.close());
+  const address = fakePrimary.server.address();
+  assert.ok(address && typeof address === 'object');
+
+  const hybridModule = defineModule({
+    name: 'hybrid',
+    create: ({ config: _unused }) => ({
+      router: router({
+        localQuery: protectedProcedure
+          .meta({ label: 'Locale', description: 'Non-capability query' })
+          .query(() => ({ ok: true })),
+        desktopAction: ownerProcedure
+          .meta({ label: 'Desktop', description: 'Desktop-only action', runsOn: 'capability:desktop' })
+          .mutation(() => ({ ran: true })),
+      }),
+    }),
+  });
+
+  const secondary = buildServer({
+    dbPath: ':memory:',
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      testModules: [hybridModule],
+      probeLocalLlm: async () => false,
+    },
+    config: {
+      ...emptyConfig,
+      server: {
+        ...emptyConfig.server,
+        role: 'secondary',
+        nodeId: 'pc-b1',
+        primary: { url: `http://127.0.0.1:${address.port}`, tokenFile: tokenPath, reconnectMs: 1000 },
+      },
+    },
+  });
+  t.after(() => secondary.close());
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+  await connected;
+
+  assert.ok(helloCapabilities.includes('desktop'));
+
+  function sendReq(
+    reqId: string,
+    path: string,
+    kind: 'query' | 'mutation',
+    caller: { kind: 'owner' } | { kind: 'device'; scope: 'deck' },
+  ) {
+    assert.ok(peerSocket);
+    const response = new Promise<z.infer<typeof resFrameSchema>>((resolve) => {
+      pendingRes.set(reqId, resolve);
+    });
+    peerSocket.send(JSON.stringify({ t: 'req', reqId, path, kind, input: null, caller, timeoutMs: 4000 }));
+    return response;
+  }
+
+  const localRes = await sendReq('b1-1', 'hybrid.localQuery', 'query', { kind: 'owner' });
+  assert.equal(localRes.ok, false);
+  assert.equal(localRes.code, 'FORBIDDEN');
+
+  const deckRes = await sendReq('b1-2', 'hybrid.desktopAction', 'mutation', { kind: 'device', scope: 'deck' });
+  assert.equal(deckRes.ok, false);
+  assert.equal(deckRes.code, 'FORBIDDEN');
+
+  const ownerRes = await sendReq('b1-3', 'hybrid.desktopAction', 'mutation', { kind: 'owner' });
+  assert.equal(ownerRes.ok, true);
 });

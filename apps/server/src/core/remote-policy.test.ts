@@ -146,3 +146,71 @@ void test('B10: checkRemotePolicy enforces capability modules, allowModules, den
     false,
   );
 });
+
+void test('B1: primary-placed modules expose only capability:* actions over the node link', () => {
+  const appRouter = router({
+    hybrid: router({
+      localList: protectedProcedure.meta({ label: 'Lista', description: 'Local list' }).query(() => []),
+      openDesktop: ownerProcedure
+        .meta({ label: 'Apri', description: 'Desktop launcher', runsOn: 'capability:desktop' })
+        .mutation(() => ({ ok: true })),
+      desktopPageOnly: ownerProcedure
+        .meta({ label: 'Pagina', description: 'Page-only desktop', runsOn: 'capability:desktop', pageOnly: true })
+        .mutation(() => ({ ok: true })),
+    }),
+    settings: router({
+      sneaky: ownerProcedure
+        .meta({ label: 'Sneaky', description: 'Hard denied', runsOn: 'capability:desktop' })
+        .mutation(() => ({ ok: true })),
+    }),
+  });
+
+  const allowed = new Set(['audio']);
+
+  assert.equal(
+    checkRemotePolicy({ path: 'hybrid.localList', kind: 'query', router: appRouter, allowedModules: allowed }).allowed,
+    false,
+  );
+  assert.equal(
+    checkRemotePolicy({ path: 'hybrid.openDesktop', kind: 'mutation', router: appRouter, allowedModules: allowed })
+      .allowed,
+    true,
+  );
+  // A subscription frame targeting a mutation with capability placement is still rejected.
+  assert.equal(
+    checkRemotePolicy({ path: 'hybrid.openDesktop', kind: 'subscription', router: appRouter, allowedModules: allowed })
+      .allowed,
+    false,
+  );
+  // pageOnly, denyActions, allowModules, and HARD_DENIED_PREFIXES remain enforced.
+  assert.equal(
+    checkRemotePolicy({ path: 'hybrid.desktopPageOnly', kind: 'mutation', router: appRouter, allowedModules: allowed })
+      .allowed,
+    false,
+  );
+  assert.equal(
+    checkRemotePolicy({
+      path: 'hybrid.openDesktop',
+      kind: 'mutation',
+      router: appRouter,
+      allowedModules: allowed,
+      policy: { ...DEFAULT_REMOTE_POLICY, denyActions: ['hybrid.openDesktop'] },
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    checkRemotePolicy({
+      path: 'hybrid.openDesktop',
+      kind: 'mutation',
+      router: appRouter,
+      allowedModules: allowed,
+      policy: { ...DEFAULT_REMOTE_POLICY, allowModules: ['audio'] },
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    checkRemotePolicy({ path: 'settings.sneaky', kind: 'mutation', router: appRouter, allowedModules: allowed })
+      .allowed,
+    false,
+  );
+});

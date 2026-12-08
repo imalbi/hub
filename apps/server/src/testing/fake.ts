@@ -557,6 +557,8 @@ function hooks(server: typeof app) {
       .strictObject({
         online: z.boolean().optional(),
         skewMs: z.number().int().min(-300_000).max(300_000).optional(),
+        localLlm: z.boolean().optional(),
+        localLlmReply: z.string().max(65_536).optional(),
         reset: z.boolean().optional(),
       })
       .safeParse(request.body);
@@ -568,6 +570,10 @@ function hooks(server: typeof app) {
       });
       return { online: false, skewMs: nodeSkewMs, resetting: true };
     }
+    const prevLocalLlm = secondaryLocalLlm;
+    if (parsed.data.localLlm !== undefined) secondaryLocalLlm = parsed.data.localLlm;
+    if (parsed.data.localLlmReply !== undefined) secondaryLocalLlmReply = parsed.data.localLlmReply;
+    const localLlmChanged = secondaryLocalLlm !== prevLocalLlm;
     if (parsed.data.skewMs !== undefined) {
       nodeSkewMs = parsed.data.skewMs;
     }
@@ -581,7 +587,7 @@ function hooks(server: typeof app) {
       });
       return { online: false, skewMs: nodeSkewMs, restarting: true };
     }
-    if (parsed.data.skewMs !== undefined && parsed.data.online !== false && secondaryRunning) {
+    if ((parsed.data.skewMs !== undefined || localLlmChanged) && parsed.data.online !== false && secondaryRunning) {
       await stopSecondaryNode();
       await startSecondaryNode();
       await waitForPeerState(true);
@@ -593,14 +599,28 @@ function hooks(server: typeof app) {
       await startSecondaryNode();
       await waitForPeerState(true);
     }
-    return { online: secondaryRunning, skewMs: nodeSkewMs, restarting: false };
+    return {
+      online: secondaryRunning,
+      skewMs: nodeSkewMs,
+      localLlm: secondaryLocalLlm,
+      llmCalls: secondaryLlmCalls,
+      restarting: false,
+    };
   });
+  server.get('/__fake/node', () => ({
+    online: secondaryRunning,
+    localLlm: secondaryLocalLlm,
+    llmCalls: secondaryLlmCalls,
+  }));
 }
 
 const nodeId = 'pc-main';
-const secondaryDbPath = join(storageDir, 'hub-e2e-secondary.db');
+const secondaryDbPath = join(storageDir, 'secondary', 'hub-e2e-secondary.db');
 const secondaryTokenPath = join(storageDir, 'hub-e2e-node.token');
 let nodeSkewMs = 0;
+let secondaryLocalLlm = false;
+let secondaryLocalLlmReply = '{}';
+let secondaryLlmCalls = 0;
 let nodeRelayUrl: string | null = null;
 let nodeRelayApp: FastifyInstance | null = null;
 let nodeLinkReady = false;
@@ -723,9 +743,25 @@ async function startSecondaryNode() {
       primary: { url: relayUrl, tokenFile: secondaryTokenPath, reconnectMs: 1000 },
     },
   };
+  const secondaryFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (
+      secondaryLocalLlm &&
+      (url === 'http://127.0.0.1:11434/api/chat' || url === 'http://127.0.0.1:8080/v1/chat/completions')
+    ) {
+      secondaryLlmCalls++;
+      return Response.json(
+        url === 'http://127.0.0.1:11434/api/chat'
+          ? { message: { content: secondaryLocalLlmReply } }
+          : { choices: [{ message: { content: secondaryLocalLlmReply } }] },
+      );
+    }
+    return fakeFetch(input, init);
+  };
   secondaryApp = buildServer({
     dbPath: secondaryDbPath,
-    deps: { run: secondaryRun, probeLocalLlm: async () => false },
+    moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],
+    deps: { run: secondaryRun, fetch: secondaryFetch, probeLocalLlm: async () => secondaryLocalLlm },
     config: secondaryConfig,
     isLoopback,
   });
@@ -763,6 +799,9 @@ async function waitForPeerState(online: boolean, timeoutMs = 4000) {
 async function resetFakeNodeLink() {
   await stopSecondaryNode();
   nodeSkewMs = 0;
+  secondaryLocalLlm = false;
+  secondaryLocalLlmReply = '{}';
+  secondaryLlmCalls = 0;
   nodeLinkReady = false;
   pendingSecondaryStart = false;
   const revokeRes = await app.inject({

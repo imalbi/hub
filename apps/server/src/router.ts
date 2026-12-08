@@ -2,7 +2,7 @@ import { createExtraction, startAutoMailExtraction } from './core/extraction.ts'
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
 import { createNodeHub, type NodeHub } from './core/node-hub.ts';
-import { createProxyRouter } from './core/node-proxy.ts';
+import { createProxyRouter, wrapCapabilityActions } from './core/node-proxy.ts';
 import { createNodesRouter } from './core/nodes-router.ts';
 import { peers } from './db/schema.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
@@ -149,11 +149,22 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     if (instance.close) onClose(instance.close);
     if (instance.routes) onRoutes?.(definition.name, instance.routes);
     states.set({ ...info, status: 'on' });
-    return [definition.name, instance.router];
+    const modRouter =
+      role === 'primary' ? wrapCapabilityActions(definition.name, instance.router, effectiveNodeHub) : instance.router;
+    return [definition.name, modRouter];
   });
+  const wrappedExtra =
+    role === 'primary'
+      ? Object.fromEntries(
+          Object.entries(extra).map(([name, modRouter]) => [
+            name,
+            wrapCapabilityActions(name, modRouter, effectiveNodeHub),
+          ]),
+        )
+      : extra;
   // fromEntries erases the literal name/router association; extra routers remain runtime-only.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- tRPC consumes the mapped record proven by each factory.
-  const app = router({ ...Object.fromEntries(entries), ...extra, jobs: createJobsRouter(jobs) } as Entries & {
+  const app = router({ ...Object.fromEntries(entries), ...wrappedExtra, jobs: createJobsRouter(jobs) } as Entries & {
     jobs: ReturnType<typeof createJobsRouter>;
   });
   const settings = createSettingsRouter({ states, configPath });
