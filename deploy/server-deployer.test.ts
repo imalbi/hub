@@ -354,6 +354,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
 
   const healthCmd = changed.calls[12]?.args.at(-1) ?? '';
   assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
+  assert.match(healthCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
   // 2. Remote lockfile matches -> pnpm install skipped
   const unchanged = makeHarness({ remoteLockHash: lockHash });

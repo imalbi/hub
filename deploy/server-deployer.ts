@@ -345,7 +345,8 @@ export async function runServerDeploy({
   const moduleSummary = modules.length > 0 ? modules.map((mod) => mod.name).join(', ') : 'none';
   const installCmd = `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`;
   const restartCmd = buildRemoteRestartCommand(remoteDir);
-  const healthCmd = `curl -fsS --max-time 3 http://127.0.0.1:${healthPort}/trpc/health`;
+  // The host secret (plan 185) keeps the poll working on a server with `trustLoopback: false`.
+  const healthCmd = `curl -fsS --max-time 3 -H "Authorization: Bearer $(cat "$HOME/.local/state/hub/host.token" 2>/dev/null)" http://127.0.0.1:${healthPort}/trpc/health`;
 
   const lines = [
     apply ? 'Apply server deploy' : 'Preview: no files or remote processes changed',
