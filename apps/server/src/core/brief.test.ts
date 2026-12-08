@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { TRPCError } from '@trpc/server';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -276,4 +277,40 @@ void test('cached context is available to agents, never paired devices; only loo
     await assert.rejects(caller.refresh(), { code: 'FORBIDDEN' });
   }
   assert.equal(brief.latest().day, null);
+});
+
+void test('brief propagates Peer node offline PRECONDITION_FAILED on ensureToday and refresh', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const warnings: unknown[] = [];
+  const brief = createBrief({
+    db,
+    config: config.assistant,
+    now: () => at,
+    gate: createLlmGate(),
+    log: {
+      warn: (...args: unknown[]) => {
+        warnings.push(args);
+      },
+    },
+    fetcher: async () => {
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+    },
+  });
+
+  await assert.rejects(
+    () => brief.ensureToday(),
+    (error) =>
+      error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline',
+  );
+  await assert.rejects(
+    () => brief.refresh(),
+    (error) =>
+      error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline',
+  );
+  assert.deepEqual(warnings, [
+    [{ reason: 'peer_offline' }, 'Brief unavailable'],
+    [{ reason: 'peer_offline' }, 'Brief unavailable'],
+  ]);
+  assert.equal(brief.latest().status, 'unavailable');
 });

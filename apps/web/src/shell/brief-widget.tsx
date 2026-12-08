@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Panel } from '../components/panel.tsx';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
+import { formatPeerError } from '../lib/peer-error.ts';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 
@@ -22,6 +23,7 @@ export function BriefWidget() {
     mutate: ensure,
     isPending: preparing,
     isError: prepareFailed,
+    error: prepareError,
     reset: resetPreparation,
   } = useMutation(trpc.brief.ensureToday.mutationOptions(options));
   const refresh = useMutation(
@@ -38,6 +40,13 @@ export function BriefWidget() {
   const pending = preparing || refresh.isPending || latest.isPending;
   const data = latest.data;
   const failed = prepareFailed || refresh.isError || latest.isError;
+  const activeError = refresh.isError
+    ? refresh.error
+    : prepareFailed
+      ? prepareError
+      : latest.isError
+        ? latest.error
+        : null;
 
   return (
     <Panel
@@ -68,7 +77,7 @@ export function BriefWidget() {
             </ul>
           ) : (
             <div className="flex flex-col gap-xs text-body">
-              <p>{m.brief_unavailable()}</p>
+              <p>{formatPeerError(activeError, m.pc_off(), m.brief_unavailable())}</p>
               {data && (
                 <p className="text-muted-foreground">
                   {m.brief_counts({ events: data.counts.calendar, notes: data.counts.notes })}

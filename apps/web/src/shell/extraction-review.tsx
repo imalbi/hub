@@ -5,6 +5,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { Input } from '../components/ui/input.tsx';
 import { AboutLink } from '../modules/notes/about-link.tsx';
+import { formatPeerError } from '../lib/peer-error.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 
@@ -61,6 +62,8 @@ export function ExtractionReview({
   const reject = useMutation(trpc.extraction.reject.mutationOptions({ onSuccess: refresh }));
   const request = useMutation(trpc.extraction.request.mutationOptions({ onSuccess: refresh }));
   const busy = edit.isPending || reject.isPending || request.isPending;
+  const compactError = reject.error ?? request.error;
+  const actionError = edit.error ?? reject.error ?? request.error;
   const ready = state === 'ready' && !stale;
   const label =
     review.kind === 'note'
@@ -103,7 +106,7 @@ export function ExtractionReview({
         <button type="button" className={extractionButton} onClick={onOpen}>
           {m.dock_open()}
         </button>
-        {(reject.error || request.error) && <p role="alert">{m.extraction_error()}</p>}
+        {compactError && <p role="alert">{formatPeerError(compactError, m.pc_off(), m.extraction_error())}</p>}
       </section>
     );
   return (
@@ -206,7 +209,7 @@ export function ExtractionReview({
           </button>
         </div>
       )}
-      {(edit.error || reject.error || request.error) && <p role="alert">{m.extraction_error()}</p>}
+      {actionError && <p role="alert">{formatPeerError(actionError, m.pc_off(), m.extraction_error())}</p>}
       {state === 'failed' && <p role="alert">{m.extraction_failed_hint()}</p>}
       {state === 'done' &&
         typeof item.outcome === 'object' &&

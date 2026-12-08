@@ -134,3 +134,79 @@ void test('A2: standalone keeps baseFetch unwrapped for Ollama URLs', async (t) 
   assert.deepEqual(parsed.result.data, { status: 200, body: 'standalone-ok' });
   assert.deepEqual(seenUrls, [ollamaUrl]);
 });
+
+void test('D1: primary without peer lists fixture mail while brief.refresh and extraction.preview return Peer node offline', async (t) => {
+  const today = new Date().toISOString();
+  const fakeMailModule = defineModule({
+    name: 'fakemail',
+    runsOn: 'primary',
+    provides: ['mail'],
+    create: ({ capabilities }) => {
+      const entries = [
+        {
+          mailbox: 'inbox' as const,
+          folder: 'INBOX',
+          id: '310',
+          messageId: 'offer@example.org',
+          inReplyTo: [],
+          subject: 'Offerta di colloquio',
+          date: today,
+          counterpart: 'recruiter@example.org',
+        },
+      ];
+      capabilities.register('mail', {
+        onNewMail: () => () => {},
+        accounts: () => [{ account: 'work', label: 'Lavoro' }],
+        listThreadEntries: async () => ({ entries, truncated: false }),
+        readMessageText: async (_account, _mailbox, id) =>
+          id === '310' ? 'Buongiorno, colloquio 2026-12-08 alle 10:00.' : null,
+        threadOf: (_list, messageId) => ({
+          messageId,
+          key: messageId,
+          waiting: false,
+          messages: entries,
+        }),
+      });
+      return {
+        router: router({
+          list: protectedProcedure.query(() => entries.map((e) => ({ id: e.id, subject: e.subject }))),
+        }),
+      };
+    },
+  });
+
+  const fx = await startNodePairFixture(t, {
+    testModules: [fakeMailModule],
+    primaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 2048,
+      decisionModel: '',
+    },
+  });
+
+  await fx.stopSecondary();
+  await fx.waitForPeerOnline(false);
+
+  const listRes = await fx.primaryCall('GET', 'fakemail.list');
+  assert.equal(listRes.ok, true);
+  assert.deepEqual(listRes.data, [{ id: '310', subject: 'Offerta di colloquio' }]);
+
+  const briefOffline = await fx.primaryCall('POST', 'brief.refresh');
+  assert.equal(briefOffline.ok, false);
+  if (!briefOffline.ok) {
+    assert.equal(briefOffline.code, 'PRECONDITION_FAILED');
+    assert.equal(briefOffline.message, 'Peer node offline');
+  }
+
+  const extractionOffline = await fx.primaryCall('POST', 'extraction.preview', {
+    kind: 'mail',
+    source: 'mail-messages',
+    id: 'work:310',
+  });
+  assert.equal(extractionOffline.ok, false);
+  if (!extractionOffline.ok) {
+    assert.equal(extractionOffline.code, 'PRECONDITION_FAILED');
+    assert.equal(extractionOffline.message, 'Peer node offline');
+  }
+});

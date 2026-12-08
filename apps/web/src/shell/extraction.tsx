@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { Dialog } from '../components/ui/dialog.tsx';
+import { formatPeerError } from '../lib/peer-error.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AnimatedItem, AnimatedRows } from '../components/animated-list.tsx';
@@ -27,7 +28,11 @@ export function usePendingProposals() {
       },
     }),
   );
-  return { pending: enabled ? (pending.data ?? []) : [], error: enabled && pending.isError };
+  return {
+    pending: enabled ? (pending.data ?? []) : [],
+    error: enabled && pending.isError,
+    errorValue: enabled ? pending.error : null,
+  };
 }
 
 /** Pending automatic proposals only; the deck opens the same review used by the dock. */
@@ -65,7 +70,7 @@ export function Extraction() {
 export function ProposalReviews({ compact = false }: { compact?: boolean }) {
   const trpc = useTRPC();
   const cache = useQueryClient();
-  const { pending, error } = usePendingProposals();
+  const { pending, error, errorValue } = usePendingProposals();
   const [all, setAll] = useState(false);
   const [ids, setIds] = useState<string[]>([]);
   function refresh() {
@@ -104,7 +109,7 @@ export function ProposalReviews({ compact = false }: { compact?: boolean }) {
               </button>
             </div>
           )}
-          {error && <p role="alert">{m.extraction_error()}</p>}
+          {error && <p role="alert">{formatPeerError(errorValue, m.pc_off(), m.extraction_error())}</p>}
         </div>
       )}
       <Dialog
@@ -161,7 +166,7 @@ function ReviewedProposal({ id: initialId, refresh }: { id: string; refresh: () 
           refresh={refresh}
         />
       ))}
-      {reviews.isError && <p role="alert">{m.extraction_error()}</p>}
+      {reviews.isError && <p role="alert">{formatPeerError(reviews.error, m.pc_off(), m.extraction_error())}</p>}
     </>
   );
 }

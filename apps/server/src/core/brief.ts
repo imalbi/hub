@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
@@ -156,7 +157,11 @@ export function createBrief({
         .set({ status: 'ready', summary: summary.bullets.join('\n'), generatedAt: now(), lastCursorAt: at })
         .where(eq(briefState.id, 1))
         .run();
-    } catch {
+    } catch (error) {
+      if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline') {
+        log.warn({ reason: 'peer_offline' }, 'Brief unavailable');
+        throw error;
+      }
       log.warn({ reason: 'provider' }, 'Brief unavailable');
     }
     return latest();
