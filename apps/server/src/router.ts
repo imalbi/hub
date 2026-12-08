@@ -257,6 +257,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const schedulesRouter = createSchedulesRouter({
     scheduler: effectiveScheduler,
     hasAutoBackup,
+    backupState: () => backup.state(),
     listSchedulable: async () => {
       const hidden = await hiddenRemote();
       return listActions(registered, hidden)

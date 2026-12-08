@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { z } from 'zod';
+import type { BackupState } from './backup.ts';
 import { createDeviceSockets } from './auth.ts';
 import { emptyConfig } from './config.ts';
 import { streamSpawn } from './exec.ts';
@@ -305,6 +306,8 @@ void test('A4: schedules.list includes read-only auto-backup row and refuses edi
         action: z.string(),
         readonly: z.boolean(),
         description: z.string().nullable(),
+        lastRunAt: z.number().nullable(),
+        lastOutcome: z.enum(['ok', 'failed', 'skipped']).nullable(),
       }),
     )
     .parse(res.json().result.data);
@@ -314,6 +317,8 @@ void test('A4: schedules.list includes read-only auto-backup row and refuses edi
   assert.equal(backupRow.action, 'backup.run');
   assert.equal(backupRow.readonly, true);
   assert.equal(backupRow.description, FIXED_BACKUP_DESCRIPTION);
+  assert.equal(backupRow.lastOutcome, 'ok');
+  assert.equal(typeof backupRow.lastRunAt, 'number');
 
   assert.equal(
     (
@@ -337,4 +342,70 @@ void test('A4: schedules.list includes read-only auto-backup row and refuses edi
     ).statusCode,
     403,
   );
+});
+
+void test('188 A: fixed backup row maps backupState ok, failed, never, and off', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+
+  const scheduler = createScheduler({
+    db,
+    log: { warn() {}, error() {} },
+    invoke: async () => undefined,
+  });
+  t.after(() => scheduler.close());
+
+  let currentState: BackupState = { status: 'never' };
+  const schedulesRouter = createSchedulesRouter({
+    scheduler,
+    listSchedulable: () => [],
+    hasAutoBackup: () => true,
+    backupState: async () => currentState,
+  });
+
+  const caller = schedulesRouter.createCaller({
+    db,
+    run: createFakeDesktop(),
+    jobs,
+    config: emptyConfig,
+    files,
+    sockets: createDeviceSockets(),
+    client: { kind: 'loopback' },
+    remoteAddress: '127.0.0.1',
+    restart: () => false,
+  });
+
+  const readBackupRow = async () => {
+    const rows = await caller.list();
+    const row = rows.find((item) => item.id === READONLY_BACKUP_SCHEDULE_ID);
+    assert.ok(row, 'expected fixed backup row');
+    return row;
+  };
+
+  assert.equal((await readBackupRow()).lastOutcome, null);
+  assert.equal((await readBackupRow()).lastRunAt, null);
+  assert.equal((await readBackupRow()).lastMessage, null);
+
+  currentState = { status: 'off' };
+  assert.equal((await readBackupRow()).lastOutcome, null);
+  assert.equal((await readBackupRow()).lastRunAt, null);
+
+  const okAt = Date.UTC(2026, 4, 6, 8, 15, 0, 0);
+  currentState = { status: 'ok', at: okAt, date: '2026-05-06', copies: 1, bytes: 1024 };
+  const okRow = await readBackupRow();
+  assert.equal(okRow.lastOutcome, 'ok');
+  assert.equal(okRow.lastRunAt, okAt);
+  assert.equal(okRow.lastMessage, null);
+
+  currentState = { status: 'failed', error: 'Copia non riuscita' };
+  const failedRow = await readBackupRow();
+  assert.equal(failedRow.lastOutcome, 'failed');
+  assert.equal(failedRow.lastRunAt, null);
+  assert.equal(failedRow.lastMessage, 'Copia non riuscita');
 });
