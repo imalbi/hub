@@ -100,6 +100,7 @@ void test('a discovered module without migrations gets no database', async (t) =
     'config',
     'fetch',
     'focusHistory',
+    'invokeAction',
     'log',
     'run',
     'seedSchedule',

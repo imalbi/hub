@@ -776,3 +776,77 @@ void test('B1: per-action capability placement forwards desktop actions, blocks 
   assert.equal(noPeerErr.error.data.code, 'PRECONDITION_FAILED');
   assert.equal(noPeerErr.error.message, 'Peer node offline');
 });
+
+void test('invokeAction from a primary-local action forwards capability:desktop action with input and rejects Peer node offline when absent', async (t) => {
+  const invokeModule = defineModule({
+    name: 'hybridInvoke',
+    create: (deps) => ({
+      router: router({
+        localCaller: protectedProcedure
+          .meta({ label: 'Chiama locale', description: 'Invoke capability action from local handler' })
+          .input(z.strictObject({ value: z.string().min(1) }))
+          .mutation(async ({ input }) => {
+            if (!deps.invokeAction) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Missing hook' });
+            return deps.invokeAction('hybridInvoke.desktopTarget', { value: input.value });
+          }),
+        desktopTarget: protectedProcedure
+          .meta({
+            label: 'Target desktop',
+            description: 'Desktop target invoked internally',
+            runsOn: 'capability:desktop',
+          })
+          .input(z.strictObject({ value: z.string().min(1) }))
+          .mutation(async ({ input }) => {
+            await deps.run('desktop-target', [input.value]);
+            return { echoed: input.value };
+          }),
+      }),
+    }),
+  });
+
+  const fx = await startNodePairFixture(t, { testModules: [invokeModule] });
+
+  const online = await fx.primaryCall('POST', 'hybridInvoke.localCaller', { value: 'hello-peer' });
+  assert.equal(online.ok, true);
+  assert.deepEqual(online.data, { echoed: 'hello-peer' });
+  assert.deepEqual(
+    fx.secondaryRunCalls.filter(({ cmd }) => cmd === 'desktop-target').map(({ args }) => args),
+    [['hello-peer']],
+  );
+  assert.deepEqual(
+    fx.primaryRunCalls.filter(({ cmd }) => cmd === 'desktop-target'),
+    [],
+  );
+
+  await fx.stopSecondary();
+  await fx.waitForPeerOnline(false);
+
+  const offline = await fx.primaryCall('POST', 'hybridInvoke.localCaller', { value: 'after-stop' });
+  assert.equal(offline.ok, false);
+  assert.equal(offline.code, 'PRECONDITION_FAILED');
+  assert.equal(offline.message, 'Peer node offline');
+
+  const noPeerDir = mkdtempSync(join(tmpdir(), 'hub-invoke-nopeer-'));
+  t.after(() => rmSync(noPeerDir, { recursive: true, force: true }));
+  const noPeerPrimary = (await import('./server.ts')).buildServer({
+    dbPath: join(noPeerDir, 'nopeer.db'),
+    deps: {
+      run: async () => ({ stdout: '', stderr: '', code: 0 }),
+      testModules: [invokeModule],
+    },
+    config: { ...emptyConfig, server: { ...emptyConfig.server, role: 'primary' } },
+  });
+  t.after(() => noPeerPrimary.close());
+  const noPeerRes = await noPeerPrimary.inject({
+    method: 'POST',
+    url: '/trpc/hybridInvoke.localCaller',
+    headers: { 'content-type': 'application/json' },
+    payload: { value: 'no-peer' },
+  });
+  assert.equal(noPeerRes.statusCode, 412);
+  const noPeerErr = z
+    .object({ error: z.object({ message: z.string(), data: z.object({ code: z.string() }) }) })
+    .parse(noPeerRes.json());
+  assert.equal(noPeerErr.error.data.code, 'PRECONDITION_FAILED');
+  assert.equal(noPeerErr.error.message, 'Peer node offline');
+});

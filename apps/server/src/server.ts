@@ -310,14 +310,15 @@ export function buildServer({
       restart: () => false,
     };
     let scheduledRouter: AnyRouter | undefined;
+    const invokeAction = (action: string, input?: unknown) => {
+      if (!scheduledRouter) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Router not ready' });
+      return invokeScheduledAction(scheduledRouter, ownerContext, action, states, input);
+    };
     const scheduler = createScheduler({
       db,
       log: app.log,
       now: deps.schedulerNow,
-      invoke: (action) => {
-        if (!scheduledRouter) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Router not ready' });
-        return invokeScheduledAction(scheduledRouter, ownerContext, action, states);
-      },
+      invoke: (action) => invokeAction(action),
     });
     deps.onScheduler?.({ scheduler, db });
     const baseFetch = deps.fetch ?? fetch;
@@ -332,6 +333,7 @@ export function buildServer({
       capabilities: createCapabilityRegistry(),
       trackJob: jobs.track,
       seedSchedule: scheduler.seed,
+      invokeAction,
       ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
     };
     const moduleDeps = {

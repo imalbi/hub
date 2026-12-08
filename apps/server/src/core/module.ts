@@ -61,6 +61,7 @@ export type DiscoveredDeps = {
   desktopNotify?: DesktopNotify;
   remoteCaelestia?: RemoteCaelestia;
   onCapability?: (capability: string, listener: () => void) => () => void;
+  invokeAction?: (action: string, input?: unknown) => Promise<unknown>;
 };
 /** What a public module gets: the discovered deps plus the core database. */
 export type ModuleDeps = DiscoveredDeps & { db: Db };

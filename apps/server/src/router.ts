@@ -33,6 +33,7 @@ import { createCatalogRouter } from './core/catalog-router.ts';
 import { RESERVED_CORE_NAMES } from './core/catalog-manifest.ts';
 import { installedRoot, privateRoot, reposRoot } from './core/discovery.ts';
 import { runsOnNode, type ModuleDefinition, type ModuleDeps, type ModuleInstance } from './core/module.ts';
+import { TRPCError, type AnyRouter } from '@trpc/server';
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
 import type { publicModules } from './modules.ts';
 
@@ -104,6 +105,15 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const parsedCore = coreConfigSchema.parse(config);
   const effectiveNodeHub = nodeHub ?? createNodeHub({ db: deps.db, role });
   const hasPeers = role === 'primary' && deps.db.select({ id: peers.id }).from(peers).limit(1).all().length > 0;
+  let finalRouter: AnyRouter | undefined;
+  const invokeAction =
+    deps.invokeAction ??
+    (voiceContext
+      ? (action: string, input?: unknown) => {
+          if (!finalRouter) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Router not ready' });
+          return invokeScheduledAction(finalRouter, voiceContext, action, states, input);
+        }
+      : undefined);
   const entries = modules.map((definition) => {
     const info = {
       name: definition.name,
@@ -142,6 +152,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     }
     const instance = definition.create({
       ...deps,
+      ...(invokeAction ? { invokeAction } : {}),
       wakeTargets: parsedCore.server.wakeTargets,
       ...(ownDb && { db: ownDb }),
       config: config[definition.name],
@@ -263,7 +274,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     voice.listen((text, signal, assistantTurn) =>
       assistant.createCaller({ ...voiceContext, assistantTurn }, { signal }).ask({ text }),
     );
-  return router({
+  const appRouter = router({
     ...app._def.record,
     assistant,
     voice: createVoiceRouter(voice, assistant),
@@ -280,6 +291,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodes: createNodesRouter(effectiveNodeHub),
     schedules: schedulesRouter,
   });
+  finalRouter = appRouter;
+  return appRouter;
 }
 
 export type AppRouter = ReturnType<typeof createAppRouter<typeof publicModules>>;

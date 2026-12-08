@@ -157,6 +157,18 @@ void test('B1: primary-placed modules expose only capability:* actions over the 
       desktopPageOnly: ownerProcedure
         .meta({ label: 'Pagina', description: 'Page-only desktop', runsOn: 'capability:desktop', pageOnly: true })
         .mutation(() => ({ ok: true })),
+      desktopFeed: protectedProcedure
+        .meta({ label: 'Feed', description: 'Live desktop feed', runsOn: 'capability:desktop' })
+        .subscription(async function* () {
+          await Promise.resolve();
+          yield { ok: true };
+        }),
+      desktopOwnerFeed: ownerProcedure
+        .meta({ label: 'Owner feed', description: 'Owner desktop feed', runsOn: 'capability:desktop' })
+        .subscription(async function* () {
+          await Promise.resolve();
+          yield { ok: true };
+        }),
     }),
     settings: router({
       sneaky: ownerProcedure
@@ -180,6 +192,21 @@ void test('B1: primary-placed modules expose only capability:* actions over the 
   assert.equal(
     checkRemotePolicy({ path: 'hybrid.openDesktop', kind: 'subscription', router: appRouter, allowedModules: allowed })
       .allowed,
+    false,
+  );
+  // A protected subscription with capability placement is allowed; an owner/deviceForbidden one is not.
+  assert.equal(
+    checkRemotePolicy({ path: 'hybrid.desktopFeed', kind: 'subscription', router: appRouter, allowedModules: allowed })
+      .allowed,
+    true,
+  );
+  assert.equal(
+    checkRemotePolicy({
+      path: 'hybrid.desktopOwnerFeed',
+      kind: 'subscription',
+      router: appRouter,
+      allowedModules: allowed,
+    }).allowed,
     false,
   );
   // pageOnly, denyActions, allowModules, and HARD_DENIED_PREFIXES remain enforced.
