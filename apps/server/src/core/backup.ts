@@ -2,6 +2,8 @@ import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
+import { moduleDbPath } from '../db/index.ts';
+import type { ReplicaState } from './replica-archive.ts';
 import { agentOrLoopbackProcedure, router } from './trpc.ts';
 
 const DATE_FOLDER = /^\d{4}-\d{2}-\d{2}$/;
@@ -65,11 +67,17 @@ export function localDate(at: Date) {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
 
+export type BackupSource = {
+  relPath: string;
+  db: DatabaseSync;
+  filePath: string | null;
+};
+
 export type BackupState =
-  | { status: 'off' }
-  | { status: 'never' }
-  | { status: 'ok'; at: number; date: string; copies: number; bytes: number }
-  | { status: 'failed'; error: string };
+  | { status: 'off'; replica?: ReplicaState }
+  | { status: 'never'; replica?: ReplicaState }
+  | { status: 'ok'; at: number; date: string; copies: number; bytes: number; replica?: ReplicaState }
+  | { status: 'failed'; error: string; replica?: ReplicaState };
 
 type BackupOptions = {
   /** The core database path; `:memory:` turns the service off (tests, the e2e fake). */
@@ -309,9 +317,30 @@ export function createBackup({
   }
 
   return {
+    folder,
     add(this: void, name: string, db: DatabaseSync) {
       if (!/^[a-z][a-z\d-]{0,39}$/.test(name)) throw new Error('Invalid module name');
       modules.set(name, db);
+    },
+    sources(): BackupSource[] {
+      const list: BackupSource[] = [];
+      if (core) {
+        list.push({
+          relPath: 'hub.db',
+          db: core,
+          filePath: dbPath === ':memory:' ? null : dbPath,
+        });
+      }
+      for (const name of Array.from(modules.keys()).toSorted()) {
+        const db = modules.get(name);
+        if (!db) continue;
+        list.push({
+          relPath: `modules/${name}.db`,
+          db,
+          filePath: dbPath === ':memory:' ? null : moduleDbPath(dbPath, name),
+        });
+      }
+      return list;
     },
     state,
     run: () => start(copy),
@@ -349,12 +378,24 @@ export function startDailyCheck(service: Pick<Backup, 'ensureToday'>, schedule =
   return { started, stop: schedule(() => service.ensureToday()) };
 }
 
-export function createBackupRouter(service: Backup) {
+export function createBackupRouter(
+  service: Backup,
+  replica?: { state(): Promise<ReplicaState>; pull(): Promise<unknown> },
+) {
   return router({
-    state: agentOrLoopbackProcedure.query(() => service.state()),
+    state: agentOrLoopbackProcedure.query(async () => {
+      const base = await service.state();
+      if (!replica) return base;
+      return { ...base, replica: await replica.state() };
+    }),
     run: agentOrLoopbackProcedure
       .meta({ label: 'Esegui backup', description: 'Copy Hub databases to the backup folder now', schedulable: true })
       .output(z.custom<BackupState>())
-      .mutation(() => service.run()),
+      .mutation(async () => {
+        const base = await service.run();
+        if (!replica) return base;
+        await replica.pull();
+        return { ...base, replica: await replica.state() };
+      }),
   });
 }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import fastify, { type FastifyInstance } from 'fastify';
+import fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyWebsocket from '@fastify/websocket';
 import { eq } from 'drizzle-orm';
 import type { IsLoopback } from '../core/auth.ts';
@@ -616,6 +616,7 @@ function hooks(server: typeof app) {
     online: secondaryRunning,
     localLlm: secondaryLocalLlm,
     llmCalls: secondaryLlmCalls,
+    secondaryUrl: secondaryPort ? `http://127.0.0.1:${secondaryPort}` : null,
   }));
 }
 
@@ -630,6 +631,7 @@ let nodeRelayUrl: string | null = null;
 let nodeRelayApp: FastifyInstance | null = null;
 let nodeLinkReady = false;
 let secondaryApp: ReturnType<typeof buildServer> | null = null;
+let secondaryPort: number | null = null;
 let secondaryRunning = false;
 
 const trpcDataSchema = z.object({ result: z.object({ data: z.unknown() }) });
@@ -667,9 +669,22 @@ function applyClockSkewToFrame(text: string): string {
   }
 }
 
+async function proxyRelayBackup(authHeader: string | string[] | undefined, url: string, reply: FastifyReply) {
+  const auth = typeof authHeader === 'string' ? authHeader : '';
+  const upstream = await fetch(`http://127.0.0.1:${serverPort}${url}`, {
+    headers: auth ? { Authorization: auth } : undefined,
+  });
+  const contentType = upstream.headers.get('content-type');
+  if (contentType) reply.header('Content-Type', contentType);
+  reply.code(upstream.status);
+  return Buffer.from(await upstream.arrayBuffer());
+}
+
 async function ensureNodeWsRelay(): Promise<string> {
   if (nodeRelayUrl) return nodeRelayUrl;
   const relay = fastify({ logger: false });
+  relay.get('/node/backup/manifest', (req, reply) => proxyRelayBackup(req.headers.authorization, req.url, reply));
+  relay.get('/node/backup/latest', (req, reply) => proxyRelayBackup(req.headers.authorization, req.url, reply));
   relay.register(fastifyWebsocket);
   relay.register(async (scope) => {
     scope.get('/node/ws', { websocket: true }, (downstream, req) => {
@@ -772,11 +787,14 @@ async function startSecondaryNode() {
   });
   secondaryRunning = true;
   await secondaryApp.listen({ host: '127.0.0.1', port: 0 });
+  const addr = secondaryApp.server.address();
+  secondaryPort = addr && typeof addr === 'object' ? addr.port : null;
 }
 
 async function stopSecondaryNode() {
   if (!secondaryApp || !secondaryRunning) return;
   secondaryRunning = false;
+  secondaryPort = null;
   const closing = secondaryApp.close();
   secondaryApp.server.closeAllConnections();
   await closing;

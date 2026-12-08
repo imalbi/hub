@@ -45,6 +45,8 @@ import { createCatalogService } from './core/catalog.ts';
 import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts';
 import { createModuleStates } from './core/module-states.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
+import { createReplicaPrimary } from './core/replica-primary.ts';
+import { createReplicaSecondary, startReplicaSchedule } from './core/replica-secondary.ts';
 import { readBuildId } from './core/build-id.ts';
 import { createNodeHub, resolveCaelestiaSchemePath } from './core/node-hub.ts';
 import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
@@ -229,16 +231,17 @@ export function buildServer({
   const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
   const confirmations = createConfirmations();
   deps.onConfirmations?.(confirmations);
+  /** A node's token is read only from `Authorization: Bearer`, never the query string, and never logged. */
+  const resolveNodeHeader = (authorization: string | undefined) => resolveNode(db, bearerToken(authorization));
   // CORS does not cover WebSockets, so any page open in the browser could otherwise drive the desktop through
   // localhost. `verifyClient` runs inside the upgrade, before the connection is bound.
-  /** A node's token is read only from `Authorization: Bearer`, never the query string, and never logged. */
   async function verifyNodeUpgrade(
     req: IncomingMessage,
     done: (verified: boolean, code?: number, message?: string) => void,
   ) {
     let peer: Awaited<ReturnType<typeof resolveNode>>;
     try {
-      peer = await resolveNode(db, bearerToken(req.headers.authorization));
+      peer = await resolveNodeHeader(req.headers.authorization);
     } catch (error) {
       app.log.error({ err: error, url: '/node/ws' }, 'Node WebSocket upgrade failed');
       return done(false, 500);
@@ -425,6 +428,17 @@ export function buildServer({
     onClose(() => catalogService.close());
     deps.configureCapabilities?.(discoveredDeps.capabilities);
     let nodeLink: NodeLink | undefined;
+    const replicaSecondary =
+      config.server.role === 'secondary' && config.server.primary && (dbPath !== ':memory:' || config.backup.dir)
+        ? createReplicaSecondary({
+            backupRoot: backup.folder,
+            primaryUrl: config.server.primary.url,
+            tokenPath: resolveNodeTokenPath(dbPath, config.server.primary.tokenFile),
+            isLinkUp: () => nodeLink?.isConnected() ?? false,
+            fetch: baseFetch,
+            log: app.log,
+          })
+        : undefined;
     const remoteAssistant: RemoteAssistant | undefined =
       config.server.role === 'secondary' && config.server.primary
         ? {
@@ -455,6 +469,7 @@ export function buildServer({
         voiceDeps: deps.voice,
         voiceContext: ownerContext,
         backup,
+        replicaSecondary,
         catalog: catalogService,
         nodeHub,
         scheduler,
@@ -468,8 +483,40 @@ export function buildServer({
     scheduler.start();
     onClose(() => scheduler.close());
     if (autoBackup) onClose(startDailyCheck(backup).stop);
+    if (config.server.role === 'primary') {
+      const replicaPrimary = createReplicaPrimary({ dbPath, sources: () => backup.sources(), log: app.log });
+      onClose(() => replicaPrimary.close());
+      scope.register(
+        async (backupScope) => {
+          backupScope.addHook('onRequest', async (req, reply) => {
+            if (req.headers.origin !== undefined) {
+              app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: origin not allowed');
+              return reply.code(403).send({ error: 'Origin not allowed' });
+            }
+            const peer = await resolveNodeHeader(req.headers.authorization);
+            if (!peer) {
+              app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: forbidden');
+              return reply.code(403).send({ error: 'Forbidden' });
+            }
+            return undefined;
+          });
+          backupScope.get('/manifest', async (_req, reply) => {
+            reply.header('Cache-Control', 'no-store');
+            return replicaPrimary.getManifest();
+          });
+          backupScope.get('/latest', async (_req, reply) => {
+            const { stream } = await replicaPrimary.openArchive();
+            reply.header('Content-Type', 'application/octet-stream');
+            reply.header('Cache-Control', 'no-store');
+            return reply.send(stream);
+          });
+        },
+        { prefix: '/node/backup' },
+      );
+    }
     // Last hook of the scope, so it runs first: a copy in progress finishes before any module or core handle closes.
     onClose(() => backup.close());
+    if (replicaSecondary) onClose(() => replicaSecondary.close());
     if (config.server.role === 'secondary' && config.server.primary) {
       const buildId = deps.buildId ?? (await readBuildId(repoRoot));
       const secondaryModules = [...publicModules, ...(deps.testModules ?? [])];
@@ -528,6 +575,7 @@ export function buildServer({
       nodeLink = createdNodeLink;
       onClose(() => createdNodeLink.stop());
       await createdNodeLink.start();
+      if (replicaSecondary && autoBackup) onClose(startReplicaSchedule(replicaSecondary).stop);
     }
     if (config.mcp.enabled)
       registerMcp(

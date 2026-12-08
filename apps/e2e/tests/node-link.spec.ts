@@ -384,4 +384,92 @@ test.describe('node-link UI degradation', () => {
       await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
     }
   });
+
+  test('B3/B4: Sistema shows Copia del server only on secondary and pulls primary snapshot on backup.run', async ({
+    page,
+    pc,
+  }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk/system');
+
+    const serverPanel = page.getByRole('region', { name: 'Server', exact: true });
+    const backupRow = serverPanel.getByRole('group', { name: 'Backup', exact: true });
+    await expect(backupRow).toBeVisible();
+    await expect(backupRow).not.toContainText('Copia del server');
+
+    const fakeNodeRaw: unknown = await (await pc.get(`${SERVER_URL}/__fake/node`)).json();
+    const secondaryUrl =
+      isRecord(fakeNodeRaw) && typeof fakeNodeRaw.secondaryUrl === 'string' ? fakeNodeRaw.secondaryUrl : '';
+    expect(secondaryUrl).not.toBe('');
+
+    const parseJsonRecord = (raw: string | null): Record<string, unknown> => {
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      return isRecord(parsed) ? parsed : {};
+    };
+
+    await page.route('**/trpc/**', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const prefix = '/trpc/';
+      const idx = url.pathname.indexOf(prefix);
+      const procs =
+        idx >= 0
+          ? url.pathname
+              .slice(idx + prefix.length)
+              .split(',')
+              .filter(Boolean)
+          : [];
+      if (!procs.some((proc) => proc === 'backup.state' || proc === 'backup.run')) {
+        await route.continue();
+        return;
+      }
+      const isBatch = url.searchParams.get('batch') === '1';
+      const rawQueryInput = url.searchParams.get('input');
+      const queryInputs = isBatch ? parseJsonRecord(rawQueryInput) : {};
+      const singleQueryInput: unknown = !isBatch && rawQueryInput ? JSON.parse(rawQueryInput) : undefined;
+      const bodyRaw = request.postData();
+      const bodyInputs = isBatch ? parseJsonRecord(bodyRaw) : {};
+      const singlePostInput: unknown = !isBatch && bodyRaw ? JSON.parse(bodyRaw) : undefined;
+      const results: unknown[] = [];
+      for (let i = 0; i < procs.length; i++) {
+        const proc = procs[i];
+        const onSecondary = proc === 'backup.state' || proc === 'backup.run';
+        const target = onSecondary ? `${secondaryUrl}/trpc/${proc}` : `/trpc/${proc}`;
+        const headers = onSecondary
+          ? { host: 'localhost', ...(request.method() === 'POST' ? { 'content-type': 'application/json' } : {}) }
+          : request.method() === 'POST'
+            ? { 'content-type': 'application/json' }
+            : undefined;
+        const key = String(i);
+        if (request.method() === 'GET') {
+          const singleInput = isBatch ? queryInputs[key] : singleQueryInput;
+          const query = isBatch
+            ? `?batch=1${singleInput !== undefined ? `&input=${encodeURIComponent(JSON.stringify({ '0': singleInput }))}` : ''}`
+            : singleInput !== undefined
+              ? `?input=${encodeURIComponent(JSON.stringify(singleInput))}`
+              : '';
+          const upstream = await pc.get(`${target}${query}`, headers ? { headers } : undefined);
+          expect(upstream.ok()).toBe(true);
+          const payload: unknown = await upstream.json();
+          results.push(isBatch && Array.isArray(payload) ? payload[0] : payload);
+        } else {
+          const singleBody = isBatch ? bodyInputs[key] : singlePostInput;
+          const upstream = await pc.post(`${target}${isBatch ? '?batch=1' : ''}`, {
+            headers,
+            data: isBatch ? { '0': singleBody ?? {} } : singleBody,
+          });
+          expect(upstream.ok()).toBe(true);
+          const payload: unknown = await upstream.json();
+          results.push(isBatch && Array.isArray(payload) ? payload[0] : payload);
+        }
+      }
+      await route.fulfill({ json: isBatch ? results : results[0] });
+    });
+
+    await page.reload();
+    await expect(backupRow).toContainText('Copia del server: mai');
+    await backupRow.getByRole('button', { name: 'Esegui backup' }).click();
+    await expect(backupRow).toContainText('Copia del server: adesso');
+  });
 });

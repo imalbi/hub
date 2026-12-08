@@ -202,6 +202,7 @@ for (const [name, sentence] of [
 test('the Backup row says it never ran, then shows the time and count a run answers', async ({ page }) => {
   const row = thisPc(page).getByRole('group', { name: 'Backup', exact: true });
   await expect(row).toContainText('Mai eseguito');
+  await expect(row).not.toContainText('Copia del server');
   // A fixed answer: the fake must not copy anything.
   const at = new Date();
   at.setHours(3, 12, 0, 0);
@@ -212,6 +213,7 @@ test('the Backup row says it never ran, then shows the time and count a run answ
   );
   await row.getByRole('button', { name: 'Esegui backup' }).click();
   await expect(row).toContainText('oggi, 03:12 · 4 copie');
+  await expect(row).not.toContainText('Copia del server');
 });
 
 test('configured orientation commands turn on an off monitor and keep the live state in sync', async ({ page, pc }) => {

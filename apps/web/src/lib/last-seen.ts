@@ -1,6 +1,6 @@
-import { m } from '../../paraglide/messages.js';
+import { m } from '../paraglide/messages.js';
 
-/** "adesso", "5 min fa", "3 h fa", "2 g fa": the same wording for a device's last access and an agent's last call. */
+/** "adesso", "5 min fa", "3 h fa", "2 g fa": the same wording for a device's last access, an agent's last call, and server replica age. */
 export function lastSeen(at: number, now: number) {
   const minutes = Math.floor((now - at) / 60_000);
   if (minutes < 1) return m.device_seen_now();
