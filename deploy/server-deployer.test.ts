@@ -232,6 +232,13 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
             ? { stdout: '', stderr: 'curl: (7) Failed to connect', code: 7 }
             : { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
         }
+        if (cmd.includes('/trpc/settings.modules')) {
+          return {
+            stdout: JSON.stringify({ result: { data: [{ name: 'alpha', kind: 'private', status: 'on' }] } }),
+            stderr: '',
+            code: 0,
+          };
+        }
         if (cmd.includes('tail -n 30')) {
           return { stdout: 'Error: listen EADDRINUSE\nlast-log-line\n', stderr: '', code: 0 };
         }
@@ -281,6 +288,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       ['rsync', '-az'],
       ['ssh', '-p'],
       ['rsync', '-az'],
+      ['ssh', '-p'],
       ['ssh', '-p'],
       ['ssh', '-p'],
       ['ssh', '-p'],
@@ -356,6 +364,10 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
   assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
   assert.match(healthCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
+  const moduleStatesCmd = changed.calls[13]?.args.at(-1) ?? '';
+  assert.match(moduleStatesCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/settings\.modules/);
+  assert.match(moduleStatesCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
+
   // 2. Remote lockfile matches -> pnpm install skipped
   const unchanged = makeHarness({ remoteLockHash: lockHash });
   await runServerDeploy({
@@ -401,5 +413,246 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       run: failed.run,
     }),
     /last-log-line/,
+  );
+});
+
+void test('preview lists one install command per module with dependencies and rejects missing module lockfile', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  writeFileSync(join(moduleRoots[0], 'alpha/package.json'), '{"dependencies":{"linkedom":"^0.18.0"}}\n');
+  writeFileSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+  writeFileSync(join(moduleRoots[1], 'beta/package.json'), '{"dependencies":{}}\n');
+  const newer = new Date(Date.now() + 10_000);
+  utimesSync(join(repo, 'apps/web/dist/index.html'), newer, newer);
+
+  const calls: Array<{ bin: string; args: string[] }> = [];
+  const run: DeployRun = async (bin, args) => {
+    calls.push({ bin, args });
+    return { stdout: '', stderr: '', code: 0 };
+  };
+
+  const output = await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux',
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha', 'beta'],
+      healthPort: 4180,
+    },
+    apply: false,
+    run,
+  });
+
+  assert.deepEqual(calls, [{ bin: 'git', args: ['status', '--porcelain'] }]);
+  assert.match(
+    output,
+    /pnpm install --dir "\$HOME\/hub\/extra-one\/alpha" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config\.confirmModulesPurge=false/,
+  );
+  assert.doesNotMatch(output, /pnpm install --dir "\$HOME\/hub\/extra-two\/beta"/);
+  assert.match(output, /\/trpc\/settings\.modules/);
+
+  rmSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'));
+  await assert.rejects(
+    runServerDeploy({
+      repo,
+      moduleRoots,
+      bootTemplate,
+      deployConfig: {
+        kind: 'termux',
+        target: 'hub@192.0.2.10:8022',
+        remoteDir: 'hub',
+        modules: ['alpha', 'beta'],
+        healthPort: 4180,
+      },
+      apply: false,
+      run,
+    }),
+    /pnpm-lock\.yaml/,
+  );
+});
+
+void test('apply runs module pnpm install only when module lock hash differs and checks remote hash before rsync', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  writeFileSync(join(moduleRoots[0], 'alpha/package.json'), '{"dependencies":{"linkedom":"^0.18.0"}}\n');
+  writeFileSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'), 'lockfileVersion: 9.0\n# alpha\n');
+  mkdirSync(join(moduleRoots[1], 'gamma'), { recursive: true });
+  writeFileSync(join(moduleRoots[1], 'gamma/server.ts'), 'export default {};\n');
+  writeFileSync(join(moduleRoots[1], 'gamma/package.json'), '{"dependencies":{"youtubei.js":"^1.0.0"}}\n');
+  writeFileSync(join(moduleRoots[1], 'gamma/pnpm-lock.yaml'), 'lockfileVersion: 9.0\n# gamma\n');
+  const newer = new Date(Date.now() + 10_000);
+  utimesSync(join(repo, 'apps/web/dist/index.html'), newer, newer);
+
+  const rootLockHash = createHash('sha256')
+    .update(readFileSync(join(repo, 'pnpm-lock.yaml')))
+    .digest('hex');
+  const alphaLockHash = createHash('sha256')
+    .update(readFileSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml')))
+    .digest('hex');
+
+  const calls: Array<{ bin: string; args: string[] }> = [];
+  const run: DeployRun = async (bin, args) => {
+    calls.push({ bin, args });
+    if (bin === 'git' && args[0] === 'rev-parse') {
+      return { stdout: 'abc123def456\n', stderr: '', code: 0 };
+    }
+    if (bin === 'ssh') {
+      const cmd = args.at(-1) ?? '';
+      if (cmd.includes('extra-one/alpha/pnpm-lock.yaml')) {
+        return { stdout: `${alphaLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
+      }
+      if (cmd.includes('extra-two/gamma/pnpm-lock.yaml')) {
+        return { stdout: '', stderr: '', code: 0 };
+      }
+      if (cmd.includes('sha256sum')) {
+        return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
+      }
+      if (cmd.includes('/trpc/health')) {
+        return { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
+      }
+      if (cmd.includes('/trpc/settings.modules')) {
+        return {
+          stdout: JSON.stringify({
+            result: {
+              data: [
+                { name: 'alpha', kind: 'private', status: 'on' },
+                { name: 'gamma', kind: 'private', status: 'on' },
+              ],
+            },
+          }),
+          stderr: '',
+          code: 0,
+        };
+      }
+    }
+    return { stdout: '', stderr: '', code: 0 };
+  };
+
+  const output = await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux',
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha', 'gamma'],
+      healthPort: 4180,
+    },
+    apply: true,
+    pollAttempts: 1,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run,
+  });
+
+  const alphaPrepIdx = calls.findIndex(
+    (c) => c.bin === 'ssh' && (c.args.at(-1) ?? '').includes('extra-one/alpha/pnpm-lock.yaml'),
+  );
+  const alphaRsyncIdx = calls.findIndex((c) => c.bin === 'rsync' && c.args.some((a) => a.includes('extra-one/alpha/')));
+  assert.ok(alphaPrepIdx >= 0 && alphaRsyncIdx > alphaPrepIdx);
+  assert.match(calls[alphaPrepIdx]?.args.at(-1) ?? '', /\[ -d "\$HOME\/hub\/extra-one\/alpha\/node_modules" \]/);
+
+  const installCalls = calls.filter((c) => c.bin === 'ssh' && (c.args.at(-1) ?? '').includes('pnpm install'));
+  assert.equal(installCalls.length, 1);
+  assert.equal(
+    installCalls[0]?.args.at(-1),
+    'pnpm install --dir "$HOME/hub/extra-two/gamma" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false',
+  );
+  assert.match(output, /Module install \(alpha\): skipped pnpm install/);
+  assert.match(output, /Module install \(gamma\): ran pnpm install/);
+});
+
+void test('apply fails when a deployed module is failed, allows off other-node modules, and rejects malformed states', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const rootLockHash = createHash('sha256')
+    .update(readFileSync(join(repo, 'pnpm-lock.yaml')))
+    .digest('hex');
+
+  function makeStateHarness(stateResult: string): DeployRun {
+    return async (bin, args) => {
+      if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
+      if (bin === 'ssh') {
+        const cmd = args.at(-1) ?? '';
+        if (cmd.includes('sha256sum')) return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
+        if (cmd.includes('/trpc/health')) return { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
+        if (cmd.includes('/trpc/settings.modules')) return { stdout: stateResult, stderr: '', code: 0 };
+      }
+      return { stdout: '', stderr: '', code: 0 };
+    };
+  }
+
+  const baseConfig = {
+    kind: 'termux' as const,
+    target: 'hub@192.0.2.10:8022',
+    remoteDir: 'hub',
+    modules: ['alpha', 'beta'],
+    healthPort: 4180,
+  };
+
+  // Deployed module failed -> apply exits with error naming it
+  await assert.rejects(
+    runServerDeploy({
+      repo,
+      moduleRoots,
+      bootTemplate,
+      deployConfig: baseConfig,
+      apply: true,
+      pollAttempts: 1,
+      pollDelayMs: 0,
+      sleep: async () => {},
+      run: makeStateHarness(
+        JSON.stringify({
+          result: {
+            data: [
+              { name: 'alpha', kind: 'private', status: 'failed' },
+              { name: 'beta', kind: 'private', status: 'on' },
+            ],
+          },
+        }),
+      ),
+    }),
+    /Deployed module\(s\) failed to load on server: alpha$/,
+  );
+
+  // Desktop-only module off/other-node + undeployed failed module -> allowed
+  const okOutput = await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: baseConfig,
+    apply: true,
+    pollAttempts: 1,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run: makeStateHarness(
+      JSON.stringify({
+        result: {
+          data: [
+            { name: 'alpha', kind: 'private', status: 'on' },
+            { name: 'beta', kind: 'private', status: 'off', reason: 'other-node' },
+            { name: 'other', kind: 'private', status: 'failed' },
+          ],
+        },
+      }),
+    ),
+  });
+  assert.match(okOutput, /Modules state: OK \(alpha, beta\)/);
+
+  // Malformed JSON -> explicit error
+  await assert.rejects(
+    runServerDeploy({
+      repo,
+      moduleRoots,
+      bootTemplate,
+      deployConfig: baseConfig,
+      apply: true,
+      pollAttempts: 1,
+      pollDelayMs: 0,
+      sleep: async () => {},
+      run: makeStateHarness('not-json'),
+    }),
+    /settings\.modules/,
   );
 });
