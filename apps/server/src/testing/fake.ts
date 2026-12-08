@@ -318,9 +318,14 @@ function build() {
     return { ok: true };
   });
   app.post('/__fake/assistant', (request, reply) => {
-    const parsed = z.object({ enabled: z.boolean() }).safeParse(request.body);
+    const parsed = z.object({ enabled: z.boolean(), persist: z.boolean().optional() }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send();
     effectiveConfig.assistant.enabled = parsed.data.enabled;
+    if (parsed.data.persist) {
+      const stored = readStoredConfig();
+      stored.assistant = { enabled: parsed.data.enabled };
+      writeFileSync(configPath, JSON.stringify(stored));
+    }
     return { enabled: parsed.data.enabled };
   });
   return app;
