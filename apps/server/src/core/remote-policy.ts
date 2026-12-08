@@ -72,8 +72,7 @@ export function checkRemotePolicy({
 
   const hasCapabilityAction =
     isProcedure(procedure) &&
-    (kind === 'query' || kind === 'mutation') &&
-    (procedure._def.type === 'query' || procedure._def.type === 'mutation') &&
+    procedure._def.type === kind &&
     Boolean(meta?.success && meta.data.runsOn?.startsWith('capability:'));
 
   if (!allowedModules.has(firstSegment) && !hasCapabilityAction) {
@@ -106,8 +105,6 @@ export function listActionCapabilities(
   for (const [path, procedure] of Object.entries<unknown>(appRouter._def.procedures)) {
     const modName = path.split('.')[0] ?? '';
     if (!isModuleEnabled(modName) || !isProcedure(procedure)) continue;
-    const kind = procedure._def.type;
-    if (kind !== 'query' && kind !== 'mutation') continue;
     const meta = remoteMetaSchema.safeParse(procedure._def.meta);
     if (meta.success && meta.data.runsOn?.startsWith('capability:')) {
       result.add(meta.data.runsOn.slice('capability:'.length));

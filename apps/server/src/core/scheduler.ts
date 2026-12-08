@@ -507,6 +507,7 @@ export async function invokeScheduledAction(
   baseContext: Context,
   action: string,
   states?: ModuleStates,
+  input?: unknown,
 ): Promise<unknown> {
   const moduleName = action.split('.')[0] ?? '';
   if (states?.get(moduleName)?.status === 'off') {
@@ -525,7 +526,7 @@ export async function invokeScheduledAction(
     path: action,
     type: kind,
     ctx: { ...baseContext, client: { kind: 'loopback' }, remoteAddress: '127.0.0.1' },
-    getRawInput: async () => undefined,
+    getRawInput: async () => input,
     signal: undefined,
     batchIndex: 0,
   });
