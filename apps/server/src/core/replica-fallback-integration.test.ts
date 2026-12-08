@@ -1,0 +1,535 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
+import test from 'node:test';
+import { z } from 'zod';
+import { buildServer } from '../server.ts';
+import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { startNodePairFixture } from '../testing/node-pair-fixture.ts';
+import { emptyConfig, type Config } from './config.ts';
+import { writeNodeTokenFile } from './node-token-file.ts';
+import {
+  fallbackDirPath,
+  fallbackFilePath,
+  fallbackNoticeFilePath,
+  prepareServerBoot,
+  restorePendingDirPath,
+} from './replica-boot.ts';
+import { RESTART_EXIT_CODE } from './settings-router.ts';
+
+process.env.NODE_ENV = 'test';
+
+const trpcDataEnvelope = z.object({ result: z.object({ data: z.unknown().optional() }) });
+const codeSchema = z.object({ code: z.string() });
+const tokenSchema = z.object({ token: z.string() });
+const agentsListSchema = z.array(z.object({ id: z.number(), name: z.string() }));
+const nodesStateSchema = z.object({
+  role: z.string(),
+  peers: z.array(z.object({ nodeId: z.string(), online: z.boolean() })),
+  fallback: z.object({ since: z.number(), replicaAt: z.number() }).optional(),
+  fallbackNotice: z.object({ backupDate: z.string(), backupFolder: z.string(), at: z.number() }).optional(),
+});
+
+async function waitUntil(check: () => boolean | Promise<boolean>, timeoutMs = 4000, label = 'condition') {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await sleep(15);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+async function pairSecondaryToPrimary(primaryDb: string, primaryConfig: Config, tokenPath: string, nodeId = 'pc') {
+  const bootstrap = buildServer({
+    dbPath: primaryDb,
+    deps: { run: createFakeDesktop(), buildId: 'test-build' },
+    config: primaryConfig,
+  });
+  try {
+    const codeRes = await bootstrap.inject({
+      method: 'POST',
+      url: '/trpc/pairing.createCode',
+      headers: { 'content-type': 'application/json' },
+      payload: { scope: 'node' },
+    });
+    const code = codeSchema.parse(trpcDataEnvelope.parse(codeRes.json()).result.data).code;
+    const redeemRes = await bootstrap.inject({
+      method: 'POST',
+      url: '/trpc/pairing.redeemNode',
+      headers: { 'content-type': 'application/json' },
+      payload: { code, nodeId, name: 'PC' },
+    });
+    const token = tokenSchema.parse(trpcDataEnvelope.parse(redeemRes.json()).result.data).token;
+    await writeNodeTokenFile(tokenPath, token);
+    return token;
+  } finally {
+    await bootstrap.close();
+  }
+}
+
+void test('POST /node/backup/restore auth matrix and tampered archive refusal', async (t) => {
+  const pair = await startNodePairFixture(t);
+  const nodeToken = (await readFile(join(pair.dir, 'node.token'), 'utf8')).trim();
+
+  const agentToken = tokenSchema.parse((await pair.primaryCall('POST', 'agents.create', { name: 'probe' })).data).token;
+  const deckCode = codeSchema.parse(
+    (await pair.primaryCall('POST', 'pairing.createCode', { scope: 'deck' })).data,
+  ).code;
+  const deckToken = tokenSchema.parse(
+    (await pair.primaryCall('POST', 'pairing.redeem', { code: deckCode, deviceName: 'Phone' })).data,
+  ).token;
+  const ownerCode = codeSchema.parse(
+    (await pair.primaryCall('POST', 'pairing.createCode', { scope: 'owner-desk' })).data,
+  ).code;
+  const ownerToken = tokenSchema.parse(
+    (await pair.primaryCall('POST', 'pairing.redeem', { code: ownerCode, deviceName: 'Desk' })).data,
+  ).token;
+
+  const payload = Buffer.from('corrupt-archive-bytes');
+  const postRestore = (target: typeof pair.primary, headers: Record<string, string>) =>
+    target.inject({
+      method: 'POST',
+      url: '/node/backup/restore',
+      headers: { 'content-type': 'application/octet-stream', ...headers },
+      payload,
+    });
+
+  // Missing, non-node tokens, and Origin-bearing requests all return 403.
+  assert.equal((await postRestore(pair.primary, {})).statusCode, 403);
+  assert.equal((await postRestore(pair.primary, { authorization: `Bearer ${deckToken}` })).statusCode, 403);
+  assert.equal((await postRestore(pair.primary, { authorization: `Bearer ${ownerToken}` })).statusCode, 403);
+  assert.equal((await postRestore(pair.primary, { authorization: `Bearer ${agentToken}` })).statusCode, 403);
+  assert.equal(
+    (await postRestore(pair.primary, { authorization: `Bearer ${nodeToken}`, origin: 'http://localhost:5173' }))
+      .statusCode,
+    403,
+  );
+
+  // Secondary and standalone do not expose the restore route (404).
+  assert.equal((await postRestore(pair.secondary, { authorization: `Bearer ${nodeToken}` })).statusCode, 404);
+  const standalone = buildServer({ dbPath: ':memory:' });
+  t.after(() => standalone.close());
+  assert.equal((await postRestore(standalone, { authorization: `Bearer ${nodeToken}` })).statusCode, 404);
+
+  // Valid node token with tampered payload gets 400 and stages nothing.
+  const tampered = await postRestore(pair.primary, { authorization: `Bearer ${nodeToken}` });
+  assert.equal(tampered.statusCode, 400);
+  assert.equal(existsSync(restorePendingDirPath(join(pair.dir, 'primary.db'))), false);
+});
+
+void test('fallback lifecycle: enter offline, write on PC, push back when primary returns unchanged, swap at boot', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-fallback-unchanged-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const primaryDir = join(root, 'primary');
+  const secondaryDir = join(root, 'secondary');
+  await mkdir(primaryDir, { recursive: true });
+  await mkdir(secondaryDir, { recursive: true });
+
+  const primaryDb = join(primaryDir, 'hub.db');
+  const secondaryDb = join(secondaryDir, 'hub.db');
+  const tokenPath = join(secondaryDir, 'node.token');
+  const fixedNow = () => new Date(Date.UTC(2026, 11, 8, 12, 0, 0));
+
+  const primaryConfig: Config = {
+    ...emptyConfig,
+    server: { ...emptyConfig.server, role: 'primary', nodeId: 'hub' },
+  };
+  await pairSecondaryToPrimary(primaryDb, primaryConfig, tokenPath);
+
+  const primaryExitCodes: number[] = [];
+  const startPrimary = async () => {
+    const boot = await prepareServerBoot({ dbPath: primaryDb, config: primaryConfig, now: fixedNow });
+    const app = buildServer({
+      dbPath: boot.dbPath,
+      config: boot.config,
+      deps: {
+        run: createFakeDesktop(),
+        buildId: 'test-build',
+        exit: (code) => {
+          primaryExitCodes.push(code);
+        },
+        replicaNow: fixedNow,
+      },
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const addr = app.server.address();
+    assert.ok(addr && typeof addr === 'object');
+    return { app, port: addr.port };
+  };
+
+  let primary = await startPrimary();
+  t.after(async () => {
+    await primary.app.close().catch(() => undefined);
+  });
+
+  // Create initial baseline record on primary.
+  const baseAgentRes = await primary.app.inject({
+    method: 'POST',
+    url: '/trpc/agents.create',
+    headers: { 'content-type': 'application/json' },
+    payload: { name: 'baseline-agent' },
+  });
+  assert.equal(baseAgentRes.statusCode, 200);
+
+  const secondaryConfig: Config = {
+    ...emptyConfig,
+    server: {
+      ...emptyConfig.server,
+      role: 'secondary',
+      nodeId: 'pc',
+      fallbackAfterMs: 1000,
+      primary: { url: `http://127.0.0.1:${primary.port}`, tokenFile: tokenPath, reconnectMs: 1000 },
+    },
+  };
+
+  const secondaryExitCodes: number[] = [];
+  const boot1 = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig, now: fixedNow });
+  let secondary = buildServer({
+    dbPath: boot1.dbPath,
+    config: boot1.config,
+    fallback: boot1.fallback,
+    fallbackNotice: boot1.fallbackNotice,
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      exit: (code) => {
+        secondaryExitCodes.push(code);
+      },
+      replicaNow: fixedNow,
+    },
+  });
+  t.after(async () => {
+    await secondary.close().catch(() => undefined);
+  });
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+
+  // Wait for secondary WS handshake to complete before pulling the replica.
+  await waitUntil(
+    async () => {
+      const res = await primary.app.inject({ method: 'GET', url: '/trpc/nodes.state' });
+      const state = nodesStateSchema.parse(trpcDataEnvelope.parse(res.json()).result.data);
+      return state.peers.some((p) => p.nodeId === 'pc' && p.online);
+    },
+    3000,
+    'secondary connected to primary',
+  );
+
+  // Pull verified replica on secondary before primary goes offline.
+  const pullRes = await secondary.inject({
+    method: 'POST',
+    url: '/trpc/backup.run',
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(pullRes.statusCode, 200);
+
+  // Stop primary -> secondary should write fallback.json and exit with code 75.
+  await primary.app.close();
+  await waitUntil(() => secondaryExitCodes.length === 1, 4000, 'secondary fallback entry exit');
+  assert.equal(secondaryExitCodes[0], RESTART_EXIT_CODE);
+  assert.equal(existsSync(fallbackFilePath(secondaryDb)), true);
+
+  await secondary.close();
+
+  // Primary restarts on the configured port while we boot secondary in fallback mode.
+  const bootFallback = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig, now: fixedNow });
+  assert.ok(bootFallback.fallback);
+  assert.equal(bootFallback.config.server.role, 'standalone');
+  assert.equal(bootFallback.config.server.primary, undefined);
+
+  const fallbackExitCodes: number[] = [];
+  secondary = buildServer({
+    dbPath: bootFallback.dbPath,
+    config: bootFallback.config,
+    fallback: bootFallback.fallback,
+    fallbackNotice: bootFallback.fallbackNotice,
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      fallbackReturnMs: 40,
+      exit: (code) => {
+        fallbackExitCodes.push(code);
+      },
+      replicaNow: fixedNow,
+    },
+  });
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+
+  // Desk state reports fallback active.
+  const fallbackStateRes = await secondary.inject({ method: 'GET', url: '/trpc/nodes.state' });
+  const fallbackState = nodesStateSchema.parse(trpcDataEnvelope.parse(fallbackStateRes.json()).result.data);
+  assert.ok(fallbackState.fallback);
+
+  // Write a change while in fallback.
+  const duringFallbackRes = await secondary.inject({
+    method: 'POST',
+    url: '/trpc/agents.create',
+    headers: { 'content-type': 'application/json' },
+    payload: { name: 'created-in-fallback' },
+  });
+  assert.equal(duringFallbackRes.statusCode, 200);
+
+  // Bring primary back on the exact port secondary expects (`bootFallback.fallback.returnToUrl`).
+  const returnBoot = await prepareServerBoot({ dbPath: primaryDb, config: primaryConfig, now: fixedNow });
+  const returnPrimary = buildServer({
+    dbPath: returnBoot.dbPath,
+    config: returnBoot.config,
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      exit: (code) => {
+        primaryExitCodes.push(code);
+      },
+      replicaNow: fixedNow,
+    },
+  });
+  primary = { app: returnPrimary, port: primary.port };
+  await returnPrimary.listen({ host: '127.0.0.1', port: primary.port });
+
+  await waitUntil(
+    () => primaryExitCodes.includes(RESTART_EXIT_CODE) && fallbackExitCodes.includes(RESTART_EXIT_CODE),
+    5000,
+    'push-back and primary restore staging exits',
+  );
+  assert.equal(existsSync(restorePendingDirPath(primaryDb)), true);
+  assert.equal(existsSync(fallbackFilePath(secondaryDb)), false);
+
+  await secondary.close();
+  await returnPrimary.close();
+
+  // Primary restarts and runs boot swap -> has PC's change AND kept pre-restore live DB in dated backup.
+  const postSwapBoot = await prepareServerBoot({ dbPath: primaryDb, config: primaryConfig, now: fixedNow });
+  const postSwapPrimary = buildServer({
+    dbPath: postSwapBoot.dbPath,
+    config: postSwapBoot.config,
+    deps: { run: createFakeDesktop(), buildId: 'test-build' },
+  });
+  primary = { app: postSwapPrimary, port: primary.port };
+  await postSwapPrimary.listen({ host: '127.0.0.1', port: 0 });
+
+  const listAfterSwap = await postSwapPrimary.inject({ method: 'GET', url: '/trpc/agents.list' });
+  const namesAfterSwap = agentsListSchema
+    .parse(trpcDataEnvelope.parse(listAfterSwap.json()).result.data)
+    .map((a) => a.name);
+  assert.ok(namesAfterSwap.includes('baseline-agent'));
+  assert.ok(namesAfterSwap.includes('created-in-fallback'));
+
+  // Old live DB kept in dated backup folder (without the fallback note).
+  const preRestoreDb = new DatabaseSync(join(primaryDir, 'backups', '2026-12-08', 'hub.db'), { readOnly: true });
+  try {
+    const oldNames = preRestoreDb
+      .prepare('SELECT name FROM agents')
+      .all()
+      .map((row) => String(row.name));
+    assert.ok(oldNames.includes('baseline-agent'));
+    assert.equal(oldNames.includes('created-in-fallback'), false);
+  } finally {
+    preRestoreDb.close();
+  }
+
+  // Secondary normal boot cleans up fallback/ and has no notice.
+  const secNormalBoot = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig, now: fixedNow });
+  assert.equal(secNormalBoot.fallback, undefined);
+  assert.equal(secNormalBoot.fallbackNotice, undefined);
+  assert.equal(existsSync(fallbackDirPath(secondaryDb)), false);
+});
+
+void test('fallback both-wrote: primary wins, PC copy saved to <date>-fallback, one-time notice dismissed', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-fallback-diverge-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const primaryDir = join(root, 'primary');
+  const secondaryDir = join(root, 'secondary');
+  await mkdir(primaryDir, { recursive: true });
+  await mkdir(secondaryDir, { recursive: true });
+
+  const primaryDb = join(primaryDir, 'hub.db');
+  const secondaryDb = join(secondaryDir, 'hub.db');
+  const tokenPath = join(secondaryDir, 'node.token');
+  const fixedNow = () => new Date(Date.UTC(2026, 11, 8, 16, 0, 0));
+
+  const primaryConfig: Config = {
+    ...emptyConfig,
+    server: { ...emptyConfig.server, role: 'primary', nodeId: 'hub' },
+  };
+  await pairSecondaryToPrimary(primaryDb, primaryConfig, tokenPath);
+
+  let primary = buildServer({
+    dbPath: primaryDb,
+    config: primaryConfig,
+    deps: { run: createFakeDesktop(), buildId: 'test-build', replicaNow: fixedNow },
+  });
+  t.after(async () => {
+    await primary.close().catch(() => undefined);
+  });
+  await primary.listen({ host: '127.0.0.1', port: 0 });
+  const addr = primary.server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const primaryPort = addr.port;
+
+  const secondaryConfig: Config = {
+    ...emptyConfig,
+    server: {
+      ...emptyConfig.server,
+      role: 'secondary',
+      nodeId: 'pc',
+      fallbackAfterMs: 1000,
+      primary: { url: `http://127.0.0.1:${primaryPort}`, tokenFile: tokenPath, reconnectMs: 1000 },
+    },
+  };
+
+  const enterExits: number[] = [];
+  let boot = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig, now: fixedNow });
+  let secondary = buildServer({
+    dbPath: boot.dbPath,
+    config: boot.config,
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      exit: (code) => enterExits.push(code),
+      replicaNow: fixedNow,
+    },
+  });
+  t.after(async () => {
+    await secondary.close().catch(() => undefined);
+  });
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+
+  assert.equal(
+    (
+      await secondary.inject({
+        method: 'POST',
+        url: '/trpc/backup.run',
+        headers: { 'content-type': 'application/json' },
+      })
+    ).statusCode,
+    200,
+  );
+  await primary.close();
+
+  await waitUntil(() => enterExits.includes(RESTART_EXIT_CODE), 4000, 'fallback entry');
+  await secondary.close();
+
+  // Boot secondary in fallback and write a divergent PC note.
+  boot = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig, now: fixedNow });
+  assert.ok(boot.fallback);
+  const returnExits: number[] = [];
+  secondary = buildServer({
+    dbPath: boot.dbPath,
+    config: boot.config,
+    fallback: boot.fallback,
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      fallbackReturnMs: 40,
+      exit: (code) => returnExits.push(code),
+      replicaNow: fixedNow,
+    },
+  });
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+  assert.equal(
+    (
+      await secondary.inject({
+        method: 'POST',
+        url: '/trpc/agents.create',
+        headers: { 'content-type': 'application/json' },
+        payload: { name: 'pc-divergent-note' },
+      })
+    ).statusCode,
+    200,
+  );
+
+  // Meanwhile primary restarts and receives its own concurrent write.
+  const primaryExits: number[] = [];
+  primary = buildServer({
+    dbPath: primaryDb,
+    config: primaryConfig,
+    deps: {
+      run: createFakeDesktop(),
+      buildId: 'test-build',
+      exit: (code) => primaryExits.push(code),
+      replicaNow: fixedNow,
+    },
+  });
+  await primary.listen({ host: '127.0.0.1', port: primaryPort });
+  assert.equal(
+    (
+      await primary.inject({
+        method: 'POST',
+        url: '/trpc/agents.create',
+        headers: { 'content-type': 'application/json' },
+        payload: { name: 'primary-concurrent-note' },
+      })
+    ).statusCode,
+    200,
+  );
+
+  await waitUntil(() => returnExits.includes(RESTART_EXIT_CODE), 5000, 'both-wrote fallback exit');
+  assert.equal(primaryExits.length, 0);
+  assert.equal(existsSync(restorePendingDirPath(primaryDb)), false);
+  assert.equal(existsSync(fallbackFilePath(secondaryDb)), false);
+  assert.equal(existsSync(fallbackNoticeFilePath(secondaryDb)), true);
+
+  await secondary.close();
+
+  // Saved fallback copy contains pc-divergent-note inside <backupRoot>/2026-12-08-fallback/hub.db.
+  const savedCopyDb = new DatabaseSync(join(secondaryDir, 'backups', '2026-12-08-fallback', 'hub.db'), {
+    readOnly: true,
+  });
+  try {
+    const names = savedCopyDb
+      .prepare('SELECT name FROM agents')
+      .all()
+      .map((row) => String(row.name));
+    assert.ok(names.includes('pc-divergent-note'));
+  } finally {
+    savedCopyDb.close();
+  }
+
+  // Primary still has primary-concurrent-note (server wins).
+  const primaryAgents = agentsListSchema.parse(
+    trpcDataEnvelope.parse((await primary.inject({ method: 'GET', url: '/trpc/agents.list' })).json()).result.data,
+  );
+  assert.ok(primaryAgents.some((a) => a.name === 'primary-concurrent-note'));
+  assert.equal(
+    primaryAgents.some((a) => a.name === 'pc-divergent-note'),
+    false,
+  );
+
+  // Secondary normal boot loads notice, exposes it via nodes.state, and dismiss clears it.
+  const postNoticeBoot = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig, now: fixedNow });
+  assert.ok(postNoticeBoot.fallbackNotice);
+  assert.equal(postNoticeBoot.fallbackNotice.backupDate, '2026-12-08');
+  assert.equal(postNoticeBoot.fallbackNotice.backupFolder, '2026-12-08-fallback');
+  assert.equal(existsSync(fallbackDirPath(secondaryDb)), false);
+
+  secondary = buildServer({
+    dbPath: postNoticeBoot.dbPath,
+    config: postNoticeBoot.config,
+    fallbackNotice: postNoticeBoot.fallbackNotice,
+    deps: { run: createFakeDesktop(), buildId: 'test-build' },
+  });
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+
+  const beforeDismiss = nodesStateSchema.parse(
+    trpcDataEnvelope.parse((await secondary.inject({ method: 'GET', url: '/trpc/nodes.state' })).json()).result.data,
+  );
+  assert.equal(beforeDismiss.fallbackNotice?.backupDate, '2026-12-08');
+
+  const dismissRes = await secondary.inject({
+    method: 'POST',
+    url: '/trpc/nodes.dismissFallbackNotice',
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(dismissRes.statusCode, 200);
+  assert.equal(existsSync(fallbackNoticeFilePath(secondaryDb)), false);
+
+  const afterDismiss = nodesStateSchema.parse(
+    trpcDataEnvelope.parse((await secondary.inject({ method: 'GET', url: '/trpc/nodes.state' })).json()).result.data,
+  );
+  assert.equal(afterDismiss.fallbackNotice, undefined);
+});

@@ -106,6 +106,7 @@ void test('every mutation carries an Italian label and an English description in
     'media.playPause',
     'media.previous',
     'media.seek',
+    'nodes.dismissFallbackNotice',
     'nodes.revoke',
     'notes.add',
     'notes.edit',

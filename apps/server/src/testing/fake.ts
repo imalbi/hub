@@ -11,6 +11,7 @@ import type { IsLoopback } from '../core/auth.ts';
 import { z } from 'zod';
 import { configSchema, emptyConfig, type Config } from '../core/config.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
+import type { NodeHub } from '../core/node-hub.ts';
 import type { createScheduler } from '../core/scheduler.ts';
 import { ownerProcedure, protectedProcedure, router } from '../core/trpc.ts';
 import type { Db } from '../db/index.ts';
@@ -111,6 +112,7 @@ const dbPath = join(storageDir, 'hub-e2e.db');
 const restartDelayMs = Number(process.env.HUB_E2E_RESTART_MS ?? 1500);
 let jobs: ReturnType<typeof createJobRunner> | undefined;
 let schedulerCtx: { scheduler: ReturnType<typeof createScheduler>; db: Db } | undefined;
+let activeNodeHub: NodeHub | null = null;
 let fakeAutoBackup = false;
 let fakeSchedulerNow: number | null = null;
 const systemCalls: string[][] = [];
@@ -278,6 +280,9 @@ function build() {
       hasAutoBackup: () => fakeAutoBackup,
       onScheduler: (ctx) => {
         schedulerCtx = ctx;
+      },
+      onNodeHub: (hub) => {
+        activeNodeHub = hub;
       },
     },
     config: effectiveConfig,
@@ -564,6 +569,11 @@ function hooks(server: typeof app) {
         skewMs: z.number().int().min(-300_000).max(300_000).optional(),
         localLlm: z.boolean().optional(),
         localLlmReply: z.string().max(65_536).optional(),
+        fallback: z.object({ since: z.number(), replicaAt: z.number() }).nullable().optional(),
+        fallbackNotice: z
+          .object({ backupDate: z.string(), backupFolder: z.string(), at: z.number() })
+          .nullable()
+          .optional(),
         reset: z.boolean().optional(),
       })
       .safeParse(request.body);
@@ -574,6 +584,15 @@ function hooks(server: typeof app) {
         setTimeout(() => void restart(), 50);
       });
       return { online: false, skewMs: nodeSkewMs, resetting: true };
+    }
+    if (parsed.data.fallback !== undefined || parsed.data.fallbackNotice !== undefined) {
+      if (parsed.data.fallback !== undefined) {
+        activeNodeHub?.setFallback(parsed.data.fallback ?? undefined);
+      }
+      if (parsed.data.fallbackNotice !== undefined) {
+        activeNodeHub?.setFallbackNotice(parsed.data.fallbackNotice ?? undefined);
+      }
+      return { ok: true, online: secondaryRunning, skewMs: nodeSkewMs, restarting: false };
     }
     const prevLocalLlm = secondaryLocalLlm;
     if (parsed.data.localLlm !== undefined) secondaryLocalLlm = parsed.data.localLlm;
@@ -683,8 +702,25 @@ async function proxyRelayBackup(authHeader: string | string[] | undefined, url: 
 async function ensureNodeWsRelay(): Promise<string> {
   if (nodeRelayUrl) return nodeRelayUrl;
   const relay = fastify({ logger: false });
+  relay.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
   relay.get('/node/backup/manifest', (req, reply) => proxyRelayBackup(req.headers.authorization, req.url, reply));
   relay.get('/node/backup/latest', (req, reply) => proxyRelayBackup(req.headers.authorization, req.url, reply));
+  relay.post('/node/backup/restore', async (req, reply) => {
+    const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const body = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : undefined;
+    const upstream = await fetch(`http://127.0.0.1:${serverPort}/node/backup/restore`, {
+      method: 'POST',
+      headers: {
+        ...(auth ? { Authorization: auth } : {}),
+        ...(typeof req.headers['content-type'] === 'string' ? { 'Content-Type': req.headers['content-type'] } : {}),
+      },
+      body,
+    });
+    reply.code(upstream.status);
+    const contentType = upstream.headers.get('content-type');
+    if (contentType) reply.header('Content-Type', contentType);
+    return Buffer.from(await upstream.arrayBuffer());
+  });
   relay.register(fastifyWebsocket);
   relay.register(async (scope) => {
     scope.get('/node/ws', { websocket: true }, (downstream, req) => {
@@ -820,6 +856,8 @@ async function waitForPeerState(online: boolean, timeoutMs = 4000) {
 }
 
 async function resetFakeNodeLink() {
+  activeNodeHub?.setFallback(undefined);
+  activeNodeHub?.setFallbackNotice(undefined);
   await stopSecondaryNode();
   nodeSkewMs = 0;
   secondaryLocalLlm = false;

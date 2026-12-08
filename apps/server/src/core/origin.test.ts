@@ -47,6 +47,7 @@ void test('allowedOrigins merges the configured origins with the dev origins', (
       wakeTargets: {},
       nodeId: 'hub',
       nodeTokenTtlDays: 180,
+      fallbackAfterMs: 60000,
       remotePolicy: { allowDanger: false, denyActions: ['system.powerOff', 'system.reboot'] },
     },
   });

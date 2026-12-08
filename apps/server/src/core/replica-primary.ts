@@ -1,12 +1,20 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import type { BackupSource } from './backup.ts';
-import { createReplicaArchiveStream, type ReplicaFileEntry, type ReplicaManifest } from './replica-archive.ts';
+import {
+  createReplicaArchiveStream,
+  DEFAULT_MAX_ARCHIVE_BYTES,
+  extractReplicaArchive,
+  verifyReplicaDatabases,
+  type ReplicaFileEntry,
+  type ReplicaManifest,
+} from './replica-archive.ts';
+import { restorePendingDirPath, restorePendingPartialDirPath } from './replica-boot.ts';
 
 type Log = {
   info(obj: Record<string, unknown>, msg: string): void;
@@ -70,6 +78,57 @@ async function verifySnapshotFile(path: string): Promise<number> {
   return entry.size;
 }
 
+export class StageRestoreError extends Error {
+  readonly status: 400 | 409 | 413;
+
+  constructor(status: 400 | 409 | 413, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function snapshotDatabaseSources({
+  list,
+  destDir,
+  dataVersions,
+  now = () => new Date(),
+  backupOp = backup,
+}: {
+  list: readonly BackupSource[];
+  destDir: string;
+  dataVersions?: ReadonlyMap<string, number>;
+  now?: () => Date;
+  backupOp?: typeof backup;
+}): Promise<{ manifest: ReplicaManifest; totalBytes: number }> {
+  const files: ReplicaFileEntry[] = [];
+  let totalBytes = 0;
+  for (const source of list) {
+    const destPath = join(destDir, source.relPath);
+    await mkdir(dirname(destPath), { recursive: true, mode: 0o700 });
+    await backupOp(source.db, destPath);
+    const bytes = await verifySnapshotFile(destPath);
+    const sha256 = await sha256File(destPath);
+    totalBytes += bytes;
+    const version =
+      dataVersions?.get(source.relPath) ?? readPragmaInt(source.db, 'PRAGMA data_version', 'data_version');
+    files.push({
+      name: source.relPath,
+      sha256,
+      bytes,
+      dataVersion: version,
+    });
+  }
+
+  return {
+    manifest: {
+      version: 1,
+      generatedAt: now().getTime(),
+      files,
+    },
+    totalBytes,
+  };
+}
+
 export function createReplicaPrimary({
   dbPath,
   sources,
@@ -77,6 +136,7 @@ export function createReplicaPrimary({
   now = () => new Date(),
   log = silentLog,
   backupOp = backup,
+  maxRestoreBytes = DEFAULT_MAX_ARCHIVE_BYTES,
 }: {
   dbPath: string;
   sources: () => BackupSource[];
@@ -84,6 +144,7 @@ export function createReplicaPrimary({
   now?: () => Date;
   log?: Log;
   backupOp?: typeof backup;
+  maxRestoreBytes?: number;
 }) {
   let effectiveCacheDir: string | undefined = cacheDir
     ? resolve(cacheDir)
@@ -93,6 +154,7 @@ export function createReplicaPrimary({
   let cleanedCacheRoot = false;
   let cached: CachedSnapshot | null = null;
   let pending: Promise<CachedSnapshot> | null = null;
+  let staging: Promise<{ files: number; bytes: number; manifest: ReplicaManifest }> | null = null;
   let closed = false;
   let seq = 0;
 
@@ -159,28 +221,13 @@ export function createReplicaPrimary({
     const snapDir = join(rootDir, `snap-${++seq}`);
     await mkdir(snapDir, { recursive: true, mode: 0o700 });
     try {
-      const files: ReplicaFileEntry[] = [];
-      let totalBytes = 0;
-      for (const source of list) {
-        const destPath = join(snapDir, source.relPath);
-        await mkdir(dirname(destPath), { recursive: true, mode: 0o700 });
-        await backupOp(source.db, destPath);
-        const bytes = await verifySnapshotFile(destPath);
-        const sha256 = await sha256File(destPath);
-        totalBytes += bytes;
-        files.push({
-          name: source.relPath,
-          sha256,
-          bytes,
-          dataVersion: dataVersions.get(source.relPath) ?? 0,
-        });
-      }
-
-      const manifest: ReplicaManifest = {
-        version: 1,
-        generatedAt: now().getTime(),
-        files,
-      };
+      const { manifest, totalBytes } = await snapshotDatabaseSources({
+        list,
+        destDir: snapDir,
+        dataVersions,
+        now,
+        backupOp,
+      });
       const previous = cached;
       const next: CachedSnapshot = { signal, dir: snapDir, manifest, refs: 0 };
       cached = next;
@@ -188,7 +235,12 @@ export function createReplicaPrimary({
         void cleanupSnapshotDir(previous.dir);
       }
       log.info(
-        { outcome: 'rebuilt', files: files.length, bytes: totalBytes, durationMs: now().getTime() - startedAt },
+        {
+          outcome: 'rebuilt',
+          files: manifest.files.length,
+          bytes: totalBytes,
+          durationMs: now().getTime() - startedAt,
+        },
         'Primary replica snapshot built',
       );
       return next;
@@ -230,17 +282,89 @@ export function createReplicaPrimary({
     return { manifest: snap.manifest, stream };
   }
 
+  async function stageRestore(
+    input: Readable | AsyncIterable<Uint8Array>,
+    options: { maxBytes?: number } = {},
+  ): Promise<{ files: number; bytes: number; manifest: ReplicaManifest }> {
+    if (closed) throw new Error('Replica primary service is closed');
+    if (dbPath === ':memory:') {
+      throw new StageRestoreError(400, 'Cannot restore into in-memory database');
+    }
+    if (staging) {
+      throw new StageRestoreError(409, 'Restore already in progress');
+    }
+
+    const limit = options.maxBytes ?? maxRestoreBytes;
+    const startedAt = now().getTime();
+    const pendingDir = restorePendingDirPath(dbPath);
+    const partialDir = restorePendingPartialDirPath(dbPath);
+
+    const runStage = async () => {
+      const existingPending = await lstat(pendingDir).catch((err) => {
+        if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return undefined;
+        throw err;
+      });
+      if (existingPending) {
+        throw new StageRestoreError(409, 'Restore already pending restart');
+      }
+
+      const existingPartial = await lstat(partialDir).catch((err) => {
+        if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return undefined;
+        throw err;
+      });
+      if (existingPartial) {
+        if (existingPartial.isSymbolicLink()) {
+          throw new StageRestoreError(400, 'Unsafe restore partial path');
+        }
+        await rm(partialDir, { recursive: true, force: true });
+      }
+
+      await mkdir(partialDir, { recursive: true, mode: 0o700 });
+      try {
+        const stream = input instanceof Readable ? input : Readable.from(input);
+        const { manifest, totalBytes } = await extractReplicaArchive(stream, partialDir, { maxBytes: limit });
+        await verifyReplicaDatabases(partialDir, manifest);
+        await writeFile(join(partialDir, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
+        await rename(partialDir, pendingDir);
+        const durationMs = Math.max(0, now().getTime() - startedAt);
+        log.info(
+          { outcome: 'staged', files: manifest.files.length, bytes: totalBytes, durationMs },
+          'Replica restore staged',
+        );
+        return { files: manifest.files.length, bytes: totalBytes, manifest };
+      } catch (error) {
+        await rm(partialDir, { recursive: true, force: true }).catch(() => undefined);
+        const durationMs = Math.max(0, now().getTime() - startedAt);
+        log.warn({ outcome: 'failed', durationMs }, 'Replica restore staging failed');
+        if (error instanceof StageRestoreError) throw error;
+        const message = error instanceof Error ? error.message : 'Invalid restore archive';
+        if (message.includes('exceeds maximum decompressed size') || message.includes('size limit')) {
+          throw new StageRestoreError(413, message);
+        }
+        throw new StageRestoreError(400, message);
+      }
+    };
+
+    staging = runStage().finally(() => {
+      staging = null;
+    });
+    return staging;
+  }
+
   async function close(): Promise<void> {
     closed = true;
     if (pending) {
       await pending.catch(() => undefined);
+    }
+    if (staging) {
+      await staging.catch(() => undefined);
     }
     if (effectiveCacheDir && (!cached || cached.refs === 0)) {
       await rm(effectiveCacheDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
-  return { getManifest, openArchive, close };
+  return { getManifest, openArchive, stageRestore, close };
 }
 
 export type ReplicaPrimary = ReturnType<typeof createReplicaPrimary>;

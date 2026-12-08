@@ -12,6 +12,7 @@ import { IslandContext } from './island-context.ts';
 import { MediaDockSlot } from './media-dock-slot.tsx';
 import { RestartScreen } from '../settings/restart-screen.tsx';
 import { AgentConfirmation } from './agent-confirmation.tsx';
+import { FallbackBanner } from './fallback-banner.tsx';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { RecordSourcesContext, useBriefRecordSource } from '../lib/record-sources.ts';
 import { useTRPC } from '../lib/trpc.ts';
@@ -79,6 +80,7 @@ export function DeskShell() {
             <DeskDock mediaSlot={mediaSlot} onMediaSlot={setMediaSlot} onClearance={setDockClearance} />
             <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
               <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
+              <FallbackBanner />
               {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
               <div className="relative min-h-0 flex-1 overflow-hidden pr-xl">
                 <div className="relative grid h-full grid-cols-12 items-start gap-lg">

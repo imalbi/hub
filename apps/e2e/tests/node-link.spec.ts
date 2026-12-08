@@ -118,6 +118,7 @@ test.describe('node-link UI degradation', () => {
 
   test.afterEach(async ({ pc }) => {
     await setWakeTargets(pc, {});
+    await pc.post(`${SERVER_URL}/__fake/node`, { data: { fallback: null, fallbackNotice: null } });
     await setNode(pc, { online: true, skewMs: 0 });
   });
 
@@ -471,5 +472,49 @@ test.describe('node-link UI degradation', () => {
     await expect(backupRow).toContainText('Copia del server: mai');
     await backupRow.getByRole('button', { name: 'Esegui backup' }).click();
     await expect(backupRow).toContainText('Copia del server: adesso');
+  });
+
+  test('D1/D2: Desk shows calm fallback banner and dismissible both-wrote notice', async ({ page, pc }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+
+    const replicaAt = Date.UTC(2026, 11, 8, 10, 30, 0);
+    const resFallback = await pc.post(`${SERVER_URL}/__fake/node`, {
+      data: { fallback: { since: Date.UTC(2026, 11, 8, 11, 0, 0), replicaAt } },
+    });
+    expect(resFallback.ok()).toBe(true);
+
+    const banner = page.getByText(/Server non raggiungibile: lavori sulla copia del \d{2}:\d{2}/);
+    await expect(banner).toBeVisible();
+
+    const clearFallback = await pc.post(`${SERVER_URL}/__fake/node`, { data: { fallback: null } });
+    expect(clearFallback.ok()).toBe(true);
+    await expect(banner).toHaveCount(0);
+
+    const resNotice = await pc.post(`${SERVER_URL}/__fake/node`, {
+      data: {
+        fallbackNotice: {
+          backupDate: '2026-12-08',
+          backupFolder: '2026-12-08-fallback',
+          at: Date.UTC(2026, 11, 8, 12, 0, 0),
+        },
+      },
+    });
+    expect(resNotice.ok()).toBe(true);
+
+    const notice = page.getByText(
+      "Il server era cambiato: le modifiche fatte durante l'interruzione sono nella copia del 2026-12-08",
+    );
+    await expect(notice).toBeVisible();
+    await page.getByRole('button', { name: 'Chiudi' }).click();
+    await expect(notice).toHaveCount(0);
+
+    const stateRes = await pc.get('/trpc/nodes.state');
+    expect(stateRes.ok()).toBe(true);
+    const stateBody: unknown = await stateRes.json();
+    expect(isRecord(stateBody) && isRecord(stateBody.result) && isRecord(stateBody.result.data)).toBe(true);
+    if (isRecord(stateBody) && isRecord(stateBody.result) && isRecord(stateBody.result.data)) {
+      expect(stateBody.result.data.fallbackNotice).toBeUndefined();
+    }
   });
 });

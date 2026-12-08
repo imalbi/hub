@@ -28,5 +28,15 @@ export function createNodesRouter(nodeHub: NodeHub) {
         ctx.nodeSockets?.closeAll(removed.id);
         return { nodeId: removed.nodeId };
       }),
+    dismissFallbackNotice: ownerProcedure
+      .meta({
+        label: 'Chiudi avviso fallback',
+        description: 'Dismiss the post-fallback backup notice',
+        pageOnly: true,
+      })
+      .mutation(async () => {
+        await nodeHub.dismissFallbackNotice();
+        return { dismissed: true };
+      }),
   });
 }

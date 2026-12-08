@@ -53,6 +53,17 @@ When `server.role === 'primary'`, the primary exposes two read-only HTTP endpoin
 
 When `server.role === 'secondary'` with a configured primary, the PC checks the primary manifest every 60 minutes while the node link is up (unref'd timer) and whenever `backup.run` runs. If every SHA-256 hash matches the latest local replica, nothing is written; otherwise the secondary downloads the archive into `<backup dir>/replicas/primary/<timestamp>.partial`, verifies every entry's SHA-256 and `PRAGMA integrity_check` via a read-only handle, atomically renames the folder, and prunes older replicas to keep only the newest 3. Failed verification deletes the partial folder and keeps previous replicas untouched. On a secondary, the Sistema page's Backup row shows `"Copia del server: <relative time>"` (or `"Copia del server: mai"`).
 
+## Automatic fallback and failback
+
+When a secondary's link to the primary stays disconnected for `server.fallbackAfterMs` (default `60_000` ms, manual config) and at least one verified replica exists in `replicas/primary/`, the secondary writes `fallback.json` beside `hub.db` and exits with code `75` (`RESTART_EXIT_CODE`) so systemd restarts it cleanly. With no verified replica, it stays `secondary`.
+
+At startup (`apps/server/src/index.ts` via `prepareServerBoot` before opening SQLite handles), seeing `fallback.json` copies that replica into `fallback/` beside `hub.db` (if not already present) and boots the process in `standalone` mode (`server.primary` unset) against `fallback/`. `/desk` displays `"Server non raggiungibile: lavori sulla copia del <ora>"` while the PC keeps serving local requests.
+
+While in fallback, the PC polls `GET /node/backup/manifest` on its configured primary every 60 s with its node token:
+
+1. **Primary unchanged:** if the remote manifest matches the manifest saved in `fallback.json`, the PC snapshots its fallback databases and pushes `POST /node/backup/restore` (`application/octet-stream`, 512 MiB cap, node token only). The primary verifies SHA-256 and `PRAGMA integrity_check` into `restore-pending/` and exits `75`. At boot before opening any DB, `applyPendingRestore` backs up the current live `hub.db` and `modules/*.db` into `<backup dir>/<YYYY-MM-DD>` (or `<YYYY-MM-DD>-pre-restore` if today's dated backup already exists) with `.backup-done` crash recovery, atomically swaps the staged files in, and clears `restore-pending/`. Meanwhile, the PC deletes `fallback.json` and `fallback/` and exits `75` to return as `secondary`.
+2. **Primary changed (both sides wrote):** the server wins unconditionally so no primary writes are lost. The PC moves `fallback/` into `<backup dir>/<YYYY-MM-DD>-fallback`, writes `fallback-notice.json`, deletes `fallback.json`, and exits `75` to return as `secondary`. When the notice exists on startup, `/desk` shows a one-time dismissible bar (`"Il server era cambiato: le modifiche fatte durante l'interruzione sono nella copia del <data>"`, cleared by `nodes.dismissFallbackNotice`).
+
 ## Off-site backup (R2 + restic)
 
 The PC pushes both its dated backup folders and `replicas/primary/` off-site nightly via restic (`deploy/restic-backup.ts`), `deploy/hub-backup.service`, and `deploy/hub-backup.timer` (`Persistent=true`, `RandomizedDelaySec=30m`). Retention is `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, followed by `restic check --read-data-subset=5%`.

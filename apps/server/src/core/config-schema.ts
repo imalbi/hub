@@ -173,6 +173,11 @@ export const coreConfigSchema = z.object({
           title: 'Politica da remoto',
           description: 'Azioni e moduli che un nodo collegato può usare o rifiutare.',
         }),
+      fallbackAfterMs: z.number().int().min(1000).max(86_400_000).default(60_000).meta({
+        manual: true,
+        title: 'Attesa prima del fallback',
+        description: 'Millisecondi offline del nodo primario prima che il PC passi alla copia locale.',
+      }),
     })
     .superRefine((server, ctx) => {
       if (server.role === 'secondary' && !server.primary)
@@ -195,6 +200,7 @@ export const coreConfigSchema = z.object({
       nodeId: 'hub',
       nodeTokenTtlDays: 180,
       remotePolicy: { allowDanger: false, denyActions: ['system.powerOff', 'system.reboot'] },
+      fallbackAfterMs: 60_000,
     }),
   files: z
     .object({
