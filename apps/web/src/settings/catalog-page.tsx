@@ -87,12 +87,18 @@ export function CatalogPage() {
     }
   }
 
+  // Installing runs new code on the server, so only the server itself changes the catalog; a paired desk reads it.
+  const readOnly = catalog.data?.canManage === false;
+
   return (
     <div className="flex flex-col gap-lg">
       <div className="sticky top-0 z-10 -my-xs flex flex-wrap items-center gap-lg bg-surface py-xs">
         <h2 className="text-heading">{m.catalog_title()}</h2>
       </div>
-      {(catalog.data?.pendingApply || building || failed) && (
+      {readOnly && (
+        <EmptyState variant="inline" title={m.catalog_host_only()} description={m.catalog_host_only_text()} />
+      )}
+      {!readOnly && (catalog.data?.pendingApply || building || failed) && (
         <Panel title={building ? m.catalog_building() : m.catalog_pending()}>
           <p
             role={failed ? 'alert' : undefined}
@@ -143,37 +149,39 @@ export function CatalogPage() {
           }}
         />
       )}
-      <Panel title={m.catalog_add_title()}>
-        <p className="max-w-prose text-body text-muted-foreground">{m.catalog_trust()}</p>
-        <form
-          className="flex flex-wrap items-end gap-md"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!busy && url.trim()) void addRepository().catch(() => undefined);
-          }}
-        >
-          <Input
-            label={m.catalog_url()}
-            value={url}
-            onValueChange={(value) => {
-              setUrl(value);
-              setUrlError(false);
+      {!readOnly && (
+        <Panel title={m.catalog_add_title()}>
+          <p className="max-w-prose text-body text-muted-foreground">{m.catalog_trust()}</p>
+          <form
+            className="flex flex-wrap items-end gap-md"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy && url.trim()) void addRepository().catch(() => undefined);
             }}
-            error={urlError ? m.catalog_invalid_url() : undefined}
-            className="min-w-0 flex-1"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-          />
-          <ActionButton
-            disabled={busy || !url.trim()}
-            action={addRepository}
-            labels={{ pending: m.action_pending(), success: m.action_done(), error: m.catalog_retry() }}
           >
-            {m.catalog_add()}
-          </ActionButton>
-        </form>
-      </Panel>
+            <Input
+              label={m.catalog_url()}
+              value={url}
+              onValueChange={(value) => {
+                setUrl(value);
+                setUrlError(false);
+              }}
+              error={urlError ? m.catalog_invalid_url() : undefined}
+              className="min-w-0 flex-1"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+            />
+            <ActionButton
+              disabled={busy || !url.trim()}
+              action={addRepository}
+              labels={{ pending: m.action_pending(), success: m.action_done(), error: m.catalog_retry() }}
+            >
+              {m.catalog_add()}
+            </ActionButton>
+          </form>
+        </Panel>
+      )}
       {catalog.isPending && <LoadingSkeleton label={m.settings_loading()} />}
       {catalog.data?.sources.length === 0 && (
         <EmptyState variant="compact" title={m.catalog_empty()} description={m.catalog_empty_text()} />
@@ -183,6 +191,7 @@ export function CatalogPage() {
           key={source.id}
           source={source}
           busy={busy}
+          readOnly={readOnly}
           installed={catalog.data.installed}
           sync={() =>
             change(async () => {

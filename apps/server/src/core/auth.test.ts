@@ -359,7 +359,8 @@ void test('owner-desk scope grants owner procedures while blocking host-local on
   );
   assert.equal((await ownCall('GET', 'backup.state', { remoteAddress: LAN, token: ownerToken })).status, 200);
 
-  // An owner-desk token cannot mint an owner-desk code or call host-local procedures (catalog, voice).
+  // An owner-desk token cannot mint an owner-desk code or call host-local procedures (catalog changes, voice);
+  // it reads the catalog, told it cannot manage it.
   assert.equal(
     (
       await ownCall('POST', 'pairing.createCode', {
@@ -370,7 +371,19 @@ void test('owner-desk scope grants owner procedures while blocking host-local on
     ).code,
     'FORBIDDEN',
   );
-  assert.equal((await ownCall('GET', 'catalog.state', { remoteAddress: LAN, token: ownerToken })).code, 'FORBIDDEN');
+  const ownerCatalog = await ownCall('GET', 'catalog.state', { remoteAddress: LAN, token: ownerToken });
+  assert.equal(ownerCatalog.status, 200);
+  assert.equal(z.object({ canManage: z.boolean() }).parse(ownerCatalog.data).canManage, false);
+  assert.equal(
+    (
+      await ownCall('POST', 'catalog.addSource', {
+        remoteAddress: LAN,
+        token: ownerToken,
+        input: { url: 'https://example.com/org/repo.git' },
+      })
+    ).code,
+    'FORBIDDEN',
+  );
   assert.equal((await ownCall('GET', 'voice.state', { remoteAddress: LAN, token: ownerToken })).code, 'FORBIDDEN');
 
   // Loopback succeeds on host-local procedures.
