@@ -284,6 +284,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       ['git', 'rev-parse'],
       ['rsync', '-az'],
       ['rsync', '-az'],
+      ['rsync', '-az'],
       ['ssh', '-p'],
       ['rsync', '-az'],
       ['ssh', '-p'],
@@ -329,7 +330,16 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${join(repo, 'apps/web/dist')}/`,
     'hub@192.0.2.10:hub/apps/web/dist/',
   ]);
-  assert.deepEqual(changed.calls[7]?.args, [
+  assert.deepEqual(changed.calls[6]?.args, [
+    '-az',
+    '--delete',
+    '--exclude=node_modules',
+    '-e',
+    sshTransport,
+    `${join(repo, 'scripts')}/`,
+    'hub@192.0.2.10:hub/scripts/',
+  ]);
+  assert.deepEqual(changed.calls[8]?.args, [
     '-az',
     '--delete',
     '--exclude=node_modules',
@@ -343,28 +353,28 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${join(moduleRoots[0], 'alpha')}/`,
     'hub@192.0.2.10:hub/extra-one/alpha/',
   ]);
-  assert.match(changed.calls[8]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot"/);
-  assert.equal(changed.calls[9]?.args.includes('--chmod=Fu+rwx'), true);
+  assert.match(changed.calls[9]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot"/);
+  assert.equal(changed.calls[10]?.args.includes('--chmod=Fu+rwx'), true);
   assert.match(changed.getBootContent(), /setsid/);
   assert.match(changed.getBootContent(), /\$HOME\/hub\/apps\/server\/src\/index\.ts/);
 
-  const installCmd = changed.calls[10]?.args.at(-1) ?? '';
+  const installCmd = changed.calls[11]?.args.at(-1) ?? '';
   assert.match(
     installCmd,
     /pnpm install --prod --frozen-lockfile --ignore-scripts --config\.confirmModulesPurge=false/,
   );
 
-  const restartCmd = changed.calls[11]?.args.at(-1) ?? '';
+  const restartCmd = changed.calls[12]?.args.at(-1) ?? '';
   assert.match(restartCmd, /hub\.pid/);
   assert.match(restartCmd, /setsid/);
   assert.match(restartCmd, /< \/dev\/null/);
   assert.equal(restartCmd.includes('pkill') || restartCmd.includes('killall'), false);
 
-  const healthCmd = changed.calls[12]?.args.at(-1) ?? '';
+  const healthCmd = changed.calls[13]?.args.at(-1) ?? '';
   assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
   assert.match(healthCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
-  const moduleStatesCmd = changed.calls[13]?.args.at(-1) ?? '';
+  const moduleStatesCmd = changed.calls[14]?.args.at(-1) ?? '';
   assert.match(moduleStatesCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/settings\.modules/);
   assert.match(moduleStatesCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
