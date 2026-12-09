@@ -479,7 +479,7 @@ export async function runServerDeploy({
 
   const commandSteps = [
     'Check remote pnpm-lock.yaml sha256 and ensure target directories exist',
-    'Sync server sources, root workspace files, web dist, module folders, and boot script via rsync',
+    'Sync server sources, root workspace files, web dist, scripts, module folders, and boot script via rsync',
     `If pnpm-lock.yaml changed: ${installCmd}`,
     ...moduleInstallCommands.map(
       ({ mod, cmd }) => `If ${mod.name}/pnpm-lock.yaml changed (or node_modules missing): ${cmd}`,
@@ -570,6 +570,21 @@ export async function runServerDeploy({
       `${target.destination}:${remoteDir}/apps/web/dist/`,
     ],
     'rsync apps/web/dist',
+  );
+  // Repository scripts the server runs over ssh, such as `pnpm pairing:code`.
+  await execOrThrow(
+    run,
+    'rsync',
+    [
+      '-az',
+      '--delete',
+      '--exclude=node_modules',
+      '-e',
+      sshTransport,
+      `${join(repo, 'scripts')}/`,
+      `${target.destination}:${remoteDir}/scripts/`,
+    ],
+    'rsync scripts',
   );
 
   const modulesWithDepsSet = new Set(modulesWithDeps.map((mod) => mod.name));

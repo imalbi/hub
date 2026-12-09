@@ -21,7 +21,7 @@
 - Deployed modules with `dependencies` in `package.json` require `pnpm-lock.yaml` and run `pnpm install --dir <remote-module-dir> --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false` (matching `apps/server/src/core/catalog.ts`) only when that module's remote `node_modules` is missing or its pre-rsync `pnpm-lock.yaml` sha256 differs.
 - After `/trpc/health` succeeds, deploy queries `/trpc/settings.modules` with `host.token` and fails if any deployed module reports `status: 'failed'`; `runsOn: 'capability:*'` modules report `off` (`other-node`) on primary and pass.
 - On the always-on server, the owner sets `server.trustLoopback: false` in `config.local.json` so loopback requests without a token are never treated as owner.
-- To pair clients or nodes on that server over ssh, run `pnpm pairing:code [--scope deck|owner-desk|node]` (reads `host.token` next to the database).
+- Deploy ships `scripts/` too. To pair clients or nodes on that server over ssh, run `pnpm pairing:code [--scope deck|owner-desk|node]` (reads `host.token` next to the database).
 
 # Server migrate
 
