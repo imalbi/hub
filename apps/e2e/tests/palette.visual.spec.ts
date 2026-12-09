@@ -111,6 +111,19 @@ test('settled palette bounds are identical when opened immediately and after the
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
+    // Under load the poll above can pass before the height transition starts: settled means two equal reads in a row.
+    let last = JSON.stringify(await panel.boundingBox());
+    await expect
+      .poll(
+        async () => {
+          const next = JSON.stringify(await panel.boundingBox());
+          const same = next === last;
+          last = next;
+          return same;
+        },
+        { intervals: [250] },
+      )
+      .toBe(true);
     bounds.push(await panel.boundingBox());
   }
   expect(bounds[0]).not.toBeNull();

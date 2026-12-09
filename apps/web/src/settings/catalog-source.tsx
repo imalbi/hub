@@ -12,6 +12,7 @@ type Module = Source['modules'][number];
 export function CatalogSource({
   source,
   busy,
+  readOnly,
   installed,
   sync,
   removeSource,
@@ -21,6 +22,7 @@ export function CatalogSource({
 }: {
   source: Source;
   busy: boolean;
+  readOnly: boolean;
   installed: CatalogState['installed'];
   sync: () => Promise<unknown>;
   removeSource: () => Promise<unknown>;
@@ -69,30 +71,34 @@ export function CatalogSource({
             {m.catalog_synced({ time: new Date(source.lastSyncedAt).toLocaleString('it-IT') })}
           </p>
         </div>
-        <fieldset disabled={busy} className="flex flex-wrap items-center gap-sm disabled:opacity-45">
-          <ActionButton
-            variant="outline"
-            action={sync}
-            labels={{ pending: m.action_pending(), success: m.action_done(), error: m.catalog_retry() }}
-          >
-            {m.catalog_sync()}
-          </ActionButton>
-          <fieldset
-            disabled={hasInstalled}
-            aria-label={hasInstalled ? m.catalog_remove_source_hint() : undefined}
-            className="disabled:opacity-45"
-          >
-            <HoldButton
-              outline
-              label={m.catalog_remove_source_hold({ name: source.name })}
-              idle={m.catalog_remove_source()}
-              done={m.action_done()}
-              onConfirm={removeSource}
-            />
+        {!readOnly && (
+          <fieldset disabled={busy} className="flex flex-wrap items-center gap-sm disabled:opacity-45">
+            <ActionButton
+              variant="outline"
+              action={sync}
+              labels={{ pending: m.action_pending(), success: m.action_done(), error: m.catalog_retry() }}
+            >
+              {m.catalog_sync()}
+            </ActionButton>
+            <fieldset
+              disabled={hasInstalled}
+              aria-label={hasInstalled ? m.catalog_remove_source_hint() : undefined}
+              className="disabled:opacity-45"
+            >
+              <HoldButton
+                outline
+                label={m.catalog_remove_source_hold({ name: source.name })}
+                idle={m.catalog_remove_source()}
+                done={m.action_done()}
+                onConfirm={removeSource}
+              />
+            </fieldset>
           </fieldset>
-        </fieldset>
+        )}
       </div>
-      {hasInstalled && <p className="text-label text-muted-foreground">{m.catalog_remove_source_hint()}</p>}
+      {!readOnly && hasInstalled && (
+        <p className="text-label text-muted-foreground">{m.catalog_remove_source_hint()}</p>
+      )}
       {source.syncError && (
         <p role="alert" className="text-body text-danger">
           {m.catalog_sync_error()}
@@ -163,49 +169,51 @@ export function CatalogSource({
               )}
               {module.installed && <p className="mt-xs text-label text-muted-foreground">{m.catalog_keep_data()}</p>}
             </div>
-            <fieldset disabled={busy} className="flex flex-wrap items-center gap-sm disabled:opacity-45">
-              {module.installed ? (
-                <>
-                  {module.updateAvailable && (
-                    <fieldset
-                      disabled={module.localConflict || !module.hubCompatible || module.missingRequires.length > 0}
-                      className="disabled:opacity-45"
-                    >
-                      <HoldButton
-                        label={m.catalog_update_hold({ name: module.title })}
-                        idle={m.catalog_update()}
-                        done={m.action_done()}
-                        onConfirm={() => update(module.name)}
-                      />
-                    </fieldset>
-                  )}
-                  <HoldButton
-                    outline
-                    label={m.catalog_remove_hold({ name: module.title })}
-                    idle={m.catalog_remove()}
-                    done={m.action_done()}
-                    onConfirm={() => remove(module.name)}
-                  />
-                </>
-              ) : (
-                <fieldset
-                  disabled={
-                    module.localConflict ||
-                    module.installedFromOtherSource ||
-                    !module.hubCompatible ||
-                    module.missingRequires.length > 0
-                  }
-                  className="disabled:opacity-45"
-                >
-                  <HoldButton
-                    label={m.catalog_install_hold({ name: module.title })}
-                    idle={m.catalog_install()}
-                    done={m.action_done()}
-                    onConfirm={() => install(module.name)}
-                  />
-                </fieldset>
-              )}
-            </fieldset>
+            {!readOnly && (
+              <fieldset disabled={busy} className="flex flex-wrap items-center gap-sm disabled:opacity-45">
+                {module.installed ? (
+                  <>
+                    {module.updateAvailable && (
+                      <fieldset
+                        disabled={module.localConflict || !module.hubCompatible || module.missingRequires.length > 0}
+                        className="disabled:opacity-45"
+                      >
+                        <HoldButton
+                          label={m.catalog_update_hold({ name: module.title })}
+                          idle={m.catalog_update()}
+                          done={m.action_done()}
+                          onConfirm={() => update(module.name)}
+                        />
+                      </fieldset>
+                    )}
+                    <HoldButton
+                      outline
+                      label={m.catalog_remove_hold({ name: module.title })}
+                      idle={m.catalog_remove()}
+                      done={m.action_done()}
+                      onConfirm={() => remove(module.name)}
+                    />
+                  </>
+                ) : (
+                  <fieldset
+                    disabled={
+                      module.localConflict ||
+                      module.installedFromOtherSource ||
+                      !module.hubCompatible ||
+                      module.missingRequires.length > 0
+                    }
+                    className="disabled:opacity-45"
+                  >
+                    <HoldButton
+                      label={m.catalog_install_hold({ name: module.title })}
+                      idle={m.catalog_install()}
+                      done={m.action_done()}
+                      onConfirm={() => install(module.name)}
+                    />
+                  </fieldset>
+                )}
+              </fieldset>
+            )}
           </li>
         ))}
       </ul>

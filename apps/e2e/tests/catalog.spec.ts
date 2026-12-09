@@ -39,6 +39,26 @@ test('catalog remains usable before the backend restarts with capability metadat
   await expect(page.getByText('Richiede Hub', { exact: false })).not.toBeVisible();
 });
 
+test('a desk that cannot manage the catalog reads versions without any action', async ({ page, pc }) => {
+  await pc.post('/trpc/catalog.addSource', { data: { url: CATALOG_URL } });
+  await page.route('**/trpc/*', async (route) => {
+    const paths = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
+    if (!paths.includes('catalog.state')) return route.continue();
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    if (Array.isArray(body))
+      for (const [index, entry] of body.entries())
+        if (paths[index] === 'catalog.state' && entry?.result?.data) entry.result.data.canManage = false;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/desk/settings/catalog');
+  await expect(page.getByText('Solo lettura da questo dispositivo')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Catalogo esempio' })).toBeVisible();
+  await expect(page.getByLabel('URL repository')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Aggiorna catalogo' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Tieni premuto/ })).toHaveCount(0);
+});
+
 test('catalog validates URLs, requires a hold, updates and removes modules before their source', async ({
   page,
   pc,

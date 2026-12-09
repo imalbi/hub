@@ -1,18 +1,22 @@
 import { z } from 'zod';
 import type { CatalogService } from './catalog.ts';
 import { moduleNameSchema } from './discovery.ts';
-import { hostLocalProcedure, router } from './trpc.ts';
+import { hostLocalProcedure, ownerProcedure, router } from './trpc.ts';
 
 const sourceIdSchema = z.string().trim().min(1).max(64);
 
 /**
- * Host-local catalog administration router. Mounted only on the outer AppRouter (never in `registered`) and
- * marked `pageOnly` so paired devices (including `owner-desk`), MCP agents, and the LLM assistant can neither
- * discover nor invoke it.
+ * Catalog administration router. Mounted only on the outer AppRouter (never in `registered`) and marked
+ * `pageOnly`, so MCP agents and the LLM assistant can neither discover nor invoke it. The owner's paired desk
+ * reads the state (an always-on server has no screen of its own); only the host itself changes it, because
+ * installing runs new code on the server.
  */
 export function createCatalogRouter(catalog: CatalogService) {
   return router({
-    state: hostLocalProcedure.query(() => catalog.state()),
+    state: ownerProcedure.query(async ({ ctx }) => ({
+      ...(await catalog.state()),
+      canManage: ctx.client.kind === 'loopback',
+    })),
     addSource: hostLocalProcedure
       .meta({
         label: 'Aggiungi catalogo',

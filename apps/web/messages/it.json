@@ -365,6 +365,8 @@
   "catalog_invalid_url": "Inserisci un URL Git HTTPS o SSH valido.",
   "catalog_error": "Operazione non riuscita. Riprova.",
   "catalog_load_error": "Catalogo non disponibile. Riprova.",
+  "catalog_host_only": "Solo lettura da questo dispositivo",
+  "catalog_host_only_text": "Vedi versioni e aggiornamenti. Installare un modulo esegue codice nuovo sul server, quindi si fa sul server, con il deploy dal PC.",
   "catalog_retry": "Riprova",
   "catalog_sync": "Aggiorna catalogo",
   "catalog_sync_error": "Aggiornamento del catalogo non riuscito. Riprova.",
