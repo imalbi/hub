@@ -8,6 +8,8 @@ import type { TrackJobFn } from './jobs.ts';
 import type { NodeRole } from './config-schema.ts';
 import { noopSeedSchedule, noopTrackJob, runsOnNode, type ModuleRunsOn, type SeedScheduleFn } from './module.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
+import type { NodeHub } from './node-hub.ts';
+import { proxyModuleRouter } from './node-proxy.ts';
 import { router } from './trpc.ts';
 import type { DiscoveredDeps, ModuleInstance } from './module.ts';
 import { configSchemaOf, type ModuleInfo, type ModuleStates } from './module-states.ts';
@@ -73,6 +75,8 @@ export async function discoverModules({
   onDb,
   onRoutes,
   available = [],
+  remoteNodes,
+  onRunsOn,
 }: {
   roots?: readonly string[];
   examples?: boolean;
@@ -95,6 +99,10 @@ export async function discoverModules({
   onDb?: (name: string, db: DatabaseSync) => void;
   onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
   available?: readonly string[];
+  /** Set on a primary with paired nodes: a module bound to a node capability is forwarded there instead of turned off. */
+  remoteNodes?: NodeHub;
+  /** Gets each parsed module's placement, so a secondary knows which discovered modules the primary may call. */
+  onRunsOn?: (name: string, runsOn: ModuleRunsOn) => void;
 }) {
   const routers: Record<string, ModuleInstance['router']> = {};
   const names = new Set(reserved);
@@ -141,12 +149,17 @@ export async function discoverModules({
           setupNote: definition.setupNote,
         };
         // Importing reads the definition only; `create` (database, timers, routes) never runs for an off module.
+        if (definition.runsOn) onRunsOn?.(definition.name, definition.runsOn);
         if (off.includes(definition.name)) {
           states?.set({ ...info, status: 'off' });
           continue;
         }
         if (!runsOnNode(definition.runsOn, role)) {
-          states?.set({ ...info, status: 'off', reason: 'other-node' });
+          // A module with its own database keeps data on the primary, so it cannot live wholly on a node.
+          if (remoteNodes && definition.runsOn?.startsWith('capability:') && !definition.migrations) {
+            routers[definition.name] = remoteRouter(definition, remoteNodes);
+            states?.set({ ...info, status: 'on', remote: true, schema: undefined });
+          } else states?.set({ ...info, status: 'off', reason: 'other-node' });
           continue;
         }
         candidates.push({ folder: folder.name, definition, info });
@@ -154,6 +167,25 @@ export async function discoverModules({
         fail(folder.name, info);
       }
     }
+  }
+
+  /** Builds the module with inert tools only to read its procedure shapes, then forwards them to the node. */
+  function remoteRouter(definition: z.infer<typeof definitionSchema>, nodeHub: NodeHub) {
+    const instance = instanceSchema.parse(
+      definition.create({
+        ...deps,
+        run: () => Promise.resolve({ stdout: '', stderr: '', code: -1 }),
+        fetch: () => Promise.reject(new Error('Inert proxy fetch')),
+        capabilities: createCapabilityRegistry(),
+        trackJob: noopTrackJob,
+        seedSchedule: noopSeedSchedule,
+        config: definition.config?.parse(config[definition.name]),
+      }),
+    );
+    const capability = definition.runsOn?.slice('capability:'.length);
+    const proxied = proxyModuleRouter(definition.name, capability, instance.router, nodeHub);
+    void instance.close?.();
+    return proxied;
   }
 
   const live = new Set(available);

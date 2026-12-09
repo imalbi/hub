@@ -9,6 +9,7 @@
 - Chrome's observed class is `chrome-127.0.0.1__desk-Default`, initial title `127.0.0.1_/desk`, loaded title `Hub`. Match the class with a variable profile suffix plus the initial title; re-measure after Chrome changes. Validate Lua with `luac -p`; validate a rendered unit in a temporary file with `systemd-analyze --user --generators=no --man=no verify`.
 - Empty or relative XDG config/state overrides are ignored; `desktopDirectories` uses the supplied home fallback. Tests supply fake paths only. A generated service pins the resolved Node version: after removing/upgrading that installation, the owner reruns `pnpm desktop:install --apply`; no automatic service edits or restart.
 
+- `--desk-url=<origin>` (`desktopDeskOrigin`) points the desk window at another Hub, e.g. a `secondary` PC opening the primary's `/desk`; it rewrites the Chrome `--app` URL and both match rules to the new host. Rerun with the same flags (`--voice-shortcut` too) or the reinstall drops them.
 - `--voice-shortcut` optionally adds Super+Shift+V through `desktopHyprland`; it calls the fixed loopback `voice.start` endpoint with curl and assumes the default port 4180. Keep it opt-in and inside the owned Lua block so uninstall restores it with the existing manifest.
 
 # Server deploy

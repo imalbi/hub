@@ -29,6 +29,22 @@ export function desktopHyprland(template: string, voiceShortcut: boolean) {
     '\nhl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd("curl --silent --fail --max-time 5 --header \'Content-Type: application/json\' --data \'{}\' http://127.0.0.1:4180/trpc/voice.start --output /dev/null"))\n'
   );
 }
+/**
+ * Points the desk window at another Hub's origin (a `secondary` PC opens the primary's `/desk`).
+ * Chrome names an `--app` window after the host alone, so the match rules change with it.
+ */
+export function desktopDeskOrigin(templates: { hyprland: string; toggle: string }, origin: string) {
+  const url = new URL(origin);
+  if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || !/^[a-z0-9.-]+$/i.test(url.hostname))
+    throw new Error('Expected a desk origin like http://host:port');
+  const host = url.hostname;
+  return {
+    hyprland: templates.hyprland.replaceAll('127\\\\.0\\\\.0\\\\.1', host.replaceAll('.', '\\\\.')),
+    toggle: templates.toggle
+      .replaceAll('http://127.0.0.1:4180/desk', `${url.origin}/desk`)
+      .replaceAll('127.0.0.1', host),
+  };
+}
 type InstallState = {
   version: 1;
   original: DesktopFiles;

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, on } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, mock, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { TRPCError } from '@trpc/server';
@@ -849,4 +850,39 @@ void test('invokeAction from a primary-local action forwards capability:desktop 
     .parse(noPeerRes.json());
   assert.equal(noPeerErr.error.data.code, 'PRECONDITION_FAILED');
   assert.equal(noPeerErr.error.message, 'Peer node offline');
+});
+
+void test('a discovered module bound to a node capability is served on the primary by forwarding to the node', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hub-remote-module-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'mirror'));
+  const core = (name: string) => JSON.stringify(fileURLToPath(new URL(`./core/${name}`, import.meta.url)));
+  writeFileSync(
+    join(root, 'mirror', 'server.ts'),
+    `import { defineModule } from ${core('module.ts')};
+import { protectedProcedure, router } from ${core('trpc.ts')};
+export default defineModule({
+  name: 'mirror',
+  runsOn: 'capability:desktop',
+  create: ({ run }) => ({
+    router: router({
+      state: protectedProcedure.query(async () => (await run('mirror-tool', ['status'])).code),
+      start: protectedProcedure
+        .meta({ label: 'Avvia', description: 'Start mirroring' })
+        .mutation(async () => (await run('mirror-tool', ['start'])).code),
+    }),
+  }),
+});
+`,
+  );
+  const fx = await startNodePairFixture(t, { moduleRoots: [root] });
+
+  const started = await fx.primaryCall('POST', 'mirror.start', {});
+  assert.equal(started.ok, true, JSON.stringify(started));
+  assert.equal((await fx.primaryCall('GET', 'mirror.state')).ok, true);
+  assert.deepEqual(
+    fx.secondaryRunCalls.filter(({ cmd }) => cmd === 'mirror-tool').map(({ args }) => args[0]),
+    ['start', 'status'],
+  );
+  assert.equal(fx.primaryRunCalls.filter(({ cmd }) => cmd === 'mirror-tool').length, 0);
 });
