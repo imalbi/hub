@@ -303,7 +303,7 @@ void test('the form schema carries title, description, unit, optionLabels and de
   assert.deepEqual(props.modes?.optionLabels, { 1: 'In sede' });
 });
 
-void test('B13: settings.modules marks remote modules without schema while keeping off other-node unchanged', async (t) => {
+void test('B13: settings.modules marks remote modules without schema; a node module with its own database stays off', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'hub-settings-remote-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, 'root', 'desktop-mod'), { recursive: true });
@@ -315,6 +315,18 @@ void test('B13: settings.modules marks remote modules without schema while keepi
        name: 'desktop-mod',
        runsOn: 'capability:desktop',
        create: () => ({ router: router({ ping: protectedProcedure.query(() => 'pong') }) }),
+     });`,
+  );
+  await mkdir(join(dir, 'root', 'desktop-db'), { recursive: true });
+  await writeFile(
+    join(dir, 'root', 'desktop-db', 'server.ts'),
+    `import { defineModule } from ${JSON.stringify(new URL('./module.ts', import.meta.url).href)};
+     import { router } from ${JSON.stringify(new URL('./trpc.ts', import.meta.url).href)};
+     export default defineModule({
+       name: 'desktop-db',
+       runsOn: 'capability:desktop',
+       migrations: ${JSON.stringify(join(dir, 'missing-migrations'))},
+       create: () => ({ router: router({}) }),
      });`,
   );
 
@@ -366,6 +378,10 @@ void test('B13: settings.modules marks remote modules without schema while keepi
   );
   assert.deepEqual(
     rows.find((row) => row.name === 'desktop-mod'),
-    { name: 'desktop-mod', kind: 'private', status: 'off', reason: 'other-node', hasConfig: false },
+    { name: 'desktop-mod', kind: 'private', status: 'on', remote: true, hasConfig: false },
+  );
+  assert.deepEqual(
+    rows.find((row) => row.name === 'desktop-db'),
+    { name: 'desktop-db', kind: 'private', status: 'off', reason: 'other-node', hasConfig: false },
   );
 });

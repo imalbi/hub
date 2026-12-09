@@ -11,10 +11,12 @@ fi
 
 # Tailscale (plan 185 B): the official static build is not PIE, so it must start without termux-exec's preload.
 # `tailscale serve` settings live in its state dir and come back with the daemon.
+# Empty PATH: Go's LookPath calls faccessat2 on any executable it finds, and Android's app seccomp
+# kills the process for it (SIGSYS) when started from Termux:Boot. Run the CLI the same way.
 TS_STATE="$HOME/.local/state/tailscale"
 if [ -x "$PREFIX_DIR/bin/tailscaled" ] && ! pgrep -f "$PREFIX_DIR/bin/tailscaled --" >/dev/null 2>&1; then
-  mkdir -p "$TS_STATE" "$PREFIX_DIR/var/run"
-  env -u LD_PRELOAD nohup "$PREFIX_DIR/bin/tailscaled" --tun=userspace-networking --socket="$PREFIX_DIR/var/run/tailscaled.sock" --statedir="$TS_STATE" < /dev/null >> "$TS_STATE/tailscaled.log" 2>&1 &
+  mkdir -p "$TS_STATE/no-path" "$PREFIX_DIR/var/run"
+  nohup env -u LD_PRELOAD PATH="$TS_STATE/no-path" "$PREFIX_DIR/bin/tailscaled" --tun=userspace-networking --socket="$PREFIX_DIR/var/run/tailscaled.sock" --statedir="$TS_STATE" < /dev/null >> "$TS_STATE/tailscaled.log" 2>&1 &
 fi
 
 STATE_DIR="$HOME/.local/state/hub"

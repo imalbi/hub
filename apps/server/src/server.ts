@@ -1,6 +1,6 @@
 import { createLlmGate } from './core/llm-gate.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
-import { runsOnNode, type ModuleDefinition, type ModuleInstance } from './core/module.ts';
+import { runsOnNode, type ModuleDefinition, type ModuleInstance, type ModuleRunsOn } from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { createFiles } from './core/files.ts';
@@ -38,6 +38,7 @@ import {
 import { emptyConfig, type Config } from './core/config.ts';
 import { pomodoroChimePath } from './modules/pomodoro/live.ts';
 import { openDb, type Db } from './db/index.ts';
+import { peers } from './db/schema.ts';
 import { run as realRun, streamSpawn, type Run, type StreamSpawn } from './core/exec.ts';
 import { createJobRunner } from './core/jobs.ts';
 import { publicModules } from './modules.ts';
@@ -447,6 +448,7 @@ export function buildServer({
         { prefix: `/m/${name}` },
       );
     };
+    const discoveredRunsOn = new Map<string, ModuleRunsOn>();
     const extra = await discoverModules({
       roots: moduleRoots,
       examples: exampleModules,
@@ -464,6 +466,10 @@ export function buildServer({
         .filter((module) => !config.modulesOff.includes(module.name) && runsOnNode(module.runsOn, config.server.role))
         .map((module) => module.name),
       onRoutes: registerModuleRoutes,
+      onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
+      ...(config.server.role === 'primary' && db.select({ id: peers.id }).from(peers).limit(1).all().length > 0
+        ? { remoteNodes: nodeHub }
+        : {}),
     });
     const catalogService = createCatalogService({
       db,
@@ -638,7 +644,11 @@ export function buildServer({
         : undefined;
       if (enterWatcher) onClose(() => enterWatcher.close());
       const buildId = deps.buildId ?? (await readBuildId(repoRoot));
-      const secondaryModules = [...publicModules, ...(deps.testModules ?? [])];
+      const secondaryModules = [
+        ...publicModules,
+        ...(deps.testModules ?? []),
+        ...[...discoveredRunsOn].map(([name, runsOn]) => ({ name, runsOn })),
+      ];
       const capabilityModules = secondaryModules
         .filter((mod) => mod.runsOn?.startsWith('capability:'))
         .map((mod) => mod.name);

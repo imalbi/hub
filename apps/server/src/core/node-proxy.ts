@@ -249,18 +249,25 @@ export function createProxyRouter(
     config: configSlice,
   });
 
+  const proxied = proxyModuleRouter(definition.name, capability, inertInstance.router, nodeHub);
+  void inertInstance.close?.();
+  return proxied;
+}
+
+/** Forwards every procedure of an inert module router to the node holding `capability`. */
+export function proxyModuleRouter(
+  moduleName: string,
+  capability: string | undefined,
+  inertRouter: AnyRouter | AnyProcedure,
+  nodeHub: NodeHub,
+): AnyRouter {
   const tree: ProxyTree = {};
-  if (!('procedures' in inertInstance.router._def)) {
-    void inertInstance.close?.();
-    return router(tree);
-  }
-  for (const [relPath, procedure] of Object.entries<unknown>(inertInstance.router._def.procedures)) {
+  if (!('procedures' in inertRouter._def)) return router(tree);
+  for (const [relPath, procedure] of Object.entries<unknown>(inertRouter._def.procedures)) {
     if (!isProcedure(procedure)) continue;
-    const fullPath = `${definition.name}.${relPath}`;
-    const built = buildProxyProcedure(definition.name, capability, fullPath, procedure, nodeHub);
+    const built = buildProxyProcedure(moduleName, capability, `${moduleName}.${relPath}`, procedure, nodeHub);
     if (built) setNestedProcedure(tree, relPath.split('.'), built);
   }
-  void inertInstance.close?.();
   return router(tree);
 }
 

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   desktopDirectories,
+  desktopDeskOrigin,
   desktopHyprland,
   fillTemplate,
   mergeToggle,
@@ -25,6 +26,26 @@ void test('global voice shortcut is opt-in and only calls the fixed loopback tri
   assert.match(enabled, /SUPER \+ SHIFT \+ V/);
   assert.match(enabled, /http:\/\/127\.0\.0\.1:4180\/trpc\/voice\.start/);
   assert.match(enabled, /--data '\{\}'/);
+});
+
+void test('desk origin rewrites the launch URL and both window match rules to the new host', () => {
+  const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+  const desk = desktopDeskOrigin(
+    { hyprland: read('hypr-hub.lua'), toggle: read('caelestia-toggle.json') },
+    'http://192.0.2.3:4180',
+  );
+  assert.match(desk.hyprland, /class = "\^chrome-192\\\\\.0\\\\\.2\\\\\.3__desk-\.\*\$"/);
+  assert.match(desk.hyprland, /initial_title = "\^192\\\\\.0\\\\\.2\\\\\.3_\/desk\$"/);
+  assert.doesNotMatch(desk.hyprland, /127/);
+  assert.deepEqual(JSON.parse(desk.toggle).chrome.match, [
+    { class: 'chrome-192.0.2.3__desk-', initialTitle: '192.0.2.3_/desk' },
+  ]);
+  assert.deepEqual(JSON.parse(desk.toggle).chrome.command, [
+    'google-chrome-stable',
+    '--app=http://192.0.2.3:4180/desk',
+  ]);
+  assert.throws(() => desktopDeskOrigin(desk, 'http://192.0.2.3:4180/desk'));
+  assert.throws(() => desktopDeskOrigin(desk, 'file:///etc'));
 });
 
 const templates = {

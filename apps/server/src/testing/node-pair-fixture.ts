@@ -108,6 +108,7 @@ export async function startNodePairFixture(
     secondaryRun,
     nodeId = 'pc-main',
     testModules = [],
+    moduleRoots = [],
     primaryFetch,
     secondaryFetch,
     secondaryProbeLocalLlm,
@@ -128,6 +129,8 @@ export async function startNodePairFixture(
     secondaryRun?: Run;
     nodeId?: string;
     testModules?: readonly ModuleDefinition[];
+    /** Discovered module roots, loaded by both nodes (the bootstrap server skips them). */
+    moduleRoots?: readonly string[];
     primaryFetch?: typeof fetch;
     secondaryFetch?: typeof fetch;
     secondaryProbeLocalLlm?: () => Promise<boolean>;
@@ -218,6 +221,7 @@ export async function startNodePairFixture(
       ...(primaryOnConfirmations && { onConfirmations: primaryOnConfirmations }),
     },
     config: primaryConfig,
+    moduleRoots,
   });
   await primary.listen({ host: '127.0.0.1', port: 0 });
   const address = primary.server.address();
@@ -258,6 +262,7 @@ export async function startNodePairFixture(
         probeLocalLlm: secondaryProbeLocalLlm ?? (secondaryFetch ? undefined : async () => false),
       },
       config: secondaryConfig,
+      moduleRoots,
     });
     secondaryClosed = false;
     await secondary.listen({ host: '127.0.0.1', port: 0 });
