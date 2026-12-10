@@ -214,3 +214,33 @@ void test('module HTTP routes are scoped and protected, and unknown module paths
     if (path.startsWith('/m')) assert.doesNotMatch(response.body, /Hub SPA/);
   }
 });
+
+void test('a discovered module on a primary gets desktopNotify, on a standalone it does not', async (t) => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const root = await mkdtemp(join(tmpdir(), 'hub-modules-notify-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const api = new URL('./core/module.ts', import.meta.url).href;
+  const trpc = new URL('./core/trpc.ts', import.meta.url).href;
+  await mkdir(join(root, 'notifytest'));
+  await writeFile(
+    join(root, 'notifytest', 'server.ts'),
+    `import { defineModule } from ${JSON.stringify(api)}; import { router, protectedProcedure } from ${JSON.stringify(trpc)};
+export default defineModule({ name: 'notifytest', create: ({ desktopNotify }) => ({ router: router({ state: protectedProcedure.query(() => typeof desktopNotify) }) }) });`,
+  );
+  for (const [role, expected] of [
+    ['primary', 'function'],
+    ['standalone', 'undefined'],
+  ] as const) {
+    const app = buildServer({
+      dbPath: ':memory:',
+      moduleRoots: [root],
+      deps: { run: createFakeDesktop() },
+      config: { ...emptyConfig, server: { ...emptyConfig.server, role } },
+    });
+    t.after(() => app.close());
+    const state = await app.inject('/trpc/notifytest.state');
+    assert.equal(state.statusCode, 200);
+    assert.deepEqual(state.json(), { result: { data: expected } });
+  }
+});

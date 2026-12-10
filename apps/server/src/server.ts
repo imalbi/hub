@@ -392,7 +392,9 @@ export function buildServer({
       trackJob: jobs.track,
       seedSchedule: scheduler.seed,
       invokeAction,
-      ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
+      ...(config.server.role === 'primary'
+        ? { onCapability: nodeHub.onCapability, desktopNotify: nodeHub.notifyDesktop }
+        : {}),
       ...(config.server.role === 'secondary'
         ? { reportToPrimary: (action: string, input?: unknown) => nodeLink?.report(action, input) ?? false }
         : {}),
@@ -403,7 +405,6 @@ export function buildServer({
       ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}),
       ...(config.server.role === 'primary'
         ? {
-            desktopNotify: nodeHub.notifyDesktop,
             remoteCaelestia: { get: nodeHub.caelestia, subscribe: nodeHub.subscribeCaelestia },
           }
         : {}),
