@@ -122,3 +122,62 @@ void test('storage errors are payload-free and never throw from recording', () =
   assert.equal(JSON.stringify(warnings).includes('private request fixture'), false);
   assert.throws(() => history.list(), /History unavailable/);
 });
+
+void test('conversations track turns per conversationId and filter non-context turns', () => {
+  let tick = 1000;
+  const history = createAssistantHistory(openDb(':memory:'), { warn: () => {} }, () => (tick += 100));
+  const initialId = history.currentConversationId();
+  assert.ok(initialId.length > 0);
+  assert.equal(history.currentConversationId(), initialId);
+
+  const conv1 = history.newConversation().conversationId;
+  assert.notEqual(conv1, initialId);
+  assert.equal(history.currentConversationId(), conv1);
+
+  const bearerSecret = ['Bearer ', 'ghp_', '1234567890abcdef'].join('');
+  const apiKeySecret = ['sk-', '1234567890abcdefghij'].join('');
+  const t1 = history.begin('text', bearerSecret, conv1);
+  t1.update({ status: 'success', outcome: `First answer ${apiKeySecret}` });
+  t1.finish();
+
+  const running = history.begin('text', 'still running', conv1);
+  assert.ok(running.id);
+
+  const unavailable = history.begin('text', 'pc off request', conv1);
+  unavailable.update({ status: 'model_unavailable', outcome: 'Modello non disponibile' });
+  unavailable.finish();
+
+  const t2 = history.begin('text', 'second question', conv1);
+  t2.update({ status: 'no_action', outcome: 'Second answer' });
+  t2.finish();
+
+  const conv2 = history.newConversation().conversationId;
+  const other = history.begin('text', 'other conversation', conv2);
+  other.update({ status: 'success', outcome: 'Other answer' });
+  other.finish();
+
+  const turnsConv1 = history.conversationTurns(conv1);
+  assert.equal(turnsConv1.length, 4);
+  assert.deepEqual(
+    turnsConv1.map((t) => t.id),
+    [t1.id, running.id, unavailable.id, t2.id],
+  );
+
+  // Excludes t2 (current turn), running, model_unavailable, and other conversation; masks secrets.
+  const ctx = history.recentContextTurns(conv1, t2.id, 6);
+  assert.equal(ctx.length, 1);
+  assert.equal(ctx[0]?.request.includes('1234567890abcdef'), false);
+  assert.equal(ctx[0]?.outcome.includes(apiKeySecret), false);
+
+  // Limits to newest N in ascending order.
+  for (let i = 0; i < 7; i += 1) {
+    const t = history.begin('text', `q${i}`, conv2);
+    t.update({ status: 'success', outcome: `a${i}` });
+    t.finish();
+  }
+  const latest = history.recentContextTurns(conv2, null, 6);
+  assert.deepEqual(
+    latest.map((item) => item.request),
+    ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'],
+  );
+});

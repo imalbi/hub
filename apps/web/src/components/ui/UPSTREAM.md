@@ -8,6 +8,8 @@ Hairline components retain their MIT copyright and license URL in each source he
 
 The original imports were vendored by hand or copied from a CLI scratch directory, as recorded in AGENTS.md and Git history. No upstream revision was recorded at import time. Do not invent a revision or claim synchronization with today's upstream; record the exact source revision when a future refresh actually checks it.
 
+`prompt-composer.tsx`, `tool-call.tsx`, `clarifying-question.tsx`, `approval-card.tsx` and `chat-notice.tsx` were imported from `https://hairlineui.com/r/<name>.json` on 2026-12-10, mapped to Hub tokens and Phosphor icons, with `approval-card.tsx` wired to the house `HoldButton`.
+
 ## Hub originals
 
 `crossfade.tsx`, `fading-line.tsx` and `loading-skeleton.tsx` were added in Hub commit `71fa8b2` on 2026-11-18 as application components. They have no Hairline copyright header because they are not vendored Hairline files. Their headers point here to distinguish this provenance from the adjacent vendored components. Tests in this directory are Hub originals too.

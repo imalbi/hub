@@ -20,6 +20,7 @@ export const agentCalls = sqliteTable('agent_calls', {
 
 export const assistantTurns = sqliteTable('assistant_turns', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  conversationId: text('conversation_id'),
   source: text('source', { enum: ['voice', 'text'] }).notNull(),
   startedAt: integer('started_at', { mode: 'timestamp_ms' }).notNull(),
   endedAt: integer('ended_at', { mode: 'timestamp_ms' }),

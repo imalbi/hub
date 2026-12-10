@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { TRPCError, type AnyRouter } from '@trpc/server';
-import { extname, relative } from 'node:path';
+import { extname, join, relative } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './core/trpc.ts';
 import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
@@ -816,21 +816,31 @@ export function buildServer({
         reply.header('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
       },
     });
-    // /deck and /desk are client-side routes with no file behind them; a missing file with an extension stays a 404.
+    // /deck, /desk and /chat are client-side routes with no file behind them; a missing file with an extension stays a 404.
     app.setNotFoundHandler((req, reply) => {
       const path = req.url.split('?')[0] ?? '';
-      return req.method === 'GET' &&
-        !path.startsWith('/trpc') &&
-        !path.startsWith('/files') &&
-        path !== '/m' &&
-        !path.startsWith('/m/') &&
-        path !== '/node' &&
-        !path.startsWith('/node/') &&
-        path !== '/mcp' &&
-        !path.startsWith('/mcp/') &&
-        !extname(path)
-        ? reply.sendFile('index.html')
-        : reply.code(404).send({ error: 'Not found' });
+      if (
+        req.method !== 'GET' ||
+        path.startsWith('/trpc') ||
+        path.startsWith('/files') ||
+        path === '/m' ||
+        path.startsWith('/m/') ||
+        path === '/node' ||
+        path.startsWith('/node/') ||
+        path === '/mcp' ||
+        path.startsWith('/mcp/') ||
+        extname(path)
+      ) {
+        return reply.code(404).send({ error: 'Not found' });
+      }
+      if (path === '/chat' || path.startsWith('/chat/')) {
+        const html = readFileSync(join(webRoot, 'index.html'), 'utf8').replace(
+          '/manifest.webmanifest',
+          '/chat.webmanifest',
+        );
+        return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
+      }
+      return reply.sendFile('index.html');
     });
   }
   return app;

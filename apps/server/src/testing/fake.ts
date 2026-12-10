@@ -193,31 +193,41 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   if (extracted) return extracted;
   if (url.endsWith('/api/chat')) {
     const body = z
-      .object({ messages: z.array(z.object({ content: z.string() })) })
+      .object({ messages: z.array(z.object({ role: z.string().optional(), content: z.string() })) })
       .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
     const text = body.messages.at(-1)?.content;
+    const prevUserMessage = body.messages.slice(1, -1).find((message) => message.role === 'user')?.content;
     const calls =
-      text === 'prepara la scrivania'
-        ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
-        : text === 'Cuffie'
-          ? [
-              { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
-              { name: 'audio_setVolume', arguments: { value: 0.45 } },
-            ]
-          : text === 'spegni il pc'
-            ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-            : text === 'accendi il forno'
-              ? []
-              : text === "metti su d'autobank"
-                ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
-                : text?.startsWith('metti su quella canzone dei Kraftwerk')
-                  ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
-                  : text &&
-                      [...fakeMusicSongs, ...fakeLongMusicSongs].some(
-                        (song) => `${song.title} - ${song.artist}` === text,
-                      )
-                    ? [{ name: 'music_playByName', arguments: { query: text } }]
-                    : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+      text === 'segna quanto ho chiesto prima'
+        ? [
+            {
+              name: 'notes_add',
+              arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
+            },
+          ]
+        : text?.startsWith('segna ')
+          ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
+          : text === 'prepara la scrivania'
+            ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
+            : text === 'Cuffie'
+              ? [
+                  { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+                  { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                ]
+              : text === 'spegni il pc'
+                ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+                : text === 'accendi il forno'
+                  ? []
+                  : text === "metti su d'autobank"
+                    ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                    : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                      ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                      : text &&
+                          [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                            (song) => `${song.title} - ${song.artist}` === text,
+                          )
+                        ? [{ name: 'music_playByName', arguments: { query: text } }]
+                        : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     return Response.json({
       prompt_eval_count: 100,
       message: { content: '', tool_calls: calls.map((call) => ({ function: call })) },

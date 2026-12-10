@@ -145,6 +145,7 @@ export default defineConfig({
               'catalog.visual.spec.ts',
               'security.spec.ts',
               'owner-desk.spec.ts',
+              'chat.spec.ts',
               'loading.spec.ts',
               'settings.visual.spec.ts',
             ],

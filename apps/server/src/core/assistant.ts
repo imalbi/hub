@@ -109,6 +109,32 @@ function boundedResult(value: unknown) {
   }
 }
 
+function estimateTokens(text: string) {
+  return Math.ceil(text.length / 3);
+}
+
+export function buildConversationMessages(
+  turns: ReadonlyArray<{ request: string; outcome: string }>,
+  budgetTokens: number,
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const recent = turns.slice(-6);
+  const kept: Array<{ request: string; outcome: string }> = [];
+  let used = 0;
+  for (let index = recent.length - 1; index >= 0; index -= 1) {
+    const turn = recent[index];
+    if (!turn) continue;
+    const cost = estimateTokens(turn.request) + estimateTokens(turn.outcome) + 8;
+    if (used + cost > budgetTokens) break;
+    used += cost;
+    kept.push(turn);
+  }
+  kept.reverse();
+  return kept.flatMap((turn) => [
+    { role: 'user' as const, content: turn.request },
+    { role: 'assistant' as const, content: turn.outcome },
+  ]);
+}
+
 export function createAssistantRouter(
   app: () => AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,
@@ -124,6 +150,13 @@ export function createAssistantRouter(
   });
   return router({
     history: local.meta({ pageOnly: true }).query(() => history.list()),
+    conversation: local.meta({ pageOnly: true }).query(() => {
+      const conversationId = history.currentConversationId();
+      return { conversationId, turns: history.conversationTurns(conversationId) };
+    }),
+    newConversation: local
+      .meta({ label: 'Nuova conversazione', description: 'Start a new assistant conversation', pageOnly: true })
+      .mutation(() => history.newConversation()),
     removeHistory: local
       .meta({
         label: 'Elimina richiesta',
@@ -177,6 +210,7 @@ export function createAssistantRouter(
       .input(
         z.strictObject({
           text: z.string().trim().min(1).max(300),
+          conversationId: z.string().trim().min(1).max(64).optional(),
           clarification: assistantClarificationInputSchema.optional(),
         }),
       )
@@ -193,7 +227,7 @@ export function createAssistantRouter(
                 input.clarification.question,
                 input.clarification.reply,
               )
-            : history.begin('text', input.text));
+            : history.begin('text', input.text, input.conversationId ?? null));
         turn.update({
           request: input.text,
           ...(input.clarification
@@ -243,8 +277,22 @@ export function createAssistantRouter(
                 ? { text: `Nessuna azione eseguita. ${question}` }
                 : { clarification: question, ...(options?.length ? { options } : {}) }),
             });
+          const systemPrompt = assistantPrompt(new Date());
+          const basePromptTokens =
+            estimateTokens(systemPrompt) +
+            estimateTokens(JSON.stringify(tools)) +
+            estimateTokens(input.text) +
+            (input.clarification
+              ? estimateTokens(input.clarification.question) + estimateTokens(input.clarification.reply)
+              : 0) +
+            32;
+          const budgetTokens = Math.max(0, config.numCtx - 512 - basePromptTokens);
+          const contextMessages = input.conversationId
+            ? buildConversationMessages(history.recentContextTurns(input.conversationId, turn.id, 6), budgetTokens)
+            : [];
           const messages: Parameters<typeof ollamaChat>[1]['messages'] = [
-            { role: 'system', content: assistantPrompt(new Date()) },
+            { role: 'system', content: systemPrompt },
+            ...contextMessages,
             { role: 'user', content: input.text },
           ];
           if (input.clarification) {

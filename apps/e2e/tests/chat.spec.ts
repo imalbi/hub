@@ -1,0 +1,217 @@
+import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
+import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
+
+const RESTARTED = { timeout: 30_000 };
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+async function readNodeState(
+  pc: APIRequestContext,
+): Promise<{ role: string; peers: Array<{ nodeId: string; online: boolean }> } | null> {
+  try {
+    const res = await pc.get('/trpc/nodes.state');
+    if (!res.ok()) return null;
+    const body: unknown = await res.json();
+    if (!isRecord(body) || !isRecord(body.result) || !isRecord(body.result.data)) return null;
+    const data = body.result.data;
+    if (typeof data.role !== 'string' || !Array.isArray(data.peers)) return null;
+    const peers = data.peers.filter(
+      (item): item is { nodeId: string; online: boolean } =>
+        isRecord(item) && typeof item.nodeId === 'string' && typeof item.online === 'boolean',
+    );
+    return { role: data.role, peers };
+  } catch {
+    return null;
+  }
+}
+
+async function setNode(pc: APIRequestContext, body: { online?: boolean; reset?: boolean }) {
+  const res = await pc.post(`${SERVER_URL}/__fake/node`, { data: body });
+  expect(res.ok()).toBe(true);
+  if (body.reset) {
+    const expectedRole = process.env.HUB_E2E_NODE === '1' ? 'primary' : 'standalone';
+    await expect
+      .poll(async () => {
+        const state = await readNodeState(pc);
+        if (!state || state.role !== expectedRole) return false;
+        return expectedRole === 'primary'
+          ? state.peers.some((peer) => peer.nodeId === 'pc-main' && peer.online)
+          : state.peers.length === 0;
+      }, RESTARTED)
+      .toBe(true);
+    return;
+  }
+  await expect
+    .poll(async () => {
+      const state = await readNodeState(pc);
+      if (!state || state.role !== 'primary') return null;
+      return state.peers.find((peer) => peer.nodeId === 'pc-main')?.online ?? null;
+    }, RESTARTED)
+    .toBe(body.online ?? true);
+}
+
+async function holdButtonFor(page: Page, name: string, durationMs = 1250) {
+  const button = page.getByRole('button', { name });
+  await expect(button).toBeVisible();
+  await button.scrollIntoViewIfNeeded();
+  await button.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(durationMs);
+  await page.mouse.up();
+}
+
+test('deck-scoped device cannot use /chat and sees notice', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    storageState: DECK_STATE,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto('/chat');
+    await expect(page.getByText('Questo dispositivo ha solo i comandi del Deck')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Apri Deck' })).toBeVisible();
+    await expect(page.getByPlaceholder('Chiedi a Hub')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('A4: /chat conversation flow, clarification, confirmation hold, new conversation, and PC off on phone', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Chat ${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+
+  let token: string | null = null;
+  let nodeModified = false;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    // 1. Standalone chat manifest is served with start_url "/chat".
+    const manifestRes = await page.request.get('/chat.webmanifest');
+    expect(manifestRes.ok()).toBe(true);
+    const manifest: unknown = await manifestRes.json();
+    expect(isRecord(manifest) && manifest.start_url === '/chat').toBe(true);
+
+    // 2. Pair phone browser on /chat as owner-desk.
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Hub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toBeVisible();
+    await expect(page.getByText('Inbox')).toHaveCount(0);
+    await expect(page.getByText('Chiedi qualcosa a Hub')).toBeVisible();
+
+    token = await page.evaluate(() => localStorage.getItem('hub.device.token'));
+
+    // 3. Turn 1 -> Turn 2 in the same conversation remembers turn 1; survives reload.
+    const composer = page.getByPlaceholder('Chiedi a Hub');
+    await composer.fill('segna compra il latte');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
+
+    await composer.fill('segna quanto ho chiesto prima');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByText('Post-it aggiunto per oggi: "Prima: segna compra il latte".')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
+    await expect(page.getByText('Post-it aggiunto per oggi: "Prima: segna compra il latte".')).toBeVisible();
+
+    // 4. Clarification with option choices (AssistantAnswer.options).
+    await page.getByPlaceholder('Chiedi a Hub').fill("metti su d'autobank");
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Quale brano vuoi riprodurre?' })).toBeVisible();
+    await page.getByRole('radio', { name: /Autobahn \(2009 Remaster\)/ }).click();
+    await expect(page.getByText('Riproduco "Autobahn (2009 Remaster)" di Kraftwerk.')).toBeVisible();
+
+    // 5. Clarification via composer / free-text reply.
+    await page.getByPlaceholder('Chiedi a Hub').fill('prepara la scrivania');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Quale uscita audio vuoi usare?' })).toBeVisible();
+    await page.getByPlaceholder('Chiedi a Hub').fill('Cuffie');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByPlaceholder('Chiedi a Hub')).toHaveValue('');
+    await expect(page.getByRole('button', { name: /Seleziona uscita audio/ })).toBeVisible();
+
+    // 6. Dangerous action: inline ApprovalCard, Annulla denies without running, HoldButton confirms.
+    const readSystemCalls = async (): Promise<unknown[]> =>
+      (await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls;
+    const beforeCalls = (await readSystemCalls()).length;
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('spegni il pc');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByText('Serve la tua conferma')).toBeVisible();
+    await expect(page.getByText('system.powerOff')).toBeVisible();
+    await page.getByRole('button', { name: 'Annulla' }).click();
+    await expect(page.getByText('Annullato', { exact: true }).first()).toBeVisible();
+
+    expect((await readSystemCalls()).slice(beforeCalls)).toEqual([]);
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('spegni il pc');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByRole('button', { name: 'Tieni premuto per confermare' })).toBeVisible();
+    await holdButtonFor(page, 'Tieni premuto per confermare');
+    await expect(page.getByText('Confermato', { exact: true }).first()).toBeVisible();
+
+    await expect
+      .poll(async () => (await readSystemCalls()).slice(beforeCalls))
+      .toContainEqual(['systemctl', 'poweroff']);
+
+    // 7. New conversation clears the thread and resets context.
+    await page.getByRole('button', { name: 'Nuova conversazione' }).click();
+    await expect(page.getByText('Chiedi qualcosa a Hub')).toBeVisible();
+    await expect(page.getByText('Post-it aggiunto per oggi: "compra il latte".')).toHaveCount(0);
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('segna quanto ho chiesto prima');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByText('Post-it aggiunto per oggi: "Nessun turno precedente".')).toBeVisible();
+
+    // 8. PC off shows compact PcOffNote + reason line and disables the composer.
+    nodeModified = true;
+    await setNode(pc, { online: false });
+    await page.reload();
+    await expect(page.getByText('PC spento')).toBeVisible();
+    await expect(page.getByText('Il PC è spento: le risposte usano il suo modello.')).toBeVisible();
+    await expect(page.getByPlaceholder('Chiedi a Hub')).toBeDisabled();
+  } finally {
+    if (nodeModified) {
+      await setNode(pc, { reset: true }).catch(() => {});
+    }
+    if (token) {
+      const devicesRes = await pc.get('/trpc/devices.list').catch(() => null);
+      if (devicesRes?.ok()) {
+        const body: unknown = await devicesRes.json();
+        const data = isRecord(body) && isRecord(body.result) ? body.result.data : null;
+        const match = Array.isArray(data)
+          ? data.find(
+              (item): item is { id: string; name: string } =>
+                isRecord(item) && typeof item.id === 'string' && item.name === deviceName,
+            )
+          : undefined;
+        if (match) {
+          await pc.post('/trpc/devices.revoke', {
+            data: { id: match.id, confirmed: true },
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+      }
+    }
+    await context.close();
+  }
+});

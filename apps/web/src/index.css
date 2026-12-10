@@ -254,6 +254,35 @@
       filter: blur(4px);
     }
   }
+  @keyframes ui-fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes ui-sheen {
+    from {
+      mask-position: 100% 0;
+    }
+    to {
+      mask-position: -100% 0;
+    }
+  }
+  @keyframes ui-breathe {
+    0%,
+    100% {
+      opacity: 0.45;
+      transform: scale(0.92);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+  }
 }
 
 /* Dark ink theme (default): near-black surfaces, color only from content and one accent. */
@@ -417,14 +446,16 @@
   color-scheme: dark;
 }
 
-/* The deck keeps its existing code font when the desk's mono role changes. */
-html[data-layout='deck'] {
+/* The deck and phone chat keep their existing code font when the desk's mono role changes. */
+html[data-layout='deck'],
+html[data-layout='chat'] {
   --font-mono: ui-monospace, 'JetBrains Mono', monospace;
   --default-mono-font-family: var(--font-mono);
 }
 
 html[data-layout='desk'] body,
-html[data-layout='deck'] body {
+html[data-layout='deck'] body,
+html[data-layout='chat'] body {
   isolation: isolate;
 }
 

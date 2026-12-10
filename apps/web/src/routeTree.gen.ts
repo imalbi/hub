@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as DeckRouteImport } from './routes/deck'
 import { Route as DeskRouteImport } from './routes/desk'
 import { Route as DeskIndexRouteImport } from './routes/desk.index'
@@ -29,6 +30,11 @@ import { Route as DeskSettingsCoreRouteImport } from './routes/desk.settings.cor
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeckRoute = DeckRouteImport.update({
@@ -109,6 +115,7 @@ const DeskSettingsCoreRoute = DeskSettingsCoreRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
   '/desk': typeof DeskRouteWithChildren
   '/desk/$module': typeof DeskModuleRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
   '/desk/$module': typeof DeskModuleRoute
   '/desk/devices': typeof DeskDevicesRoute
@@ -144,6 +152,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
   '/desk': typeof DeskRouteWithChildren
   '/desk/$module': typeof DeskModuleRoute
@@ -164,6 +173,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/chat'
     | '/deck'
     | '/desk'
     | '/desk/$module'
@@ -182,6 +192,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/chat'
     | '/deck'
     | '/desk/$module'
     | '/desk/devices'
@@ -198,6 +209,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/chat'
     | '/deck'
     | '/desk'
     | '/desk/$module'
@@ -217,6 +229,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChatRoute: typeof ChatRoute
   DeckRoute: typeof DeckRoute
   DeskRoute: typeof DeskRouteWithChildren
 }
@@ -228,6 +241,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/deck': {
@@ -384,6 +404,7 @@ const DeskRouteWithChildren = DeskRoute._addFileChildren(DeskRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChatRoute: ChatRoute,
   DeckRoute: DeckRoute,
   DeskRoute: DeskRouteWithChildren,
 }

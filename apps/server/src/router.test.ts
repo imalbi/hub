@@ -63,6 +63,7 @@ void test('every mutation carries an Italian label and an English description in
     'agents.revoke',
     'assistant.ask',
     'assistant.clearHistory',
+    'assistant.newConversation',
     'assistant.removeHistory',
     'assistant.warm',
     'audio.cycleOutput',
