@@ -91,6 +91,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   let output: unknown = { proposals: proposals() };
   let toolCalls: unknown[] = [];
   let promptTokens: number | undefined = 400;
+  let badGateways = 0;
   let answers: unknown = {
     calendar: { type: 'noul', noul: 0.96 },
     job: { type: 'noul', noul: 0.97 },
@@ -150,6 +151,10 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
     const body: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
     requests.push({ url: address, body: z.record(z.string(), z.unknown()).parse(body) });
+    if (!address.endsWith('/v1/systemone') && badGateways > 0) {
+      badGateways--;
+      return new Response('structured_output_failed', { status: 502 });
+    }
     return address.endsWith('/v1/systemone')
       ? Response.json({ model: 'fixture', answers, usage: { input_tokens: 50, output_tokens: 3 } })
       : Response.json({
@@ -210,6 +215,9 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     setTools: () => {
       toolCalls = [{ function: { name: 'deleteEverything', arguments: { confirmed: true } } }];
     },
+    badGateway: (times: number) => {
+      badGateways = times;
+    },
     setPromptTokens: (count: number | undefined) => {
       promptTokens = count;
     },
@@ -251,6 +259,24 @@ void test('one systemone call preserves independent scores; strict structured pr
   assert.deepEqual(f.requests[1]?.body.options, { num_ctx: 8192, temperature: 0 });
   assert.equal(result.reviews[2]?.source.revision, 'source-r1');
   assert.deepEqual(f.count(), { events: 0, notes: 0, jobs: 0 });
+});
+
+void test('a 502 from the model is resampled once at temperature 0.3, a second 502 fails', async (t) => {
+  const f = await fixture(t);
+  f.badGateway(1);
+  const result = await f.preview();
+  assert.equal(result.reviews.length, 3);
+  const chats = f.requests.filter((r) => !r.url.endsWith('/v1/systemone'));
+  assert.deepEqual(
+    chats.map((r) => r.body.options),
+    [
+      { num_ctx: 8192, temperature: 0 },
+      { num_ctx: 8192, temperature: 0.3 },
+    ],
+  );
+  f.badGateway(2);
+  await assert.rejects(f.preview());
+  assert.equal(f.requests.filter((r) => !r.url.endsWith('/v1/systemone')).length, 4);
 });
 
 void test('classification rejects invalid probabilities, ids, counts and types before extraction', async (t) => {
