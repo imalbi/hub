@@ -305,7 +305,7 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
   const rootClassName =
     mode === 'panel'
       ? 'flex h-full min-h-0 flex-col font-sans text-foreground'
-      : 'mx-auto flex h-dvh w-full max-w-dialog-sm flex-col overflow-hidden bg-background font-sans text-foreground';
+      : 'mx-auto flex h-dvh w-full max-w-dialog-sm flex-col overflow-hidden bg-background pt-safe-top pr-safe-right pb-safe-bottom pl-safe-left font-sans text-foreground';
   const headerClassName =
     mode === 'panel'
       ? 'flex shrink-0 items-center justify-between gap-xs px-md pt-md pb-xs'
