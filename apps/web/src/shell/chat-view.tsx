@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
@@ -47,6 +47,42 @@ export type ChatViewProps = {
   headerSlot?: ReactNode;
 };
 
+// shortcut: temporary iOS layout probe, only in a home-screen app; remove once the bottom gap is understood.
+function useViewportProbe(wrap: RefObject<HTMLDivElement | null>): string | null {
+  const [line, setLine] = useState<string | null>(null);
+  useEffect(() => {
+    if (!window.matchMedia('(display-mode: standalone)').matches) return;
+    const probe = document.createElement('div');
+    probe.style.cssText =
+      'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0';
+    document.body.append(probe);
+    const measure = () => {
+      const el = wrap.current;
+      const root = el?.parentElement;
+      if (!el || !root) return;
+      const cs = getComputedStyle(probe);
+      const r = root.getBoundingClientRect();
+      const w = el.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const n = (v: number) => Math.round(v);
+      setLine(
+        `scr ${screen.height} inner ${innerHeight} cli ${document.documentElement.clientHeight} vv ${vv ? n(vv.height) : '-'}/${vv ? n(vv.offsetTop) : '-'} ` +
+          `safe ${cs.paddingTop}/${cs.paddingBottom} root ${getComputedStyle(root).position} ${n(r.top)}-${n(r.bottom)} ` +
+          `wrap ${n(w.bottom)} pb ${getComputedStyle(el).paddingBottom}`,
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
+      probe.remove();
+    };
+  }, [wrap]);
+  return line;
+}
+
 export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps = {}) {
   const trpc = useTRPC();
   const client = useTRPCClient();
@@ -82,6 +118,7 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
+  const probeLine = useViewportProbe(composerWrapRef);
   const focusedPanelRef = useRef(false);
 
   const conversation = conversationQuery.data;
@@ -468,6 +505,9 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
             sending: m.chat_sending(),
           }}
         />
+        {probeLine && mode === 'page' ? (
+          <p className="text-caption break-all text-muted-foreground">{probeLine}</p>
+        ) : null}
       </div>
     </RootTag>
   );
