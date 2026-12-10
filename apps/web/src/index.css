@@ -94,6 +94,8 @@
   --spacing-safe-top: env(safe-area-inset-top);
   --spacing-safe-right: env(safe-area-inset-right);
   --spacing-safe-bottom: env(safe-area-inset-bottom);
+  /* Under the phone chat composer: the home indicator inset already is the gap, never inset plus page padding. */
+  --spacing-chat-bottom: max(var(--spacing-xs), calc(env(safe-area-inset-bottom) - var(--spacing-sm)));
   --spacing-safe-left: env(safe-area-inset-left);
 
   /* Type: major third (x1.25) from a 1rem body. Each step carries its line height, tracking and
