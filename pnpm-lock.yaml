@@ -143,8 +143,8 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0(typescript@7.0.2)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
       '@rolldown/plugin-babel':
-        specifier: ^0.3.0
-        version: 0.3.0(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
+        specifier: ^0.3.2
+        version: 0.3.2(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
       '@tailwindcss/vite':
         specifier: ^4.3.4
         version: 4.3.4(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
@@ -165,7 +165,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       '@vitejs/plugin-react':
         specifier: ^6.2.1
-        version: 6.2.1(@rolldown/plugin-babel@0.3.0(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
+        version: 6.2.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
       babel-plugin-react-compiler:
         specifier: ^1.0.0
         version: 1.0.0
@@ -856,8 +856,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@rolldown/plugin-babel@0.3.0':
-    resolution: {integrity: sha512-cB9Z6aqn7i8Zflv1D4tyIy/wvnWt+QVUPX2e3Jxq/4fvdX+Xk2gQyNN2sfYscfLIZN1LCQbCl4olpf9Ki+U1zw==}
+  '@rolldown/plugin-babel@0.3.2':
+    resolution: {integrity: sha512-nIv2+a7docQQnftHn6WD5cYXQrYBt7ZrbBXq46eGwX4xndGMgvQ00Keb9DUo/g9dUZjZIpkgsi578XdkqJd9gg==}
     engines: {node: '>=22.12.0 || ^24.0.0'}
     peerDependencies:
       '@babel/core': ^7.29.0 || ^8.0.0-rc.1
@@ -1277,8 +1277,8 @@ packages:
   array-timsort@1.0.3:
     resolution: {integrity: sha512-/+3GRL7dDAGEfM6TseQk/U+mi18TU2Ms9I3UlLdUMhz2hbvGNTKdj9xniwXfUqgYhHxRx0+8UnKkvlNwVU+cWQ==}
 
-  artichokie@0.4.5:
-    resolution: {integrity: sha512-ma9643oYgSgA6CeDvKIU0zxL1eKOkbgH8/v83xFpFYB2VOPFoEmmg1iC+ooHFjLIJ3qdtfwPbEKpIW3/YxPovg==}
+  artichokie@0.4.6:
+    resolution: {integrity: sha512-1vpYKZI45wWwiw+lMx39oQCURKMdaOsPlM93s2hHDZFiIpa7b+64bUhxtZ4DNm3n+a2dL8kUou76rlC3s7/Yqw==}
     engines: {node: ^18.0.0 || >=20.0.0}
 
   atomic-sleep@1.0.0:
@@ -3122,10 +3122,10 @@ snapshots:
   '@rolldown/binding-win32-x64-msvc@1.2.16':
     optional: true
 
-  '@rolldown/plugin-babel@0.3.0(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))':
+  '@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))':
     dependencies:
       '@babel/core': 7.29.7
-      artichokie: 0.4.5
+      artichokie: 0.4.6
       picomatch: 4.0.7
       rolldown: 1.2.16
     optionalDependencies:
@@ -3418,12 +3418,12 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitejs/plugin-react@6.2.1(@rolldown/plugin-babel@0.3.0(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))':
+  '@vitejs/plugin-react@6.2.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
       vite: 8.3.5(@types/node@24.19.4)(jiti@2.7.0)
     optionalDependencies:
-      '@rolldown/plugin-babel': 0.3.0(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
+      '@rolldown/plugin-babel': 0.3.2(@babel/core@7.29.7)(rolldown@1.2.16)(vite@8.3.5(@types/node@24.19.4)(jiti@2.7.0))
       babel-plugin-react-compiler: 1.0.0
 
   abstract-logging@2.0.1: {}
@@ -3450,7 +3450,7 @@ snapshots:
 
   array-timsort@1.0.3: {}
 
-  artichokie@0.4.5: {}
+  artichokie@0.4.6: {}
 
   atomic-sleep@1.0.0: {}
 
