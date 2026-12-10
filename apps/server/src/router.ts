@@ -284,19 +284,24 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   if (role === 'primary' && voiceContext) {
     effectiveNodeHub.setAssistantAsk(async (text, signal) => {
       if (!parsedCore.assistant.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
-      const turn = history.begin('voice', text);
+      const conversationId = history.currentConversationId();
+      const turn = history.begin('voice', text, conversationId);
       try {
-        return await assistant.createCaller({ ...voiceContext, assistantTurn: turn }, { signal }).ask({ text });
+        return await assistant
+          .createCaller({ ...voiceContext, assistantTurn: turn }, { signal })
+          .ask({ text, conversationId });
       } finally {
         turn.finish();
       }
     });
   }
   if (voiceContext)
-    voice.listen((text, signal, assistantTurn) =>
+    voice.listen((text, signal, assistantTurn, conversationId) =>
       !assistantTurn && remoteAssistant?.isConnected()
         ? remoteAssistant.ask(text, signal)
-        : assistant.createCaller({ ...voiceContext, assistantTurn }, { signal }).ask({ text }),
+        : assistant
+            .createCaller({ ...voiceContext, assistantTurn }, { signal })
+            .ask({ text, ...(conversationId ? { conversationId } : {}) }),
     );
   const appRouter = router({
     ...app._def.record,

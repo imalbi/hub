@@ -20,33 +20,36 @@ export function createVoiceRouter(
     return next();
   });
   function ask(ctx: Context, clarification?: z.infer<typeof assistantClarificationInputSchema>) {
-    return (text: string, signal: AbortSignal, assistantTurn?: AssistantTurn) => {
+    return (text: string, signal: AbortSignal, assistantTurn?: AssistantTurn, conversationId?: string | null) => {
       if (!clarification && !assistantTurn && remoteAssistant?.isConnected()) {
         return remoteAssistant.ask(text, signal);
       }
       return assistant.createCaller({ ...ctx, assistantTurn }, { signal }).ask({
         text,
+        ...(conversationId ? { conversationId } : {}),
         ...(clarification ? { clarification } : {}),
       });
     };
   }
+  const conversationIdSchema = z.string().trim().min(1).max(64).optional();
   return router({
     state: local.meta({ pageOnly: true }).query(() => voice.state()),
     onState: local.subscription(({ signal }) => voice.subscribe(signal)),
     start: local
       .meta({ label: 'Parla a Hub', description: 'Start one local voice turn', pageOnly: true })
-      .input(z.strictObject({}))
-      .mutation(({ ctx }) => voice.start(ask(ctx))),
+      .input(z.strictObject({ conversationId: conversationIdSchema }).optional())
+      .mutation(({ ctx, input }) => voice.start(ask(ctx), undefined, false, input?.conversationId)),
     text: local
       .meta({ label: 'Scrivi a Hub', description: 'Submit one explicit text turn', pageOnly: true })
       .input(
         z.strictObject({
           text: z.string().trim().min(1).max(300),
+          conversationId: conversationIdSchema,
           clarification: assistantClarificationInputSchema.optional(),
         }),
       )
       .mutation(({ ctx, input }) =>
-        voice.start(ask(ctx, input.clarification), input.text, Boolean(input.clarification)),
+        voice.start(ask(ctx, input.clarification), input.text, Boolean(input.clarification), input.conversationId),
       ),
     stop: local
       .meta({ label: 'Fine registrazione', description: 'Finish local speech capture', pageOnly: true })

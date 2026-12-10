@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
+import { revokeDevices } from './desktop.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
 
 const RESTARTED = { timeout: 30_000 };
@@ -87,7 +88,6 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
   });
   const page = await context.newPage();
 
-  let token: string | null = null;
   let nodeModified = false;
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
@@ -116,8 +116,6 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toBeVisible();
     await expect(page.getByText('Inbox')).toHaveCount(0);
     await expect(page.getByText('Chiedi qualcosa a Hub')).toBeVisible();
-
-    token = await page.evaluate(() => localStorage.getItem('hub.device.token'));
 
     // 3. Turn 1 -> Turn 2 in the same conversation remembers turn 1; survives reload.
     const composer = page.getByPlaceholder('Chiedi a Hub');
@@ -193,25 +191,7 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     if (nodeModified) {
       await setNode(pc, { reset: true }).catch(() => {});
     }
-    if (token) {
-      const devicesRes = await pc.get('/trpc/devices.list').catch(() => null);
-      if (devicesRes?.ok()) {
-        const body: unknown = await devicesRes.json();
-        const data = isRecord(body) && isRecord(body.result) ? body.result.data : null;
-        const match = Array.isArray(data)
-          ? data.find(
-              (item): item is { id: string; name: string } =>
-                isRecord(item) && typeof item.id === 'string' && item.name === deviceName,
-            )
-          : undefined;
-        if (match) {
-          await pc.post('/trpc/devices.revoke', {
-            data: { id: match.id, confirmed: true },
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-      }
-    }
+    await revokeDevices(pc, deviceName);
     await context.close();
   }
 });

@@ -292,3 +292,73 @@ void test('voice.onState carries music options and voice.text clarification play
   assert.equal(history[0].status, 'success');
   assert.equal(history[0].reply, 'Autobahn (2009 Remaster) - Kraftwerk');
 });
+
+void test('voice turns default to currentConversationId and accept an explicit conversationId', async () => {
+  const seenContexts: string[][] = [];
+  const voice: VoiceDeps = {
+    session: async () => ({
+      accept: async () => true,
+      transcribe: async () => 'voce automatica',
+      synthesize: async () => ({ samples: new Float32Array(1), sampleRate: 22050 }),
+      close: async () => {},
+    }),
+    capture: async function* () {
+      yield new Uint8Array(2048);
+    },
+    play: async () => {},
+  };
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({
+      assistant: { enabled: true },
+      voice: { enabled: true, input: 'fixture', modelDir: '/tmp/voice-fixture' },
+    }),
+    deps: {
+      run: createFakeDesktop(),
+      voice,
+      fetch: async (_url, init) => {
+        const body = z
+          .object({ messages: z.array(z.object({ role: z.string(), content: z.string() })) })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        seenContexts.push(body.messages.filter((msg) => msg.role !== 'system').map((msg) => msg.content));
+        return Response.json({ prompt_eval_count: 80, message: { content: 'Fatto.' } });
+      },
+    },
+  });
+  try {
+    const convRes = await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' });
+    const currentId: string = convRes.json().result.data.conversationId;
+
+    // Server-side/default voice.start with no conversationId attaches currentConversationId.
+    const startRes = await app.inject({ method: 'POST', url: '/trpc/voice.start', payload: {} });
+    assert.equal(startRes.statusCode, 200, startRes.body);
+    for (let i = 0; i < 100; i++) {
+      await setImmediate();
+      const s = (await app.inject({ method: 'GET', url: '/trpc/voice.state' })).json().result.data;
+      if (s.phase === 'idle') break;
+    }
+
+    // Explicit voice.text with conversationId lands in the same conversation and replays context.
+    const textRes = await app.inject({
+      method: 'POST',
+      url: '/trpc/voice.text',
+      payload: { text: 'seguito vocale', conversationId: currentId },
+    });
+    assert.equal(textRes.statusCode, 200, textRes.body);
+    for (let i = 0; i < 100; i++) {
+      await setImmediate();
+      const s = (await app.inject({ method: 'GET', url: '/trpc/voice.state' })).json().result.data;
+      if (s.phase === 'idle') break;
+    }
+
+    const updated = (await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' })).json().result.data;
+    assert.equal(updated.conversationId, currentId);
+    assert.deepEqual(
+      updated.turns.map((turn: { request: string | null }) => turn.request),
+      ['voce automatica', 'seguito vocale'],
+    );
+    assert.deepEqual(seenContexts[1], ['voce automatica', 'Non so ancora farlo: voce automatica', 'seguito vocale']);
+  } finally {
+    await app.close();
+  }
+});

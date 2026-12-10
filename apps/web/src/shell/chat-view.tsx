@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { PencilSimpleIcon } from '@phosphor-icons/react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { PcOffNote } from '../components/pc-off-note.tsx';
@@ -41,7 +41,13 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'));
 }
 
-export function ChatView() {
+export type ChatViewProps = {
+  mode?: 'page' | 'panel';
+  onClose?: () => void;
+  headerSlot?: ReactNode;
+};
+
+export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps = {}) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
@@ -75,6 +81,8 @@ export function ChatView() {
   const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, TrackedApproval>>({});
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const composerWrapRef = useRef<HTMLDivElement | null>(null);
+  const focusedPanelRef = useRef(false);
 
   const conversation = conversationQuery.data;
   const conversationId = conversation?.conversationId;
@@ -90,6 +98,12 @@ export function ChatView() {
   const assistantDisabled = stateQuery.data?.enabled === false;
   const busy = pendingAsk !== null;
   const composerDisabled = pcOff || assistantDisabled || conversationQuery.isPending;
+
+  useEffect(() => {
+    if (mode !== 'panel' || composerDisabled || focusedPanelRef.current) return;
+    focusedPanelRef.current = true;
+    composerWrapRef.current?.querySelector('textarea')?.focus();
+  }, [mode, composerDisabled]);
 
   const activeClarificationTurn = turns
     .toReversed()
@@ -287,19 +301,45 @@ export function ChatView() {
 
   const chips = [m.chat_chip_tomorrow(), m.chat_chip_study(), m.chat_chip_mail()];
 
+  const RootTag = mode === 'panel' ? 'div' : 'main';
+  const rootClassName =
+    mode === 'panel'
+      ? 'flex h-full min-h-0 flex-col font-sans text-foreground'
+      : 'mx-auto flex h-dvh w-full max-w-dialog-sm flex-col overflow-hidden bg-background font-sans text-foreground';
+  const headerClassName =
+    mode === 'panel'
+      ? 'flex shrink-0 items-center justify-between gap-xs px-md pt-md pb-xs'
+      : 'flex shrink-0 items-center justify-between gap-xs px-md pt-sm pb-xs';
+
   return (
-    <main className="mx-auto flex h-dvh w-full max-w-dialog-sm flex-col overflow-hidden bg-background font-sans text-foreground">
-      <header className="flex shrink-0 items-center justify-between gap-xs px-md pt-sm pb-xs">
-        <h1 className="text-label">{m.chat_title()}</h1>
-        <button
-          type="button"
-          aria-label={m.chat_new_conversation()}
-          disabled={newConvMutation.isPending}
-          onClick={handleNewConversation}
-          className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
-        >
-          <PencilSimpleIcon aria-hidden="true" className="size-icon" />
-        </button>
+    <RootTag className={rootClassName}>
+      <header className={headerClassName}>
+        {mode === 'panel' ? (
+          (headerSlot ?? <h2 className="text-title text-foreground">{m.assistant_title()}</h2>)
+        ) : (
+          <h1 className="text-label">{m.chat_title()}</h1>
+        )}
+        <span className="flex items-center">
+          <button
+            type="button"
+            aria-label={m.chat_new_conversation()}
+            disabled={newConvMutation.isPending}
+            onClick={handleNewConversation}
+            className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
+          >
+            <PencilSimpleIcon aria-hidden="true" className="size-icon" />
+          </button>
+          {onClose ? (
+            <button
+              type="button"
+              aria-label={m.assistant_close()}
+              onClick={onClose}
+              className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+            >
+              <XIcon aria-hidden="true" className="size-icon" />
+            </button>
+          ) : null}
+        </span>
       </header>
 
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto px-md py-sm">
@@ -411,7 +451,7 @@ export function ChatView() {
         ) : null}
       </div>
 
-      <div className="shrink-0 px-sm pt-xs pb-md">
+      <div ref={composerWrapRef} className="shrink-0 px-sm pt-xs pb-md">
         <PromptComposer
           value={draft}
           onValueChange={setDraft}
@@ -429,6 +469,6 @@ export function ChatView() {
           }}
         />
       </div>
-    </main>
+    </RootTag>
   );
 }
