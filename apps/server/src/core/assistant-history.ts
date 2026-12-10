@@ -1,4 +1,5 @@
-import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, desc, eq, isNotNull, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { scanContent } from '../../../../scripts/private-scanner.ts';
 import type { Db } from '../db/index.ts';
@@ -40,7 +41,17 @@ function safeText(value: string | null, limit = 1000) {
   return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 }
 
+const NON_CONTEXT_STATUSES = [
+  'running',
+  'cancelled',
+  'interrupted',
+  'model_unavailable',
+  'audio_failed',
+  'recognition_failed',
+] as const;
+
 export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'warn'>, now = Date.now) {
+  let activeConversationId: string | null = null;
   function warn() {
     log.warn({ event: 'assistant.history.failed' }, 'Assistant history could not be saved or read');
   }
@@ -108,11 +119,41 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
     };
   }
 
-  function begin(source: Row['source'], request: string | null = null) {
+  function currentConversationId() {
+    if (activeConversationId !== null) return activeConversationId;
+    try {
+      const latest = db
+        .select({ conversationId: assistantTurns.conversationId })
+        .from(assistantTurns)
+        .where(isNotNull(assistantTurns.conversationId))
+        .orderBy(desc(assistantTurns.startedAt), desc(assistantTurns.id))
+        .limit(1)
+        .get();
+      activeConversationId = latest?.conversationId ?? randomUUID();
+      return activeConversationId;
+    } catch {
+      warn();
+      throw new Error('History unavailable');
+    }
+  }
+
+  function newConversation() {
+    activeConversationId = randomUUID();
+    return { conversationId: activeConversationId };
+  }
+
+  function begin(source: Row['source'], request: string | null = null, conversationId: string | null = null) {
+    if (conversationId !== null) activeConversationId = conversationId;
     try {
       const row = db
         .insert(assistantTurns)
-        .values({ source, request: safeText(request), startedAt: new Date(now()), status: 'running' })
+        .values({
+          conversationId,
+          source,
+          request: safeText(request),
+          startedAt: new Date(now()),
+          status: 'running',
+        })
         .returning()
         .get();
       prune();
@@ -124,6 +165,8 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
   }
   return {
     begin,
+    currentConversationId,
+    newConversation,
     resume(id: number | null, request: string, question: string, reply: string) {
       try {
         const row =
@@ -135,6 +178,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
                 .where(and(eq(assistantTurns.id, id), eq(assistantTurns.status, 'clarification')))
                 .get();
         if (!row || row.request !== safeText(request) || row.question !== safeText(question)) return handle(null);
+        if (row.conversationId !== null) activeConversationId = row.conversationId;
         const turn = handle(row.id, row);
         db.update(assistantTurns).set({ endedAt: null }).where(eq(assistantTurns.id, row.id)).run();
         turn.update({ reply, status: 'running' });
@@ -162,11 +206,58 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
         throw new Error('History unavailable');
       }
     },
+    conversationTurns(conversationId: string) {
+      try {
+        prune();
+        return db
+          .select()
+          .from(assistantTurns)
+          .where(eq(assistantTurns.conversationId, conversationId))
+          .orderBy(asc(assistantTurns.startedAt), asc(assistantTurns.id))
+          .all()
+          .map((row) => ({
+            ...row,
+            startedAt: row.startedAt.toISOString(),
+            endedAt: row.endedAt?.toISOString() ?? null,
+          }));
+      } catch {
+        warn();
+        throw new Error('History unavailable');
+      }
+    },
+    recentContextTurns(conversationId: string, excludeId: number | null, limit = 6) {
+      try {
+        const conditions = [
+          eq(assistantTurns.conversationId, conversationId),
+          isNotNull(assistantTurns.request),
+          isNotNull(assistantTurns.outcome),
+          notInArray(assistantTurns.status, [...NON_CONTEXT_STATUSES]),
+        ];
+        if (excludeId !== null) conditions.push(ne(assistantTurns.id, excludeId));
+        return db
+          .select({ request: assistantTurns.request, outcome: assistantTurns.outcome })
+          .from(assistantTurns)
+          .where(and(...conditions))
+          .orderBy(desc(assistantTurns.startedAt), desc(assistantTurns.id))
+          .limit(limit)
+          .all()
+          .toReversed()
+          .flatMap((row) =>
+            row.request && row.outcome && row.request.trim().length > 0 && row.outcome.trim().length > 0
+              ? [{ request: row.request, outcome: row.outcome }]
+              : [],
+          );
+      } catch {
+        warn();
+        return [];
+      }
+    },
     remove(id: number) {
       db.delete(assistantTurns).where(eq(assistantTurns.id, id)).run();
     },
     clear() {
       db.delete(assistantTurns).run();
+      activeConversationId = randomUUID();
     },
   };
 }

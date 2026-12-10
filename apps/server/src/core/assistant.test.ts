@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { configSchema } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { deniedPrefixes } from './assistant.ts';
+import { buildConversationMessages, deniedPrefixes } from './assistant.ts';
+
+const chatBodySchema = z.object({
+  messages: z.array(z.object({ role: z.string(), content: z.string() })),
+});
+
+const conversationPayloadSchema = z.object({
+  conversationId: z.string(),
+  turns: z.array(z.object({ request: z.string().nullable() })),
+});
+
+function trpcResult<T>(res: { json(): unknown }, schema: z.ZodType<T>): T {
+  return z.object({ result: z.object({ data: schema }) }).parse(res.json()).result.data;
+}
 
 process.env.NODE_ENV = 'test';
 
@@ -74,15 +88,22 @@ void test('paired devices and agent tokens cannot ask the assistant', async () =
     for (const path of [
       'assistant.warm',
       'assistant.ask',
+      'assistant.newConversation',
       'assistant.removeHistory',
       'assistant.clearHistory',
     ] as const) {
+      const payload =
+        path === 'assistant.ask'
+          ? { text: 'metti cuffie' }
+          : path === 'assistant.warm' || path === 'assistant.newConversation'
+            ? {}
+            : { id: 1, confirmed: true };
       const deviceRes = await app.inject({
         method: 'POST',
         url: `/trpc/${path}`,
         remoteAddress: '192.0.2.20',
         headers: { authorization: `Bearer ${deviceToken}` },
-        payload: path === 'assistant.ask' ? { text: 'metti cuffie' } : { id: 1, confirmed: true },
+        payload,
       });
       assert.equal(deviceRes.statusCode, 403, path);
       assert.equal(deviceRes.json().error.data.code, 'FORBIDDEN', path);
@@ -92,25 +113,27 @@ void test('paired devices and agent tokens cannot ask the assistant', async () =
         url: `/trpc/${path}`,
         remoteAddress: '192.0.2.20',
         headers: { authorization: `Bearer ${agentToken}` },
-        payload: path === 'assistant.ask' ? { text: 'metti cuffie' } : { id: 1, confirmed: true },
+        payload,
       });
       assert.equal(agentRes.statusCode, 401, path);
       assert.equal(agentRes.json().error.data.code, 'UNAUTHORIZED', path);
     }
-    const denied = await app.inject({
-      method: 'GET',
-      url: '/trpc/assistant.history',
-      remoteAddress: '192.0.2.20',
-      headers: { authorization: `Bearer ${deviceToken}` },
-    });
-    assert.equal(denied.statusCode, 403);
-    const agentHistory = await app.inject({
-      method: 'GET',
-      url: '/trpc/assistant.history',
-      remoteAddress: '192.0.2.20',
-      headers: { authorization: `Bearer ${agentToken}` },
-    });
-    assert.equal(agentHistory.statusCode, 401);
+    for (const queryPath of ['assistant.history', 'assistant.conversation'] as const) {
+      const denied = await app.inject({
+        method: 'GET',
+        url: `/trpc/${queryPath}`,
+        remoteAddress: '192.0.2.20',
+        headers: { authorization: `Bearer ${deviceToken}` },
+      });
+      assert.equal(denied.statusCode, 403, queryPath);
+      const agentQuery = await app.inject({
+        method: 'GET',
+        url: `/trpc/${queryPath}`,
+        remoteAddress: '192.0.2.20',
+        headers: { authorization: `Bearer ${agentToken}` },
+      });
+      assert.equal(agentQuery.statusCode, 401, queryPath);
+    }
     const tools = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -119,6 +142,8 @@ void test('paired devices and agent tokens cannot ask the assistant', async () =
     });
     assert.equal(tools.statusCode, 200);
     assert.equal(tools.body.includes('assistant.history'), false);
+    assert.equal(tools.body.includes('assistant.conversation'), false);
+    assert.equal(tools.body.includes('assistant.newConversation'), false);
     assert.equal(tools.body.includes('assistant.removeHistory'), false);
     assert.equal(tools.body.includes('assistant.clearHistory'), false);
     assert.equal(requests, 0);
@@ -276,5 +301,291 @@ void test('warm loads the model with the same context and keep-alive as ask, onl
     assert.equal(ask?.keep_alive, '30m');
   } finally {
     await on.close();
+  }
+});
+
+void test('A1: conversationId replays previous request and answer text only, and resets on newConversation', async () => {
+  const seenRequests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+  let chatCall = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_input, init) => {
+        const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        seenRequests.push(body);
+        chatCall += 1;
+        if (chatCall === 1) {
+          return Response.json({
+            prompt_eval_count: 100,
+            message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+          });
+        }
+        if (chatCall === 2) {
+          return Response.json({
+            prompt_eval_count: 150,
+            message: { content: 'Hai una nota sul latte.', tool_calls: [] },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 180,
+          message: { content: '', tool_calls: [] },
+        });
+      },
+    },
+  });
+  try {
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/notes.add',
+      payload: { text: 'SECRET_TOOL_NOTE_PAYLOAD_42' },
+    });
+    const conv1 = trpcResult(
+      await app.inject({ method: 'POST', url: '/trpc/assistant.newConversation', payload: {} }),
+      z.object({ conversationId: z.string() }),
+    ).conversationId;
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'che note ho oggi?', conversationId: conv1 },
+    });
+    assert.equal(first.statusCode, 200);
+    assert.equal(first.json().result.data.text, 'Hai una nota sul latte.');
+    // Tool result reached the second call of turn 1.
+    assert.equal(JSON.stringify(seenRequests[1]).includes('SECRET_TOOL_NOTE_PAYLOAD_42'), true);
+
+    // Second turn in the same conversation sees turn 1 user + assistant text, without tool results.
+    const second = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'puoi aggiungerlo per domani?', conversationId: conv1 },
+    });
+    assert.equal(second.statusCode, 200);
+    const secondMessages = seenRequests[2]?.messages ?? [];
+    assert.equal(JSON.stringify(secondMessages).includes('SECRET_TOOL_NOTE_PAYLOAD_42'), false);
+    assert.equal(
+      secondMessages.some((m) => m.role === 'tool'),
+      false,
+    );
+    assert.deepEqual(
+      secondMessages.slice(1).map(({ role, content }) => ({ role, content })),
+      [
+        { role: 'user', content: 'che note ho oggi?' },
+        { role: 'assistant', content: 'Hai una nota sul latte.' },
+        { role: 'user', content: 'puoi aggiungerlo per domani?' },
+      ],
+    );
+
+    // Different conversationId does not receive conv1 turns.
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'domanda in altra chat', conversationId: 'conv-other' },
+    });
+    const otherMessages = seenRequests[3]?.messages ?? [];
+    assert.deepEqual(
+      otherMessages.slice(1).map(({ role, content }) => ({ role, content })),
+      [{ role: 'user', content: 'domanda in altra chat' }],
+    );
+
+    // Starting a newConversation clears prior turns from context too.
+    const conv2 = trpcResult(
+      await app.inject({ method: 'POST', url: '/trpc/assistant.newConversation', payload: {} }),
+      z.object({ conversationId: z.string() }),
+    ).conversationId;
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'nuova conversazione', conversationId: conv2 },
+    });
+    const newConvMessages = seenRequests[4]?.messages ?? [];
+    assert.deepEqual(
+      newConvMessages.slice(1).map(({ role, content }) => ({ role, content })),
+      [{ role: 'user', content: 'nuova conversazione' }],
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+void test('A2: conversation context keeps at most the newest 6 turns and fits under num_ctx - 512', async () => {
+  // Unit check of the helper budget & 6-turn cap.
+  const synthetic = Array.from({ length: 8 }, (_, index) => ({
+    request: `req-${index}-${'x'.repeat(60)}`,
+    outcome: `ans-${index}-${'y'.repeat(60)}`,
+  }));
+  assert.deepEqual(
+    buildConversationMessages(synthetic, 5000).map((m) => m.content.slice(0, 5)),
+    ['req-2', 'ans-2', 'req-3', 'ans-3', 'req-4', 'ans-4', 'req-5', 'ans-5', 'req-6', 'ans-6', 'req-7', 'ans-7'],
+  );
+  // Tight budget drops older turns while preserving the newest pair(s).
+  assert.deepEqual(
+    buildConversationMessages(synthetic, 110).map((m) => m.content.slice(0, 5)),
+    ['req-6', 'ans-6', 'req-7', 'ans-7'],
+  );
+
+  // End-to-end ask check: with 8 turns in history, newest ask sees only the newest 6 (and respects tight numCtx).
+  const seenInSmallCtx: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+  let answerIndex = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true, numCtx: 8192 } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_input, init) => {
+        const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        seenInSmallCtx.push(body);
+        if (!body.messages.some((m) => m.role === 'tool')) {
+          return Response.json({
+            prompt_eval_count: 100,
+            message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+          });
+        }
+        answerIndex += 1;
+        return Response.json({
+          prompt_eval_count: 120,
+          message: { content: `risposta-${answerIndex}`, tool_calls: [] },
+        });
+      },
+    },
+  });
+  try {
+    const convId = 'conv-cap-6';
+    for (let i = 1; i <= 8; i += 1) {
+      await app.inject({
+        method: 'POST',
+        url: '/trpc/assistant.ask',
+        payload: { text: `turno-${i}`, conversationId: convId },
+      });
+    }
+    const ninth = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'turno-9', conversationId: convId },
+    });
+    assert.equal(ninth.statusCode, 200);
+    // 2 fetch calls per ask -> index 16 is the first call of turn 9.
+    const ninthMessages = seenInSmallCtx[16]?.messages ?? [];
+    const userHistory = ninthMessages.filter((m) => m.role === 'user').map((m) => m.content);
+    assert.deepEqual(userHistory, ['turno-3', 'turno-4', 'turno-5', 'turno-6', 'turno-7', 'turno-8', 'turno-9']);
+  } finally {
+    await app.close();
+  }
+});
+
+void test('A3: deck cannot use conversation procedures while owner-desk shares the active conversation', async () => {
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async () =>
+        Response.json({
+          prompt_eval_count: 100,
+          message: { content: '', tool_calls: [] },
+        }),
+    },
+  });
+  try {
+    const deckCode = trpcResult(
+      await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: {} }),
+      z.object({ code: z.string() }),
+    ).code;
+    const deckToken = trpcResult(
+      await app.inject({
+        method: 'POST',
+        url: '/trpc/pairing.redeem',
+        remoteAddress: '192.0.2.21',
+        payload: { code: deckCode, deviceName: 'Deck phone' },
+      }),
+      z.object({ token: z.string() }),
+    ).token;
+
+    const ownerCode = trpcResult(
+      await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: { scope: 'owner-desk' } }),
+      z.object({ code: z.string() }),
+    ).code;
+    const ownerToken = trpcResult(
+      await app.inject({
+        method: 'POST',
+        url: '/trpc/pairing.redeem',
+        remoteAddress: '192.0.2.22',
+        payload: { code: ownerCode, deviceName: 'Owner phone' },
+      }),
+      z.object({ token: z.string() }),
+    ).token;
+
+    // Deck device is FORBIDDEN on ask, conversation, newConversation.
+    const deckAsk = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      remoteAddress: '192.0.2.21',
+      headers: { authorization: `Bearer ${deckToken}` },
+      payload: { text: 'ciao' },
+    });
+    assert.equal(deckAsk.statusCode, 403);
+    assert.equal(deckAsk.json().error.data.code, 'FORBIDDEN');
+
+    // Host starts a turn on the active conversation.
+    const initialConv = trpcResult(
+      await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' }),
+      z.object({ conversationId: z.string() }),
+    ).conversationId;
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'dal pc', conversationId: initialConv },
+    });
+
+    // Owner phone sees the same conversationId and turn, and can continue it.
+    const phoneConv = trpcResult(
+      await app.inject({
+        method: 'GET',
+        url: '/trpc/assistant.conversation',
+        remoteAddress: '192.0.2.22',
+        headers: { authorization: `Bearer ${ownerToken}` },
+      }),
+      conversationPayloadSchema,
+    );
+    assert.equal(phoneConv.conversationId, initialConv);
+    assert.deepEqual(
+      phoneConv.turns.map((t) => t.request),
+      ['dal pc'],
+    );
+
+    const phoneAsk = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      remoteAddress: '192.0.2.22',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { text: 'dal telefono', conversationId: initialConv },
+    });
+    assert.equal(phoneAsk.statusCode, 200);
+
+    // Host sees both turns after owner phone asked.
+    const hostConv = trpcResult(
+      await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' }),
+      conversationPayloadSchema,
+    );
+    assert.deepEqual(
+      hostConv.turns.map((t) => t.request),
+      ['dal pc', 'dal telefono'],
+    );
+
+    // Owner phone can start a new conversation.
+    const resetRes = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.newConversation',
+      remoteAddress: '192.0.2.22',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: {},
+    });
+    assert.equal(resetRes.statusCode, 200);
+    const nextConvId = trpcResult(resetRes, z.object({ conversationId: z.string() })).conversationId;
+    assert.notEqual(nextConvId, initialConv);
+  } finally {
+    await app.close();
   }
 });

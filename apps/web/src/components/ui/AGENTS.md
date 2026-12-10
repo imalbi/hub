@@ -21,3 +21,5 @@
 - `command-palette.tsx` exports `CommandBadge`: plain strings retain neutral styling; `{ text, tone }` uses `BadgeTone` and the existing outline Badge tokens. `RecordRow` forwards this type without a second tone vocabulary.
 
 - [UPSTREAM.md](UPSTREAM.md) inventories vendored notices and the three Hub originals; absence of an upstream revision is recorded explicitly, never guessed.
+
+- `prompt-composer.tsx`, `tool-call.tsx`, `clarifying-question.tsx`, `approval-card.tsx` and `chat-notice.tsx`: imported from Hairline UI (`2026-12-10`), mapped to Hub tokens (neutral hovers use `bg-muted`/`bg-muted/70` because Hub `--accent` is teal, not grey), Phosphor icons, and optional `labels` copy props for Italian Paraglide text. `ApprovalCard` renders the house `HoldButton` (`../hold-button.tsx`) for approval.

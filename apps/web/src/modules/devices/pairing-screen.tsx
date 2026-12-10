@@ -8,7 +8,7 @@ import { DeckFrame } from '../../shell/deck-frame.tsx';
 const field = 'flex flex-col gap-xs text-label';
 const input = 'rounded-md border border-border bg-surface p-md';
 
-export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' }) {
+export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' | 'chat' }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   // Storing the token is what swaps this screen for the tiles (or the desk).
@@ -21,7 +21,8 @@ export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' 
     }),
   );
   // The Home screen app on iOS does not share storage with Safari, so a token stored from Safari would be lost.
-  const safari = variant === 'deck' && 'standalone' in navigator && navigator.standalone === false;
+  const safari =
+    (variant === 'deck' || variant === 'chat') && 'standalone' in navigator && navigator.standalone === false;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,7 +44,7 @@ export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' 
         <div className="flex flex-col gap-xs">
           <h1 className="text-heading">{m.pairing_title()}</h1>
           <p className="text-body text-muted-foreground">
-            {variant === 'desk' ? m.pairing_desk_hint() : m.pairing_hint()}
+            {variant === 'deck' ? m.pairing_hint() : m.pairing_desk_hint()}
           </p>
         </div>
       )}
