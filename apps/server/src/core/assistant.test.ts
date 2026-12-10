@@ -429,9 +429,10 @@ void test('A2: conversation context keeps at most the newest 6 turns and fits un
   // End-to-end ask check: with 8 turns in history, newest ask sees only the newest 6 (and respects tight numCtx).
   const seenInSmallCtx: Array<{ messages: Array<{ role: string; content: string }> }> = [];
   let answerIndex = 0;
+  // A wide context, so this case checks the 6-turn cap alone; the budget is covered by the helper checks above.
   const app = buildServer({
     dbPath: ':memory:',
-    config: configSchema.parse({ assistant: { enabled: true, numCtx: 8192 } }),
+    config: configSchema.parse({ assistant: { enabled: true, numCtx: 32768 } }),
     deps: {
       run: createFakeDesktop(),
       fetch: async (_input, init) => {

@@ -461,6 +461,11 @@ html[data-layout='deck'] body,
 html[data-layout='chat'] body {
   isolation: isolate;
 }
+/* The phone chat is one fixed screen: only its message list scrolls, iOS must not rubber-band the page under the status bar. */
+html[data-layout='chat'],
+html[data-layout='chat'] body {
+  overscroll-behavior: none;
+}
 
 /* Angoli (step 52): one scale for the surface and the inner panels; pills (--radius-full) are not touched. */
 html[data-radius='soft'] {
