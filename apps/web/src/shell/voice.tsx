@@ -22,10 +22,14 @@ function shortQuestion(clarification: string) {
   return cut >= 0 ? clarification.slice(0, cut + 1) : clarification;
 }
 
-export function DeskVoice() {
+export function DeskVoice({ onOpenAssistant }: { onOpenAssistant?: () => void } = {}) {
   const trpc = useTRPC();
   const cache = useQueryClient();
   const assistant = useQuery(trpc.assistant.state.queryOptions());
+  const conversation = useQuery(
+    trpc.assistant.conversation.queryOptions(undefined, { enabled: Boolean(assistant.data?.enabled) }),
+  );
+  const conversationId = conversation.data?.conversationId;
   const live = useSubscription(trpc.voice.onState.subscriptionOptions());
   const state = live.data;
   const lost = useConnectionLost();
@@ -87,7 +91,7 @@ export function DeskVoice() {
       event.preventDefault();
       setOpen(true);
       setEditing(false);
-      if (canListen) start.mutate({});
+      if (canListen) start.mutate(conversationId ? { conversationId } : {});
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -138,7 +142,7 @@ export function DeskVoice() {
     if (!canListen) return;
     clearErrors();
     setEditing(false);
-    start.mutate({});
+    start.mutate(conversationId ? { conversationId } : {});
   }
 
   function submitText() {
@@ -146,7 +150,7 @@ export function DeskVoice() {
     if (blocked || !value) return;
     clearErrors();
     setEditing(false);
-    submit.mutate({ text: value });
+    submit.mutate({ text: value, ...(conversationId ? { conversationId } : {}) });
   }
 
   function chooseOption(reply: string) {
@@ -157,6 +161,7 @@ export function DeskVoice() {
     setEditing(false);
     submit.mutate({
       text: requestText,
+      ...(conversationId ? { conversationId } : {}),
       clarification: {
         question: answer.clarification,
         reply,
@@ -173,6 +178,7 @@ export function DeskVoice() {
     setEditing(false);
     submit.mutate({
       text: requestText,
+      ...(conversationId ? { conversationId } : {}),
       clarification: {
         question: answer.clarification,
         reply,
@@ -186,7 +192,7 @@ export function DeskVoice() {
     if (canListen) {
       clearErrors();
       setEditing(false);
-      start.mutate({});
+      start.mutate(conversationId ? { conversationId } : {});
     } else {
       setEditing(true);
     }
@@ -214,7 +220,7 @@ export function DeskVoice() {
         onClick={() => {
           setOpen(true);
           setEditing(false);
-          if (canListen) start.mutate({});
+          if (canListen) start.mutate(conversationId ? { conversationId } : {});
         }}
       >
         <MicrophoneIcon className="size-icon-lg" aria-hidden />
@@ -429,6 +435,21 @@ export function DeskVoice() {
                       </p>
                     ))}
                   {answer.text && <p className="text-body text-foreground">{answer.text}</p>}
+                </div>
+              )}
+
+              {answer && !hasChoices && onOpenAssistant && (
+                <div className="flex justify-start">
+                  <button
+                    type="button"
+                    className={outlineButton}
+                    onClick={() => {
+                      changeOpen(false);
+                      onOpenAssistant();
+                    }}
+                  >
+                    {m.assistant_open()}
+                  </button>
                 </div>
               )}
 

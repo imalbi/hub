@@ -589,3 +589,47 @@ void test('A3: deck cannot use conversation procedures while owner-desk shares t
     await app.close();
   }
 });
+
+void test('palette ask turn with conversationId lands in the active conversation and shares context', async () => {
+  const prompts: string[][] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_url, init) => {
+        const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        prompts.push(body.messages.filter((m) => m.role !== 'system').map((m) => m.content));
+        return Response.json({ prompt_eval_count: 60, message: { content: 'Risposta ricevuta.' } });
+      },
+    },
+  });
+  try {
+    const initial = trpcResult(
+      await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' }),
+      conversationPayloadSchema,
+    );
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'primo turno chat', conversationId: initial.conversationId },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'turno dalla palette', conversationId: initial.conversationId },
+    });
+    const after = trpcResult(
+      await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' }),
+      conversationPayloadSchema,
+    );
+    assert.equal(after.conversationId, initial.conversationId);
+    assert.deepEqual(
+      after.turns.map((turn) => turn.request),
+      ['primo turno chat', 'turno dalla palette'],
+    );
+    assert.deepEqual(prompts[1], ['primo turno chat', 'Non so ancora farlo: primo turno chat', 'turno dalla palette']);
+  } finally {
+    await app.close();
+  }
+});

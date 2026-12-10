@@ -143,7 +143,6 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
   }
 
   function begin(source: Row['source'], request: string | null = null, conversationId: string | null = null) {
-    if (conversationId !== null) activeConversationId = conversationId;
     try {
       const row = db
         .insert(assistantTurns)

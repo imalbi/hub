@@ -6,7 +6,17 @@ import { m } from '../paraglide/messages.js';
 
 type Answer = Awaited<ReturnType<ReturnType<typeof useTRPCClient>['assistant']['ask']['mutate']>>;
 
-export function PaletteAssistant({ initial, text }: { initial: Answer; text: string }) {
+export function PaletteAssistant({
+  initial,
+  text,
+  conversationId,
+  onOpenAssistant,
+}: {
+  initial: Answer;
+  text: string;
+  conversationId?: string;
+  onOpenAssistant?: () => void;
+}) {
   const client = useTRPCClient();
   const cache = useQueryClient();
   const [answer, setAnswer] = useState(initial);
@@ -27,7 +37,11 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
     setError(null);
     try {
       const result = await client.assistant.ask.mutate(
-        { text, clarification: { question: answer.clarification, reply: reply.trim(), historyId: answer.historyId } },
+        {
+          text,
+          ...(conversationId ? { conversationId } : {}),
+          clarification: { question: answer.clarification, reply: reply.trim(), historyId: answer.historyId },
+        },
         { signal: controller.signal },
       );
       if (!controller.signal.aborted) {
@@ -104,6 +118,17 @@ export function PaletteAssistant({ initial, text }: { initial: Answer; text: str
         >
           {m.assistant_cancel()}
         </button>
+      )}
+      {onOpenAssistant && (
+        <div className="flex justify-start">
+          <button
+            type="button"
+            className="min-h-touch rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted"
+            onClick={onOpenAssistant}
+          >
+            {m.assistant_open()}
+          </button>
+        </div>
       )}
       <output className="text-caption text-muted-foreground">
         {status === 'failed'

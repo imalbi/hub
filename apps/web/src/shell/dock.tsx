@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { useLocation, useRouter } from '@tanstack/react-router';
 import { CaretDownIcon, DotsThreeIcon, MagnifyingGlassIcon, MusicNoteIcon, SparkleIcon } from '@phosphor-icons/react';
 import { flushSync } from 'react-dom';
@@ -35,10 +35,20 @@ export function DeskDock({
   mediaSlot,
   onMediaSlot,
   onClearance,
+  assistantOpen = false,
+  onToggleAssistant,
+  onOpenAssistant,
+  assistantChipRef,
+  assistantUnreadCount,
 }: {
   mediaSlot: HTMLElement | null;
   onMediaSlot: (slot: HTMLElement | null) => void;
   onClearance?: (px: number) => void;
+  assistantOpen?: boolean;
+  onToggleAssistant?: () => void;
+  onOpenAssistant?: () => void;
+  assistantChipRef?: Ref<HTMLButtonElement>;
+  assistantUnreadCount?: number;
 }) {
   const { pathname } = useLocation();
   const router = useRouter();
@@ -109,18 +119,22 @@ export function DeskDock({
         }
         return;
       }
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || assistantOpen || document.querySelector('dialog[open]')) {
+        return;
+      }
       if (handle) {
+        event.preventDefault();
         setHandle(false);
         requestAnimationFrame(showAndFocus);
       } else if (expanded && !searchOpen) {
+        event.preventDefault();
         setSelection({ pathname, id: '' });
         restoreFocus(lastTrigger.current, searchButton);
       }
     }
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [handle, expanded, searchOpen, pathname]);
+  }, [assistantOpen, handle, expanded, searchOpen, pathname]);
   const summaries = [
     ...items.map((item) => item.summary).filter(Boolean),
     ...(pending.length ? [m.dock_proposals({ count: pending.length })] : []),
@@ -149,7 +163,9 @@ export function DeskDock({
       <aside
         aria-label={name}
         data-desk-dock
-        className="pointer-events-none fixed right-xl bottom-dock-bottom left-desk-inset z-40 flex justify-center"
+        className={`desk-dock-anchor pointer-events-none fixed bottom-dock-bottom left-desk-inset z-40 flex justify-center ${
+          assistantOpen ? 'right-dock-assistant-right' : 'right-xl'
+        }`}
       >
         <motion.div
           ref={panel}
@@ -191,7 +207,7 @@ export function DeskDock({
                 </span>
               </button>
             )}
-            <DeskVoice />
+            <DeskVoice onOpenAssistant={onOpenAssistant} />
             <AnimatePresence initial={false}>
               {mediaPage && !music && (
                 <DockChip
@@ -284,6 +300,31 @@ export function DeskDock({
               ))}
             </AnimatePresence>
           </div>
+          {onToggleAssistant && (
+            <button
+              ref={assistantChipRef}
+              type="button"
+              aria-label={m.assistant_title()}
+              aria-pressed={assistantOpen}
+              aria-expanded={assistantOpen}
+              onClick={onToggleAssistant}
+              className={`inline-flex h-touch shrink-0 cursor-pointer items-center justify-center rounded-full px-md text-label transition-colors focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
+                assistantOpen
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              <SparkleIcon className="size-icon-sm shrink-0" aria-hidden />
+              <span aria-hidden className="dock-chip-label" data-folded={expanded ? '' : undefined}>
+                {m.assistant_title()}
+              </span>
+              {assistantUnreadCount !== undefined && assistantUnreadCount > 0 ? (
+                <span className="ml-xs rounded-full bg-background px-xs text-caption text-foreground tabular-nums">
+                  {assistantUnreadCount}
+                </span>
+              ) : null}
+            </button>
+          )}
           {expanded && <span aria-hidden className="self-stretch border-l border-dashed border-border" />}
           <div data-dock-palette className={searchOpen ? 'flex min-w-0 flex-1' : 'contents'}>
             <DeskCommandPalette
@@ -293,6 +334,7 @@ export function DeskDock({
               }}
               belowField={<ProposalReviews compact />}
               onTriggerFocus={() => searchButton.current?.focus({ preventScroll: true })}
+              onOpenAssistant={onOpenAssistant}
             />
           </div>
           {expanded && !searchOpen && (

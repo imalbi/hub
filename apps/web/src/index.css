@@ -63,6 +63,9 @@
   --spacing-widget-row: 15rem;
   /* The theme editor's side sheet: narrow enough to leave most of the page visible as the live preview. */
   --spacing-sheet: 28rem;
+  /* Assistente desk drawer: 420 px at 1440 (16 px root) and 560 px from 1920 up (24 px root, overridden below). */
+  --spacing-assistant-panel: 26.25rem;
+  --spacing-dock-assistant-right: calc(var(--spacing-assistant-panel) + 2 * var(--spacing-xl));
   /* Calendario's chosen-day panel: board A draws it 300 px wide at 1280, i.e. 450 px on the 1920 desk at 24 px a rem. */
   --spacing-day-panel: 18.75rem;
   /* Calendario's agenda rows: board C draws the day column 110 px, the kind tag 70 px and the side column 300 px at 1280 (x1.5 on the 1920 desk, 24 px a rem). */
@@ -512,6 +515,9 @@ html[data-backdrop='cover'] .desk-backdrop img {
 .desk-dock[data-expanded] {
   border-radius: var(--radius-xl);
 }
+.desk-dock-anchor {
+  transition: right var(--motion-standard) var(--ease-out);
+}
 /* The top island grows from a narrow pill when it appears, then keeps its width between pages. */
 .desk-island {
   width: calc(100% * 5 / 6);
@@ -662,6 +668,12 @@ html[data-layout='desk'] ::-webkit-scrollbar-thumb:active {
 html[data-layout='desk'] {
   /* round(): a fractional root (16.0001px seen in Chromium) leaks into every built size. */
   font-size: clamp(100%, round(calc(100% + (100vw - 1440px) / 60), 1px), 150%);
+}
+@media (min-width: 1920px) {
+  html[data-layout='desk'] {
+    --spacing-assistant-panel: 23.333333rem;
+    --spacing-dock-assistant-right: calc(var(--spacing-assistant-panel) + 2 * var(--spacing-xl));
+  }
 }
 
 body {

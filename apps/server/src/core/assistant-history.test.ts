@@ -181,3 +181,12 @@ void test('conversations track turns per conversationId and filter non-context t
     ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'],
   );
 });
+
+void test('a turn sent with a stale conversationId does not take the current conversation back', () => {
+  const history = createAssistantHistory(openDb(':memory:'), { warn: () => {} });
+  const old = history.currentConversationId();
+  const fresh = history.newConversation().conversationId;
+  // A desk tab still holding the old id after the phone started a new conversation.
+  history.begin('text', 'late palette turn', old).finish();
+  assert.equal(history.currentConversationId(), fresh);
+});

@@ -27,7 +27,12 @@ type VoiceState = {
   text: string;
   answer: AssistantAnswer | null;
 };
-type Ask = (text: string, signal: AbortSignal, turn?: AssistantTurn) => Promise<AssistantAnswer>;
+type Ask = (
+  text: string,
+  signal: AbortSignal,
+  turn?: AssistantTurn,
+  conversationId?: string | null,
+) => Promise<AssistantAnswer>;
 
 // Speak only execution status, never raw tool results or model-authored success claims.
 export function spokenAnswer(answer: AssistantAnswer) {
@@ -124,11 +129,15 @@ export function createVoice(
     capture: AbortController,
     previousWake?: Promise<void>,
     resumeHistory?: boolean,
+    conversationId?: string,
   ) {
+    const resolvedConversationId = skipHistory?.()
+      ? null
+      : (conversationId ?? history?.currentConversationId() ?? null);
     const record =
       resumeHistory || skipHistory?.()
         ? undefined
-        : history?.begin(text === undefined ? 'voice' : 'text', text ?? null);
+        : history?.begin(text === undefined ? 'voice' : 'text', text ?? null, resolvedConversationId);
     let stopStage = text === undefined ? record?.time('captureMs') : undefined;
     let session: VoiceSession | undefined;
     const signal = controller.signal;
@@ -171,7 +180,7 @@ export function createVoice(
       signal.throwIfAborted();
       update({ phase: 'thinking', text });
       stage = 'assistant';
-      const answer = await ask(text, signal, record);
+      const answer = await ask(text, signal, record, resolvedConversationId);
       // Completed side effects remain visible even if cancellation arrived during execution.
       update({ answer });
       signal.throwIfAborted();
@@ -209,7 +218,7 @@ export function createVoice(
       record?.finish();
     }
   }
-  function start(ask: Ask, text?: string, resumeHistory?: boolean) {
+  function start(ask: Ask, text?: string, resumeHistory?: boolean, conversationId?: string) {
     if (closed || !config.assistant.enabled || (text === undefined && !enabled) || state.muted)
       throw new TRPCError({ code: 'PRECONDITION_FAILED' });
     if (active) throw new TRPCError({ code: 'CONFLICT' });
@@ -219,7 +228,7 @@ export function createVoice(
     previousWake?.controller.abort();
     controller.signal.addEventListener('abort', () => capture.abort(), { once: true });
     update({ phase: text === undefined ? 'capturing' : 'thinking', text: text ?? '', answer: null, error: null });
-    const task = turn(text, ask, controller, capture, previousWake?.task, resumeHistory).finally(() => {
+    const task = turn(text, ask, controller, capture, previousWake?.task, resumeHistory, conversationId).finally(() => {
       active = undefined;
       if (wakeAsk) listen(wakeAsk);
     });

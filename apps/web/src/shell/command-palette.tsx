@@ -106,11 +106,13 @@ export function DeskCommandPalette({
   onOpenChange,
   belowField,
   onTriggerFocus,
+  onOpenAssistant,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   belowField?: React.ReactNode;
   onTriggerFocus?: () => void;
+  onOpenAssistant?: () => void;
 }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
@@ -134,9 +136,17 @@ export function DeskCommandPalette({
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);
   const assistant = useQuery(trpc.assistant.state.queryOptions(undefined, { enabled: open, staleTime: Infinity }));
+  const conversation = useQuery(
+    trpc.assistant.conversation.queryOptions(undefined, { enabled: open && assistant.data?.enabled === true }),
+  );
   useEffect(() => {
     if (open && assistant.data?.enabled) client.assistant.warm.mutate().catch(() => undefined);
   }, [open, assistant.data?.enabled, client]);
+
+  function openAssistantPanel() {
+    onOpenChange(false);
+    onOpenAssistant?.();
+  }
   const request = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!open) request.current?.abort();
@@ -226,14 +236,24 @@ export function DeskCommandPalette({
             onSelect: async () => {
               request.current?.abort();
               request.current = new AbortController();
+              const conversationId =
+                conversation.data?.conversationId ?? (await client.assistant.conversation.query()).conversationId;
               answer.current = await client.assistant.ask.mutate(
-                { text: query.trim() },
+                { text: query.trim(), ...(conversationId ? { conversationId } : {}) },
                 { signal: request.current.signal },
               );
               await queryClient.invalidateQueries();
             },
             // oxlint-disable-next-line react/no-unstable-nested-components -- `view` is called as a function by the palette, never mounted as a component.
-            view: () => answer.current && <PaletteAssistant initial={answer.current} text={query.trim()} />,
+            view: () =>
+              answer.current && (
+                <PaletteAssistant
+                  initial={answer.current}
+                  text={query.trim()}
+                  conversationId={conversation.data?.conversationId}
+                  onOpenAssistant={onOpenAssistant ? openAssistantPanel : undefined}
+                />
+              ),
           } satisfies CommandItem,
         ]
       : []),

@@ -1,9 +1,10 @@
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ThemeProvider } from '../theme/theme.tsx';
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
+import { DeskAssistantPanel } from './assistant-panel.tsx';
 import { DeskRail } from './rail.tsx';
 import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
@@ -26,6 +27,8 @@ export function DeskShell() {
   const [hasIsland, setHasIsland] = useState(false);
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
   const [dockClearance, setDockClearance] = useState<number | undefined>(undefined);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantChipRef = useRef<HTMLButtonElement>(null);
   const zones = useZones();
   const location = useLocation();
   const navigate = useNavigate();
@@ -36,6 +39,20 @@ export function DeskShell() {
   const enabled = useQuery(trpc.modules.enabled.queryOptions()).data;
   const briefRecord = useBriefRecordSource();
   const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
+
+  function openAssistant() {
+    setAssistantOpen(true);
+  }
+
+  function closeAssistant() {
+    setAssistantOpen(false);
+    requestAnimationFrame(() => assistantChipRef.current?.focus({ preventScroll: true }));
+  }
+
+  function toggleAssistant() {
+    if (assistantOpen) closeAssistant();
+    else openAssistant();
+  }
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
@@ -66,18 +83,29 @@ export function DeskShell() {
         <MediaProvider>
           <MediaDockSlot value={mediaSlot}>
             <RestartScreen />
-            <AgentConfirmation />
+            {!assistantOpen && <AgentConfirmation />}
             {notesOn && <NoteCapture />}
             <Toaster
               position="bottom-center"
               label={m.toast_region()}
               dismissLabel={m.toast_dismiss()}
               bottomOffset={dockClearance}
-              className="right-xl left-desk-inset justify-center"
+              className={`desk-dock-anchor left-desk-inset justify-center ${
+                assistantOpen ? 'right-dock-assistant-right' : 'right-xl'
+              }`}
             />
             <DeskBackdrop media={location.pathname === '/desk/media'} />
             <DeskRail pathname={location.pathname} />
-            <DeskDock mediaSlot={mediaSlot} onMediaSlot={setMediaSlot} onClearance={setDockClearance} />
+            <DeskDock
+              mediaSlot={mediaSlot}
+              onMediaSlot={setMediaSlot}
+              onClearance={setDockClearance}
+              assistantOpen={assistantOpen}
+              onToggleAssistant={toggleAssistant}
+              onOpenAssistant={openAssistant}
+              assistantChipRef={assistantChipRef}
+            />
+            {assistantOpen && <DeskAssistantPanel onClose={closeAssistant} />}
             <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
               <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
               <FallbackBanner />
