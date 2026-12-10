@@ -31,7 +31,8 @@ export function Crossfade({
   className?: string;
 }) {
   return (
-    <div className={`grid min-w-0 ${className}`}>
+    // grid-cols-1 is minmax(0, 1fr): an auto column grew to the longest unwrapped line and widened the page.
+    <div className={`grid min-w-0 grid-cols-1 ${className}`}>
       <AnimatePresence initial={false}>
         <Layer key={subject}>{children}</Layer>
       </AnimatePresence>
