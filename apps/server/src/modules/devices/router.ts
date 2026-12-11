@@ -12,10 +12,11 @@ export const devicesRouter = router({
 
   list: ownerProcedure.query(async ({ ctx }) =>
     (await ctx.db.select().from(devices).orderBy(devices.id)).map(
-      ({ id, name, scope, createdAt, lastSeenAt, lastSeenIp }) => ({
+      ({ id, name, scope, createdAt, lastSeenAt, lastSeenIp, pcAccess }) => ({
         id,
         name,
         scope,
+        pcAccess,
         createdAt: createdAt.getTime(),
         lastSeenAt: lastSeenAt.getTime(),
         lastSeenIp,
@@ -23,6 +24,21 @@ export const devicesRouter = router({
       }),
     ),
   ),
+
+  setPcAccess: ownerProcedure
+    .meta({
+      label: 'Può usare il PC',
+      description: 'Let a paired owner desk use the microphone and module installs of the PC through the server',
+      pageOnly: true,
+    })
+    .input(z.object({ id: z.number().int(), pcAccess: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const [device] = await ctx.db.select({ scope: devices.scope }).from(devices).where(eq(devices.id, input.id));
+      if (!device) throw new TRPCError({ code: 'NOT_FOUND', message: 'No such device' });
+      if (input.pcAccess && device.scope !== 'owner-desk')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an owner desk can use the PC' });
+      await ctx.db.update(devices).set({ pcAccess: input.pcAccess }).where(eq(devices.id, input.id));
+    }),
 
   revoke: ownerProcedure
     .meta({

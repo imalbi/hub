@@ -55,7 +55,7 @@ function isProxyTree(value: AnyProcedure | ProxyTree | undefined): value is Prox
   return value !== undefined && typeof value === 'object';
 }
 
-function applyMeta(rawMeta: unknown) {
+export function applyMeta(rawMeta: unknown) {
   const parsed = actionMetaSchema.safeParse(rawMeta);
   if (!parsed.success) return { proc: protectedProcedure, timeoutMs: undefined, deviceForbidden: false };
   const { label, description, danger, deviceForbidden, pageOnly, assistantRead, schedulable, job, timeoutMs } =
@@ -81,11 +81,13 @@ export function createProxyLiveHub({
   moduleName,
   capability,
   path,
+  caller,
   nodeHub,
 }: {
   moduleName: string;
   capability?: string;
   path: string;
+  caller?: ForwardedCaller;
   nodeHub: NodeHub;
 }) {
   const events = new EventEmitter();
@@ -104,6 +106,7 @@ export function createProxyLiveHub({
         moduleName,
         capability,
         path,
+        caller,
         onData: (data) => {
           latestValue = data;
           hasLatest = true;

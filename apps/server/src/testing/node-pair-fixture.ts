@@ -123,6 +123,7 @@ export async function startNodePairFixture(
     secondaryVoiceDeps,
     secondaryRemotePolicy,
     secondaryTheme,
+    secondaryWebRoot,
     captureFrames = false,
   }: {
     primaryRun?: Run;
@@ -145,6 +146,7 @@ export async function startNodePairFixture(
     secondaryVoiceDeps?: VoiceDeps;
     secondaryRemotePolicy?: Config['server']['remotePolicy'];
     secondaryTheme?: Config['theme'];
+    secondaryWebRoot?: string;
     captureFrames?: boolean;
   } = {},
 ) {
@@ -263,6 +265,7 @@ export async function startNodePairFixture(
       },
       config: secondaryConfig,
       moduleRoots,
+      ...(secondaryWebRoot && { webRoot: secondaryWebRoot }),
     });
     secondaryClosed = false;
     await secondary.listen({ host: '127.0.0.1', port: 0 });
@@ -330,6 +333,7 @@ export async function startNodePairFixture(
   return {
     dir,
     primaryDb,
+    primaryUrl,
     primaryConfig,
     primary,
     get secondary() {

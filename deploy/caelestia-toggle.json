@@ -1,8 +1,8 @@
 {
   "chrome": {
     "enable": true,
-    "match": [{ "class": "chrome-127.0.0.1__desk-", "initialTitle": "127.0.0.1_/desk" }],
-    "command": ["google-chrome-stable", "--app=http://127.0.0.1:4180/desk"],
+    "match": [{ "class": "chrome-localhost__desk-", "initialTitle": "localhost_/desk" }],
+    "command": ["google-chrome-stable", "--app=http://localhost:4180/desk"],
     "move": true
   }
 }

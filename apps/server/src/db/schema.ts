@@ -105,6 +105,8 @@ export const devices = sqliteTable('devices', {
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
   lastSeenIp: text('last_seen_ip'),
+  // The owner lets this device ask the PC for its microphone and for module installs (forwarded over the node link).
+  pcAccess: integer('pc_access', { mode: 'boolean' }).notNull().default(false),
 });
 
 // A paired node (the PC as secondary). Only the SHA-256 of its token is stored; node tokens never live in `devices`.

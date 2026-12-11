@@ -60,7 +60,10 @@ void test('A2: a pre-178 database gains peers and keeps its devices', async (t) 
   const path = join(root, 'hub.db');
   const before = openDatabase(path, old);
   const now = new Date('2026-12-01T10:00:00Z');
-  await before.insert(devices).values({ name: 'iPhone', tokenHash: 'device-hash', createdAt: now, lastSeenAt: now });
+  // Raw SQL: the Drizzle schema already has columns this old database lacks.
+  before.$client
+    .prepare('INSERT INTO devices (name, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)')
+    .run('iPhone', 'device-hash', now.getTime(), now.getTime());
   before.$client.close();
   const raw = new DatabaseSync(path);
   assert.equal(raw.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'peers'").get()?.n, 0);

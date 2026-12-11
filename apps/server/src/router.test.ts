@@ -96,6 +96,7 @@ void test('every mutation carries an Italian label and an English description in
     'confirmations.confirm',
     'confirmations.deny',
     'devices.revoke',
+    'devices.setPcAccess',
     'extraction.edit',
     'extraction.preview',
     'extraction.reject',

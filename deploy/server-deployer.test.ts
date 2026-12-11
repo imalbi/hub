@@ -666,3 +666,45 @@ void test('apply fails when a deployed module is failed, allows off other-node m
     /settings\.modules/,
   );
 });
+
+void test('a failing rsync or install stops the deploy before the server restarts', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  for (const failing of ['rsync', 'install'] as const) {
+    const calls: string[] = [];
+    const run: DeployRun = async (bin, args): Promise<DeployRunResult> => {
+      const cmd = args.at(-1) ?? '';
+      calls.push(bin === 'ssh' ? cmd : bin);
+      if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
+      if (bin === 'ssh' && cmd.includes('sha256sum'))
+        return { stdout: `${'0'.repeat(64)}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
+      if (failing === 'rsync' && bin === 'rsync') return { stdout: '', stderr: 'rsync: connection lost', code: 12 };
+      if (failing === 'install' && bin === 'ssh' && cmd.includes('pnpm install'))
+        return { stdout: '', stderr: 'install failed', code: 1 };
+      return { stdout: '', stderr: '', code: 0 };
+    };
+    await assert.rejects(
+      runServerDeploy({
+        repo,
+        moduleRoots,
+        bootTemplate,
+        deployConfig: {
+          kind: 'termux',
+          target: 'hub@192.0.2.10:8022',
+          remoteDir: 'hub',
+          modules: ['alpha'],
+          healthPort: 4180,
+        },
+        apply: true,
+        pollAttempts: 1,
+        pollDelayMs: 0,
+        sleep: async () => {},
+        run,
+      }),
+    );
+    assert.equal(
+      calls.some((call) => call.includes('hub.pid')),
+      false,
+      `${failing}: the server must not restart`,
+    );
+  }
+});

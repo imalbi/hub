@@ -140,6 +140,7 @@ type DesiredSubscription = {
   moduleName: string;
   capability?: string;
   path: string;
+  caller?: ForwardedCaller;
   onData: (data: unknown) => void;
   onError: (error: TRPCError) => void;
   activeSub?: { nodeId: string; subId: string };
@@ -343,6 +344,8 @@ export function createNodeHub({
 
   function matchesPeer(meta: PeerRuntimeMeta, moduleName: string, capability?: string): boolean {
     if (capability && !meta.capabilities.includes(capability)) return false;
+    // An empty module name asks for any peer advertising the capability (the PC's microphone is not a module).
+    if (moduleName === '' && capability) return true;
     return meta.modules.some(
       (mod) =>
         mod.name === moduleName && (mod.status === 'on' || (capability !== undefined && mod.status === 'primary-node')),
@@ -353,7 +356,14 @@ export function createNodeHub({
     const subId = randomUUID();
     entry.activeSub = { nodeId: conn.nodeId, subId };
     conn.subscriptions.set(subId, entry);
-    if (!sendFrame(conn.socket, { t: 'sub-start', subId, path: entry.path })) {
+    if (
+      !sendFrame(conn.socket, {
+        t: 'sub-start',
+        subId,
+        path: entry.path,
+        ...(entry.caller && { caller: entry.caller }),
+      })
+    ) {
       conn.subscriptions.delete(subId);
       entry.activeSub = undefined;
       log.warn({ nodeId: conn.nodeId, path: entry.path }, 'Failed to send sub-start frame');
@@ -939,16 +949,18 @@ export function createNodeHub({
     moduleName,
     capability,
     path,
+    caller,
     onData,
     onError,
   }: {
     moduleName: string;
     capability?: string;
     path: string;
+    caller?: ForwardedCaller;
     onData: (data: unknown) => void;
     onError: (error: TRPCError) => void;
   }): () => void {
-    const entry: DesiredSubscription = { id: randomUUID(), moduleName, capability, path, onData, onError };
+    const entry: DesiredSubscription = { id: randomUUID(), moduleName, capability, path, caller, onData, onError };
     desiredSubs.set(entry.id, entry);
     const conn = findOnlinePeer(moduleName, capability);
     if (conn) attachSubToConnection(entry, conn);

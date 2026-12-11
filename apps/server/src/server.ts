@@ -44,7 +44,7 @@ import { peers } from './db/schema.ts';
 import { run as realRun, streamSpawn, type Run, type StreamSpawn } from './core/exec.ts';
 import { createJobRunner } from './core/jobs.ts';
 import { publicModules } from './modules.ts';
-import { discoverModules, installedRoot, privateRoot, reposRoot } from './core/discovery.ts';
+import { discoverModules, hubRoot, installedRoot, privateRoot, reposRoot } from './core/discovery.ts';
 import { createCatalogService } from './core/catalog.ts';
 import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts';
 import { createModuleStates } from './core/module-states.ts';
@@ -212,6 +212,8 @@ export function buildServer({
     // A tRPC HTTP batch puts every procedure in one path parameter; the default 100 refused a page's batch with 414.
     routerOptions: { maxParamLength: 5000 },
   });
+  // Set once the node link exists (secondary only): the PC's `/desk` follows the server while the link is up.
+  let primaryLinkUp: () => boolean = () => false;
   const push = createPush({
     db,
     role: config.server.role,
@@ -513,6 +515,15 @@ export function buildServer({
       ],
       buildCommand: catalog?.buildCommand,
       onRestart: catalog?.onRestart ?? settings?.onRestart,
+      // A PC joined to a server ships a module change to it: the deploy target is in this node's own config.
+      ...(config.server.role === 'secondary' && config.deploy
+        ? {
+            deploy: {
+              command: { bin: 'pnpm', args: ['--dir', hubRoot, 'server:deploy', '--apply'] },
+              cleanRepos: [hubRoot, catalog?.localDir ?? privateRoot],
+            },
+          }
+        : {}),
     });
     onClose(() => catalogService.close());
     deps.configureCapabilities?.(discoveredDeps.capabilities);
@@ -744,6 +755,7 @@ export function buildServer({
         log: app.log,
       });
       nodeLink = createdNodeLink;
+      primaryLinkUp = () => createdNodeLink.isConnected();
       onClose(() => createdNodeLink.stop());
       const started = await createdNodeLink.start();
       if (started) {
@@ -872,6 +884,11 @@ export function buildServer({
         extname(path)
       ) {
         return reply.code(404).send({ error: 'Not found' });
+      }
+      // On a linked secondary the PC's Desk is the server's: same path and query on the primary. Unlinked (or in
+      // fallback, which runs as standalone) the local Desk below answers.
+      if (config.server.primary && (path === '/desk' || path.startsWith('/desk/')) && primaryLinkUp()) {
+        return reply.redirect(new URL(req.url, config.server.primary.url).href, 302);
       }
       if (path === '/chat' || path.startsWith('/chat/')) {
         const html = readFileSync(join(webRoot, 'index.html'), 'utf8').replace(

@@ -24,6 +24,9 @@ export const HARD_DENIED_PREFIXES: ReadonlySet<string> = new Set([
   'schedules',
 ]);
 
+/** Core routers a `pc` caller may reach on the secondary (the router's own procedures still run as the PC). */
+export const PC_CALLER_PREFIXES: ReadonlySet<string> = new Set(['voice', 'catalog']);
+
 export const DEFAULT_REMOTE_POLICY: RemotePolicy = {
   allowDanger: false,
   denyActions: ['system.powerOff', 'system.reboot'],
@@ -52,14 +55,22 @@ export function checkRemotePolicy({
   router,
   allowedModules,
   policy = DEFAULT_REMOTE_POLICY,
+  pcCaller = false,
 }: {
   path: string;
   kind: 'query' | 'mutation' | 'subscription';
   router: AnyRouter;
   allowedModules: ReadonlySet<string>;
   policy?: RemotePolicy;
+  /** The primary forwarded a desk the owner allowed to use the PC: only the PC-bound core routers are reachable. */
+  pcCaller?: boolean;
 }): RemotePolicyDecision {
   const firstSegment = path.split('.')[0] ?? '';
+  if (pcCaller) {
+    return PC_CALLER_PREFIXES.has(firstSegment) && isProcedure(router._def.procedures[path])
+      ? { allowed: true }
+      : { allowed: false, reason: 'Action blocked by remote policy' };
+  }
   if (!firstSegment || HARD_DENIED_PREFIXES.has(firstSegment)) {
     return { allowed: false, reason: 'Action blocked by remote policy' };
   }
