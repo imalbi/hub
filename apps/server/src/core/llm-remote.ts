@@ -14,6 +14,17 @@ export const LLM_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   [strataModelsUrl, 'strataModelsUrl'],
 ]);
 
+/** Returns true when a JSON LLM request body asks for a streamed response. */
+export function isStreamingLlmBody(body?: string): boolean {
+  if (!body) return false;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return typeof parsed === 'object' && parsed !== null && 'stream' in parsed && parsed.stream === true;
+  } catch {
+    return false;
+  }
+}
+
 export type LlmFetchValidation =
   | { ok: true; urlName: string; method: 'GET' | 'POST' }
   | { ok: false; code: 'FORBIDDEN' | 'BAD_REQUEST' | 'PAYLOAD_TOO_LARGE'; message: string };
@@ -129,19 +140,100 @@ export function createRemoteLlmFetch(
 
     const signal = init?.signal ?? request?.signal;
     const startedAt = Date.now();
-    const res = await nodeHub.llmFetch({
-      url,
-      method: validation.method,
-      contentType,
-      body,
-      signal: signal ?? undefined,
-    });
-    const durationMs = Date.now() - startedAt;
-    log?.info({ urlName: validation.urlName, status: res.status, durationMs }, 'Remote LLM fetch');
+    if (!isStreamingLlmBody(body)) {
+      const res = await nodeHub.llmFetch({
+        url,
+        method: validation.method,
+        contentType,
+        body,
+        signal: signal ?? undefined,
+      });
+      const durationMs = Date.now() - startedAt;
+      log?.info({ urlName: validation.urlName, status: res.status, durationMs }, 'Remote LLM fetch');
 
-    return new Response(res.status === 204 || res.status === 304 ? null : res.body, {
-      status: res.status,
-      headers: res.contentType ? { 'content-type': res.contentType } : undefined,
+      return new Response(res.status === 204 || res.status === 304 ? null : res.body, {
+        status: res.status,
+        headers: res.contentType ? { 'content-type': res.contentType } : undefined,
+      });
+    }
+
+    const streamAbort = new AbortController();
+    const combinedSignal = signal ? AbortSignal.any([signal, streamAbort.signal]) : streamAbort.signal;
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let started = false;
+    let closed = false;
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+      },
+      cancel() {
+        closed = true;
+        streamAbort.abort();
+      },
+    });
+
+    return new Promise<Response>((resolveResponse, rejectResponse) => {
+      nodeHub
+        .llmFetch({
+          url,
+          method: validation.method,
+          contentType,
+          body,
+          signal: combinedSignal,
+          onChunk: (chunk) => {
+            if (closed) return;
+            if (!started) {
+              started = true;
+              const durationMs = Date.now() - startedAt;
+              log?.info({ urlName: validation.urlName, status: 200, durationMs, stream: true }, 'Remote LLM fetch');
+              resolveResponse(
+                new Response(stream, {
+                  status: 200,
+                  headers: { 'content-type': 'text/plain; charset=utf-8' },
+                }),
+              );
+            }
+            streamController?.enqueue(encoder.encode(chunk));
+          },
+        })
+        .then(
+          (res) => {
+            const durationMs = Date.now() - startedAt;
+            log?.info({ urlName: validation.urlName, status: res.status, durationMs }, 'Remote LLM fetch');
+            if (started) {
+              if (!closed) {
+                if (res.body.length > 0) {
+                  streamController?.enqueue(encoder.encode(res.body));
+                }
+                closed = true;
+                streamController?.close();
+              }
+              return;
+            }
+            closed = true;
+            streamController?.close();
+            resolveResponse(
+              new Response(res.status === 204 || res.status === 304 ? null : res.body, {
+                status: res.status,
+                headers: res.contentType ? { 'content-type': res.contentType } : undefined,
+              }),
+            );
+          },
+          (error: unknown) => {
+            if (started) {
+              if (!closed) {
+                closed = true;
+                streamController?.error(error);
+              }
+              return;
+            }
+            closed = true;
+            streamController?.close();
+            rejectResponse(error);
+          },
+        );
     });
   };
 }

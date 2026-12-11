@@ -6,9 +6,12 @@ import { join } from 'node:path';
 import { afterEach, mock, test } from 'node:test';
 import { z } from 'zod';
 import { openDb } from '../db/index.ts';
+import { peers } from '../db/schema.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createDeviceSockets, createNodeSockets } from './auth.ts';
+import { createRemoteLlmFetch } from './llm-remote.ts';
+import { createNodeHub, type NodeSocket } from './node-hub.ts';
 import { protectedProcedure, router } from './trpc.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { buildServer } from '../server.ts';
@@ -16,7 +19,7 @@ import { emptyConfig, type Config } from './config.ts';
 import { createNodeLink, type NodeClientSocket } from './node-link.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
-import { ollamaUrl, strataUrl } from './ollama.ts';
+import { ollamaChatStream, ollamaUrl, strataUrl } from './ollama.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -1074,4 +1077,264 @@ void test('B1: askAssistant enforces 45s timeout, sends cancel, and never logs t
   assert.equal(serializedLogs.includes('SECRET_VOICE_TRANSCRIPT'), false);
   assert.equal(serializedLogs.includes('SECRET_VOICE_ANSWER'), false);
   assert.equal(serializedLogs.includes('never-answered'), false);
+});
+
+class PairedServerSocket extends EventEmitter implements NodeSocket {
+  readyState = 1;
+  onSend?: (data: string) => void;
+
+  send(data: string) {
+    this.onSend?.(data);
+  }
+
+  close() {
+    this.readyState = 3;
+    this.emit('close');
+  }
+}
+
+async function setupBridgedLlmPair(t: test.TestContext, llmFetch: typeof fetch) {
+  const tokenPath = await createTokenFixture(t, 'tok_bridge_llm');
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const now = new Date();
+  db.insert(peers)
+    .values({
+      nodeId: 'pc-main',
+      name: 'PC',
+      role: 'secondary',
+      tokenHash: 'hash-bridge-llm',
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+      lastSeenAt: now,
+    })
+    .run();
+
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc' });
+  t.after(() => hub.close());
+
+  const serverSock = new PairedServerSocket();
+  const sentFromPc: Array<Record<string, unknown>> = [];
+  const clientSockets: FakeClientSocket[] = [];
+
+  serverSock.onSend = (data) => {
+    clientSockets[0]?.receive(JSON.parse(data));
+  };
+
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    probeLocalLlm: async () => true,
+    llmFetch,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      const origSend = sock.send.bind(sock);
+      sock.send = (data: string) => {
+        origSend(data);
+        const parsed = z.record(z.string(), z.unknown()).parse(JSON.parse(data));
+        sentFromPc.push(parsed);
+        serverSock.emit('message', data, false);
+      };
+      clientSockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  assert.equal(await link.start(), true);
+  const ws = clientSockets[0];
+  hub.attach({ peerId: 1, nodeId: 'pc-main', expiresAt: now.getTime() + 86_400_000 }, serverSock);
+  ws.open();
+  await new Promise((r) => setTimeout(r, 10));
+
+  return {
+    hub,
+    ws,
+    serverSock,
+    sentFromPc,
+    remoteFetch: createRemoteLlmFetch(hub),
+  };
+}
+
+void test('B1: PC streams llm-chunk frames in order and primary assembles full reply', async (t) => {
+  const encoder = new TextEncoder();
+  const lines = [
+    JSON.stringify({ message: { role: 'assistant', content: 'Uno, ' }, done: false }) + '\n',
+    JSON.stringify({ message: { role: 'assistant', content: 'due, ' }, done: false }) + '\n',
+    JSON.stringify({ message: { role: 'assistant', content: 'tre.' }, done: true, prompt_eval_count: 33 }) + '\n',
+  ];
+
+  const { remoteFetch, sentFromPc } = await setupBridgedLlmPair(t, async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (const line of lines) {
+          controller.enqueue(encoder.encode(line));
+          await new Promise((r) => setTimeout(r, 5));
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'content-type': 'application/x-ndjson' },
+    });
+  });
+
+  const chunks: string[] = [];
+  const res = await ollamaChatStream(remoteFetch, {
+    model: 'qwen3.5:27b',
+    messages: [{ role: 'user', content: 'conta' }],
+    numCtx: 4096,
+    onChunk: (chunk) => chunks.push(chunk),
+  });
+
+  assert.deepEqual(chunks, ['Uno, ', 'due, ', 'tre.']);
+  assert.equal(res.text, chunks.join(''));
+  assert.equal(res.promptEvalCount, 33);
+
+  const llmFrames = sentFromPc.filter((frame) => frame.t === 'llm-chunk' || frame.t === 'llm-res');
+  assert.equal(llmFrames.filter((frame) => frame.t === 'llm-chunk').length, 3);
+  const lastFrame = llmFrames.at(-1);
+  assert.equal(lastFrame?.t, 'llm-res');
+  assert.equal(lastFrame?.body, '');
+});
+
+void test('B2: old PC sending no llm-chunk frames still completes streamed chat via llm-res', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const now = new Date();
+  db.insert(peers)
+    .values({
+      nodeId: 'pc-old',
+      name: 'PC Old',
+      role: 'secondary',
+      tokenHash: 'hash-old-pc',
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+      lastSeenAt: now,
+    })
+    .run();
+
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc' });
+  t.after(() => hub.close());
+
+  const sock = new PairedServerSocket();
+  const ndjson = [
+    JSON.stringify({ message: { role: 'assistant', content: 'Legacy ' }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: 'PC' }, done: true, prompt_eval_count: 19 }),
+  ].join('\n');
+
+  sock.onSend = (raw) => {
+    const frame = z.object({ t: z.string(), reqId: z.string().optional() }).parse(JSON.parse(raw));
+    if (frame.t === 'llm-fetch' && frame.reqId) {
+      queueMicrotask(() => {
+        sock.emit(
+          'message',
+          JSON.stringify({
+            t: 'llm-res',
+            reqId: frame.reqId,
+            ok: true,
+            status: 200,
+            contentType: 'application/x-ndjson',
+            body: ndjson,
+          }),
+          false,
+        );
+      });
+    }
+  };
+
+  hub.attach({ peerId: 1, nodeId: 'pc-old', expiresAt: now.getTime() + 86_400_000 }, sock);
+  sock.emit(
+    'message',
+    JSON.stringify({
+      t: 'hello',
+      nodeId: 'pc-old',
+      protocol: NODE_PROTOCOL,
+      hubVersion: '1.0.0',
+      buildId: 'abc',
+      nowMs: Date.now(),
+      role: 'secondary',
+      capabilities: ['local-llm'],
+      modules: [],
+    }),
+    false,
+  );
+
+  const chunks: string[] = [];
+  const res = await ollamaChatStream(createRemoteLlmFetch(hub), {
+    model: 'qwen3.5:27b',
+    messages: [{ role: 'user', content: 'ciao' }],
+    numCtx: 4096,
+    onChunk: (chunk) => chunks.push(chunk),
+  });
+
+  assert.deepEqual(chunks, ['Legacy ', 'PC']);
+  assert.equal(res.text, 'Legacy PC');
+  assert.equal(res.promptEvalCount, 19);
+});
+
+void test('B3: aborting stream sends cancel and stops PC local stream with no extra frames', async (t) => {
+  const encoder = new TextEncoder();
+  let pcStreamCancelled = false;
+  let notifyCancelled!: () => void;
+  const cancelled = new Promise<void>((resolve) => {
+    notifyCancelled = resolve;
+  });
+
+  const { remoteFetch, sentFromPc } = await setupBridgedLlmPair(t, async (_url, init) => {
+    init?.signal?.addEventListener(
+      'abort',
+      () => {
+        pcStreamCancelled = true;
+        notifyCancelled();
+      },
+      { once: true },
+    );
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Part 1 ' }, done: false }) + '\n'));
+      },
+      cancel() {
+        pcStreamCancelled = true;
+        notifyCancelled();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'content-type': 'application/x-ndjson' },
+    });
+  });
+
+  const abortController = new AbortController();
+  const chunks: string[] = [];
+  let notifyFirstChunk!: () => void;
+  const firstChunk = new Promise<void>((resolve) => {
+    notifyFirstChunk = resolve;
+  });
+
+  const chatPromise = ollamaChatStream(remoteFetch, {
+    model: 'qwen3.5:27b',
+    messages: [{ role: 'user', content: 'stream lungo' }],
+    numCtx: 4096,
+    signal: abortController.signal,
+    onChunk: (chunk) => {
+      chunks.push(chunk);
+      notifyFirstChunk();
+    },
+  });
+
+  await firstChunk;
+  abortController.abort();
+  await assert.rejects(chatPromise);
+  await cancelled;
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(pcStreamCancelled, true);
+  assert.deepEqual(chunks, ['Part 1 ']);
+  assert.equal(
+    sentFromPc.some((frame) => frame.t === 'llm-res'),
+    false,
+  );
 });

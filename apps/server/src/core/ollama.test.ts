@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ollamaChat, ollamaSystemOne, ollamaSystemOneUrl, OllamaError, strataModelsUrl, strataUrl } from './ollama.ts';
+import {
+  ollamaChat,
+  ollamaChatStream,
+  ollamaSystemOne,
+  ollamaSystemOneUrl,
+  OllamaError,
+  strataModelsUrl,
+  strataUrl,
+} from './ollama.ts';
 
 void test('sends the context and tools and reads a non-streaming answer', async () => {
   let body: unknown;
@@ -254,6 +262,134 @@ void test('strata: empty messages checks /v1/models for warm load and masks erro
     await assert.rejects(
       ollamaChat(fetcher, {
         model: 'strata:qwen4-35b-a3b-compact',
+        messages: [{ role: 'user', content: 'hi' }],
+        numCtx: 16384,
+      }),
+      (error: unknown) => error instanceof OllamaError && !error.message.includes('private'),
+    );
+  }
+});
+
+function streamFromChunks(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+}
+
+void test('ollamaChatStream: reads NDJSON split across reads and UTF-8 bytes in order', async () => {
+  const encoder = new TextEncoder();
+  const fullPayload = [
+    JSON.stringify({ message: { role: 'assistant', content: 'Ciao ' }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: 'perché ' }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: 'funziona.' }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 55 }),
+    '',
+  ].join('\n');
+  const raw = encoder.encode(fullPayload);
+  // Split right inside the 2-byte UTF-8 sequence of 'é' and across JSON boundaries.
+  const accentOffset = fullPayload.indexOf('é');
+  const splitA = encoder.encode(fullPayload.slice(0, accentOffset)).length + 1;
+  const splitB = splitA + 23;
+  const parts = [raw.slice(0, splitA), raw.slice(splitA, splitB), raw.slice(splitB)];
+
+  let requestBody: unknown;
+  const chunks: string[] = [];
+  const res = await ollamaChatStream(
+    async (_url, init) => {
+      requestBody = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      return new Response(streamFromChunks(parts), {
+        status: 200,
+        headers: { 'content-type': 'application/x-ndjson' },
+      });
+    },
+    {
+      model: 'qwen3.5:27b',
+      messages: [{ role: 'user', content: 'hi' }],
+      numCtx: 16384,
+      onChunk: (chunk) => chunks.push(chunk),
+    },
+  );
+
+  assert.equal(
+    typeof requestBody === 'object' && requestBody !== null && 'stream' in requestBody && requestBody.stream,
+    true,
+  );
+  assert.deepEqual(chunks, ['Ciao ', 'perché ', 'funziona.']);
+  assert.equal(res.text, chunks.join(''));
+  assert.equal(res.promptEvalCount, 55);
+  assert.deepEqual(res.calls, []);
+});
+
+void test('ollamaChatStream strata: parses SSE with keep-alive, CRLF, split chunks, empty choices usage, and [DONE]', async () => {
+  const encoder = new TextEncoder();
+  const sseText = [
+    ': keep-alive',
+    '',
+    'data: {"choices":[{"delta":{"content":"Prima "}}]}',
+    '',
+    'data: {"choices":[{"delta":{"content":null}}]}',
+    '',
+    'data: {"choices":[{"delta":{"content":"parte"}}]}',
+    '',
+    'data: {"choices":[{"delta":{}}],"timings":{"prompt_n":71}}',
+    '',
+    'data: {"choices":[],"usage":{"prompt_tokens":84}}',
+    '',
+    'data: [DONE]',
+    '',
+  ].join('\r\n');
+  const splitA = 19;
+  const splitB = sseText.indexOf('"parte"') + 3;
+  const parts = [
+    encoder.encode(sseText.slice(0, splitA)),
+    encoder.encode(sseText.slice(splitA, splitB)),
+    encoder.encode(sseText.slice(splitB)),
+  ];
+
+  let seenUrl: unknown;
+  let requestBody: unknown;
+  const chunks: string[] = [];
+  const res = await ollamaChatStream(
+    async (url, init) => {
+      seenUrl = url;
+      requestBody = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      return new Response(streamFromChunks(parts), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+    {
+      model: 'strata:qwen4-35b-a3b-compact',
+      messages: [{ role: 'user', content: 'hi' }],
+      numCtx: 16384,
+      onChunk: (chunk) => chunks.push(chunk),
+    },
+  );
+
+  assert.equal(seenUrl, strataUrl);
+  assert.equal(
+    typeof requestBody === 'object' && requestBody !== null && 'stream' in requestBody && requestBody.stream,
+    true,
+  );
+  assert.deepEqual(chunks, ['Prima ', 'parte']);
+  assert.equal(res.text, chunks.join(''));
+  assert.equal(res.promptEvalCount, 84);
+});
+
+void test('ollamaChatStream: masks transport, HTTP, and parse errors', async () => {
+  const encoder = new TextEncoder();
+  for (const fetcher of [
+    async () => new Response('private upstream failure', { status: 502 }),
+    async () => new Response(streamFromChunks([encoder.encode('{not-json\n')]), { status: 200 }),
+  ]) {
+    await assert.rejects(
+      ollamaChatStream(fetcher, {
+        model: 'qwen3.5:27b',
         messages: [{ role: 'user', content: 'hi' }],
         numCtx: 16384,
       }),

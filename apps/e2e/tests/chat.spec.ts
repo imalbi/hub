@@ -249,3 +249,57 @@ test('A5: /chat plain answer without tool call shows answer bubble and no tool r
     await context.close();
   }
 });
+
+test('B5: /chat streams partial text progressively and stays once after reload', async ({
+  browser,
+  page: deskPage,
+  pc,
+}) => {
+  const deviceName = `iPhone Stream ${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+
+    await expect(page.getByPlaceholder('Chiedi a Hub')).toBeVisible();
+    await page.getByPlaceholder('Chiedi a Hub').fill('riassumi le note');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    await expect(page.getByText('Hai un post-it', { exact: false })).toBeVisible();
+    expect(await page.getByText('da controllare.', { exact: false }).count()).toBe(0);
+
+    await expect(page.getByText('Hai un post-it aperto per oggi da controllare.')).toBeVisible();
+    await expect(page.getByText('Hai un post-it aperto per oggi da controllare.')).toHaveCount(1);
+
+    await page.reload();
+    await expect(page.getByText('Hai un post-it aperto per oggi da controllare.')).toBeVisible();
+    await expect(page.getByText('Hai un post-it aperto per oggi da controllare.')).toHaveCount(1);
+
+    await deskPage.setViewportSize({ width: 3840, height: 2160 });
+    await deskPage.goto('/desk');
+    await deskPage.getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = deskPage.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel.getByText('Hai un post-it aperto per oggi da controllare.')).toBeVisible();
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});

@@ -251,3 +251,172 @@ export async function ollamaChat(fetcher: typeof fetch, input: ChatInput) {
     throw new OllamaError();
   }
 }
+
+type ChatStreamInput = ChatInput & {
+  onChunk?: (chunk: string) => void;
+};
+
+type ChatResult = {
+  text: string;
+  calls: Array<{ function: { name: string; arguments: Record<string, unknown> } }>;
+  promptEvalCount?: number;
+};
+
+const ollamaStreamChunkSchema = z.object({
+  message: z
+    .object({
+      content: z.string().default(''),
+    })
+    .optional(),
+  done: z.boolean().optional(),
+  prompt_eval_count: z.number().optional(),
+});
+
+const strataStreamChunkSchema = z.object({
+  choices: z
+    .array(
+      z.object({
+        delta: z
+          .object({
+            content: z.string().nullable().optional(),
+          })
+          .optional(),
+      }),
+    )
+    .default([]),
+  usage: z
+    .object({
+      prompt_tokens: z.number().optional(),
+    })
+    .optional(),
+  timings: z
+    .object({
+      prompt_n: z.number().optional(),
+    })
+    .optional(),
+});
+
+async function readTextLines(body: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newlineIndex = buffer.indexOf('\n');
+      while (newlineIndex !== -1) {
+        const rawLine = buffer.slice(0, newlineIndex);
+        buffer = buffer.slice(newlineIndex + 1);
+        onLine(rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine);
+        newlineIndex = buffer.indexOf('\n');
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.length > 0) {
+      onLine(buffer.endsWith('\r') ? buffer.slice(0, -1) : buffer);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function strataChatStream(fetcher: typeof fetch, input: ChatStreamInput): Promise<ChatResult> {
+  if (input.messages.length === 0) {
+    return strataChat(fetcher, input);
+  }
+  try {
+    const response = await fetcher(strataUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: input.signal,
+      body: JSON.stringify({
+        model: input.model,
+        messages: toOpenAiMessages(input.messages),
+        ...(input.tools && { tools: input.tools }),
+        stream: true,
+        stream_options: { include_usage: true },
+        temperature: input.temperature ?? 0,
+        reasoning_effort: 'none',
+        ...(input.format && {
+          response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
+        }),
+      }),
+    });
+    if (!response.ok) throw new OllamaError(response.status);
+    if (!response.body) throw new OllamaError(response.status);
+    let text = '';
+    let promptEvalCount: number | undefined;
+    let streamDone = false;
+    await readTextLines(response.body, (line) => {
+      if (streamDone) return;
+      if (line.length === 0 || line.startsWith(':') || !line.startsWith('data:')) return;
+      const payload = line.slice('data:'.length).trimStart();
+      if (payload === '[DONE]') {
+        streamDone = true;
+        return;
+      }
+      const parsed = strataStreamChunkSchema.parse(JSON.parse(payload));
+      const piece = parsed.choices[0]?.delta?.content ?? '';
+      if (piece.length > 0) {
+        text += piece;
+        input.onChunk?.(piece);
+      }
+      const count = parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n;
+      if (count !== undefined) promptEvalCount = count;
+    });
+    return { text, calls: [], promptEvalCount };
+  } catch (error) {
+    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
+    throw new OllamaError();
+  }
+}
+
+/** Streams text chunks from Ollama NDJSON or Strata SSE while preserving error masking. */
+export async function ollamaChatStream(fetcher: typeof fetch, input: ChatStreamInput): Promise<ChatResult> {
+  if (input.model.startsWith(strataPrefix)) {
+    return strataChatStream(fetcher, { ...input, model: input.model.slice(strataPrefix.length) });
+  }
+  try {
+    const response = await fetcher(ollamaUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: input.signal,
+      body: JSON.stringify({
+        model: input.model,
+        messages: input.messages,
+        ...(input.tools && { tools: input.tools }),
+        stream: true,
+        think: false,
+        ...(input.keepAlive && { keep_alive: input.keepAlive }),
+        ...(input.format && { format: input.format }),
+        options: { num_ctx: input.numCtx, temperature: input.temperature ?? 0 },
+      }),
+    });
+    if (!response.ok) throw new OllamaError(response.status);
+    if (!response.body) throw new OllamaError(response.status);
+    let text = '';
+    let promptEvalCount: number | undefined;
+    await readTextLines(response.body, (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const parsed = ollamaStreamChunkSchema.parse(JSON.parse(trimmed));
+      const piece = parsed.message?.content ?? '';
+      if (piece.length > 0) {
+        text += piece;
+        input.onChunk?.(piece);
+      }
+      if (parsed.prompt_eval_count !== undefined) {
+        promptEvalCount = parsed.prompt_eval_count;
+      }
+    });
+    return { text, calls: [], promptEvalCount };
+  } catch (error) {
+    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
+    throw new OllamaError();
+  }
+}

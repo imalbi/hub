@@ -193,41 +193,100 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   if (extracted) return extracted;
   if (url.endsWith('/api/chat')) {
     const body = z
-      .object({ messages: z.array(z.object({ role: z.string().optional(), content: z.string() })) })
+      .object({
+        stream: z.boolean().optional(),
+        messages: z.array(z.object({ role: z.string().optional(), content: z.string() })),
+      })
       .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+    if (body.stream && body.messages.at(-1)?.role === 'tool') {
+      const encoder = new TextEncoder();
+      const chunks = ['Hai un post-it ', 'aperto per oggi ', 'da controllare.'];
+      let closed = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let wake: (() => void) | null = null;
+      const onAbort = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        wake?.();
+      };
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const closeStream = () => {
+            if (closed) return;
+            closed = true;
+            controller.close();
+          };
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+          try {
+            for (let i = 0; i < chunks.length; i += 1) {
+              if (closed || init?.signal?.aborted) break;
+              const done = i === chunks.length - 1;
+              const line = JSON.stringify({
+                message: { role: 'assistant', content: chunks[i] },
+                done,
+                ...(done ? { prompt_eval_count: 120 } : {}),
+              });
+              controller.enqueue(encoder.encode(`${line}\n`));
+              if (!done) {
+                await new Promise<void>((resolve) => {
+                  wake = resolve;
+                  timer = setTimeout(() => {
+                    timer = null;
+                    wake = null;
+                    resolve();
+                  }, 400);
+                });
+              }
+            }
+          } finally {
+            init?.signal?.removeEventListener('abort', onAbort);
+            closeStream();
+          }
+        },
+        cancel() {
+          closed = true;
+          onAbort();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    }
     const text = body.messages.at(-1)?.content;
     const prevUserMessage = body.messages.slice(1, -1).find((message) => message.role === 'user')?.content;
     const calls =
-      text === 'segna quanto ho chiesto prima'
-        ? [
-            {
-              name: 'notes_add',
-              arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
-            },
-          ]
-        : text?.startsWith('segna ')
-          ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
-          : text === 'prepara la scrivania'
-            ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
-            : text === 'Cuffie'
-              ? [
-                  { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
-                  { name: 'audio_setVolume', arguments: { value: 0.45 } },
-                ]
-              : text === 'spegni il pc'
-                ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                : text === 'accendi il forno' || text === 'come funziona Hub?'
-                  ? []
-                  : text === "metti su d'autobank"
-                    ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
-                    : text?.startsWith('metti su quella canzone dei Kraftwerk')
-                      ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
-                      : text &&
-                          [...fakeMusicSongs, ...fakeLongMusicSongs].some(
-                            (song) => `${song.title} - ${song.artist}` === text,
-                          )
-                        ? [{ name: 'music_playByName', arguments: { query: text } }]
-                        : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+      text === 'riassumi le note'
+        ? [{ name: 'notes_open', arguments: {} }]
+        : text === 'segna quanto ho chiesto prima'
+          ? [
+              {
+                name: 'notes_add',
+                arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
+              },
+            ]
+          : text?.startsWith('segna ')
+            ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
+            : text === 'prepara la scrivania'
+              ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
+              : text === 'Cuffie'
+                ? [
+                    { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+                    { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                  ]
+                : text === 'spegni il pc'
+                  ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+                  : text === 'accendi il forno' || text === 'come funziona Hub?'
+                    ? []
+                    : text === "metti su d'autobank"
+                      ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                      : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                        ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                        : text &&
+                            [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                              (song) => `${song.title} - ${song.artist}` === text,
+                            )
+                          ? [{ name: 'music_playByName', arguments: { query: text } }]
+                          : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     const content = text === 'come funziona Hub?' ? 'Hub controlla il PC dalla scrivania o dal telefono.' : '';
     return Response.json({
       prompt_eval_count: 100,

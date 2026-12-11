@@ -110,6 +110,14 @@ export const llmResFrameSchema = z.discriminatedUnion('ok', [llmResOkFrameSchema
 
 export type LlmResFrame = z.infer<typeof llmResFrameSchema>;
 
+export const llmChunkFrameSchema = z.strictObject({
+  t: z.literal('llm-chunk'),
+  reqId: z.string().min(1),
+  chunk: z.string(),
+});
+
+export type LlmChunkFrame = z.infer<typeof llmChunkFrameSchema>;
+
 export const cancelFrameSchema = z.strictObject({
   t: z.literal('cancel'),
   reqId: z.string().min(1),
@@ -138,6 +146,7 @@ export const secondaryFrameSchema = z.discriminatedUnion('t', [
   subEndFrameSchema,
   pongFrameSchema,
   caelestiaFrameSchema,
+  llmChunkFrameSchema,
   llmResFrameSchema,
   assistantAskFrameSchema,
   reportFrameSchema,

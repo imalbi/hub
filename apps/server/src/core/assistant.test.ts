@@ -1,18 +1,26 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { callTRPCProcedure } from '@trpc/server';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { openDb } from '../db/index.ts';
 import { configSchema } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { createDeviceSockets } from './auth.ts';
-import { buildConversationMessages, createAssistantRouter, deniedPrefixes } from './assistant.ts';
+import { createDeviceSockets, type Client } from './auth.ts';
+import {
+  buildConversationMessages,
+  createAssistantRouter,
+  deniedPrefixes,
+  type AssistantStreamEvent,
+} from './assistant.ts';
 import { createAssistantHistory } from './assistant-history.ts';
 import { createConfirmations } from './confirmations.ts';
 import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createLlmGate } from './llm-gate.ts';
+import { listActions } from './registry.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
 const chatBodySchema = z.object({
@@ -763,4 +771,517 @@ void test('A1 and A2: no tool call with text answers cleanly; empty text stays u
   assert.equal(history[0].outcome, 'Non so ancora farlo: apri il frigo');
   assert.equal(history[1].status, 'answered');
   assert.equal(history[1].outcome, 'Ciao! Dimmi pure cosa ti serve.');
+});
+
+void test('B1: askStream streams read-tool reply chunks in order and emits single chunk for answered replies', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const confirmations = createConfirmations();
+  const encoder = new TextEncoder();
+  let mode: 'read' | 'plain' | 'unsupported' = 'read';
+  let noteContent = '';
+
+  const testApp = router({
+    notes: router({
+      open: protectedProcedure
+        .meta({ label: 'Leggi note', description: 'Read notes', assistantRead: true })
+        .query(() => ({ notes: ['Latte', 'Pane'] })),
+    }),
+  });
+
+  const assistant = createAssistantRouter(
+    () => testApp,
+    confirmations,
+    async (_url, init) => {
+      const body = z
+        .object({
+          stream: z.boolean().optional(),
+          messages: z.array(z.object({ role: z.string(), content: z.string() })),
+        })
+        .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+      if (mode === 'plain') {
+        assert.equal(body.stream, false);
+        return Response.json({
+          prompt_eval_count: 60,
+          message: { content: noteContent, tool_calls: [] },
+        });
+      }
+      if (mode === 'unsupported') {
+        return Response.json({ prompt_eval_count: 60, message: { content: '   ', tool_calls: [] } });
+      }
+      const hasToolMsg = body.messages.some((msg) => msg.role === 'tool');
+      if (!hasToolMsg) {
+        return Response.json({
+          prompt_eval_count: 75,
+          message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+        });
+      }
+      assert.equal(body.stream, true);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Hai due ' }, done: false }) + '\n'));
+          controller.enqueue(
+            encoder.encode(
+              JSON.stringify({ message: { content: 'note: Latte e Pane.' }, done: true, prompt_eval_count: 90 }) + '\n',
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    },
+    { warn: () => {} },
+    createLlmGate(),
+    history,
+  );
+
+  const caller = assistant.createCaller({
+    db,
+    files,
+    jobs,
+    run: createFakeDesktop(),
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    client: { kind: 'loopback' },
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  });
+
+  async function collectStream(text: string): Promise<AssistantStreamEvent[]> {
+    const events: AssistantStreamEvent[] = [];
+    const iterable = await caller.askStream({ text, requestId: randomUUID() });
+    for await (const event of iterable) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  const readEvents = await collectStream('che note ho?');
+  const readChunks = readEvents.filter(
+    (ev): ev is Extract<AssistantStreamEvent, { type: 'chunk' }> => ev.type === 'chunk',
+  );
+  const readDone = readEvents.at(-1);
+  assert.deepEqual(
+    readChunks.map((c) => c.text),
+    ['Hai due ', 'note: Latte e Pane.'],
+  );
+  assert.equal(readDone?.type, 'done');
+  assert.equal(readDone?.answer.text, readChunks.map((c) => c.text).join(''));
+  assert.equal(readDone?.answer.steps.length, 1);
+
+  mode = 'plain';
+  noteContent = 'Risposta diretta.';
+  const plainEvents = await collectStream('spiegami Hub');
+  assert.deepEqual(
+    plainEvents.filter((ev) => ev.type === 'chunk'),
+    [{ type: 'chunk', text: 'Risposta diretta.' }],
+  );
+  const plainDone = plainEvents.at(-1);
+  assert.equal(plainDone?.type, 'done');
+  assert.equal(plainDone?.answer.text, 'Risposta diretta.');
+
+  mode = 'unsupported';
+  const unsupportedEvents = await collectStream('fai il caffe');
+  assert.equal(
+    unsupportedEvents.some((ev) => ev.type === 'chunk'),
+    false,
+  );
+  const unsupportedDone = unsupportedEvents.at(-1);
+  assert.equal(unsupportedDone?.type, 'done');
+  assert.equal(unsupportedDone?.answer.text, 'Non so ancora farlo: fai il caffe');
+});
+
+void test('B4: askStream refuses deck devices and agents and stays hidden from registry and MCP', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const confirmations = createConfirmations();
+  const emptyRouter = router({});
+  const assistant = createAssistantRouter(
+    () => emptyRouter,
+    confirmations,
+    async () => Response.json({ prompt_eval_count: 50, message: { content: 'no', tool_calls: [] } }),
+    { warn: () => {} },
+    createLlmGate(),
+    history,
+  );
+
+  for (const ctx of [
+    {
+      db,
+      files,
+      jobs,
+      run: createFakeDesktop(),
+      config: configSchema.parse({ assistant: { enabled: true } }),
+      client: { kind: 'device' as const, deviceId: 1, expiresAt: Date.now() + 60_000, scope: 'deck' as const },
+      remoteAddress: '198.51.100.50',
+      sockets: createDeviceSockets(),
+      restart: () => false,
+    },
+    {
+      db,
+      files,
+      jobs,
+      run: createFakeDesktop(),
+      config: configSchema.parse({ assistant: { enabled: true } }),
+      client: { kind: 'agent' as const, agentId: 1, name: 'codex' },
+      remoteAddress: '127.0.0.1',
+      sockets: createDeviceSockets(),
+      restart: () => false,
+    },
+    {
+      db,
+      files,
+      jobs,
+      run: createFakeDesktop(),
+      config: configSchema.parse({ assistant: { enabled: true } }),
+      client: { kind: 'loopback' as const },
+      agentRequest: true,
+      remoteAddress: '127.0.0.1',
+      sockets: createDeviceSockets(),
+      restart: () => false,
+    },
+  ]) {
+    const caller = assistant.createCaller(ctx);
+    await assert.rejects(
+      async () => {
+        for await (const event of await caller.askStream({ text: 'ciao', requestId: randomUUID() })) {
+          assert.fail(`Unexpected event: ${event.type}`);
+        }
+      },
+      { code: 'FORBIDDEN' },
+    );
+  }
+
+  assert.equal(
+    listActions(router({ assistant })).some((action) => action.path.includes('askStream')),
+    false,
+  );
+
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: { run: createFakeDesktop() },
+  });
+  t.after(() => app.close());
+
+  const registryRes = await app.inject({ method: 'GET', url: '/trpc/registry.list' });
+  assert.equal(registryRes.statusCode, 200, registryRes.body);
+  assert.equal(registryRes.body.includes('askStream'), false);
+
+  const issued = await app.inject({
+    method: 'POST',
+    url: '/trpc/agents.create',
+    payload: { name: 'codex' },
+  });
+  assert.equal(issued.statusCode, 200, issued.body);
+  const { token } = trpcResult(issued, z.object({ token: z.string() }));
+
+  const mcpTools = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+  });
+  assert.equal(mcpTools.statusCode, 200, mcpTools.body);
+  assert.equal(mcpTools.body.includes('askStream'), false);
+});
+
+void test('askStream idempotency: reattach within grace keeps run alive, replays finished run, isolates callers, aborts on stop, and requires requestId', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const confirmations = createConfirmations();
+  const encoder = new TextEncoder();
+
+  let actionCalls = 0;
+  let fetchCalls = 0;
+  let scenario: 'reattach' | 'replay' | 'stop' | 'isolated' = 'reattach';
+  let releaseSecondChunk = () => {};
+  const holdChunkPromise = new Promise<void>((resolve) => {
+    releaseSecondChunk = resolve;
+  });
+  let notifyAbortObserved = () => {};
+  let abortObservedPromise = new Promise<void>((resolve) => {
+    notifyAbortObserved = resolve;
+  });
+  let isolatedReplyIndex = 0;
+
+  const testApp = router({
+    notes: router({
+      ping: protectedProcedure.meta({ label: 'Esegui ping', description: 'Run side-effect mutation' }).mutation(() => {
+        actionCalls += 1;
+        return { ok: true, count: actionCalls };
+      }),
+      open: protectedProcedure
+        .meta({ label: 'Leggi note', description: 'Read notes', assistantRead: true })
+        .query(() => ({ notes: ['Latte'] })),
+    }),
+  });
+
+  const assistant = createAssistantRouter(
+    () => testApp,
+    confirmations,
+    async (_url, init) => {
+      fetchCalls += 1;
+      const body = z
+        .object({
+          stream: z.boolean().optional(),
+          messages: z.array(z.object({ role: z.string(), content: z.string() })),
+        })
+        .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+
+      if (scenario === 'isolated') {
+        isolatedReplyIndex += 1;
+        return Response.json({
+          prompt_eval_count: 60,
+          message: { content: `Risposta caller ${isolatedReplyIndex}`, tool_calls: [] },
+        });
+      }
+
+      const hasToolMsg = body.messages.some((msg) => msg.role === 'tool');
+      if (!hasToolMsg) {
+        return Response.json({
+          prompt_eval_count: 75,
+          message: {
+            content: '',
+            tool_calls:
+              scenario === 'reattach'
+                ? [
+                    { function: { name: 'notes_ping', arguments: {} } },
+                    { function: { name: 'notes_open', arguments: {} } },
+                  ]
+                : [{ function: { name: 'notes_open', arguments: {} } }],
+          },
+        });
+      }
+
+      assert.equal(body.stream, true);
+      if (scenario === 'replay') {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Uno ' }, done: false }) + '\n'));
+            controller.enqueue(
+              encoder.encode(
+                JSON.stringify({ message: { content: 'Due.' }, done: true, prompt_eval_count: 85 }) + '\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      }
+
+      const currentScenario = scenario;
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          let closed = false;
+          const onAbort = () => {
+            notifyAbortObserved();
+            if (!closed) {
+              closed = true;
+              controller.close();
+            }
+          };
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+          try {
+            controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Prima ' }, done: false }) + '\n'));
+            if (currentScenario === 'reattach') {
+              await holdChunkPromise;
+              if (!closed && !init?.signal?.aborted) {
+                controller.enqueue(
+                  encoder.encode(
+                    JSON.stringify({ message: { content: 'parte.' }, done: true, prompt_eval_count: 90 }) + '\n',
+                  ),
+                );
+              }
+            } else {
+              await new Promise<void>((resolve) => {
+                if (init?.signal?.aborted) {
+                  resolve();
+                  return;
+                }
+                init?.signal?.addEventListener('abort', () => resolve(), { once: true });
+              });
+            }
+          } finally {
+            init?.signal?.removeEventListener('abort', onAbort);
+            if (!closed) {
+              closed = true;
+              controller.close();
+            }
+          }
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    },
+    { warn: () => {} },
+    createLlmGate(),
+    history,
+    () => new Set(),
+    { detachGraceMs: 40 },
+  );
+
+  function makeCtx(client: Client) {
+    return {
+      db,
+      files,
+      jobs,
+      run: createFakeDesktop(),
+      config: configSchema.parse({ assistant: { enabled: true } }),
+      client,
+      remoteAddress: client.kind === 'loopback' ? '127.0.0.1' : '198.51.100.40',
+      sockets: createDeviceSockets(),
+      restart: () => false,
+    };
+  }
+
+  function isAsyncStream(value: unknown): value is AsyncIterable<AssistantStreamEvent> {
+    return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+  }
+
+  async function subscribeRaw(
+    ctx: ReturnType<typeof makeCtx>,
+    rawInput: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    const result: unknown = await callTRPCProcedure({
+      router: assistant,
+      path: 'askStream',
+      type: 'subscription',
+      ctx,
+      getRawInput: async () => rawInput,
+      signal,
+      batchIndex: 0,
+    });
+    assert.ok(isAsyncStream(result));
+    return result;
+  }
+
+  const loopbackCtx = makeCtx({ kind: 'loopback' });
+
+  // 1. Reattach within grace period runs the mutation once and streams the full answer to the second subscriber.
+  const reattachId = randomUUID();
+  const sub1Abort = new AbortController();
+  const sub1Iterable = await subscribeRaw(
+    loopbackCtx,
+    { text: 'fai ping e leggi', requestId: reattachId },
+    sub1Abort.signal,
+  );
+  const sub1Events: AssistantStreamEvent[] = [];
+  for await (const ev of sub1Iterable) {
+    sub1Events.push(ev);
+    if (ev.type === 'chunk') {
+      sub1Abort.abort();
+      break;
+    }
+  }
+  assert.deepEqual(sub1Events, [{ type: 'chunk', text: 'Prima ' }]);
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const sub2Iterable = await subscribeRaw(loopbackCtx, { text: 'fai ping e leggi', requestId: reattachId });
+  releaseSecondChunk();
+  const sub2Events: AssistantStreamEvent[] = [];
+  for await (const ev of sub2Iterable) {
+    sub2Events.push(ev);
+  }
+  assert.equal(actionCalls, 1);
+  assert.deepEqual(
+    sub2Events.filter((ev) => ev.type === 'chunk'),
+    [
+      { type: 'chunk', text: 'Prima ' },
+      { type: 'chunk', text: 'parte.' },
+    ],
+  );
+  const sub2Done = sub2Events.at(-1);
+  assert.equal(sub2Done?.type, 'done');
+  assert.equal(sub2Done?.answer.text, 'Prima parte.');
+  assert.equal(typeof sub2Done?.answer.historyId, 'number');
+  assert.equal(history.list().length, 1);
+
+  // 2. Repeating the same requestId after finish replays chunks and done without calling the model again.
+  scenario = 'replay';
+  const replayId = randomUUID();
+  const fetchCountBeforeReplay = fetchCalls;
+  const firstRunEvents: AssistantStreamEvent[] = [];
+  for await (const ev of await subscribeRaw(loopbackCtx, { text: 'ripeti note', requestId: replayId })) {
+    firstRunEvents.push(ev);
+  }
+  const fetchCountAfterFirstRun = fetchCalls;
+  assert.equal(fetchCountAfterFirstRun - fetchCountBeforeReplay, 2);
+
+  const replayEvents: AssistantStreamEvent[] = [];
+  for await (const ev of await subscribeRaw(loopbackCtx, { text: 'ripeti note', requestId: replayId })) {
+    replayEvents.push(ev);
+  }
+  assert.equal(fetchCalls, fetchCountAfterFirstRun);
+  assert.deepEqual(replayEvents, firstRunEvents);
+
+  // 3. Stop with no reattach within the grace period aborts the PC fetch and marks history cancelled.
+  scenario = 'stop';
+  abortObservedPromise = new Promise<void>((resolve) => {
+    notifyAbortObserved = resolve;
+  });
+  const stopId = randomUUID();
+  const stopAbort = new AbortController();
+  const stopIterable = await subscribeRaw(loopbackCtx, { text: 'ferma stream', requestId: stopId }, stopAbort.signal);
+  for await (const ev of stopIterable) {
+    if (ev.type === 'chunk') {
+      stopAbort.abort();
+      break;
+    }
+  }
+  await abortObservedPromise;
+  for (let i = 0; i < 20; i += 1) {
+    if (history.list()[0]?.status === 'cancelled') break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(history.list()[0]?.status, 'cancelled');
+
+  // 4. Different caller with the same requestId does not read the first caller's run.
+  scenario = 'isolated';
+  const sharedId = randomUUID();
+  const desk1 = makeCtx({ kind: 'device', deviceId: 11, expiresAt: Date.now() + 60_000, scope: 'owner-desk' });
+  const desk2 = makeCtx({ kind: 'device', deviceId: 22, expiresAt: Date.now() + 60_000, scope: 'owner-desk' });
+
+  const desk1Events: AssistantStreamEvent[] = [];
+  for await (const ev of await subscribeRaw(desk1, { text: 'ciao 1', requestId: sharedId })) {
+    desk1Events.push(ev);
+  }
+  const desk2Events: AssistantStreamEvent[] = [];
+  for await (const ev of await subscribeRaw(desk2, { text: 'ciao 2', requestId: sharedId })) {
+    desk2Events.push(ev);
+  }
+  const desk1Done = desk1Events.at(-1);
+  const desk2Done = desk2Events.at(-1);
+  assert.equal(desk1Done?.type, 'done');
+  assert.equal(desk2Done?.type, 'done');
+  assert.equal(desk1Done?.answer.text, 'Risposta caller 1');
+  assert.equal(desk2Done?.answer.text, 'Risposta caller 2');
+  assert.notEqual(desk1Done?.answer.historyId, desk2Done?.answer.historyId);
+
+  // 5. Missing requestId is rejected by input validation.
+  await assert.rejects(() => subscribeRaw(loopbackCtx, { text: 'senza id' }), { code: 'BAD_REQUEST' });
 });

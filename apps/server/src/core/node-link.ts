@@ -4,7 +4,7 @@ import { callTRPCProcedure, getTRPCErrorFromUnknown, TRPCError, type AnyRouter }
 import type { AssistantAnswer } from './assistant.ts';
 import type { Client } from './auth.ts';
 import type { llmGate as defaultLlmGate } from './llm-gate.ts';
-import { validateLlmFetchRequest } from './llm-remote.ts';
+import { isStreamingLlmBody, validateLlmFetchRequest } from './llm-remote.ts';
 import type { NodeHubLog } from './node-hub.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
@@ -30,6 +30,7 @@ const DEFAULT_RECONNECT_MS = 5_000;
 const DEFAULT_PROBE_RETRY_MS = 15_000;
 const CALLER_TTL_MS = 60_000;
 const MAX_FRAME_BYTES = 1 << 20;
+const MAX_LLM_CHUNK_CHARS = 256 * 1024;
 const WS_OPEN = 1;
 const DESKTOP_CAPABILITY_MODULES = new Set(['audio', 'media', 'system']);
 
@@ -420,6 +421,17 @@ export function createNodeLink({
       }
     }
 
+    function sendLlmChunks(ws: NodeClientSocket, reqId: string, text: string) {
+      for (let offset = 0; offset < text.length; offset += MAX_LLM_CHUNK_CHARS) {
+        if (stopped || socket !== ws || ws.readyState !== WS_OPEN) return;
+        sendFrame(ws, {
+          t: 'llm-chunk',
+          reqId,
+          chunk: text.slice(offset, offset + MAX_LLM_CHUNK_CHARS),
+        });
+      }
+    }
+
     async function executeLlmFetch(
       ws: NodeClientSocket,
       frame: Extract<PrimaryFrame, { t: 'llm-fetch' }>,
@@ -446,6 +458,45 @@ export function createNodeLink({
               timeoutMs: 120_000,
             })
           : runCall(controller.signal));
+        if (isStreamingLlmBody(frame.body) && res.ok && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          const onAbort = () => {
+            void reader.cancel().catch(() => undefined);
+          };
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          if (controller.signal.aborted) onAbort();
+          try {
+            while (!controller.signal.aborted) {
+              if (stopped || socket !== ws || ws.readyState !== WS_OPEN) break;
+              const { done, value } = await reader.read();
+              if (done) break;
+              const text = decoder.decode(value, { stream: true });
+              if (text.length > 0 && !controller.signal.aborted) {
+                sendLlmChunks(ws, frame.reqId, text);
+              }
+            }
+            const tail = decoder.decode();
+            if (tail.length > 0 && !controller.signal.aborted) {
+              sendLlmChunks(ws, frame.reqId, tail);
+            }
+          } finally {
+            controller.signal.removeEventListener('abort', onAbort);
+            reader.releaseLock();
+          }
+          if (controller.signal.aborted || stopped || socket !== ws || ws.readyState !== WS_OPEN) return;
+          const contentType = res.headers.get('content-type') ?? undefined;
+          log.info({ nodeId, urlName, status: res.status, durationMs: Date.now() - startedAt }, 'Forwarded llm-fetch');
+          sendFrame(ws, {
+            t: 'llm-res',
+            reqId: frame.reqId,
+            ok: true,
+            status: res.status,
+            ...(contentType ? { contentType } : {}),
+            body: '',
+          });
+          return;
+        }
         const body = await res.text();
         if (controller.signal.aborted) return;
         const contentType = res.headers.get('content-type') ?? undefined;
