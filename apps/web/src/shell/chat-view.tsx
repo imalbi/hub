@@ -53,8 +53,8 @@ interface PendingAsk {
 export type ChatViewProps = {
   mode?: 'page' | 'panel';
   onClose?: () => void;
+  titleSlot?: ReactNode;
   headerSlot?: ReactNode;
-  subHeaderSlot?: ReactNode;
   contentSlot?: ReactNode;
   hideNewConversation?: boolean;
 };
@@ -62,8 +62,8 @@ export type ChatViewProps = {
 export function ChatView({
   mode = 'page',
   onClose,
+  titleSlot,
   headerSlot,
-  subHeaderSlot,
   contentSlot,
   hideNewConversation = false,
 }: ChatViewProps = {}) {
@@ -377,7 +377,7 @@ export function ChatView({
   const headerClassName =
     mode === 'panel'
       ? 'flex shrink-0 items-center justify-between gap-xs px-md pt-md pb-xs'
-      : 'flex shrink-0 items-center justify-between gap-xs px-md pt-sm pb-xs';
+      : 'flex shrink-0 items-center justify-between gap-xs px-md pt-chat-header-top pb-xs';
 
   return (
     <RootTag className={rootClassName}>
@@ -386,7 +386,7 @@ export function ChatView({
           (headerSlot ?? <h2 className="text-title text-foreground">{m.assistant_title()}</h2>)
         ) : (
           <>
-            <h1 className="text-label">{m.chat_title()}</h1>
+            {titleSlot ?? <h1 className="text-label">{m.chat_title()}</h1>}
             {headerSlot}
           </>
         )}
@@ -418,8 +418,6 @@ export function ChatView({
           ) : null}
         </span>
       </header>
-
-      {subHeaderSlot}
 
       {contentSlot ? (
         contentSlot

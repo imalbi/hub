@@ -94,6 +94,8 @@
   --spacing-safe-top: env(safe-area-inset-top);
   --spacing-safe-right: env(safe-area-inset-right);
   --spacing-safe-bottom: env(safe-area-inset-bottom);
+  /* Above the phone chat header: 16 px lower than pt-sm (12 px -> 28 px) to clear iOS's home-screen status-bar blur band. */
+  --spacing-chat-header-top: calc(var(--spacing-sm) + var(--spacing-md));
   /* Under the phone chat composer: the home indicator inset already is the gap, never inset plus page padding. */
   --spacing-chat-bottom: max(
     var(--spacing-xs),

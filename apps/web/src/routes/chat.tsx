@@ -10,7 +10,7 @@ import { useTRPC } from '../lib/trpc.ts';
 import { PairingScreen } from '../modules/devices/pairing-screen.tsx';
 import { m } from '../paraglide/messages.js';
 import { getChatNoticeLabels } from '../shell/chat-parts.tsx';
-import { ChatPushControl } from '../shell/chat-push-control.tsx';
+import { ChatHubMenu } from '../shell/chat-push-control.tsx';
 import { ChatView } from '../shell/chat-view.tsx';
 import { DeckFrame } from '../shell/deck-frame.tsx';
 import { InboxView } from '../shell/inbox-view.tsx';
@@ -70,7 +70,7 @@ function ChatAndInboxPage() {
         />
       }
       hideNewConversation={tab === 'inbox'}
-      subHeaderSlot={<ChatPushControl />}
+      titleSlot={<ChatHubMenu />}
       contentSlot={tab === 'inbox' ? <InboxView items={items} isLoading={inboxState.data === undefined} /> : undefined}
     />
   );

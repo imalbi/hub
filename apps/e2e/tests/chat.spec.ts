@@ -426,9 +426,30 @@ test('C3: push toggle is off by default on paired /chat and /chat-sw.js serves a
     await page.getByLabel('Nome del dispositivo').fill(deviceName);
     await page.getByRole('button', { name: 'Abbina' }).click();
 
-    const pushSwitch = page.getByRole('switch', { name: 'Notifiche' });
+    await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
+
+    const hubTrigger = page.getByRole('button', { name: 'Hub' });
+    await expect(hubTrigger).toBeVisible();
+    await hubTrigger.click();
+
+    const menu = page.getByRole('dialog', { name: 'Menu Hub' });
+    await expect(menu).toBeVisible();
+    const pushSwitch = menu.getByRole('switch', { name: 'Notifiche' });
     await expect(pushSwitch).toBeVisible();
     await expect(pushSwitch).not.toBeChecked();
+    await expect(
+      menu.getByText('Avvisa su questo telefono quando arriva qualcosa in Inbox o serve una conferma.'),
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(hubTrigger).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(hubTrigger).toBeFocused();
   } finally {
     await revokeDevices(pc, deviceName);
     await context.close();
@@ -462,8 +483,67 @@ test('C3: /chat shows home-screen note when browser lacks Push support', async (
     await page.getByLabel('Nome del dispositivo').fill(deviceName);
     await page.getByRole('button', { name: 'Abbina' }).click();
 
-    await expect(page.getByText('Per le notifiche push aggiungi /chat alla schermata Home.')).toBeVisible();
     await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hub' }).click();
+
+    const menu = page.getByRole('dialog', { name: 'Menu Hub' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText("Per ricevere le notifiche apri Hub dall'icona sulla schermata Home.")).toBeVisible();
+    await expect(menu.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await context.close();
+  }
+});
+
+test('C3: /chat Hub menu shows an error, not a lasting loading line, when push.status fails', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `e2e-chat-c3-err-${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  // Every tRPC URL: a batch can carry push.status after any other procedure.
+  await page.route('**/trpc/*', async (route, request) => {
+    const names = decodeURIComponent(new URL(request.url()).pathname.replace('/trpc/', '')).split(',');
+    if (!names.includes('push.status')) return route.fallback();
+    let real: unknown;
+    try {
+      real = await (await route.fetch()).json();
+    } catch {
+      return route.abort().catch(() => undefined);
+    }
+    const results = Array.isArray(real) ? real : [];
+    const failed = {
+      error: { message: 'Internal server error', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR' } },
+    };
+    return route
+      .fulfill({ status: 500, json: names.map((name, i) => (name === 'push.status' ? failed : results[i])) })
+      .catch(() => undefined);
+  });
+
+  try {
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+    await page.getByRole('button', { name: 'Hub' }).click();
+
+    const menu = page.getByRole('dialog', { name: 'Menu Hub' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText('Stato delle notifiche non disponibile.')).toBeVisible({ timeout: 20_000 });
+    await expect(menu.getByText('Caricamento conversazione')).toHaveCount(0);
+    await expect(menu.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
   } finally {
     await revokeDevices(pc, deviceName);
     await context.close();
