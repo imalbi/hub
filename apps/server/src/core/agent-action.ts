@@ -1,7 +1,8 @@
+import { z } from 'zod';
 import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import type { Context } from './trpc.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { listActions } from './registry.ts';
+import { listActions, validateActionInput } from './registry.ts';
 import { recordAgentCall } from './agent-audit.ts';
 
 export async function callAgentAction(
@@ -13,9 +14,12 @@ export async function callAgentAction(
   args: Record<string, unknown> = {},
   {
     forceConfirm = false,
+    propose = false,
     confirmedExecution,
   }: {
     forceConfirm?: boolean;
+    /** The assistant's changes to the owner's data: wait for a human tap, which may edit the input. */
+    propose?: boolean;
     confirmedExecution?: { deviceForbidden: boolean; run: (invoke: () => Promise<unknown>) => Promise<unknown> };
   } = {},
 ) {
@@ -40,18 +44,24 @@ export async function callAgentAction(
         signal: undefined,
         batchIndex: 0,
       });
-    if (action.danger || forceConfirm || confirmedExecution) {
+    if (action.danger || forceConfirm || propose || confirmedExecution) {
       const id = confirmations.request({
         agentId: client.agentId,
         name: client.name,
         action: action.path,
         input,
         deviceForbidden: action.deviceForbidden || confirmedExecution?.deviceForbidden,
-        run: () => {
+        label: action.label,
+        proposal: propose,
+        validate: async (edited) => {
+          await validateActionInput(router, action.path, z.record(z.string(), z.unknown()).parse(edited));
+        },
+        run: (edited) => {
+          const chosen = edited ?? input;
           const execute = () =>
             invoke(
               { ...ctx, client: { kind: 'loopback' }, agentRequest: true },
-              action.danger ? { ...args, confirmed: true } : input,
+              action.danger ? { ...args, confirmed: true } : chosen,
             );
           return confirmedExecution ? confirmedExecution.run(execute) : execute();
         },

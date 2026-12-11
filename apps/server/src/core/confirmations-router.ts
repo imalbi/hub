@@ -5,7 +5,15 @@ import { protectedProcedure, router } from './trpc.ts';
 import type { createConfirmations } from './confirmations.ts';
 
 const notices = z.array(
-  z.object({ id: z.string(), name: z.string(), action: z.string(), input: z.unknown(), expiresAt: z.number() }),
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    action: z.string(),
+    input: z.unknown(),
+    expiresAt: z.number(),
+    label: z.string(),
+    proposal: z.boolean(),
+  }),
 );
 
 export function createConfirmationsRouter(confirmations: ReturnType<typeof createConfirmations>) {
@@ -34,9 +42,16 @@ export function createConfirmationsRouter(confirmations: ReturnType<typeof creat
     }),
     confirm: humanProcedure
       .meta({ label: 'Conferma richiesta', description: 'Confirm a pending request on a human client' })
-      .input(z.object({ id: z.string().uuid(), confirmed: z.literal(true) }))
+      .input(
+        z.object({
+          id: z.string().uuid(),
+          confirmed: z.literal(true),
+          // Only a proposal takes it: the owner's edit, validated by the action's own schema.
+          input: z.record(z.string(), z.unknown()).optional(),
+        }),
+      )
       .mutation(async ({ ctx, input }) => {
-        await confirmations.confirm(input.id, ctx.client);
+        await confirmations.confirm(input.id, ctx.client, input.input);
         return { ok: true };
       }),
     deny: humanProcedure

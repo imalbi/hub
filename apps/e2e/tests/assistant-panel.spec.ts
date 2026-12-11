@@ -2,6 +2,7 @@ import { dockOf, paletteField, settled } from './dock.ts';
 import { expect, test, type APIRequestContext } from './fixtures.ts';
 import { revokeDevices } from './desktop.ts';
 import { PHONE_URL, SERVER_URL } from './hosts.ts';
+import { addProposal } from './proposal.ts';
 import { voiceEnabled } from './voice.ts';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -46,7 +47,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
 
     await phonePage.getByPlaceholder('Chiedi a Hub').fill('segna compra il latte');
     await phonePage.getByRole('button', { name: 'Invia' }).click();
-    await expect(phonePage.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
+    await addProposal(phonePage, 'Aggiungi post-it', 'compra il latte');
 
     // 2. Open /desk at 4K: Assistente chip opens 560px glass panel with phone turn 1, dock shifts left, page stays mounted.
     await page.setViewportSize({ width: 3840, height: 2160 });
@@ -66,7 +67,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await expect(panelTabs.getByRole('tab', { name: /Inbox/ })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Nuova conversazione', exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Chiudi', exact: true })).toBeVisible();
-    await expect(panel.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
+    await expect(panel.getByText('Ho preparato la proposta.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
     await expect(panel.getByPlaceholder('Chiedi a Hub')).toBeFocused();
 
@@ -89,7 +90,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
     await chip.click();
     await expect(panel).toBeVisible();
-    await expect(panel.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
+    await expect(panel.getByText('Ho preparato la proposta.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
 
     await settled(page);
@@ -100,7 +101,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
 
     await panel.getByPlaceholder('Chiedi a Hub').fill('segna quanto ho chiesto prima');
     await panel.getByRole('button', { name: 'Invia' }).click();
-    await expect(panel.getByText('Post-it aggiunto per oggi: "Prima: segna compra il latte".')).toBeVisible();
+    await addProposal(panel, 'Aggiungi post-it', 'Prima: segna compra il latte');
 
     // Regression: Escape on /desk/media closes the panel rather than folding the default-expanded Media dock.
     await page.keyboard.press('Escape');
@@ -110,7 +111,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await expect(panel).toBeVisible();
 
     await phonePage.reload();
-    await expect(phonePage.getByText('Post-it aggiunto per oggi: "Prima: segna compra il latte".')).toBeVisible();
+    await expect(phonePage.getByText('Ho preparato la proposta.')).toHaveCount(2);
 
     // 5. Inline danger confirmation inside panel (no duplicate modal).
     const beforeCalls = (await readSystemCalls(pc)).length;
@@ -130,12 +131,12 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     const field = paletteField(dock);
     await field.fill('segna prendi il pane');
     await dock.getByRole('option', { name: 'Chiedi a Hub: «segna prendi il pane»' }).click();
-    await expect(dock.getByText('Post-it aggiunto per oggi: "prendi il pane".')).toBeVisible();
+    await expect(dock.getByText('Ho preparato la proposta.')).toBeVisible();
     await dock.getByRole('button', { name: "Apri l'Assistente", exact: true }).click();
 
     await expect(field).toHaveCount(0);
     await expect(panel).toBeVisible();
-    await expect(panel.getByText('Post-it aggiunto per oggi: "prendi il pane".')).toBeVisible();
+    await addProposal(panel, 'Aggiungi post-it', 'prendi il pane');
 
     // 7. Voice turn lands in the same conversation and offers "Apri l'Assistente".
     await panel.getByRole('button', { name: 'Chiudi', exact: true }).click();
@@ -145,19 +146,19 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await expect(dock.getByRole('button', { name: 'Parla a Hub', exact: true })).toBeVisible();
     await dock.getByRole('button', { name: 'Parla a Hub', exact: true }).click();
     const voiceDialog = page.getByRole('dialog', { name: 'Parla a Hub' });
-    await expect(voiceDialog.getByText('Post-it aggiunto per oggi: "chiama marco".')).toBeVisible();
+    await expect(voiceDialog.getByText('Ho preparato la proposta.')).toBeVisible();
     await voiceDialog.getByRole('button', { name: "Apri l'Assistente", exact: true }).click();
 
     await expect(voiceDialog).toHaveCount(0);
     await expect(panel).toBeVisible();
-    await expect(panel.getByText('Post-it aggiunto per oggi: "chiama marco".')).toBeVisible();
+    await addProposal(panel, 'Aggiungi post-it', 'chiama marco');
 
     // 8. "Nuova conversazione" resets panel context.
     await panel.getByRole('button', { name: 'Nuova conversazione', exact: true }).click();
     await expect(panel.getByText('Chiedi qualcosa a Hub')).toBeVisible();
     await panel.getByPlaceholder('Chiedi a Hub').fill('segna quanto ho chiesto prima');
     await panel.getByRole('button', { name: 'Invia' }).click();
-    await expect(panel.getByText('Post-it aggiunto per oggi: "Nessun turno precedente".')).toBeVisible();
+    await addProposal(panel, 'Aggiungi post-it', 'Nessun turno precedente');
   } finally {
     await voiceEnabled(pc, false).catch(() => {});
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});

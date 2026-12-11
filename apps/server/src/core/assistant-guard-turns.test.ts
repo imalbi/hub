@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { z } from 'zod';
+import { buildServer } from '../server.ts';
+import { configSchema } from './config.ts';
+import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { protectedProcedure, router } from './trpc.ts';
+
+const bodySchema = z.object({ tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional() });
+const turnSchema = z.object({
+  steps: z.array(z.object({ path: z.string(), status: z.string() })),
+  text: z.string().optional(),
+});
+
+type Reply = { content: string; calls?: Array<{ name: string; arguments: Record<string, unknown> }> };
+
+// One fake model: each chat request pops the next scripted reply and remembers the tool names it was offered.
+function setup(replies: Reply[]) {
+  const offered: string[][] = [];
+  const executed = { raccogli: 0 };
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        lavoro: router({
+          raccogli: protectedProcedure
+            .meta({ label: 'Raccogli', description: 'Start a full job collection' })
+            .mutation(() => {
+              executed.raccogli += 1;
+              return { ok: true };
+            }),
+        }),
+      },
+      fetch: async (_url, init) => {
+        const body = bodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        offered.push((body.tools ?? []).map((tool) => tool.function.name));
+        const reply = replies.shift() ?? { content: '' };
+        return Response.json({
+          prompt_eval_count: 100,
+          message: {
+            content: reply.content,
+            tool_calls: (reply.calls ?? []).map(({ name, arguments: args }) => ({
+              function: { name, arguments: args },
+            })),
+          },
+        });
+      },
+    },
+  });
+  async function ask(text: string) {
+    const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text } });
+    assert.equal(res.statusCode, 200, res.body);
+    return turnSchema.parse(res.json().result.data);
+  }
+  return { app, ask, offered, executed };
+}
+
+void test('turn 63: "Ho aggiunto il colloquio" with no action is replaced', async (t) => {
+  const { app, ask } = setup([{ content: 'Ho aggiunto il colloquio nel calendario.' }]);
+  t.after(() => app.close());
+  const answer = await ask('Aggiungi il colloquio con Giesse domani alle 11:15');
+  assert.deepEqual(answer.steps, []);
+  assert.equal(answer.text, "Non l'ho fatto. Vuoi che lo faccia?");
+});
+
+void test('turn 55: a real calendar read and its answer pass', async (t) => {
+  const reply = 'Lunedì 14 dicembre hai un turno dalle 9:00 alle 13:30 con Leti.';
+  const { app, ask } = setup([
+    { content: '', calls: [{ name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } }] },
+    { content: reply },
+  ]);
+  t.after(() => app.close());
+  const answer = await ask('Che ho in agenda lunedì?');
+  assert.deepEqual(
+    answer.steps.map((step) => step.path),
+    ['calendar.range'],
+  );
+  assert.equal(answer.text, reply);
+});
+
+void test('a plain refusal passes, even about a module domain', async (t) => {
+  const { app, ask } = setup([{ content: 'Non so farlo.' }]);
+  t.after(() => app.close());
+  assert.equal((await ask('Aggiungi il colloquio al calendario')).text, 'Non so farlo.');
+});
+
+void test('probe 7 and 6: a plain answer about Hub data with no read says it did not check', async (t) => {
+  const { app, ask } = setup([
+    { content: 'Non ci sono candidature in attesa di risposta al momento.' },
+    { content: 'Il colloquio con Giesse è alle 14:00.' },
+  ]);
+  t.after(() => app.close());
+  assert.equal((await ask('Quali sono le più vecchie candidature?')).text, 'Non ho controllato: chiedimelo di nuovo.');
+  assert.equal((await ask('E il colloquio con Giesse a che ora è?')).text, 'Non ho controllato: chiedimelo di nuovo.');
+});
+
+void test('probe 5: a question never runs a mutation, and is not even offered one', async (t) => {
+  const { app, ask, offered, executed } = setup([{ content: '', calls: [{ name: 'lavoro_raccogli', arguments: {} }] }]);
+  t.after(() => app.close());
+  const answer = await ask('Ci sono annunci nuovi che valgono la pena?');
+  assert.equal(executed.raccogli, 0);
+  assert.deepEqual(answer.steps, []);
+  assert.equal(answer.text, 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.');
+  assert.equal(offered[0]?.includes('lavoro_raccogli'), false);
+  assert.equal(offered[0]?.includes('calendar_range'), true);
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history[0].status, 'no_action');
+});
+
+void test('an imperative with the same mutation still runs it', async (t) => {
+  const { app, ask, executed } = setup([{ content: '', calls: [{ name: 'lavoro_raccogli', arguments: {} }] }]);
+  t.after(() => app.close());
+  const answer = await ask('Raccogli i nuovi annunci');
+  assert.equal(executed.raccogli, 1);
+  assert.deepEqual(
+    answer.steps.map((step) => step.path),
+    ['lavoro.raccogli'],
+  );
+});

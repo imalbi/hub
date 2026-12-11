@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { TRPCClientError } from '@trpc/client';
 import { PcOffNote } from '../components/pc-off-note.tsx';
 import type { ApprovalStatus } from '../components/ui/approval-card.tsx';
 import { ChatNotice } from '../components/ui/chat-notice.tsx';
@@ -316,24 +317,27 @@ export function ChatView({
     newConvMutation.mutate();
   }
 
-  function markApproval(item: TrackedApproval['item'], status: ApprovalStatus) {
+  // `edited` is a proposal's input after the owner's edit: the collapsed row shows what was really saved.
+  function markApproval(item: TrackedApproval['item'], status: ApprovalStatus, edited?: Record<string, unknown>) {
     setResolvedApprovals((prev) => ({
       ...prev,
       [item.id]: {
-        item,
+        item: edited ? { ...item, input: edited } : item,
         status,
         turnId: confirmationTurnMap[item.id] ?? awaitingTurn?.id ?? null,
       },
     }));
   }
 
-  async function handleApprove(item: TrackedApproval['item']) {
+  async function handleApprove(item: TrackedApproval['item'], edited?: Record<string, unknown>) {
     try {
-      await confirmMutation.mutateAsync({ id: item.id, confirmed: true });
-      markApproval(item, 'approved');
+      await confirmMutation.mutateAsync({ id: item.id, confirmed: true, ...(edited ? { input: edited } : {}) });
+      markApproval(item, 'approved', edited);
       await queryClient.invalidateQueries();
     } catch (error) {
       if (isPeerOfflineError(error)) throw error;
+      // A proposal the server refused (BAD_REQUEST) stays pending so the owner can fix it; anything else is gone.
+      if (item.proposal && error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST') throw error;
       markApproval(item, 'expired');
     }
   }

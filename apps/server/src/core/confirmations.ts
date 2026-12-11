@@ -8,7 +8,12 @@ type Request = {
   action: string;
   input: unknown;
   deviceForbidden?: boolean;
-  run: () => Promise<unknown>;
+  /** Action label shown on a proposal card. */
+  label?: string;
+  /** A proposal: the human may edit the input before confirming (`validate` checks the edit). */
+  proposal?: boolean;
+  validate?: (edited: unknown) => Promise<void>;
+  run: (edited?: unknown) => Promise<unknown>;
 };
 type Status =
   | { state: 'pending' | 'running' | 'denied' | 'expired' }
@@ -17,7 +22,10 @@ type Status =
 type Entry = Request & { id: string; expiresAt: number; finishedAt?: number; status: Status };
 
 const KEEP_FINISHED_MS = 10 * 60_000;
-type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'>;
+// A proposal waits longer: the owner may read it, edit it and come back.
+const TTL_MS = 120_000;
+const PROPOSAL_TTL_MS = 10 * 60_000;
+type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'> & { label: string; proposal: boolean };
 
 export function createConfirmations(
   now: () => number = Date.now,
@@ -37,7 +45,15 @@ export function createConfirmations(
     updateExpiry();
     return [...entries.values()]
       .filter((entry) => entry.status.state === 'pending' && (!entry.deviceForbidden || isOwner(client)))
-      .map(({ id, name, action, input, expiresAt }) => ({ id, name, action, input, expiresAt }));
+      .map(({ id, name, action, input, expiresAt, label, proposal }) => ({
+        id,
+        name,
+        action,
+        input,
+        expiresAt,
+        label: label ?? action,
+        proposal: proposal === true,
+      }));
   };
   const emit = () => {
     for (const [listener, client] of listeners) listener(list(client));
@@ -60,8 +76,9 @@ export function createConfirmations(
     request(request: Request) {
       if (![...listeners.values()].some((client) => !request.deviceForbidden || isOwner(client))) return null;
       const id = randomUUID();
-      entries.set(id, { ...request, id, expiresAt: now() + 120_000, status: { state: 'pending' } });
-      for (const delay of [120_000, 120_000 + KEEP_FINISHED_MS]) setTimeout(emit, delay).unref();
+      const ttl = request.proposal ? PROPOSAL_TTL_MS : TTL_MS;
+      entries.set(id, { ...request, id, expiresAt: now() + ttl, status: { state: 'pending' } });
+      for (const delay of [ttl, ttl + KEEP_FINISHED_MS]) setTimeout(emit, delay).unref();
       emit();
       try {
         onRequest?.({ id, name: request.name, action: request.action });
@@ -70,19 +87,30 @@ export function createConfirmations(
       }
       return id;
     },
-    async confirm(id: string, client: Client) {
+    async confirm(id: string, client: Client, edited?: unknown) {
       const entry = requirePending(id);
       if (!isOwner(client) && (client.kind !== 'device' || entry.deviceForbidden))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can approve this action' });
+      if (edited !== undefined) {
+        if (!entry.proposal) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a proposal can be edited' });
+        try {
+          await entry.validate?.(edited);
+        } catch {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid proposal input' });
+        }
+      }
       entry.status = { state: 'running' };
       emit();
       try {
-        entry.status = { state: 'confirmed', result: await entry.run() };
+        entry.status = { state: 'confirmed', result: await entry.run(edited) };
       } catch (error) {
         entry.status = { state: 'failed', error: error instanceof Error ? error.message : 'Action failed' };
       }
       entry.finishedAt = now();
       emit();
+      // A proposal that fails on save (a conflict the schema cannot see) must reach the card, not vanish as "ok".
+      if (entry.proposal && entry.status.state === 'failed')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: entry.status.error });
     },
     deny(id: string, client: Client = { kind: 'loopback' }) {
       const entry = requirePending(id);

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
 import { revokeDevices } from './desktop.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
+import { addProposal } from './proposal.ts';
 
 const RESTARTED = { timeout: 30_000 };
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -122,15 +123,15 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     const composer = page.getByPlaceholder('Chiedi a Hub');
     await composer.fill('segna compra il latte');
     await page.getByRole('button', { name: 'Invia' }).click();
-    await expect(page.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
+    // Changes to the owner's data are proposals (step 195): the note exists only after Aggiungi.
+    await addProposal(page, 'Aggiungi post-it', 'compra il latte');
 
     await composer.fill('segna quanto ho chiesto prima');
     await page.getByRole('button', { name: 'Invia' }).click();
-    await expect(page.getByText('Post-it aggiunto per oggi: "Prima: segna compra il latte".')).toBeVisible();
+    await addProposal(page, 'Aggiungi post-it', 'Prima: segna compra il latte');
 
     await page.reload();
-    await expect(page.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
-    await expect(page.getByText('Post-it aggiunto per oggi: "Prima: segna compra il latte".')).toBeVisible();
+    await expect(page.getByText('Ho preparato la proposta.')).toHaveCount(2);
 
     // 4. Clarification with option choices (AssistantAnswer.options).
     await page.getByPlaceholder('Chiedi a Hub').fill("metti su d'autobank");
@@ -175,11 +176,11 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     // 7. New conversation clears the thread and resets context.
     await page.getByRole('button', { name: 'Nuova conversazione' }).click();
     await expect(page.getByText('Chiedi qualcosa a Hub')).toBeVisible();
-    await expect(page.getByText('Post-it aggiunto per oggi: "compra il latte".')).toHaveCount(0);
+    await expect(page.getByText('Ho preparato la proposta.')).toHaveCount(0);
 
     await page.getByPlaceholder('Chiedi a Hub').fill('segna quanto ho chiesto prima');
     await page.getByRole('button', { name: 'Invia' }).click();
-    await expect(page.getByText('Post-it aggiunto per oggi: "Nessun turno precedente".')).toBeVisible();
+    await addProposal(page, 'Aggiungi post-it', 'Nessun turno precedente');
 
     // 8. PC off shows compact PcOffNote + reason line and disables the composer.
     nodeModified = true;

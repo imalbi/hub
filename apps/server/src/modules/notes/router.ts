@@ -31,6 +31,7 @@ export function createNotesRouter(store: NotesStore) {
     }),
     add: protectedProcedure
       .meta({
+        propose: true,
         label: 'Aggiungi post-it',
         description:
           'Add a short note (1 to 280 characters) for a local calendar day, YYYY-MM-DD, today when omitted. Oggi shows it on that day and the days after, until it is removed. Use it to leave the owner a reminder for tomorrow.',
@@ -41,13 +42,18 @@ export function createNotesRouter(store: NotesStore) {
       ),
     edit: protectedProcedure
       .meta({
+        propose: true,
         label: 'Modifica post-it',
         description: 'Change the text, and optionally the day (YYYY-MM-DD), of an open note by its id',
       })
       .input(z.object({ id, text, forDay: forDay.optional(), about: about.nullable().optional() }))
       .mutation(({ input }) => store.edit(input)),
     remove: protectedProcedure
-      .meta({ label: 'Stacca post-it', description: 'Remove a note by its id; restore brings it back' })
+      .meta({
+        propose: true,
+        label: 'Stacca post-it',
+        description: 'Remove a note by its id; restore brings it back',
+      })
       .input(z.object({ id }))
       .mutation(({ input }) => store.setRemoved(input.id, true)),
     restore: protectedProcedure

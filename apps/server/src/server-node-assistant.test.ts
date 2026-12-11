@@ -39,7 +39,11 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
   const primarySeenUrls: string[] = [];
   const secondarySeenUrls: string[] = [];
 
+  let confirmations: ReturnType<typeof createConfirmations> | undefined;
   const fx = await startNodePairFixture(t, {
+    primaryOnConfirmations: (value) => {
+      confirmations = value;
+    },
     primaryAssistant: {
       enabled: true,
       model: 'test-model',
@@ -83,12 +87,21 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
     },
   });
 
+  let pending: Array<{ id: string }> = [];
+  assert.ok(confirmations);
+  t.after(
+    confirmations.subscribe((items) => {
+      pending = items;
+    }),
+  );
   const askRes = await fx.primaryCall('POST', 'assistant.ask', { text: 'aggiungi nota token=supersecret' });
   assert.equal(askRes.ok, true);
   const answer = answerSchema.parse(askRes.data);
   assert.equal(answer.steps.length, 1);
   assert.equal(answer.steps[0]?.path, 'notes.add');
-  assert.equal(answer.steps[0]?.status, 'done');
+  // notes.add is a proposal (step 195): it waits on the primary for the owner's tap.
+  assert.equal(answer.steps[0]?.status, 'awaiting confirmation');
+  await confirmations.confirm(pending[0]?.id ?? '', { kind: 'loopback' });
 
   assert.equal(primarySeenUrls.includes(ollamaUrl), false);
   assert.equal(primarySeenUrls.includes(ollamaSystemOneUrl), false);
@@ -105,7 +118,7 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
   const turns = z.array(z.object({ request: z.string().nullable(), status: z.string() })).parse(historyRes.data);
   assert.equal(turns.length, 1);
   assert.equal(turns[0]?.request, '[redacted]');
-  assert.equal(turns[0]?.status, 'success');
+  assert.equal(turns[0]?.status, 'awaiting_confirmation');
 });
 
 void test('A3: assistant on primary reads calendar.range from primary fixtures via secondary Ollama', async (t) => {

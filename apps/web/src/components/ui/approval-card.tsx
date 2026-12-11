@@ -39,6 +39,14 @@ export interface ApprovalCardProps extends Omit<React.FieldsetHTMLAttributes<HTM
   doneLabel?: string;
   denyLabel?: string;
   destructive?: boolean;
+  /** Hub addition (step 195, proposals): a third button that opens `editor` in place of the details and buttons. */
+  onEdit?: () => void;
+  editLabel?: string;
+  /** Hub addition: while true the card shows `editor` (it brings its own buttons) instead of details and actions. */
+  editing?: boolean;
+  editor?: React.ReactNode;
+  /** Hub addition: approve with a plain tap, for a proposal; the hold stays for `danger`. */
+  tapApprove?: boolean;
   expiresAt?: number;
   onExpire?: () => void;
   labels?: ApprovalCardLabels;
@@ -87,6 +95,11 @@ export function ApprovalCard({
   doneLabel = 'Done',
   denyLabel = 'Deny',
   destructive = false,
+  onEdit,
+  editLabel = 'Edit',
+  editing = false,
+  editor,
+  tapApprove = false,
   expiresAt,
   onExpire,
   labels,
@@ -250,29 +263,59 @@ export function ApprovalCard({
             <p className="pt-xs text-label leading-snug text-foreground">{title}</p>
             {description && <p className="mt-2xs text-caption leading-relaxed text-muted-foreground">{description}</p>}
 
-            {details && details.length > 0 && (
-              <dl className="mt-sm grid grid-cols-[minmax(0,auto)_1fr] gap-x-md gap-y-xs rounded-sm bg-muted px-sm py-xs text-caption">
-                {details.map((d) => (
-                  <React.Fragment key={d.label}>
-                    <dt className="text-muted-foreground">{d.label}</dt>
-                    <dd className="min-w-0 break-words text-foreground">{d.value}</dd>
-                  </React.Fragment>
-                ))}
-              </dl>
+            {editing && editor ? (
+              editor
+            ) : (
+              <>
+                {details && details.length > 0 && (
+                  <dl className="mt-sm grid grid-cols-[minmax(0,auto)_1fr] gap-x-md gap-y-xs rounded-sm bg-muted px-sm py-xs text-caption">
+                    {details.map((d) => (
+                      <React.Fragment key={d.label}>
+                        <dt className="text-muted-foreground">{d.label}</dt>
+                        <dd className="min-w-0 break-words text-foreground">{d.value}</dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
+                )}
+
+                {reason && <p className="mt-sm text-caption leading-relaxed text-muted-foreground">{reason}</p>}
+
+                <div className="mt-md flex flex-wrap items-center justify-end gap-xs">
+                  <button
+                    type="button"
+                    onClick={deny}
+                    className={`min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted ${INTERACTION_FOCUS}`}
+                  >
+                    {denyLabel}
+                  </button>
+                  {onEdit && (
+                    <button
+                      type="button"
+                      onClick={onEdit}
+                      className={`min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted ${INTERACTION_FOCUS}`}
+                    >
+                      {editLabel}
+                    </button>
+                  )}
+                  {tapApprove ? (
+                    <button
+                      type="button"
+                      onClick={() => void approve()}
+                      className={`min-h-touch cursor-pointer rounded-md bg-primary px-md text-label font-medium text-primary-foreground transition-opacity hover:opacity-90 ${INTERACTION_FOCUS}`}
+                    >
+                      {approveLabel}
+                    </button>
+                  ) : (
+                    <HoldButton
+                      label={holdLabel ?? approveLabel}
+                      idle={approveLabel}
+                      done={doneLabel}
+                      onConfirm={approve}
+                    />
+                  )}
+                </div>
+              </>
             )}
-
-            {reason && <p className="mt-sm text-caption leading-relaxed text-muted-foreground">{reason}</p>}
-
-            <div className="mt-md flex flex-wrap items-center justify-end gap-xs">
-              <button
-                type="button"
-                onClick={deny}
-                className={`min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted ${INTERACTION_FOCUS}`}
-              >
-                {denyLabel}
-              </button>
-              <HoldButton label={holdLabel ?? approveLabel} idle={approveLabel} done={doneLabel} onConfirm={approve} />
-            </div>
           </div>
         </div>
       </div>
