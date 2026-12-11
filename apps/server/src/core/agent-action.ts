@@ -66,8 +66,12 @@ export async function callAgentAction(
           return confirmedExecution ? confirmedExecution.run(execute) : execute();
         },
       });
-      if (!id) throw new Error('No desk or deck client connected');
-      result = { status: 'awaiting confirmation', id };
+      // Owner, 2026-12-11: a spoken reminder with no screen to confirm on still saves the Post-it, as before 195.
+      const unattendedNote =
+        propose && !action.danger && !forceConfirm && !confirmedExecution && action.path === 'notes.add';
+      if (id) result = { status: 'awaiting confirmation', id };
+      else if (unattendedNote) result = await invoke(ctx, input);
+      else throw new Error('No desk or deck client connected');
     } else result = await invoke(ctx, input);
   } catch (error) {
     isError = true;
