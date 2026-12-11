@@ -1,6 +1,6 @@
-// iOS home-screen apps (viewport-fit=cover) size the layout viewport to the screen minus the top inset
-// but paint the full screen, leaving a band under `fixed inset-0` roots (WebKit 301994). Publish the band
-// as --standalone-gap so those roots can extend over it; 0 everywhere the bug does not show.
+// iOS home-screen apps (viewport-fit=cover) end the web view above the home indicator, a band as tall as the
+// top inset that the page cannot draw into (WebKit 301994), yet still report the bottom inset. Publish the band
+// as --standalone-gap so bottom paddings can drop the inset the page never reaches; 0 where the bug does not show.
 export function standaloneGap(standalone: boolean, screenHeight: number, innerHeight: number): number {
   if (!standalone) return 0;
   const gap = screenHeight - innerHeight;
