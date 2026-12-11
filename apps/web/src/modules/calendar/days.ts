@@ -4,6 +4,28 @@ import type { CalendarItem } from '../../lib/module-ui.ts';
 import { addDays, dayDate, localDay } from '../../lib/day.ts';
 
 export type CalendarEvent = inferRouterOutputs<AppRouter>['calendar']['range'][number];
+export type CalendarPerson = inferRouterOutputs<AppRouter>['calendar']['people'][number];
+
+/** The views a person's switch controls; the deck has a flag too but no calendar view yet. */
+export type Where = 'calendar' | 'today' | 'overview';
+const FLAG = { calendar: 'showCalendar', today: 'showToday', overview: 'showOverview' } as const;
+/**
+ * The owner's events and those of a person who is shown in this view. Until the people are known only the owner's
+ * stay, so a hidden calendar never flashes; a name the list does not have yet is shown.
+ */
+export const visibleEvents = (
+  events: readonly CalendarEvent[],
+  people: readonly CalendarPerson[] | undefined,
+  where: Where,
+) =>
+  events.filter((event) => {
+    if (event.whose === 'owner') return true;
+    const person = people?.find((entry) => entry.name === event.whose);
+    return !!people && (!person || person[FLAG[where]]);
+  });
+/** True for an entry that sits on someone else's calendar: it gets the dashed, muted look. */
+export const isOther = (entry: DayEntry): entry is DayEntry & { own: CalendarEvent } =>
+  !!entry.own && entry.own.whose !== 'owner';
 
 /** A shift is an own event; no other module contributes one. */
 export type EntryKind = CalendarItem['kind'] | 'shift';
@@ -13,11 +35,11 @@ export type EntryKind = CalendarItem['kind'] | 'shift';
  */
 export type DayEntry = Omit<CalendarItem, 'kind'> & { kind: EntryKind; span?: string; own?: CalendarEvent };
 
-/** Which kinds Settimana and Agenda show. Own events are always shown. */
-export type Show = Record<'work' | 'study' | 'shift' | 'note', boolean>;
-export const SHOW_ALL: Show = { work: true, study: true, shift: true, note: true };
+/** Which kinds Settimana and Agenda show. Events and shifts are always shown; a person's switch decides the shifts. */
+export type Show = Record<'work' | 'study' | 'note', boolean>;
+export const SHOW_ALL: Show = { work: true, study: true, note: true };
 export const filterEntries = (entries: readonly DayEntry[], show: Show) =>
-  entries.filter((entry) => entry.kind === 'event' || show[entry.kind]);
+  entries.filter((entry) => entry.kind === 'event' || entry.kind === 'shift' || show[entry.kind]);
 
 /** "6:00 - 14:00" from `HH:MM` times; a shift ending at or before its start ends the next day, the text is the same. */
 export const shiftSpan = (start: string, end: string) => `${start.replace(/^0/, '')} - ${end.replace(/^0/, '')}`;
@@ -146,7 +168,10 @@ export function upcomingEntries(
   days = WIDGET_DAYS,
 ): DayEntry[] {
   const byDay = new Map(
-    [...entriesByDay(events, items)].map(([day, list]) => [day, filterEntries(list, { ...SHOW_ALL, shift: false })]),
+    [...entriesByDay(events, items)].map(([day, list]) => [
+      day,
+      filterEntries(list, SHOW_ALL).filter((entry) => entry.kind !== 'shift'),
+    ]),
   );
   return agendaDays(byDay, today, days).flatMap(({ entries }) => entries);
 }

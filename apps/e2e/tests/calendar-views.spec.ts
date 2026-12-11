@@ -70,7 +70,7 @@ test('a shift added through the card shows in the week, the agenda and the day p
   const month = page.getByRole('region', { name: 'novembre 2026' });
   const panel = page.getByRole('complementary', { name: 'domenica 15 novembre' });
   await expect(panel.getByText('Turno 22-6')).toBeVisible();
-  await expect(panel.getByText('Persona A')).toBeVisible();
+  await expect(panel.getByText('Persona A', { exact: true })).toBeVisible();
   const cell = month.locator('[data-day="2026-11-15"]');
   await expect(cell.getByText('09:00 Appuntamento')).toBeVisible();
   await expect(cell.getByText('Persona A')).toHaveCount(0);
@@ -79,7 +79,7 @@ test('a shift added through the card shows in the week, the agenda and the day p
   await view(page, 'Settimana').click();
   const column = page.getByRole('region', { name: 'domenica 15 novembre' });
   await expect(column.getByText('Turno 22-6')).toBeVisible();
-  await expect(column.getByText('Persona A')).toBeVisible();
+  await expect(column.getByText('Persona A', { exact: true })).toBeVisible();
 
   await view(page, 'Agenda').click();
   const today = page.getByRole('listitem').filter({ hasText: 'Oggi' }).first();
@@ -93,27 +93,40 @@ test('a shift added through the card shows in the week, the agenda and the day p
   await expect(edit.getByRole('textbox', { name: 'Persona' })).toHaveValue('Persona A');
 });
 
-test('Mostra hides the shifts in the agenda and shows them again, and remembers', async ({ page, pc }) => {
+/** Sets one flag of a person through the owner's API and returns a function that puts every flag back. */
+async function setPerson(pc: import('@playwright/test').APIRequestContext, name: string, flags: object) {
+  const people: Array<{ id: string; name: string }> = (await (await pc.get('/trpc/calendar.people')).json()).result
+    .data;
+  const person = people.find((entry) => entry.name === name);
+  if (!person) throw new Error(`No person ${name}`);
+  const all = { showCalendar: true, showToday: true, showDeck: true, showOverview: true };
+  await pc.post('/trpc/calendar.updatePerson', { data: { id: person.id, ...flags }, headers: json });
+  return () => pc.post('/trpc/calendar.updatePerson', { data: { id: person.id, ...all }, headers: json });
+}
+
+test("a person's Calendario switch hides their shifts in the agenda and the week, and survives a reload", async ({
+  page,
+  pc,
+}) => {
   await seedShifts(pc);
-  await page.goto('/desk/calendar');
-  await view(page, 'Agenda').click();
-  const list = page.getByRole('region', { name: 'Prossimi giorni' });
-  await expect(list.getByText('Persona B')).toBeVisible();
-  const mostra = page.getByRole('region', { name: 'Mostra' });
-  await mostra.getByRole('switch', { name: 'Turni' }).click();
-  await expect(list.getByText('Persona B')).toHaveCount(0);
-  await expect(list.getByText('Dentista')).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('region', { name: 'Mostra' }).getByRole('switch', { name: 'Turni' })).not.toBeChecked();
-  await expect(list.getByText('Persona B')).toHaveCount(0);
-  // The week reads the same toggles.
-  await view(page, 'Settimana').click();
-  await page.getByRole('button', { name: 'Settimana successiva' }).click();
-  await expect(page.getByRole('region', { name: 'giovedì 19 novembre' }).getByText('Visita')).toBeVisible();
-  await expect(page.getByText('Persona A')).toHaveCount(0);
-  await view(page, 'Agenda').click();
-  await page.getByRole('region', { name: 'Mostra' }).getByRole('switch', { name: 'Turni' }).click();
-  await expect(list.getByText('Persona B')).toBeVisible();
+  const restore = await setPerson(pc, 'Persona B', {});
+  try {
+    await page.goto('/desk/calendar');
+    await view(page, 'Agenda').click();
+    const list = page.getByRole('region', { name: 'Prossimi giorni' });
+    await expect(list.getByText('Persona B')).toBeVisible();
+    await setPerson(pc, 'Persona B', { showCalendar: false });
+    await page.reload();
+    await expect(list.getByText('Persona B')).toHaveCount(0);
+    await expect(list.getByText('Dentista')).toBeVisible();
+    await expect(list.getByText('Persona A').first()).toBeVisible();
+    await view(page, 'Settimana').click();
+    await page.getByRole('button', { name: 'Settimana successiva' }).click();
+    await expect(page.getByRole('region', { name: 'giovedì 19 novembre' }).getByText('Visita')).toBeVisible();
+    await expect(page.getByText('Persona B')).toHaveCount(0);
+  } finally {
+    await restore();
+  }
 });
 
 test('the week moves by week, returns with Oggi and names what comes after', async ({ page, pc }) => {
@@ -127,7 +140,9 @@ test('the week moves by week, returns with Oggi and names what comes after', asy
   const week = page.getByRole('region', { name: '16 - 22 novembre' });
   await expect(week).toBeVisible();
   await expect(week.getByRole('region', { name: 'martedì 17 novembre' }).getByText('Turno 22-6')).toBeVisible();
-  await expect(week.getByRole('region', { name: 'martedì 17 novembre' }).getByText('Persona B')).toBeVisible();
+  await expect(
+    week.getByRole('region', { name: 'martedì 17 novembre' }).getByText('Persona B', { exact: true }),
+  ).toBeVisible();
   await expect(week.getByText('mar 24, Esame')).toBeVisible();
   await page.getByRole('button', { name: 'Settimana precedente' }).click();
   await page.getByRole('button', { name: 'Settimana precedente' }).click();
@@ -183,9 +198,7 @@ test('all calendar views align their controls and the week aside navigates and f
   const week = page.getByRole('region', { name: '16 - 22 novembre' });
   await expect(week).toBeVisible();
   await expect(mini.getByRole('button', { pressed: true })).toHaveCount(7);
-  await expect(week.getByText('Persona B')).toBeVisible();
-  await page.getByRole('region', { name: 'Mostra' }).getByRole('switch', { name: 'Turni' }).click();
-  await expect(week.getByText('Persona B')).toHaveCount(0);
+  await expect(week.getByText('Persona B', { exact: true })).toBeVisible();
   await expect(week.getByText(/^Poi:/)).toBeVisible();
   await mini.getByRole('button', { name: 'Mese dopo' }).click();
   await expect(mini.getByRole('button', { name: 'giovedì 31 dicembre' })).toBeVisible();

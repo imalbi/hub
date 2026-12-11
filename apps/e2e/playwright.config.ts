@@ -131,6 +131,7 @@ export default defineConfig({
               'calendar.visual.spec.ts',
               'calendar-views.spec.ts',
               'calendar-views.visual.spec.ts',
+              'calendar-people.spec.ts',
               'today.spec.ts',
               'jobs.spec.ts',
               'schedules.spec.ts',

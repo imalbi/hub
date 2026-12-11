@@ -98,7 +98,9 @@ export function ModulePage({ name }: { name: string }) {
     await queryClient.invalidateQueries();
   }
 
-  const SettingsHeader = moduleUIs.find((module) => module.name === name)?.settingsHeader;
+  const ui = moduleUIs.find((module) => module.name === name);
+  const SettingsHeader = ui?.settingsHeader;
+  const SettingsPanel = ui?.settingsPanel;
   const showAside = dirty || form.blocks.length > 0;
 
   return (
@@ -158,7 +160,8 @@ export function ModulePage({ name }: { name: string }) {
         )}
       </header>
 
-      {!schema && <p className="text-body text-muted-foreground">{m.settings_no_form()}</p>}
+      {!schema && !SettingsPanel && <p className="text-body text-muted-foreground">{m.settings_no_form()}</p>}
+      {SettingsPanel && <SettingsPanel />}
       {schema && (
         <div className="grid grid-cols-12 items-start gap-lg">
           <ModuleForm

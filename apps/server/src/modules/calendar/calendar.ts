@@ -30,6 +30,10 @@ type Fields = {
   person?: string | null | undefined;
 };
 
+export type PersonFlags = Partial<
+  Record<'showCalendar' | 'showToday' | 'showDeck' | 'showOverview', boolean | undefined>
+>;
+
 /** Whose events a read returns: the owner's, every calendar, or a list of names (`owner` stands for the owner's). */
 export type Who = 'owner' | 'all' | string[];
 
@@ -98,6 +102,28 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
   }
 
   return {
+    /** Every relative's calendar with its look and where it shows, by name. */
+    people() {
+      return db
+        .select({
+          id: calendarPeople.id,
+          name: calendarPeople.name,
+          tint: calendarPeople.tint,
+          showCalendar: calendarPeople.showCalendar,
+          showToday: calendarPeople.showToday,
+          showDeck: calendarPeople.showDeck,
+          showOverview: calendarPeople.showOverview,
+        })
+        .from(calendarPeople)
+        .orderBy(sql`lower(${calendarPeople.name})`)
+        .all();
+    },
+    /** Changes only the flags that are sent. */
+    updatePerson(id: string, flags: PersonFlags) {
+      if (!db.select({ id: calendarPeople.id }).from(calendarPeople).where(eq(calendarPeople.id, id)).get())
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Unknown person' });
+      if (Object.keys(flags).length) db.update(calendarPeople).set(flags).where(eq(calendarPeople.id, id)).run();
+    },
     /** Stored events and bounded virtual occurrences of the chosen calendars, sorted by day and time. */
     range(from: string, to: string, who: Who): CalendarEvent[] {
       const people = names();

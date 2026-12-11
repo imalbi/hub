@@ -7,7 +7,7 @@ import { useNow } from '../../lib/use-now.ts';
 import type { WidgetSize } from '../../lib/widget-size.ts';
 import { m } from '../../paraglide/messages.js';
 import { useContributions } from './contributions.tsx';
-import { nextCalendarEntry, upcomingEntries, WIDGET_DAYS, widgetDayLabel } from './days.ts';
+import { isOther, nextCalendarEntry, upcomingEntries, WIDGET_DAYS, widgetDayLabel } from './days.ts';
 import { kindName } from './kinds.ts';
 import { useEvents } from './use-calendar.tsx';
 
@@ -19,7 +19,7 @@ export function CalendarWidget({ size }: { size: WidgetSize }) {
   const today = localDay(nowDate);
   const nowTime = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
   const range = { from: today, to: addDays(today, WIDGET_DAYS - 1) };
-  const events = useEvents(range);
+  const events = useEvents(range, 'overview');
   const { items, sources } = useContributions(range);
   const title = size === 'small' ? m.calendar_widget_next() : m.calendar_upcoming();
 
@@ -124,11 +124,13 @@ export function CalendarWidget({ size }: { size: WidgetSize }) {
                         {widgetDayLabel(entry.day, today, words)}
                       </span>
                       <span
-                        className={`w-agenda-tag shrink-0 truncate rounded-full border px-xs py-3xs text-center text-caption ${entry.kind === 'work' ? 'border-accent/50 text-accent' : 'border-border text-muted-foreground'}`}
+                        className={`w-agenda-tag shrink-0 truncate rounded-full border px-xs py-3xs text-center text-caption ${entry.kind === 'work' ? 'border-accent/50 text-accent' : 'border-border text-muted-foreground'} ${isOther(entry) ? 'border-dashed' : ''}`}
                       >
-                        {kindName(entry.kind)}
+                        {isOther(entry) ? entry.own.whose : kindName(entry.kind)}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-body">
+                      <span
+                        className={`min-w-0 flex-1 truncate text-body ${isOther(entry) ? 'text-muted-foreground' : ''}`}
+                      >
                         {entry.time && (
                           <>
                             <span className="text-figure text-muted-foreground">{entry.time}</span>{' '}

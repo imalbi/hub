@@ -7,6 +7,7 @@ import {
   agendaDateText,
   entriesByDay,
   filterEntries,
+  isOther,
   monthDays,
   nextCalendarEntry,
   shiftMonth,
@@ -14,10 +15,12 @@ import {
   shortSpan,
   SHOW_ALL,
   upcomingEntries,
+  visibleEvents,
   weekDays,
   weekTitle,
   widgetDayLabel,
   type CalendarEvent,
+  type CalendarPerson,
 } from './days.ts';
 
 const event = (id: string, day: string, start: string | null = null): CalendarEvent => ({
@@ -39,6 +42,7 @@ const shift = (id: string, day: string, start: string, end: string, person = 'Pe
   end,
   kind: 'shift',
   person,
+  whose: person,
 });
 const item = (id: string, day: string, kind: CalendarItem['kind'], time?: string): CalendarItem => ({
   id,
@@ -143,7 +147,7 @@ void test('the agenda lists only the days with items, from a day and for a limit
   );
 });
 
-void test('Mostra hides a kind in the week and the agenda; own events stay', () => {
+void test('Mostra hides a kind in the week and the agenda; own events and a relative shift stay', () => {
   const days = entriesByDay(
     [event('visita', '2026-11-17'), shift('turno', '2026-11-17', '06:00', '14:00')],
     [item('l', '2026-11-17', 'work'), item('s', '2026-11-17', 'study'), item('n', '2026-11-17', 'note')],
@@ -151,14 +155,63 @@ void test('Mostra hides a kind in the week and the agenda; own events stay', () 
   const all = days.get('2026-11-17') ?? [];
   assert.equal(filterEntries(all, SHOW_ALL).length, 5);
   assert.deepEqual(
-    filterEntries(all, { ...SHOW_ALL, shift: false, note: false })
+    filterEntries(all, { ...SHOW_ALL, note: false })
       .map(({ kind }) => kind)
       .toSorted(),
-    ['event', 'study', 'work'],
+    ['event', 'shift', 'study', 'work'],
   );
   assert.deepEqual(
-    filterEntries(all, { work: false, study: false, shift: false, note: false }).map(({ kind }) => kind),
-    ['event'],
+    filterEntries(all, { work: false, study: false, note: false }).map(({ kind }) => kind),
+    ['event', 'shift'],
+  );
+});
+
+const person = (name: string, flags: Partial<CalendarPerson> = {}): CalendarPerson => ({
+  id: name,
+  name,
+  tint: 'accent',
+  showCalendar: true,
+  showToday: true,
+  showDeck: true,
+  showOverview: true,
+  ...flags,
+});
+
+void test('a person switch hides their events in one view only; the owner and unknown names stay', () => {
+  const events = [
+    event('visita', '2026-11-17'),
+    shift('turno', '2026-11-17', '06:00', '14:00', 'Elsa'),
+    shift('notte', '2026-11-17', '22:00', '06:00', 'Anna'),
+    shift('altro', '2026-11-17', '08:00', '09:00', 'Nuova'),
+  ];
+  const people = [person('Elsa', { showToday: false }), person('Anna', { showOverview: false })];
+  const ids = (where: 'calendar' | 'today' | 'overview') => visibleEvents(events, people, where).map(({ id }) => id);
+  assert.deepEqual(ids('calendar'), ['visita', 'turno', 'notte', 'altro']);
+  assert.deepEqual(ids('today'), ['visita', 'notte', 'altro']);
+  assert.deepEqual(ids('overview'), ['visita', 'turno', 'altro']);
+});
+
+void test('until the people are known only the owner events show', () => {
+  const events = [event('visita', '2026-11-17'), shift('turno', '2026-11-17', '06:00', '14:00', 'Elsa')];
+  assert.deepEqual(
+    visibleEvents(events, undefined, 'calendar').map(({ id }) => id),
+    ['visita'],
+  );
+});
+
+void test('an entry is someone else when its own event is not the owner one', () => {
+  const entries =
+    entriesByDay(
+      [event('visita', '2026-11-17', '09:00'), shift('turno', '2026-11-17', '10:00', '14:00', 'Elsa')],
+      [item('l', '2026-11-17', 'work')],
+    ).get('2026-11-17') ?? [];
+  assert.deepEqual(
+    entries.map((entry) => [entry.id, isOther(entry)]),
+    [
+      ['l', false],
+      ['event-visita', false],
+      ['event-turno', true],
+    ],
   );
 });
 
