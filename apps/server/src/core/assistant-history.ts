@@ -94,7 +94,8 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
       update(patch) {
         const safe = { ...patch };
         for (const key of ['request', 'question', 'reply', 'outcome'] as const) {
-          if (safe[key] !== undefined) safe[key] = safeText(safe[key]);
+          // The chat reads answers back from here, so an answer keeps the length the model gave it.
+          if (safe[key] !== undefined) safe[key] = safeText(safe[key], key === 'outcome' ? 6000 : 1000);
         }
         if (safe.actions)
           safe.actions = safe.actions.slice(0, 3).map(({ path, status }) => ({
