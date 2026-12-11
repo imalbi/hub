@@ -4,7 +4,7 @@ import { TRPCError, type AnyProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { Client } from './auth.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
-import { noopSeedSchedule, noopTrackJob, type ModuleDefinition, type ModuleDeps } from './module.ts';
+import { noopInbox, noopSeedSchedule, noopTrackJob, type ModuleDefinition, type ModuleDeps } from './module.ts';
 import type { NodeHub } from './node-hub.ts';
 import type { ForwardedCaller } from './node-protocol.ts';
 import { protectedProcedure, router, type ActionMeta } from './trpc.ts';
@@ -245,6 +245,7 @@ export function createProxyRouter(
     capabilities: createCapabilityRegistry(),
     trackJob: noopTrackJob,
     seedSchedule: noopSeedSchedule,
+    inbox: noopInbox,
     wakeTargets,
     config: configSlice,
   });

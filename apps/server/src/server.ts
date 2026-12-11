@@ -1,6 +1,6 @@
 import { createLlmGate } from './core/llm-gate.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
-import { runsOnNode, type ModuleDefinition, type ModuleInstance, type ModuleRunsOn } from './core/module.ts';
+import { runsOnNode, noopInbox, type ModuleDefinition, type ModuleInstance, type ModuleRunsOn } from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { createFiles } from './core/files.ts';
@@ -15,7 +15,7 @@ import { TRPCError, type AnyRouter } from '@trpc/server';
 import { extname, join, relative } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './core/trpc.ts';
-import type { Inbox } from './core/inbox.ts';
+import { createInbox, type Inbox } from './core/inbox.ts';
 import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
@@ -384,6 +384,7 @@ export function buildServer({
     const effectiveFetch =
       config.server.role === 'primary' ? createRemoteLlmFetch(nodeHub, baseFetch, app.log) : baseFetch;
     let nodeLink: NodeLink | undefined;
+    const inbox = createInbox({ db });
     const discoveredDeps = {
       run,
       fetch: effectiveFetch,
@@ -404,6 +405,7 @@ export function buildServer({
     const moduleDeps = {
       ...discoveredDeps,
       db,
+      inbox: noopInbox,
       ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}),
       ...(config.server.role === 'primary'
         ? {
@@ -471,6 +473,7 @@ export function buildServer({
         .map((module) => module.name),
       onRoutes: registerModuleRoutes,
       onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
+      inbox: inbox.writer,
       ...(config.server.role === 'primary' && db.select({ id: peers.id }).from(peers).limit(1).all().length > 0
         ? { remoteNodes: nodeHub }
         : {}),
@@ -544,6 +547,7 @@ export function buildServer({
         remoteAssistant,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
+        inbox,
         onInbox: deps.onInbox,
       },
     );

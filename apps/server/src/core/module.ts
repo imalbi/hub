@@ -26,6 +26,9 @@ export type { SeedScheduleSpec } from './scheduler.ts';
 export type SeedScheduleFn = (action: string, spec: SeedScheduleSpec) => void;
 export const noopSeedSchedule: SeedScheduleFn = () => {};
 import type { FocusHistory } from './focus-history.ts';
+import type { InboxItem, ModuleInboxWriteInput, ModuleInboxWriter } from './inbox.ts';
+export type { InboxItem, ModuleInboxWriteInput, ModuleInboxWriter };
+export const noopInbox: ModuleInboxWriter = { write: () => null };
 import type { NodeRole } from './config-schema.ts';
 import type { DesktopNotification } from './node-protocol.ts';
 import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
@@ -56,6 +59,7 @@ export type DiscoveredDeps = {
   capabilities: CapabilityRegistry;
   trackJob: TrackJobFn;
   seedSchedule: SeedScheduleFn;
+  inbox: ModuleInboxWriter;
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
   desktopNotify?: DesktopNotify;
@@ -123,10 +127,11 @@ export function defineModule<
   return {
     ...definition,
     create(
-      deps: Omit<DiscoveredDeps, 'capabilities' | 'trackJob' | 'seedSchedule'> & {
+      deps: Omit<DiscoveredDeps, 'capabilities' | 'trackJob' | 'seedSchedule' | 'inbox'> & {
         capabilities?: CapabilityRegistry;
         trackJob?: TrackJobFn;
         seedSchedule?: SeedScheduleFn;
+        inbox?: ModuleInboxWriter;
         db?: Db;
         config: unknown;
       },
@@ -141,6 +146,7 @@ export function defineModule<
         capabilities: deps.capabilities ?? createCapabilityRegistry(),
         trackJob: deps.trackJob ?? noopTrackJob,
         seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
+        inbox: deps.inbox ?? noopInbox,
       } as Parameters<typeof definition.create>[0]);
     },
   };

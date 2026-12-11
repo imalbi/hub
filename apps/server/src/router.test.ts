@@ -1,4 +1,4 @@
-import { noopSeedSchedule, noopTrackJob } from './core/module.ts';
+import { noopInbox, noopSeedSchedule, noopTrackJob } from './core/module.ts';
 import { createCapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 /* oxlint-disable no-underscore-dangle -- tRPC exposes procedure type and meta only through _def */
@@ -36,6 +36,7 @@ const appRouter = createAppRouter(
     capabilities: createCapabilityRegistry(),
     trackJob: noopTrackJob,
     seedSchedule: noopSeedSchedule,
+    inbox: noopInbox,
   },
   emptyConfig,
   (close) => closes.push(close),

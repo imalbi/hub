@@ -1,4 +1,4 @@
-import { noopSeedSchedule, noopTrackJob } from './core/module.ts';
+import { noopInbox, noopSeedSchedule, noopTrackJob } from './core/module.ts';
 import { createCapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import assert from 'node:assert/strict';
@@ -100,6 +100,7 @@ void test('a discovered module without migrations gets no database', async (t) =
     'config',
     'fetch',
     'focusHistory',
+    'inbox',
     'invokeAction',
     'log',
     'run',
@@ -248,6 +249,7 @@ void test('a public module with migrations receives its own migrated database', 
       capabilities: createCapabilityRegistry(),
       trackJob: noopTrackJob,
       seedSchedule: noopSeedSchedule,
+      inbox: noopInbox,
     },
     {},
     (close) => closes.push(close),

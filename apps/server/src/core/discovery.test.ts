@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { FastifyBaseLogger } from 'fastify';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { defineModule } from './module.ts';
+import { router, protectedProcedure } from './trpc.ts';
 import { emptyConfig } from './config.ts';
 import { buildServer } from '../server.ts';
 import { discoverModules } from './discovery.ts';
@@ -410,4 +412,67 @@ void test('trusted definitions remain available off while runtime actions, route
       );
     });
   }
+});
+
+void test('module inbox writer fixes the writer name to the module name for discovered and public modules', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-discovery-inbox-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const api = JSON.stringify(new URL('./module.ts', import.meta.url).href);
+  const trpc = JSON.stringify(new URL('./trpc.ts', import.meta.url).href);
+  await mkdir(join(root, 'demo'));
+  await writeFile(
+    join(root, 'demo', 'server.ts'),
+    `
+      import { defineModule } from ${api};
+      import { router, protectedProcedure } from ${trpc};
+      export default defineModule({
+        name: 'demo',
+        create({ inbox }) {
+          return {
+            router: router({
+              write: protectedProcedure.mutation(() =>
+                inbox.write(Object.assign({ title: 'Da modulo', summary: 'Riepilogo', link: '/desk/demo' }, { writer: 'brief' })),
+              ),
+            }),
+          };
+        },
+      });
+    `,
+  );
+  const publicTestModule = defineModule({
+    name: 'pubtest',
+    create({ inbox }) {
+      return {
+        router: router({
+          write: protectedProcedure.mutation(() =>
+            inbox.write(Object.assign({ title: 'Da pubblico', summary: 'Riepilogo pubblico' }, { writer: 'calendar' })),
+          ),
+        }),
+      };
+    },
+  });
+  const app = buildServer({
+    config: emptyConfig,
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop(), testModules: [publicTestModule] },
+    moduleRoots: [root],
+  });
+  t.after(() => app.close());
+
+  const discoveredWrite = await app.inject({ method: 'POST', url: '/trpc/demo.write', payload: {} });
+  assert.equal(discoveredWrite.statusCode, 200);
+  const publicWrite = await app.inject({ method: 'POST', url: '/trpc/pubtest.write', payload: {} });
+  assert.equal(publicWrite.statusCode, 200);
+
+  const inboxRes = await app.inject('/trpc/inbox.list');
+  assert.equal(inboxRes.statusCode, 200);
+  const items: Array<{ writer: string; title: string; link: string | null }> = inboxRes.json().result.data;
+  assert.equal(items.length, 2);
+  assert.deepEqual(
+    items.map(({ writer, title, link }) => ({ writer, title, link })),
+    [
+      { writer: 'pubtest', title: 'Da pubblico', link: null },
+      { writer: 'demo', title: 'Da modulo', link: '/desk/demo' },
+    ],
+  );
 });

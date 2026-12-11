@@ -9,7 +9,14 @@ import { streamSpawn } from './exec.ts';
 import { createDeviceSockets } from './auth.ts';
 import { emptyConfig } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { INBOX_SUMMARY_MAX, INBOX_TITLE_MAX, createInbox, createInboxRouter, type Inbox } from './inbox.ts';
+import {
+  INBOX_SUMMARY_MAX,
+  INBOX_TITLE_MAX,
+  createInbox,
+  createInboxRouter,
+  scopeInboxWriter,
+  type Inbox,
+} from './inbox.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -311,4 +318,27 @@ void test('B2: direct agent caller and agentRequest context are forbidden on inb
     await assert.rejects(caller.list(), { code: 'FORBIDDEN' });
     await assert.rejects(caller.markRead({ id: item.id }), { code: 'FORBIDDEN' });
   }
+});
+
+void test('scopeInboxWriter fixes writer to the module name even when untyped payload passes writer', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const inbox = createInbox({ db });
+  const scoped = scopeInboxWriter(inbox.writer, 'lavoro');
+
+  const spoofedPayload = Object.assign(
+    { title: 'Nuove offerte', summary: 'Azienda: Ruolo', link: '/desk/ricerca', dedupeKey: 'batch-1' },
+    { writer: 'brief' },
+  );
+  const written = scoped.write(spoofedPayload);
+  assert.ok(written);
+  assert.equal(written.writer, 'lavoro');
+
+  const duplicate = scoped.write({
+    title: 'Altra nota',
+    summary: 'Duplicata',
+    dedupeKey: 'batch-1',
+  });
+  assert.equal(duplicate, null);
+  assert.equal(inbox.list().length, 1);
 });
