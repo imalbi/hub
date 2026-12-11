@@ -12,7 +12,7 @@ import { createJobRunner } from './jobs.ts';
 import { createDeviceSockets, createNodeSockets } from './auth.ts';
 import { createRemoteLlmFetch } from './llm-remote.ts';
 import { createNodeHub, type NodeSocket } from './node-hub.ts';
-import { protectedProcedure, router } from './trpc.ts';
+import { hostLocalProcedure, protectedProcedure, router } from './trpc.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { buildServer } from '../server.ts';
 import { emptyConfig, type Config } from './config.ts';
@@ -1337,4 +1337,98 @@ void test('B3: aborting stream sends cancel and stops PC local stream with no ex
     sentFromPc.some((frame) => frame.t === 'llm-res'),
     false,
   );
+});
+
+void test('A2: a forged pc caller reaches only voice and catalog paths, as the PC itself', async (t) => {
+  const tokenPath = await createTokenFixture(t);
+  const sockets: FakeClientSocket[] = [];
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const seen: string[] = [];
+
+  const appRouter = router({
+    voice: router({
+      state: hostLocalProcedure.query(({ ctx }) => {
+        seen.push(ctx.client.kind);
+        return { phase: 'idle' };
+      }),
+      onState: hostLocalProcedure.subscription(async function* ({ ctx }) {
+        seen.push(`sub:${ctx.client.kind}`);
+        yield { phase: 'idle' };
+      }),
+    }),
+    audio: router({ setVolume: protectedProcedure.mutation(() => ({ ok: true })) }),
+    settings: router({ save: protectedProcedure.mutation(() => ({ ok: true })) }),
+  });
+  const jobs = createJobRunner(
+    db,
+    () => {
+      throw new Error('unexpected spawn');
+    },
+    1,
+  );
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    router: appRouter,
+    baseContext: {
+      db,
+      run: createFakeDesktop(),
+      jobs,
+      config: emptyConfig,
+      files: createFiles(),
+      sockets: createDeviceSockets(),
+      nodeSockets: createNodeSockets(),
+      restart: () => false,
+    },
+    allowedModules: ['audio'],
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+
+  const ask = async (reqId: string, path: string, kind: 'query' | 'mutation' = 'query') => {
+    ws.receive({ t: 'req', reqId, path, kind, input: null, caller: { kind: 'pc' }, timeoutMs: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return z
+      .object({ ok: z.boolean(), code: z.string().optional() })
+      .parse(ws.sent.map((raw) => JSON.parse(raw)).find((frame) => frame.t === 'res' && frame.reqId === reqId));
+  };
+  assert.equal((await ask('p1', 'voice.state')).ok, true);
+  assert.deepEqual(seen, ['loopback']);
+  for (const [id, path] of [
+    ['p2', 'audio.setVolume'],
+    ['p3', 'settings.save'],
+  ] as const) {
+    const res = await ask(id, path, 'mutation');
+    assert.deepEqual(res, { ok: false, code: 'FORBIDDEN' });
+  }
+  // The same voice path stays denied to every other caller, and an unknown path is refused for pc too.
+  ws.receive({
+    t: 'req',
+    reqId: 'p4',
+    path: 'voice.state',
+    kind: 'query',
+    input: null,
+    caller: { kind: 'owner' },
+    timeoutMs: 4000,
+  });
+  assert.deepEqual(await ask('p5', 'voice.nope'), { ok: false, code: 'FORBIDDEN' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const owner = z
+    .object({ ok: z.boolean(), code: z.string().optional() })
+    .parse(ws.sent.map((raw) => JSON.parse(raw)).find((frame) => frame.t === 'res' && frame.reqId === 'p4'));
+  assert.deepEqual(owner, { ok: false, code: 'FORBIDDEN' });
+
+  ws.receive({ t: 'sub-start', subId: 's1', path: 'voice.onState', caller: { kind: 'pc' } });
+  ws.receive({ t: 'sub-start', subId: 's2', path: 'voice.onState' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(seen, ['loopback', 'sub:loopback']);
 });

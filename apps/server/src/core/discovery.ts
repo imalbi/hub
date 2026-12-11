@@ -24,6 +24,7 @@ import type { DiscoveredDeps, ModuleInstance } from './module.ts';
 import { configSchemaOf, type ModuleInfo, type ModuleStates } from './module-states.ts';
 
 // Only this server discovery point may load private or installed module source paths.
+export const hubRoot = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\/$/, '');
 export const privateRoot = fileURLToPath(new URL('../../../../modules.local/', import.meta.url)); // guard-private: allow Private module discovery
 export const installedRoot = fileURLToPath(new URL('../../../../modules.installed/', import.meta.url));
 export const reposRoot = fileURLToPath(new URL('../../../../modules.repos/', import.meta.url));

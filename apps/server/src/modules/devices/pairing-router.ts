@@ -2,15 +2,20 @@ import type { PairingCodes } from './codes.ts';
 import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { hashToken, newToken } from '../../core/auth.ts';
+import { hasPcAccess, hashToken, newToken } from '../../core/auth.ts';
 import { DEVICE_SCOPES, devices, peers, type DeviceScope } from '../../db/schema.ts';
 import { ownerProcedure, publicProcedure, router } from '../../core/trpc.ts';
 
 export function createPairingRouter(pairing: PairingCodes) {
   return router({
-    session: publicProcedure.query(({ ctx }) => {
+    session: publicProcedure.query(async ({ ctx }) => {
       if (ctx.client.kind === 'loopback') return { kind: 'loopback' as const };
-      if (ctx.client.kind === 'device') return { kind: 'device' as const, scope: ctx.client.scope ?? 'deck' };
+      if (ctx.client.kind === 'device')
+        return {
+          kind: 'device' as const,
+          scope: ctx.client.scope ?? 'deck',
+          pcAccess: await hasPcAccess(ctx.db, ctx.client),
+        };
       if (ctx.client.kind === 'agent') return { kind: 'agent' as const };
       return { kind: 'anonymous' as const };
     }),

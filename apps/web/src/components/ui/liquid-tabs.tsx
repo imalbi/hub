@@ -460,7 +460,10 @@ export function LiquidTabs({
                   {tab.icon}
                   {tab.label}
                   {tab.count !== undefined && (
-                    <span className="pointer-events-none opacity-0" aria-hidden="true">
+                    <span
+                      className="pointer-events-none rounded-full px-xs text-caption tabular-nums opacity-0"
+                      aria-hidden="true"
+                    >
                       <NumberRoll value={tab.count} />
                     </span>
                   )}
@@ -481,7 +484,10 @@ export function LiquidTabs({
                   {tab.icon}
                   {tab.label}
                   {tab.count !== undefined && (
-                    <span className="pointer-events-none opacity-0" aria-hidden="true">
+                    <span
+                      className="pointer-events-none rounded-full px-xs text-caption tabular-nums opacity-0"
+                      aria-hidden="true"
+                    >
                       <NumberRoll value={tab.count} />
                     </span>
                   )}

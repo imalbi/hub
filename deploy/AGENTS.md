@@ -14,6 +14,9 @@
 
 # Server deploy
 
+- Step 194: a Catalogo install/update/remove forwarded to a PC that is a `secondary` runs `pnpm --dir <hub> server:deploy --apply` as the `catalog.deploy` job (after `catalog.build`, before the PC restart), only when `git status --porcelain` is empty in the hub repo and in `modules.local/`. This is the owner's gesture (the press in the Catalogo); an agent still never runs `--apply` by hand. The deployer throws before its restart step when rsync or an install fails, so a failed deploy leaves the server as it was (`server-deployer.test.ts`). <!-- guard-private: allow Repository-local module directory -->
+- The default desk launcher (`caelestia-toggle.json`, `hypr-hub.lua`) opens the PC's own `http://localhost:4180/desk`, which redirects to the server while the node link is up. Class `chrome-localhost__desk-` and initial title `localhost_/desk` follow the host-based naming observed for `127.0.0.1` and are NOT measured yet: measure the real Chrome app class after the redirect before the owner runs `--apply`.
+
 - `server-deploy.ts` is the CLI (`pnpm server:deploy`); `server-deployer.ts` holds target parsing, config parsing, dist-freshness checks, and deploy execution. No runtime dependencies in `server-deployer.ts`; `server-deploy.ts` passes `defaultModuleRoots` from `apps/server/src/core/discovery.ts` so `deploy/` never hardcodes private module root paths.
 - Target settings live under top-level `deploy` in `config.local.json` (`kind`, `target`, `remoteDir`, `modules`, `healthPort`, with `HUB_SERVER=user@host:port` override), never under `server` (`server` already holds `role`, `host`, `deviceTokenTtlDays`, `allowedOrigins`). Target-specific paths sit behind `TARGET_PROFILES` (`kind: 'termux'`).
 - Without `--apply`, only `git status --porcelain` runs (no ssh, rsync, or temp files). Apply requires a clean git tree, a fresh `apps/web/dist`, and every UI-bearing module included in `deploy.modules`.

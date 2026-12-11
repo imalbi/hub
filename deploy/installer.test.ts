@@ -28,6 +28,16 @@ void test('global voice shortcut is opt-in and only calls the fixed loopback tri
   assert.match(enabled, /--data '\{\}'/);
 });
 
+void test('D2: the default launcher opens the PC own Hub, which redirects to the server when linked', () => {
+  const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+  const toggle = JSON.parse(read('caelestia-toggle.json'));
+  assert.deepEqual(toggle.chrome.command, ['google-chrome-stable', '--app=http://localhost:4180/desk']);
+  assert.deepEqual(toggle.chrome.match, [{ class: 'chrome-localhost__desk-', initialTitle: 'localhost_/desk' }]);
+  assert.match(read('hypr-hub.lua'), /class = "\^chrome-localhost__desk-\.\*\$"/);
+  assert.match(read('hypr-hub.lua'), /initial_title = "\^localhost_\/desk\$"/);
+  assert.doesNotMatch(read('hypr-hub.lua') + read('caelestia-toggle.json'), /127/);
+});
+
 void test('desk origin rewrites the launch URL and both window match rules to the new host', () => {
   const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
   const desk = desktopDeskOrigin(

@@ -22,6 +22,7 @@ import { createPush, createPushRouter, resolveVapidSubject, type PushService } f
 import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
+import { forwardToPc } from './core/pc-forward.ts';
 import { createVoiceRouter, type RemoteAssistant } from './core/voice-router.ts';
 import type { Context } from './core/trpc.ts';
 import { createConfirmations } from './core/confirmations.ts';
@@ -378,12 +379,19 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
             .createCaller({ ...voiceContext, assistantTurn }, { signal })
             .ask({ text, ...(conversationId ? { conversationId } : {}) }),
     );
+  // On the primary the PC's microphone and module installs reach the paired desk through the node link.
+  const forwardOnPrimary = <R extends AnyRouter>(
+    local: R,
+    prefix: string,
+    timeoutMs: number,
+    only?: (type: string) => boolean,
+  ): R => (role === 'primary' ? forwardToPc(local, effectiveNodeHub, { prefix, timeoutMs, only }) : local);
   const appRouter = router({
     ...app._def.record,
     assistant,
     inbox: createInboxRouter(effectiveInbox),
     push: createPushRouter(effectivePush),
-    voice: createVoiceRouter(voice, assistant, remoteAssistant),
+    voice: forwardOnPrimary(createVoiceRouter(voice, assistant, remoteAssistant), 'voice', 15_000),
     registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,
     agents: agentsRouter,
@@ -392,7 +400,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     brief: briefRouter,
     modules: createEnabledRouter(states),
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
-    catalog: createCatalogRouter(effectiveCatalog),
+    catalog: forwardOnPrimary(createCatalogRouter(effectiveCatalog), 'catalog', 180_000, (type) => type === 'mutation'),
     extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
     nodes: createNodesRouter(effectiveNodeHub),
     schedules: schedulesRouter,

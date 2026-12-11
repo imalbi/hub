@@ -295,10 +295,12 @@ void test('owner-desk scope grants owner procedures while blocking host-local on
   assert.deepEqual((await ownCall('GET', 'pairing.session', { remoteAddress: LAN, token: ownerToken })).data, {
     kind: 'device',
     scope: 'owner-desk',
+    pcAccess: false,
   });
   assert.deepEqual((await ownCall('GET', 'pairing.session', { remoteAddress: LAN, token: deckToken })).data, {
     kind: 'device',
     scope: 'deck',
+    pcAccess: false,
   });
   assert.deepEqual(
     (await ownCall('GET', 'pairing.session', { remoteAddress: LAN, headers: { 'x-forwarded-for': '127.0.0.1' } })).data,

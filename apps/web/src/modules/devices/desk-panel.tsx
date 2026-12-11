@@ -8,6 +8,7 @@ import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { HoldButton } from '../../components/hold-button.tsx';
+import { Switch } from '../../components/ui/switch.tsx';
 import { useNow } from '../../lib/use-now.ts';
 import { QrSection } from './qr-section.tsx';
 import { AgentsSection } from './agents-section.tsx';
@@ -28,7 +29,16 @@ export function usePairing() {
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.devices.list.queryKey() }),
     }),
   );
-  return { createCode, now, remaining, devices, revoke };
+  const setPcAccess = useMutation(
+    trpc.devices.setPcAccess.mutationOptions({
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.devices.list.queryKey() }),
+          queryClient.invalidateQueries({ queryKey: trpc.pairing.session.queryKey() }),
+        ]),
+    }),
+  );
+  return { createCode, now, remaining, devices, revoke, setPcAccess };
 }
 type Pairing = ReturnType<typeof usePairing>;
 
@@ -104,7 +114,13 @@ function ConnectPanel({ pairing: { createCode, remaining } }: { pairing: Pairing
   );
 }
 
-export function PhonesList({ pairing: { devices, revoke, now }, maxRows }: { pairing: Pairing; maxRows?: number }) {
+export function PhonesList({
+  pairing: { devices, revoke, setPcAccess, now },
+  maxRows,
+}: {
+  pairing: Pairing;
+  maxRows?: number;
+}) {
   return (
     <section
       className={`flex flex-col ${maxRows === undefined ? 'gap-md' : 'gap-sm'}`}
@@ -143,6 +159,16 @@ export function PhonesList({ pairing: { devices, revoke, now }, maxRows }: { pai
               <span className="text-caption text-muted-foreground">
                 {m.device_last_seen({ when: lastSeen(device.lastSeenAt, now) })}
               </span>
+              {maxRows === undefined && device.scope === 'owner-desk' && (
+                <Switch
+                  size="sm"
+                  checked={device.pcAccess}
+                  onCheckedChange={(pcAccess) => setPcAccess.mutateAsync({ id: device.id, pcAccess })}
+                  label={m.device_pc_access()}
+                  description={m.device_pc_access_note()}
+                  className="mt-2xs"
+                />
+              )}
               {maxRows === undefined && device.lastSeenIp && (
                 <span className="text-caption break-all text-muted-foreground">
                   {m.device_last_ip({ ip: device.lastSeenIp })}

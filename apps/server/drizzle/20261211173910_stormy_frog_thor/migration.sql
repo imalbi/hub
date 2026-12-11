@@ -1,0 +1,1 @@
+ALTER TABLE `devices` ADD `pc_access` integer DEFAULT false NOT NULL;

@@ -9,7 +9,7 @@ import { openDb } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
 import type { ThemeValues } from '../modules/theme/values.ts';
 import { createNodeHub, resolveCaelestiaSchemePath, type NodeSocket } from './node-hub.ts';
-import { NODE_PROTOCOL } from './node-protocol.ts';
+import { NODE_PROTOCOL, primaryFrameSchema } from './node-protocol.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
 class FakeNodeSocket extends EventEmitter implements NodeSocket {
@@ -724,4 +724,41 @@ void test('186: report invokes only meta.nodeReport procedures, warns on non-rep
   const serializedWarnings = JSON.stringify(warnings);
   assert.equal(serializedWarnings.includes('do-not-log'), false);
   assert.equal(serializedWarnings.includes('payload-secret'), false);
+});
+
+void test('A2: a protocol 5 peer is refused 4409 and a capability-only subscription forwards its pc caller', async (t) => {
+  const { db, rows } = setupDb(t);
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => hub.close());
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+
+  const old = new FakeNodeSocket();
+  hub.attach(peer, old);
+  old.receive(validHello({ protocol: 5 }));
+  assert.equal(old.closedWith[0]?.code, 4409);
+
+  const socket = new FakeNodeSocket();
+  hub.attach(peer, socket);
+  socket.receive(validHello());
+  const stop = hub.openSubscription({
+    moduleName: '',
+    capability: 'desktop',
+    path: 'voice.onState',
+    caller: { kind: 'pc' },
+    onData: () => {},
+    onError: () => {},
+  });
+  const frame = socket.sent
+    .map((raw) => primaryFrameSchema.parse(JSON.parse(raw)))
+    .find((item) => item.t === 'sub-start');
+  assert.deepEqual(
+    { ...frame, subId: undefined },
+    {
+      t: 'sub-start',
+      subId: undefined,
+      path: 'voice.onState',
+      caller: { kind: 'pc' },
+    },
+  );
+  stop();
 });

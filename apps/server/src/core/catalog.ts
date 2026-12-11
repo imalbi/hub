@@ -106,7 +106,14 @@ export type CatalogOptions = {
   buildTimeoutMs?: number;
   onRestart?: () => void;
   available?: () => readonly string[];
+  /**
+   * The PC runs the server deploy after a module change: build, then `command`, then its own restart. Only when
+   * every `cleanRepos` working tree is clean, so the deploy (which refuses a dirty tree anyway) never ships half a change.
+   */
+  deploy?: { command: { bin: string; args: string[] }; cleanRepos: readonly string[]; timeoutMs?: number };
 };
+
+export type DeployOutcome = 'none' | 'started' | 'skipped';
 
 const HUB_VERSION = z
   .object({ version: z.string().refine((value) => valid(value) !== null) })
@@ -167,6 +174,7 @@ export function createCatalogService({
   buildTimeoutMs = 600_000,
   onRestart,
   available = () => [],
+  deploy,
 }: CatalogOptions) {
   let queue: Promise<unknown> = Promise.resolve();
   const serialized = <T>(task: () => Promise<T>): Promise<T> => {
@@ -587,7 +595,13 @@ export function createCatalogService({
       });
       await setPendingApply(true);
 
-      return { name, version: entry.version, commitSha: source.commitSha, pendingApply: true as const };
+      return {
+        name,
+        version: entry.version,
+        commitSha: source.commitSha,
+        pendingApply: true as const,
+        deploy: await deployAfterChange(),
+      };
     });
   }
 
@@ -643,7 +657,13 @@ export function createCatalogService({
         .where(eq(installedModules.name, name));
       await setPendingApply(true);
 
-      return { name, version: entry.version, commitSha: source.commitSha, pendingApply: true as const };
+      return {
+        name,
+        version: entry.version,
+        commitSha: source.commitSha,
+        pendingApply: true as const,
+        deploy: await deployAfterChange(),
+      };
     });
   }
 
@@ -663,11 +683,41 @@ export function createCatalogService({
       await db.delete(installedModules).where(eq(installedModules.name, name));
       await setPendingApply(true);
 
-      return { name, removed: true as const, pendingApply: true as const };
+      return { name, removed: true as const, pendingApply: true as const, deploy: await deployAfterChange() };
     });
   }
 
-  function watchBuildJob(jobId: string) {
+  async function treeIsClean(repo: string) {
+    if (!existsSync(repo)) return true;
+    const status = await git(['-C', repo, 'status', '--porcelain']);
+    return status.code === 0 && status.stdout.trim() === '';
+  }
+
+  /** After a module change on a PC joined to a server: build, deploy it, then restart (see `CatalogOptions.deploy`). */
+  async function deployAfterChange(): Promise<DeployOutcome> {
+    if (!deploy) return 'none';
+    for (const repo of deploy.cleanRepos) {
+      if (await treeIsClean(repo)) continue;
+      const skipped = jobs.track('catalog.deploy');
+      skipped.log('Da portare sul servrino con un deploy');
+      // Jobs have no "skipped" status: it ends cancelled, with its reason in the output.
+      skipped.finish('cancelled');
+      return 'skipped';
+    }
+    const buildId = jobs.start('catalog.build', buildCommand.bin, buildCommand.args, buildTimeoutMs);
+    watchBuildJob(buildId, () => {
+      const deployId = jobs.start(
+        'catalog.deploy',
+        deploy.command.bin,
+        deploy.command.args,
+        deploy.timeoutMs ?? 900_000,
+      );
+      watchJob(deployId, () => onRestart?.());
+    });
+    return 'started';
+  }
+
+  function watchJob(jobId: string, onSuccess: () => void | Promise<void>) {
     const controller = new AbortController();
     watchers.add(controller);
     void (async () => {
@@ -677,10 +727,7 @@ export function createCatalogService({
           const job = list.find((item) => item.id === jobId);
           if (!job) break;
           if (job.status === 'queued' || job.status === 'running') continue;
-          if (job.status === 'completed' && job.exitCode === 0) {
-            await setPendingApply(false);
-            if (!closed) onRestart?.();
-          }
+          if (job.status === 'completed' && job.exitCode === 0) await onSuccess();
           break;
         }
       } catch {
@@ -689,6 +736,13 @@ export function createCatalogService({
         watchers.delete(controller);
       }
     })();
+  }
+
+  function watchBuildJob(jobId: string, afterBuild: () => void = () => onRestart?.()) {
+    watchJob(jobId, async () => {
+      await setPendingApply(false);
+      if (!closed) afterBuild();
+    });
   }
 
   function apply() {

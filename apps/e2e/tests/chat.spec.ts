@@ -359,6 +359,13 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     await expect(inboxTab).toContainText('2');
 
     await inboxTab.click();
+    // The drop is sized from the invisible control: its hidden badge must be as wide as the painted one.
+    const widths = await page.evaluate(() => {
+      const control = document.querySelector<HTMLElement>('[data-liquid-tab="inbox"]');
+      const painted = control?.parentElement?.previousElementSibling?.children[1];
+      return { control: control?.offsetWidth ?? 0, painted: painted instanceof HTMLElement ? painted.offsetWidth : -1 };
+    });
+    expect(widths.control).toBe(widths.painted);
     await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
     await expect(page.getByText('Oggi', { exact: true })).toBeVisible();
     await expect(page.getByText('Ieri', { exact: true })).toBeVisible();

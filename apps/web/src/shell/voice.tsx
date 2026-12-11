@@ -30,7 +30,11 @@ export function DeskVoice({ onOpenAssistant }: { onOpenAssistant?: () => void } 
     trpc.assistant.conversation.queryOptions(undefined, { enabled: Boolean(assistant.data?.enabled) }),
   );
   const conversationId = conversation.data?.conversationId;
-  const live = useSubscription(trpc.voice.onState.subscriptionOptions());
+  // The microphone belongs to the PC: the Desk on the PC itself has it, a paired Desk only with "Può usare il PC".
+  // No retry on mount: where the procedure is missing (a secondary's own Desk) a failed session would otherwise restart the gate's pending state.
+  const session = useQuery(trpc.pairing.session.queryOptions(undefined, { retryOnMount: false }));
+  const hasMicrophone = session.data?.kind === 'loopback' || (session.data?.kind === 'device' && session.data.pcAccess);
+  const live = useSubscription(trpc.voice.onState.subscriptionOptions(undefined, { enabled: hasMicrophone }));
   const state = live.data;
   const lost = useConnectionLost();
   const [open, setOpen] = useState(false);
@@ -97,7 +101,7 @@ export function DeskVoice({ onOpenAssistant }: { onOpenAssistant?: () => void } 
     return () => window.removeEventListener('keydown', key);
   });
 
-  if (!assistant.data?.enabled) return null;
+  if (!assistant.data?.enabled || !hasMicrophone) return null;
 
   const labels = {
     disabled: m.voice_disabled(),

@@ -142,6 +142,7 @@ export default defineConfig({
               'node-status.spec.ts',
               'node-link.spec.ts',
               'node-link.visual.spec.ts',
+              'pc-access.spec.ts',
               'catalog.spec.ts',
               'catalog.visual.spec.ts',
               'security.spec.ts',

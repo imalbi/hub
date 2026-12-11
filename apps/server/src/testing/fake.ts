@@ -681,6 +681,8 @@ function hooks(server: typeof app) {
     const parsed = z
       .strictObject({
         online: z.boolean().optional(),
+        // Runs the secondary without a primary link, so its own Desk answers instead of redirecting (194 D1).
+        unlinked: z.boolean().optional(),
         skewMs: z.number().int().min(-300_000).max(300_000).optional(),
         localLlm: z.boolean().optional(),
         localLlmReply: z.string().max(65_536).optional(),
@@ -713,6 +715,8 @@ function hooks(server: typeof app) {
     if (parsed.data.localLlm !== undefined) secondaryLocalLlm = parsed.data.localLlm;
     if (parsed.data.localLlmReply !== undefined) secondaryLocalLlmReply = parsed.data.localLlmReply;
     const localLlmChanged = secondaryLocalLlm !== prevLocalLlm;
+    const unlinkedChanged = parsed.data.unlinked !== undefined && parsed.data.unlinked !== secondaryUnlinked;
+    if (parsed.data.unlinked !== undefined) secondaryUnlinked = parsed.data.unlinked;
     if (parsed.data.skewMs !== undefined) {
       nodeSkewMs = parsed.data.skewMs;
     }
@@ -726,10 +730,14 @@ function hooks(server: typeof app) {
       });
       return { online: false, skewMs: nodeSkewMs, restarting: true };
     }
-    if ((parsed.data.skewMs !== undefined || localLlmChanged) && parsed.data.online !== false && secondaryRunning) {
+    if (
+      (parsed.data.skewMs !== undefined || localLlmChanged || unlinkedChanged) &&
+      parsed.data.online !== false &&
+      secondaryRunning
+    ) {
       await stopSecondaryNode();
       await startSecondaryNode();
-      await waitForPeerState(true);
+      if (!secondaryUnlinked) await waitForPeerState(true);
     }
     if (parsed.data.online === false) {
       await stopSecondaryNode();
@@ -758,6 +766,7 @@ const nodeId = 'pc-main';
 const secondaryDbPath = join(storageDir, 'secondary', 'hub-e2e-secondary.db');
 const secondaryTokenPath = join(storageDir, 'hub-e2e-node.token');
 let nodeSkewMs = 0;
+let secondaryUnlinked = false;
 let secondaryLocalLlm = false;
 let secondaryLocalLlmReply = '{}';
 let secondaryLlmCalls = 0;
@@ -906,12 +915,20 @@ async function startSecondaryNode() {
   const secondaryRun: Run = (bin, args, options) => secondaryDesktop(bin, args, options);
   const secondaryConfig: Config = {
     ...config,
+    // The PC has the microphone: a paired desk with "Può usare il PC" reaches it through the primary.
+    assistant: { ...config.assistant, enabled: true },
+    voice: { enabled: true, input: 'fixture-source', modelDir: join(runDir, 'voice-model-fixture') },
     server: {
       ...emptyConfig.server,
       role: 'secondary',
       nodeId,
       host: '127.0.0.1',
-      primary: { url: relayUrl, tokenFile: secondaryTokenPath, reconnectMs: 1000 },
+      // Unlinked: a closed port, so the link never comes up and the secondary serves its own Desk.
+      primary: {
+        url: secondaryUnlinked ? 'http://127.0.0.1:9' : relayUrl,
+        tokenFile: secondaryTokenPath,
+        reconnectMs: 1000,
+      },
     },
   };
   const secondaryFetch: typeof fetch = async (input, init) => {
@@ -932,7 +949,7 @@ async function startSecondaryNode() {
   secondaryApp = buildServer({
     dbPath: secondaryDbPath,
     moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],
-    deps: { run: secondaryRun, fetch: secondaryFetch, probeLocalLlm: async () => secondaryLocalLlm },
+    deps: { run: secondaryRun, fetch: secondaryFetch, voice: voice.deps, probeLocalLlm: async () => secondaryLocalLlm },
     config: secondaryConfig,
     isLoopback,
     ...(webRoot && { webRoot }),

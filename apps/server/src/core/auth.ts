@@ -16,6 +16,13 @@ export type Client =
 export const isOwner = (client: Client): boolean =>
   client.kind === 'loopback' || (client.kind === 'device' && client.scope === 'owner-desk');
 
+/** Read per call, never cached on a connection: the owner can switch it from the same desk that holds the socket. */
+export async function hasPcAccess(db: Db, client: Client): Promise<boolean> {
+  if (client.kind !== 'device' || client.scope !== 'owner-desk') return false;
+  const [row] = await db.select({ pcAccess: devices.pcAccess }).from(devices).where(eq(devices.id, client.deviceId));
+  return row?.pcAccess ?? false;
+}
+
 export const isDeckDevice = (client: Client): boolean =>
   client.kind === 'device' && (client.scope ?? 'deck') === 'deck';
 

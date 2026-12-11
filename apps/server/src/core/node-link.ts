@@ -38,6 +38,8 @@ function mapForwardedCaller(caller: ForwardedCaller, now = Date.now()): Client {
   if (caller.kind === 'owner')
     return { kind: 'device', deviceId: 0, expiresAt: now + CALLER_TTL_MS, scope: 'owner-desk' };
   if (caller.kind === 'device') return { kind: 'device', deviceId: 0, expiresAt: now + CALLER_TTL_MS, scope: 'deck' };
+  // Only reached after `checkRemotePolicy` limited a `pc` caller to `voice.` and `catalog.` paths.
+  if (caller.kind === 'pc') return { kind: 'loopback' };
   return { kind: 'agent', agentId: 0, name: caller.name };
 }
 
@@ -548,6 +550,7 @@ export function createNodeLink({
         router,
         allowedModules: resolvedAllowedModules,
         policy: remotePolicy ?? baseContext.config.server.remotePolicy,
+        pcCaller: frame.caller.kind === 'pc',
       });
       if (!policy.allowed) {
         if (!controller.signal.aborted) {
@@ -613,6 +616,7 @@ export function createNodeLink({
         router,
         allowedModules: resolvedAllowedModules,
         policy: remotePolicy ?? baseContext.config.server.remotePolicy,
+        pcCaller: frame.caller?.kind === 'pc',
       });
       if (!policy.allowed) {
         if (!controller.signal.aborted) {
@@ -635,7 +639,7 @@ export function createNodeLink({
           // Upstream subscriptions always run under least-privilege deck scope.
           ctx: {
             ...baseContext,
-            client: mapForwardedCaller({ kind: 'device', scope: 'deck' }),
+            client: mapForwardedCaller(frame.caller ?? { kind: 'device', scope: 'deck' }),
             agentRequest: undefined,
             remoteAddress: '',
           },

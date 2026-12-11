@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { CatalogService } from './catalog.ts';
+import { hasPcAccess } from './auth.ts';
 import { moduleNameSchema } from './discovery.ts';
 import { hostLocalProcedure, ownerProcedure, router } from './trpc.ts';
 
@@ -15,7 +16,7 @@ export function createCatalogRouter(catalog: CatalogService) {
   return router({
     state: ownerProcedure.query(async ({ ctx }) => ({
       ...(await catalog.state()),
-      canManage: ctx.client.kind === 'loopback',
+      canManage: ctx.client.kind === 'loopback' || (await hasPcAccess(ctx.db, ctx.client)),
     })),
     addSource: hostLocalProcedure
       .meta({

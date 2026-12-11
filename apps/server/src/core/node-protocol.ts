@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { themeValuesSchema } from '../modules/theme/values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
-export const NODE_PROTOCOL = 5;
+export const NODE_PROTOCOL = 6;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 export const NODE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
@@ -25,6 +25,8 @@ export const forwardedCallerSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('owner') }),
   z.strictObject({ kind: z.literal('device'), scope: z.literal('deck') }),
   z.strictObject({ kind: z.literal('agent'), name: z.string().min(1) }),
+  // A paired desk the owner allowed to use the PC. The secondary honours it only for `voice.` and `catalog.` paths.
+  z.strictObject({ kind: z.literal('pc') }),
 ]);
 
 export type ForwardedCaller = z.infer<typeof forwardedCallerSchema>;
@@ -203,6 +205,7 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
     t: z.literal('sub-start'),
     subId: z.string().min(1),
     path: z.string().min(1),
+    caller: forwardedCallerSchema.optional(),
   }),
   z.strictObject({
     t: z.literal('sub-stop'),
