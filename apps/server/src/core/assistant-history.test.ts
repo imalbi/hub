@@ -190,3 +190,17 @@ void test('a turn sent with a stale conversationId does not take the current con
   history.begin('text', 'late palette turn', old).finish();
   assert.equal(history.currentConversationId(), fresh);
 });
+
+void test('A4: answered turns remain part of the next turn context', () => {
+  let tick = 1000;
+  const history = createAssistantHistory(openDb(':memory:'), { warn: () => {} }, () => (tick += 100));
+  const convId = history.newConversation().conversationId;
+
+  const answered = history.begin('text', 'ciao Hub', convId);
+  answered.update({ status: 'answered', outcome: 'Ciao, dimmi pure.' });
+  answered.finish();
+
+  const next = history.begin('text', 'che ore sono?', convId);
+  const context = history.recentContextTurns(convId, next.id, 6);
+  assert.deepEqual(context, [{ request: 'ciao Hub', outcome: 'Ciao, dimmi pure.' }]);
+});

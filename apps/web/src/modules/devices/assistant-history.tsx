@@ -12,6 +12,7 @@ type Turn = inferRouterOutputs<AppRouter>['assistant']['history'][number];
 const statuses = {
   running: m.assistant_history_running,
   success: m.assistant_history_success,
+  answered: m.assistant_history_answered,
   action_failed: m.assistant_history_action_failed,
   clarification: m.assistant_history_clarification,
   no_action: m.assistant_history_no_action,

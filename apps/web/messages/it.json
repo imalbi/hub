@@ -537,6 +537,7 @@
   "assistant_history_removed": "Eliminato",
   "assistant_history_running": "In corso",
   "assistant_history_success": "Completata",
+  "assistant_history_answered": "Risposta",
   "assistant_history_action_failed": "Azione non riuscita",
   "assistant_history_clarification": "Chiarimento richiesto",
   "assistant_history_no_action": "Nessuna azione",

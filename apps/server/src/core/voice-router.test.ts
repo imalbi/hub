@@ -357,7 +357,7 @@ void test('voice turns default to currentConversationId and accept an explicit c
       updated.turns.map((turn: { request: string | null }) => turn.request),
       ['voce automatica', 'seguito vocale'],
     );
-    assert.deepEqual(seenContexts[1], ['voce automatica', 'Non so ancora farlo: voce automatica', 'seguito vocale']);
+    assert.deepEqual(seenContexts[1], ['voce automatica', 'Fatto.', 'seguito vocale']);
   } finally {
     await app.close();
   }
