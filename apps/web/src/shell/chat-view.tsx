@@ -54,9 +54,17 @@ export type ChatViewProps = {
   mode?: 'page' | 'panel';
   onClose?: () => void;
   headerSlot?: ReactNode;
+  contentSlot?: ReactNode;
+  hideNewConversation?: boolean;
 };
 
-export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps = {}) {
+export function ChatView({
+  mode = 'page',
+  onClose,
+  headerSlot,
+  contentSlot,
+  hideNewConversation = false,
+}: ChatViewProps = {}) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
@@ -375,18 +383,27 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
         {mode === 'panel' ? (
           (headerSlot ?? <h2 className="text-title text-foreground">{m.assistant_title()}</h2>)
         ) : (
-          <h1 className="text-label">{m.chat_title()}</h1>
+          <>
+            <h1 className="text-label">{m.chat_title()}</h1>
+            {headerSlot}
+          </>
         )}
         <span className="flex items-center">
-          <button
-            type="button"
-            aria-label={m.chat_new_conversation()}
-            disabled={newConvMutation.isPending}
-            onClick={handleNewConversation}
-            className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
-          >
-            <PencilSimpleIcon aria-hidden="true" className="size-icon" />
-          </button>
+          {hideNewConversation ? (
+            mode === 'page' ? (
+              <span aria-hidden="true" className="size-touch shrink-0" />
+            ) : null
+          ) : (
+            <button
+              type="button"
+              aria-label={m.chat_new_conversation()}
+              disabled={newConvMutation.isPending}
+              onClick={handleNewConversation}
+              className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
+            >
+              <PencilSimpleIcon aria-hidden="true" className="size-icon" />
+            </button>
+          )}
           {onClose ? (
             <button
               type="button"
@@ -400,139 +417,148 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
         </span>
       </header>
 
-      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto px-md py-sm">
-        {conversationQuery.isPending ? (
-          <div className="flex flex-1 items-center justify-center">
-            <p className="text-caption text-muted-foreground">{m.chat_loading()}</p>
-          </div>
-        ) : null}
+      {contentSlot ? (
+        contentSlot
+      ) : (
+        <>
+          <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto px-md py-sm">
+            {conversationQuery.isPending ? (
+              <div className="flex flex-1 items-center justify-center">
+                <p className="text-caption text-muted-foreground">{m.chat_loading()}</p>
+              </div>
+            ) : null}
 
-        {conversationQuery.isError ? (
-          <ChatNotice
-            kind={isPeerOfflineError(conversationQuery.error) ? 'offline' : 'error'}
-            title={isPeerOfflineError(conversationQuery.error) ? m.pc_off() : m.chat_error_title()}
-            description={formatPeerError(conversationQuery.error, m.pc_off(), m.chat_load_error())}
-            onRetry={() => void conversationQuery.refetch()}
-            labels={getChatNoticeLabels()}
-          />
-        ) : null}
-
-        {!pcOff && assistantDisabled ? (
-          <ChatNotice
-            kind="error"
-            title={m.chat_disabled_title()}
-            description={m.chat_disabled()}
-            labels={getChatNoticeLabels()}
-          />
-        ) : null}
-
-        {showEmpty ? (
-          <div className="flex flex-1 flex-col items-center justify-center py-lg">
-            <EmptyState
-              scene="notes"
-              title={m.chat_empty_title()}
-              description={m.chat_empty_description()}
-              action={
-                <div className="flex flex-wrap justify-center gap-xs">
-                  {chips.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      disabled={busy || composerDisabled}
-                      onClick={() => submitAsk(chip)}
-                      className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md py-xs text-caption text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
-              }
-            />
-          </div>
-        ) : null}
-
-        {turns.map((turn) => (
-          <ChatTurnItem
-            key={turn.id}
-            turn={turn}
-            extras={extrasByTurnId[turn.id]}
-            registryByPath={registryByPath}
-            approvals={approvalsByTurnId.get(turn.id) ?? []}
-            busy={busy}
-            onClarifyReply={handleClarifyReply}
-            onApprove={handleApprove}
-            onDeny={handleDeny}
-            onExpire={handleExpire}
-          />
-        ))}
-
-        {orphanApprovals.map((approval) => (
-          <ChatApprovalItem
-            key={approval.item.id}
-            approval={approval}
-            registryByPath={registryByPath}
-            onApprove={handleApprove}
-            onDeny={handleDeny}
-            onExpire={handleExpire}
-          />
-        ))}
-
-        {showPendingAsk ? (
-          <div className="flex flex-col gap-sm">
-            {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
-            {pendingAsk.streamedText ? (
-              <p className="m-0 text-label leading-relaxed font-normal whitespace-pre-wrap text-foreground">
-                {pendingAsk.streamedText}
-              </p>
-            ) : (
-              <ToolCall
-                name="assistant.ask"
-                title={m.chat_tool_running()}
-                status="running"
-                labels={getToolCallLabels()}
+            {conversationQuery.isError ? (
+              <ChatNotice
+                kind={isPeerOfflineError(conversationQuery.error) ? 'offline' : 'error'}
+                title={isPeerOfflineError(conversationQuery.error) ? m.pc_off() : m.chat_error_title()}
+                description={formatPeerError(conversationQuery.error, m.pc_off(), m.chat_load_error())}
+                onRetry={() => void conversationQuery.refetch()}
+                labels={getChatNoticeLabels()}
               />
-            )}
-          </div>
-        ) : null}
+            ) : null}
 
-        {failedAsk ? (
-          <div className="flex flex-col gap-sm">
-            {turns[turns.length - 1]?.request !== failedAsk.text ? <UserBubble text={failedAsk.text} /> : null}
-            <ChatNotice
-              kind={isPeerOfflineError(failedAsk.error) ? 'offline' : 'error'}
-              title={isPeerOfflineError(failedAsk.error) ? m.pc_off() : m.chat_error_title()}
-              description={formatPeerError(failedAsk.error, m.pc_off(), m.chat_error_generic())}
-              onRetry={() => submitAsk(failedAsk.text, failedAsk.clarification)}
-              labels={getChatNoticeLabels()}
+            {!pcOff && assistantDisabled ? (
+              <ChatNotice
+                kind="error"
+                title={m.chat_disabled_title()}
+                description={m.chat_disabled()}
+                labels={getChatNoticeLabels()}
+              />
+            ) : null}
+
+            {showEmpty ? (
+              <div className="flex flex-1 flex-col items-center justify-center py-lg">
+                <EmptyState
+                  scene="notes"
+                  title={m.chat_empty_title()}
+                  description={m.chat_empty_description()}
+                  action={
+                    <div className="flex flex-wrap justify-center gap-xs">
+                      {chips.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          disabled={busy || composerDisabled}
+                          onClick={() => submitAsk(chip)}
+                          className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md py-xs text-caption text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                />
+              </div>
+            ) : null}
+
+            {turns.map((turn) => (
+              <ChatTurnItem
+                key={turn.id}
+                turn={turn}
+                extras={extrasByTurnId[turn.id]}
+                registryByPath={registryByPath}
+                approvals={approvalsByTurnId.get(turn.id) ?? []}
+                busy={busy}
+                onClarifyReply={handleClarifyReply}
+                onApprove={handleApprove}
+                onDeny={handleDeny}
+                onExpire={handleExpire}
+              />
+            ))}
+
+            {orphanApprovals.map((approval) => (
+              <ChatApprovalItem
+                key={approval.item.id}
+                approval={approval}
+                registryByPath={registryByPath}
+                onApprove={handleApprove}
+                onDeny={handleDeny}
+                onExpire={handleExpire}
+              />
+            ))}
+
+            {showPendingAsk ? (
+              <div className="flex flex-col gap-sm">
+                {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
+                {pendingAsk.streamedText ? (
+                  <p className="m-0 text-label leading-relaxed font-normal whitespace-pre-wrap text-foreground">
+                    {pendingAsk.streamedText}
+                  </p>
+                ) : (
+                  <ToolCall
+                    name="assistant.ask"
+                    title={m.chat_tool_running()}
+                    status="running"
+                    labels={getToolCallLabels()}
+                  />
+                )}
+              </div>
+            ) : null}
+
+            {failedAsk ? (
+              <div className="flex flex-col gap-sm">
+                {turns[turns.length - 1]?.request !== failedAsk.text ? <UserBubble text={failedAsk.text} /> : null}
+                <ChatNotice
+                  kind={isPeerOfflineError(failedAsk.error) ? 'offline' : 'error'}
+                  title={isPeerOfflineError(failedAsk.error) ? m.pc_off() : m.chat_error_title()}
+                  description={formatPeerError(failedAsk.error, m.pc_off(), m.chat_error_generic())}
+                  onRetry={() => submitAsk(failedAsk.text, failedAsk.clarification)}
+                  labels={getChatNoticeLabels()}
+                />
+              </div>
+            ) : null}
+
+            {pcOff ? (
+              <div className="mt-auto">
+                <PcOffNote compact />
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            ref={composerWrapRef}
+            className={`shrink-0 px-sm pt-xs ${mode === 'panel' ? 'pb-md' : 'pb-chat-bottom'}`}
+          >
+            <PromptComposer
+              value={draft}
+              onValueChange={setDraft}
+              onSubmit={handleComposerSubmit}
+              onStop={handleStop}
+              status={busy ? 'streaming' : 'ready'}
+              placeholder={m.chat_placeholder()}
+              disabled={composerDisabled}
+              disabledReason={pcOff ? m.chat_pc_off_reason() : undefined}
+              maxLength={300}
+              labels={{
+                send: m.chat_send(),
+                stop: m.chat_stop(),
+                sending: m.chat_sending(),
+              }}
             />
           </div>
-        ) : null}
-
-        {pcOff ? (
-          <div className="mt-auto">
-            <PcOffNote compact />
-          </div>
-        ) : null}
-      </div>
-
-      <div ref={composerWrapRef} className={`shrink-0 px-sm pt-xs ${mode === 'panel' ? 'pb-md' : 'pb-chat-bottom'}`}>
-        <PromptComposer
-          value={draft}
-          onValueChange={setDraft}
-          onSubmit={handleComposerSubmit}
-          onStop={handleStop}
-          status={busy ? 'streaming' : 'ready'}
-          placeholder={m.chat_placeholder()}
-          disabled={composerDisabled}
-          disabledReason={pcOff ? m.chat_pc_off_reason() : undefined}
-          maxLength={300}
-          labels={{
-            send: m.chat_send(),
-            stop: m.chat_stop(),
-            sending: m.chat_sending(),
-          }}
-        />
-      </div>
+        </>
+      )}
     </RootTag>
   );
 }

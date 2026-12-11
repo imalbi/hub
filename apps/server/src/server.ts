@@ -15,6 +15,7 @@ import { TRPCError, type AnyRouter } from '@trpc/server';
 import { extname, join, relative } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './core/trpc.ts';
+import type { Inbox } from './core/inbox.ts';
 import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
@@ -144,6 +145,7 @@ export function buildServer({
     probeLocalLlm?: () => Promise<boolean>;
     spawn?: StreamSpawn;
     onJobs?: (jobs: ReturnType<typeof createJobRunner>) => void;
+    onInbox?: (inbox: Inbox) => void;
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
     schedulerNow?: () => number;
     hasAutoBackup?: () => boolean;
@@ -418,6 +420,7 @@ export function buildServer({
       'confirmations',
       'backup',
       'assistant',
+      'inbox',
       'brief',
       'extraction',
       'jobs',
@@ -541,6 +544,7 @@ export function buildServer({
         remoteAssistant,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
+        onInbox: deps.onInbox,
       },
     );
     scheduledRouter = appRouter;

@@ -16,6 +16,7 @@ import { createJobRunner } from './jobs.ts';
 import { streamSpawn } from './exec.ts';
 import { createBrief, createBriefRouter } from './brief.ts';
 import { configSchema } from './config.ts';
+import { createInbox } from './inbox.ts';
 import { createLlmGate } from './llm-gate.ts';
 import { createLlmUsageStore } from '../db/llm-usage.ts';
 
@@ -313,4 +314,44 @@ void test('brief propagates Peer node offline PRECONDITION_FAILED on ensureToday
     [{ reason: 'peer_offline' }, 'Brief unavailable'],
   ]);
   assert.equal(brief.latest().status, 'unavailable');
+});
+
+void test('B1: new daily brief writes one inbox row and same-day refresh writes none', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  let clock = new Date(2026, 0, 5, 8);
+  const inbox = createInbox({ db, now: () => clock.getTime() });
+  const brief = createBrief({
+    db,
+    config: config.assistant,
+    now: () => clock,
+    log: quiet,
+    inbox: inbox.writer,
+    fetcher: async () =>
+      Response.json({
+        message: {
+          content: JSON.stringify({
+            bullets: ['A'.repeat(280), 'B'.repeat(280), 'C'.repeat(280)],
+          }),
+        },
+      }),
+  });
+
+  await brief.ensureToday();
+  const afterEnsure = inbox.list();
+  assert.equal(afterEnsure.length, 1);
+  const first = afterEnsure[0];
+  assert.ok(first);
+  assert.equal(first.writer, 'brief');
+  assert.equal(first.link, '/desk');
+  assert.ok(first.summary.length <= 600);
+  assert.ok(first.summary.endsWith('…'));
+
+  clock = new Date(2026, 0, 5, 11);
+  await brief.refresh();
+  assert.equal(inbox.list().length, 1);
+
+  clock = new Date(2026, 0, 6, 8);
+  await brief.ensureToday();
+  assert.equal(inbox.list().length, 2);
 });

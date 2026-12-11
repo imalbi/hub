@@ -1,4 +1,4 @@
-import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const agents = sqliteTable('agents', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -270,3 +270,21 @@ export const jobSchedules = sqliteTable('job_schedules', {
   lastOutcome: text('last_outcome', { enum: ['ok', 'failed', 'skipped'] }),
   lastMessage: text('last_message'),
 });
+
+export const agentResults = sqliteTable(
+  'agent_results',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    writer: text('writer').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    readAt: integer('read_at', { mode: 'timestamp_ms' }),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    link: text('link'),
+    dedupeKey: text('dedupe_key'),
+  },
+  (table) => [
+    uniqueIndex('agent_results_writer_dedupe_idx').on(table.writer, table.dedupeKey),
+    index('agent_results_created_at_idx').on(table.createdAt),
+  ],
+);

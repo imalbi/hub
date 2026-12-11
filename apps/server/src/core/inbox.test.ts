@@ -1,0 +1,314 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { z } from 'zod';
+import { openDb } from '../db/index.ts';
+import { buildServer } from '../server.ts';
+import { createFiles } from './files.ts';
+import { createJobRunner } from './jobs.ts';
+import { streamSpawn } from './exec.ts';
+import { createDeviceSockets } from './auth.ts';
+import { emptyConfig } from './config.ts';
+import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { INBOX_SUMMARY_MAX, INBOX_TITLE_MAX, createInbox, createInboxRouter, type Inbox } from './inbox.ts';
+
+process.env.NODE_ENV = 'test';
+
+const rawEnvelopeSchema = z.object({ result: z.object({ data: z.unknown() }) });
+
+function trpcData<T extends z.ZodTypeAny>(res: { statusCode: number; json: () => unknown }, schema: T): z.infer<T> {
+  assert.equal(res.statusCode, 200, `Expected 200, got ${res.statusCode}: ${JSON.stringify(res.json())}`);
+  return schema.parse(rawEnvelopeSchema.parse(res.json()).result.data);
+}
+
+void test('B2: write truncates title and summary, ignores duplicate dedupeKey, validates link', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  let clock = Date.UTC(2026, 11, 10, 8, 0, 0);
+  const inbox = createInbox({ db, now: () => clock });
+
+  const longTitle = 'T'.repeat(INBOX_TITLE_MAX + 30);
+  const longSummary = 'S'.repeat(INBOX_SUMMARY_MAX + 50);
+  const first = inbox.write({
+    writer: 'brief',
+    title: longTitle,
+    summary: longSummary,
+    link: '/desk',
+    dedupeKey: '2026-12-10',
+  });
+  assert.ok(first);
+  assert.equal(first.title.length, INBOX_TITLE_MAX);
+  assert.ok(first.title.endsWith('…'));
+  assert.equal(first.summary.length, INBOX_SUMMARY_MAX);
+  assert.ok(first.summary.endsWith('…'));
+  assert.equal(first.link, '/desk');
+  assert.equal(first.readAt, null);
+
+  // Duplicate dedupeKey for the same writer is ignored idempotently.
+  const duplicate = inbox.write({
+    writer: 'brief',
+    title: 'Second brief',
+    summary: 'Should not insert',
+    dedupeKey: '2026-12-10',
+  });
+  assert.equal(duplicate, null);
+  assert.equal(inbox.list().length, 1);
+
+  // Same dedupeKey for a different writer succeeds.
+  clock += 1000;
+  const otherWriter = inbox.write({
+    writer: 'jobs',
+    title: 'Offerta',
+    summary: 'Dettagli',
+    link: '/desk/jobs',
+    dedupeKey: '2026-12-10',
+  });
+  assert.ok(otherWriter);
+  assert.equal(inbox.list().length, 2);
+
+  // Multiple rows without dedupeKey are allowed for the same writer.
+  inbox.write({ writer: 'jobs', title: 'Nota 1', summary: 'Uno' });
+  inbox.write({ writer: 'jobs', title: 'Nota 2', summary: 'Due' });
+  assert.equal(inbox.list().length, 4);
+
+  // External or malformed links are rejected.
+  for (const badLink of ['https://example.com', '//evil.com', 'javascript:alert(1)', 'desk/jobs']) {
+    assert.throws(() =>
+      inbox.write({
+        writer: 'jobs',
+        title: 'Bad link',
+        summary: 'Should throw',
+        link: badLink,
+      }),
+    );
+  }
+});
+
+void test('B2: retention trims rows older than 30 days and keeps only newest 500', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const base = Date.UTC(2026, 11, 10, 12, 0, 0);
+  let clock = base;
+  const inbox = createInbox({ db, now: () => clock });
+
+  // Write an old item first, then advance 31 days and write a fresh item.
+  inbox.write({ writer: 'brief', title: 'Old brief', summary: 'Old' });
+  clock = base + 31 * 86_400_000;
+  inbox.write({ writer: 'brief', title: 'Recent brief', summary: 'Recent' });
+  const afterAgePrune = inbox.list();
+  assert.equal(afterAgePrune.length, 1);
+  assert.equal(afterAgePrune[0]?.title, 'Recent brief');
+
+  // Insert 505 more recent rows (total 506 attempts): only newest 500 remain.
+  for (let i = 0; i < 505; i += 1) {
+    clock += 1000;
+    inbox.write({ writer: 'jobs', title: `Item ${i}`, summary: `Summary ${i}` });
+  }
+  const all = inbox.list(500);
+  assert.equal(all.length, 500);
+  assert.equal(all[0]?.title, 'Item 504');
+  assert.equal(all.at(-1)?.title, 'Item 5');
+});
+
+void test('B2: markRead updates readAt and notifies onState subscribers', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  let clock = Date.UTC(2026, 11, 10, 9, 0, 0);
+  const inbox = createInbox({ db, now: () => clock });
+  const item = inbox.write({ writer: 'brief', title: 'Mattina', summary: 'Riepilogo' });
+  assert.ok(item);
+
+  const ac = new AbortController();
+  t.after(() => ac.abort());
+  const sub = inbox.subscribe(ac.signal);
+  const initial = await sub.next();
+  assert.equal(initial.done, false);
+  assert.equal(initial.value.unreadCount, 1);
+  assert.equal(initial.value.items.length, 1);
+
+  clock += 5000;
+  const updated = inbox.markRead(item.id);
+  assert.ok(updated?.readAt);
+  const next = await sub.next();
+  assert.equal(next.done, false);
+  assert.equal(next.value.unreadCount, 0);
+  assert.ok(next.value.items[0]?.readAt);
+});
+
+void test('B2: inbox procedures allow loopback and owner-desk, refuse deck devices and agents', async (t) => {
+  let inboxRef: Inbox | undefined;
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: {
+      run: createFakeDesktop(),
+      onInbox: (instance) => {
+        inboxRef = instance;
+      },
+    },
+  });
+  t.after(() => app.close());
+  await app.ready();
+
+  const seeded = inboxRef?.write({ writer: 'brief', title: 'Test brief', summary: 'Contenuto' });
+  assert.ok(seeded);
+
+  // Mint deck device token, owner-desk device token, and agent token.
+  const deckCode = trpcData(
+    await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: {} }),
+    z.object({ code: z.string() }),
+  ).code;
+  const deckToken = trpcData(
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/pairing.redeem',
+      remoteAddress: '192.0.2.21',
+      payload: { code: deckCode, deviceName: 'Deck phone' },
+    }),
+    z.object({ token: z.string() }),
+  ).token;
+
+  const ownerCode = trpcData(
+    await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: { scope: 'owner-desk' } }),
+    z.object({ code: z.string() }),
+  ).code;
+  const ownerToken = trpcData(
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/pairing.redeem',
+      remoteAddress: '192.0.2.22',
+      payload: { code: ownerCode, deviceName: 'Owner phone' },
+    }),
+    z.object({ token: z.string() }),
+  ).token;
+
+  const agentToken = trpcData(
+    await app.inject({ method: 'POST', url: '/trpc/agents.create', payload: { name: 'External agent' } }),
+    z.object({ token: z.string() }),
+  ).token;
+
+  // Deck device is FORBIDDEN (403); agent token on non-loopback /trpc is UNAUTHORIZED (401).
+  const deckListRes = await app.inject({
+    method: 'GET',
+    url: '/trpc/inbox.list',
+    remoteAddress: '192.0.2.21',
+    headers: { authorization: `Bearer ${deckToken}` },
+  });
+  assert.equal(deckListRes.statusCode, 403);
+  assert.equal(deckListRes.json().error.data.code, 'FORBIDDEN');
+
+  const deckMarkRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/inbox.markRead',
+    remoteAddress: '192.0.2.21',
+    headers: { authorization: `Bearer ${deckToken}`, 'content-type': 'application/json' },
+    payload: { id: seeded.id },
+  });
+  assert.equal(deckMarkRes.statusCode, 403);
+  assert.equal(deckMarkRes.json().error.data.code, 'FORBIDDEN');
+
+  const agentHttpList = await app.inject({
+    method: 'GET',
+    url: '/trpc/inbox.list',
+    remoteAddress: '192.0.2.23',
+    headers: { authorization: `Bearer ${agentToken}` },
+  });
+  assert.equal(agentHttpList.statusCode, 401);
+  assert.equal(agentHttpList.json().error.data.code, 'UNAUTHORIZED');
+
+  const agentHttpMark = await app.inject({
+    method: 'POST',
+    url: '/trpc/inbox.markRead',
+    remoteAddress: '192.0.2.23',
+    headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' },
+    payload: { id: seeded.id },
+  });
+  assert.equal(agentHttpMark.statusCode, 401);
+  assert.equal(agentHttpMark.json().error.data.code, 'UNAUTHORIZED');
+
+  // Loopback succeeds on inbox.list and owner-desk succeeds on inbox.list + inbox.markRead.
+  const loopbackList = trpcData(
+    await app.inject({ method: 'GET', url: '/trpc/inbox.list' }),
+    z.array(z.object({ id: z.number(), readAt: z.string().nullable() })),
+  );
+  assert.equal(loopbackList.length, 1);
+  assert.equal(loopbackList[0]?.readAt, null);
+
+  const ownerList = trpcData(
+    await app.inject({
+      method: 'GET',
+      url: '/trpc/inbox.list',
+      remoteAddress: '192.0.2.22',
+      headers: { authorization: `Bearer ${ownerToken}` },
+    }),
+    z.array(z.object({ id: z.number(), readAt: z.string().nullable() })),
+  );
+  assert.equal(ownerList.length, 1);
+
+  const marked = trpcData(
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/inbox.markRead',
+      remoteAddress: '192.0.2.22',
+      headers: { authorization: `Bearer ${ownerToken}`, 'content-type': 'application/json' },
+      payload: { id: seeded.id },
+    }),
+    z.object({ id: z.number(), readAt: z.string().nullable() }),
+  );
+  assert.ok(marked.readAt);
+
+  // Inbox stays out of registry.list and MCP tools.
+  const registry = trpcData(
+    await app.inject({ method: 'GET', url: '/trpc/registry.list' }),
+    z.array(z.object({ path: z.string() })),
+  );
+  assert.equal(
+    registry.some((action) => action.path.startsWith('inbox.')),
+    false,
+  );
+  const mcpTools = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { accept: 'application/json, text/event-stream' },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  assert.equal(mcpTools.statusCode, 200);
+  assert.equal(mcpTools.body.includes('inbox'), false);
+});
+
+void test('B2: direct agent caller and agentRequest context are forbidden on inbox procedures', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  const inbox = createInbox({ db });
+  const item = inbox.write({ writer: 'brief', title: 'Test', summary: 'Body' });
+  assert.ok(item);
+  const routes = createInboxRouter(inbox);
+  const baseCtx = {
+    db,
+    files,
+    jobs,
+    config: emptyConfig,
+    run: createFakeDesktop(),
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  };
+  const agentCaller = routes.createCaller({
+    ...baseCtx,
+    client: { kind: 'agent', agentId: 1, name: 'Test' },
+  });
+  const approvedAgentCaller = routes.createCaller({
+    ...baseCtx,
+    client: { kind: 'loopback' },
+    agentRequest: true,
+  });
+
+  for (const caller of [agentCaller, approvedAgentCaller]) {
+    await assert.rejects(caller.list(), { code: 'FORBIDDEN' });
+    await assert.rejects(caller.markRead({ id: item.id }), { code: 'FORBIDDEN' });
+  }
+});

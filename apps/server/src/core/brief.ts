@@ -6,6 +6,7 @@ import type { Db } from '../db/index.ts';
 import { briefState, notes } from '../db/schema.ts';
 import { createCalendar } from '../modules/calendar/calendar.ts';
 import { localDay } from './day.ts';
+import type { InboxWriter } from './inbox.ts';
 import type { CoreConfig } from './config-schema.ts';
 import { llmGate } from './llm-gate.ts';
 import { ollamaChat, ollamaSystemOne } from './ollama.ts';
@@ -34,6 +35,7 @@ export function createBrief({
   log,
   gate = llmGate,
   now = () => new Date(),
+  inbox,
 }: {
   db: Db;
   config: CoreConfig['assistant'];
@@ -41,6 +43,7 @@ export function createBrief({
   log: Pick<FastifyBaseLogger, 'warn'>;
   gate?: typeof llmGate;
   now?: () => Date;
+  inbox?: InboxWriter;
 }) {
   let pending: Promise<ReturnType<typeof latest>> | undefined;
 
@@ -153,10 +156,18 @@ export function createBrief({
         { counted: false, front: false },
       );
       const summary = summarySchema.parse(JSON.parse(answer.text));
+      const summaryText = summary.bullets.join('\n');
       db.update(briefState)
-        .set({ status: 'ready', summary: summary.bullets.join('\n'), generatedAt: now(), lastCursorAt: at })
+        .set({ status: 'ready', summary: summaryText, generatedAt: now(), lastCursorAt: at })
         .where(eq(briefState.id, 1))
         .run();
+      inbox?.write({
+        writer: 'brief',
+        title: 'Brief del mattino',
+        summary: summaryText,
+        link: '/desk',
+        dedupeKey: day,
+      });
     } catch (error) {
       if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline') {
         log.warn({ reason: 'peer_offline' }, 'Brief unavailable');

@@ -100,6 +100,7 @@ void test('every mutation carries an Italian label and an English description in
     'extraction.reject',
     'extraction.request',
     'extraction.sources',
+    'inbox.markRead',
     'jobs.cancel',
     'layout.reset',
     'layout.save',

@@ -15,6 +15,7 @@ import { createRegistryRouter, listActions } from './core/registry.ts';
 import { createScheduler, invokeScheduledAction, type Scheduler } from './core/scheduler.ts';
 import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
+import { createInbox, createInboxRouter, type Inbox } from './core/inbox.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
@@ -83,6 +84,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
+    onInbox,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -104,6 +106,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant?: RemoteAssistant;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
+    onInbox?: (inbox: Inbox) => void;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -198,12 +201,15 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       reservedNames: new Set([...modules.map((m) => m.name), ...RESERVED_CORE_NAMES]),
     });
   if (!catalog) onClose(() => effectiveCatalog.close());
+  const inbox = createInbox({ db: deps.db });
+  onInbox?.(inbox);
   const brief = createBrief({
     db: deps.db,
     config: parsedCore.assistant,
     fetcher: deps.fetch,
     log: deps.log,
     gate,
+    inbox: inbox.writer,
   });
   onClose(() => brief.close());
   const briefRouter = createBriefRouter(brief);
@@ -306,6 +312,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const appRouter = router({
     ...app._def.record,
     assistant,
+    inbox: createInboxRouter(inbox),
     voice: createVoiceRouter(voice, assistant, remoteAssistant),
     registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,
