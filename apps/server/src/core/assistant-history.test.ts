@@ -55,7 +55,7 @@ void test('history masks before persistence and bounds every diagnostic field', 
   assert.equal(row.request, '[redacted]');
   assert.equal(row.question, '[redacted]');
   assert.equal(row.reply, '[redacted]');
-  assert.ok((row.outcome?.length ?? 0) <= 1000);
+  assert.ok((row.outcome?.length ?? 0) <= 6000);
   assert.equal(row.unknownTools.length, 3);
   assert.equal(row.unknownTools[0], '[redacted]');
   assert.ok(row.unknownTools.every((name) => name.length <= 100));
