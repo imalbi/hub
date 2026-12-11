@@ -99,6 +99,8 @@
   /* Under the deck grid: same idea, never less than the page padding where there is no home indicator. */
   --spacing-deck-bottom: max(var(--spacing-md), calc(env(safe-area-inset-bottom) - var(--spacing-sm)));
   --spacing-safe-left: env(safe-area-inset-left);
+  /* The band iOS home-screen apps leave under fixed roots, set by lib/standalone-gap.ts. */
+  --spacing-standalone-gap: var(--standalone-gap, 0px);
 
   /* Type: major third (x1.25) from a 1rem body. Each step carries its line height, tracking and
      weight, so a component picks a role and never sets those by hand. */

@@ -10,7 +10,9 @@ import { getToken } from './lib/auth.ts';
 import { routeTree } from './routeTree.gen.ts';
 import { TRPCProvider, authLink, wsClient } from './lib/trpc.ts';
 import './index.css';
+import { trackStandaloneGap } from './lib/standalone-gap.ts';
 
+trackStandaloneGap();
 const queryClient = new QueryClient();
 const authHeaders = () => {
   const token = getToken();
