@@ -164,6 +164,10 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
   });
   assert.equal((await human.saveCore({ assistant: { decisionModel: '  new-decision  ' } })).ok, true);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).assistant.decisionModel, 'new-decision');
+  assert.equal((await human.saveCore({ secretary: { enabled: false, leadMinutes: 45 } })).ok, true);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 45 });
+  assert.equal((await human.saveCore({ secretary: { leadMinutes: 15 } })).ok, true);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 15 });
 });
 
 void test('an agent never reads the raw slice of a module without a schema', async (t) => {

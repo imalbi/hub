@@ -133,6 +133,40 @@ if (!example) {
     }
   });
 
+  test('the calendar secretary section renders, saves and restores defaults at 4K', async ({ page, pc }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    const core = data(await (await pc.get('/trpc/settings.core')).json());
+    if (!isRecord(core) || !isRecord(core.value)) throw new Error('Missing core config');
+    const original = core.value;
+    try {
+      await page.goto('/desk/settings/core');
+      const section = page.getByRole('region', { name: 'Promemoria calendario' });
+      const activeSwitch = section.getByRole('switch', { name: 'Attivo' });
+      const leadGroup = section.getByRole('group', { name: 'Anticipo', exact: true });
+      await expect(activeSwitch).toBeChecked();
+      await expect(leadGroup.getByRole('status')).toHaveText('30 minuti');
+      await activeSwitch.uncheck();
+      await section.getByRole('button', { name: 'Aumenta Anticipo' }).click();
+      await page.getByRole('button', { name: 'Salva e riavvia' }).click();
+      await expect(page.getByText('Impostazioni salvate, Hub è di nuovo attivo')).toBeVisible(RESTARTED);
+      await page.reload();
+      await expect(activeSwitch).not.toBeChecked();
+      await expect(leadGroup.getByRole('status')).toHaveText('31 minuti');
+    } finally {
+      await pc.post('/trpc/settings.saveCore', { data: original });
+      await expect
+        .poll(
+          async () =>
+            (await pc.get('/trpc/settings.core'))
+              .json()
+              .then(data)
+              .catch(() => null),
+          RESTARTED,
+        )
+        .toMatchObject({ value: original });
+    }
+  });
+
   test('core settings apply the MCP client and job limits after restart', async ({ page, pc, context }) => {
     const server = `http://localhost:${SERVER_PORT}`;
     const core = async () => await (await pc.get(`${server}/__fake/core`)).json();
