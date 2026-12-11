@@ -18,6 +18,7 @@ import type { Db } from '../db/index.ts';
 import { jobSchedules } from '../db/schema.ts';
 import { createFakeDesktop, fakeMonitors, fakeStreamSpawn } from './fake-desktop.ts';
 import type { createJobRunner } from '../core/jobs.ts';
+import type { Inbox } from '../core/inbox.ts';
 import { buildServer } from '../server.ts';
 import type { Run } from '../core/exec.ts';
 import { createFakeExtraction } from './fake-extraction.ts';
@@ -111,6 +112,7 @@ const dbPath = join(storageDir, 'hub-e2e.db');
 // How long the server stays down on a restart, long enough for the page to show it.
 const restartDelayMs = Number(process.env.HUB_E2E_RESTART_MS ?? 1500);
 let jobs: ReturnType<typeof createJobRunner> | undefined;
+let inbox: Inbox | undefined;
 let schedulerCtx: { scheduler: ReturnType<typeof createScheduler>; db: Db } | undefined;
 let activeNodeHub: NodeHub | null = null;
 let fakeAutoBackup = false;
@@ -346,6 +348,9 @@ function build() {
       onJobs: (runner) => {
         jobs = runner;
       },
+      onInbox: (instance) => {
+        inbox = instance;
+      },
       schedulerNow: () => fakeSchedulerNow ?? Date.now(),
       hasAutoBackup: () => fakeAutoBackup,
       onScheduler: (ctx) => {
@@ -530,6 +535,46 @@ function hooks(server: typeof app) {
     return { ok: true, count: wakePackets.length };
   });
   server.get('/__fake/system', () => ({ calls: systemCalls }));
+  server.post('/__fake/inbox', (request, reply) => {
+    const targetInbox = inbox;
+    if (!targetInbox) return reply.code(503).send();
+    const clearBody = z.object({ mode: z.literal('clear') }).safeParse(request.body);
+    if (clearBody.success) {
+      targetInbox.clear();
+      return { cleared: true };
+    }
+    const seedBody = z
+      .object({
+        mode: z.literal('seed'),
+        items: z
+          .array(
+            z.strictObject({
+              writer: z.string().trim().min(1).max(40),
+              title: z.string().min(1),
+              summary: z.string().min(1),
+              link: z.string().nullable().optional(),
+              dedupeKey: z.string().nullable().optional(),
+              createdAtMs: z.number().optional(),
+              readAtMs: z.number().nullable().optional(),
+            }),
+          )
+          .max(50),
+      })
+      .safeParse(request.body);
+    if (!seedBody.success) return reply.code(400).send();
+    const items = seedBody.data.items.map((item) =>
+      targetInbox.write({
+        writer: item.writer,
+        title: item.title,
+        summary: item.summary,
+        link: item.link ?? null,
+        dedupeKey: item.dedupeKey ?? null,
+        ...(item.createdAtMs !== undefined ? { createdAt: new Date(item.createdAtMs) } : {}),
+        ...(item.readAtMs !== undefined ? { readAt: item.readAtMs === null ? null : new Date(item.readAtMs) } : {}),
+      }),
+    );
+    return { items };
+  });
   server.post('/__fake/jobs', (request) => {
     // `{ clear: true }` empties the finished history, which otherwise carries over between specs of a process.
     if (z.object({ clear: z.literal(true) }).safeParse(request.body).success) {

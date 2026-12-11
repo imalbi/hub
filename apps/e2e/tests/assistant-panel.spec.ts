@@ -60,7 +60,10 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
 
     const panel = page.getByRole('complementary', { name: 'Assistente' });
     await expect(panel).toBeVisible();
-    await expect(panel.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+    const panelTabs = panel.getByRole('tablist', { name: 'Assistente' });
+    await expect(panelTabs).toBeVisible();
+    await expect(panelTabs.getByRole('tab', { name: 'Chat' })).toBeVisible();
+    await expect(panelTabs.getByRole('tab', { name: /Inbox/ })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Nuova conversazione', exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Chiudi', exact: true })).toBeVisible();
     await expect(panel.getByText('Post-it aggiunto per oggi: "compra il latte".')).toBeVisible();
@@ -160,5 +163,67 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
     await revokeDevices(pc, deviceName);
     await phoneContext.close();
+  }
+});
+
+test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live at 4K', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
+  const seedRes = await pc.post(`${SERVER_URL}/__fake/inbox`, {
+    data: {
+      mode: 'seed',
+      items: [
+        {
+          writer: 'brief',
+          title: 'Brief del mattino',
+          summary: 'Controllo scadenze e lavori in coda.',
+          link: '/desk/system?tab=jobs',
+          dedupeKey: `e2e-desk-b3-1-${Date.now()}`,
+        },
+        {
+          writer: 'lavoro',
+          title: 'Aggiornamento letto',
+          summary: 'Nessuna novità urgente.',
+          link: null,
+          dedupeKey: `e2e-desk-b3-2-${Date.now()}`,
+          readAtMs: Date.now() - 3_600_000,
+        },
+      ],
+    },
+  });
+  expect(seedRes.ok()).toBe(true);
+
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+
+    const dock = dockOf(page);
+    const unreadChip = dock.getByRole('button', { name: 'Assistente, 1 da leggere', exact: true });
+    await expect(unreadChip).toBeVisible();
+    await expect(unreadChip).toContainText('1');
+    await unreadChip.click();
+
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    const inboxTab = panel.getByRole('tab', { name: /Inbox/ });
+    await expect(inboxTab).toContainText('1');
+
+    await inboxTab.click();
+    await expect(panel.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
+    await expect(panel.getByText('Brief del mattino')).toBeVisible();
+    await expect(panel.getByText('Aggiornamento letto')).toBeVisible();
+
+    await panel.getByRole('button', { name: /Brief del mattino/ }).click();
+    await expect(panel.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
+    await expect(panel.getByText('Controllo scadenze e lavori in coda.')).toBeVisible();
+
+    await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
+    await expect(inboxTab).not.toContainText('1');
+
+    await panel.getByRole('link', { name: 'Apri pagina' }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(page).toHaveURL(/\/desk\/system\?tab=jobs/);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});
   }
 });

@@ -304,7 +304,11 @@ export function DeskDock({
             <button
               ref={assistantChipRef}
               type="button"
-              aria-label={m.assistant_title()}
+              aria-label={
+                assistantUnreadCount !== undefined && assistantUnreadCount > 0
+                  ? `${m.assistant_title()}, ${m.assistant_unread_label({ count: assistantUnreadCount })}`
+                  : m.assistant_title()
+              }
               aria-pressed={assistantOpen}
               aria-expanded={assistantOpen}
               onClick={onToggleAssistant}

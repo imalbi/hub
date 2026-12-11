@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import { useSubscription } from '@trpc/tanstack-react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ThemeProvider } from '../theme/theme.tsx';
 import { useZones, zoneAt } from './zones.ts';
@@ -37,6 +38,9 @@ export function DeskShell() {
   const liveModules = useLiveModuleUIs();
   const trpc = useTRPC();
   const enabled = useQuery(trpc.modules.enabled.queryOptions()).data;
+  const inboxState = useSubscription(trpc.inbox.onState.subscriptionOptions());
+  const inboxUnreadCount = inboxState.data?.unreadCount ?? 0;
+  const inboxItems = inboxState.data?.items ?? [];
   const briefRecord = useBriefRecordSource();
   const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
 
@@ -101,11 +105,19 @@ export function DeskShell() {
               onMediaSlot={setMediaSlot}
               onClearance={setDockClearance}
               assistantOpen={assistantOpen}
+              assistantUnreadCount={inboxUnreadCount}
               onToggleAssistant={toggleAssistant}
               onOpenAssistant={openAssistant}
               assistantChipRef={assistantChipRef}
             />
-            {assistantOpen && <DeskAssistantPanel onClose={closeAssistant} />}
+            {assistantOpen && (
+              <DeskAssistantPanel
+                onClose={closeAssistant}
+                inboxItems={inboxItems}
+                inboxUnreadCount={inboxUnreadCount}
+                inboxLoading={inboxState.data === undefined}
+              />
+            )}
             <main className="desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset">
               <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>
               <FallbackBanner />

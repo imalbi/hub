@@ -114,7 +114,8 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
 
     await expect(page.getByRole('heading', { level: 1, name: 'Hub' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toBeVisible();
-    await expect(page.getByText('Inbox')).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Inbox/ })).toBeVisible();
     await expect(page.getByText('Chiedi qualcosa a Hub')).toBeVisible();
 
     // 3. Turn 1 -> Turn 2 in the same conversation remembers turn 1; survives reload.
@@ -300,6 +301,95 @@ test('B5: /chat streams partial text progressively and stays once after reload',
   } finally {
     await revokeDevices(pc, deviceName);
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
+test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty state when cleared', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Inbox ${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+
+  await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
+  const seedRes = await pc.post(`${SERVER_URL}/__fake/inbox`, {
+    data: {
+      mode: 'seed',
+      items: [
+        {
+          writer: 'brief',
+          title: 'Brief del mattino',
+          summary: 'Tre riunioni oggi e una risposta attesa su Lavoro.',
+          link: '/desk',
+          dedupeKey: `e2e-chat-b3-1-${Date.now()}`,
+        },
+        {
+          writer: 'lavoro',
+          title: 'Nuove offerte trovate',
+          summary: 'Due annunci compatibili salvati in Ricerca.',
+          link: null,
+          dedupeKey: `e2e-chat-b3-2-${Date.now()}`,
+          createdAtMs: Date.now() - 86_400_000,
+        },
+      ],
+    },
+  });
+  expect(seedRes.ok()).toBe(true);
+
+  try {
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+
+    const inboxTab = page.getByRole('tab', { name: /Inbox/ });
+    await expect(inboxTab).toBeVisible();
+    await expect(inboxTab).toContainText('2');
+
+    await inboxTab.click();
+    await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
+    await expect(page.getByText('Oggi', { exact: true })).toBeVisible();
+    await expect(page.getByText('Ieri', { exact: true })).toBeVisible();
+    await expect(page.getByText('Brief del mattino')).toBeVisible();
+    await expect(page.getByText('Nuove offerte trovate')).toBeVisible();
+
+    await page.getByRole('button', { name: /Brief del mattino/ }).click();
+    await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Brief del mattino' })).toBeVisible();
+    await expect(page.getByText('Tre riunioni oggi e una risposta attesa su Lavoro.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Apri Brief del mattino' })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Aprire un elemento lo segna come letto. I pulsanti portano solo alla pagina, non eseguono azioni.',
+      ),
+    ).toBeVisible();
+    await expect(inboxTab).toContainText('1');
+
+    await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+    await expect(page.getByText('Nuove offerte trovate')).toBeVisible();
+
+    const clearRes = await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
+    expect(clearRes.ok()).toBe(true);
+    await expect(page.getByText('Niente di nuovo')).toBeVisible();
+    await expect(
+      page.getByText('Qui arriva il Brief del mattino. Più avanti anche i messaggi degli agenti.'),
+    ).toBeVisible();
+    await expect(inboxTab).not.toContainText('1');
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});
+    await revokeDevices(pc, deviceName);
     await context.close();
   }
 });

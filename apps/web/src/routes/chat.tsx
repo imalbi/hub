@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import { useSubscription } from '@trpc/tanstack-react-query';
 import { ChatNotice } from '../components/ui/chat-notice.tsx';
+import { LiquidTabs } from '../components/ui/liquid-tabs.tsx';
 import { Toaster } from '../components/ui/toast-stack.tsx';
 import { useToken } from '../lib/auth.ts';
 import { useTRPC } from '../lib/trpc.ts';
@@ -9,6 +12,7 @@ import { m } from '../paraglide/messages.js';
 import { getChatNoticeLabels } from '../shell/chat-parts.tsx';
 import { ChatView } from '../shell/chat-view.tsx';
 import { DeckFrame } from '../shell/deck-frame.tsx';
+import { InboxView } from '../shell/inbox-view.tsx';
 import { useLayout } from '../shell/use-layout.ts';
 import { ThemeProvider } from '../theme/theme.tsx';
 
@@ -36,10 +40,37 @@ function ChatRoute() {
       ) : isDeckDevice ? (
         <DeckForbiddenNotice />
       ) : session.isPending ? null : (
-        <ChatView />
+        <ChatAndInboxPage />
       )}
       <Toaster position="bottom-center" label={m.toast_region()} dismissLabel={m.toast_dismiss()} />
     </ThemeProvider>
+  );
+}
+
+function ChatAndInboxPage() {
+  const trpc = useTRPC();
+  const [tab, setTab] = useState<'chat' | 'inbox'>('chat');
+  const inboxState = useSubscription(trpc.inbox.onState.subscriptionOptions());
+  const unreadCount = inboxState.data?.unreadCount ?? 0;
+  const items = inboxState.data?.items ?? [];
+
+  return (
+    <ChatView
+      headerSlot={
+        <LiquidTabs
+          label={m.inbox_tabs_label()}
+          size="md"
+          value={tab}
+          onValueChange={(next) => setTab(next === 'inbox' ? 'inbox' : 'chat')}
+          tabs={[
+            { value: 'chat', label: m.chat_tab() },
+            { value: 'inbox', label: m.inbox_tab(), count: unreadCount > 0 ? unreadCount : undefined },
+          ]}
+        />
+      }
+      hideNewConversation={tab === 'inbox'}
+      contentSlot={tab === 'inbox' ? <InboxView items={items} isLoading={inboxState.data === undefined} /> : undefined}
+    />
   );
 }
 
