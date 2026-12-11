@@ -56,7 +56,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         label: 'Calendario e turni',
         description:
-          'Read calendar events and family work shifts between two local dates (from and to, YYYY-MM-DD, inclusive). Use this to answer questions about shifts, appointments or today/tomorrow agenda.',
+          "Read calendar events and family work shifts between two local dates (from and to, YYYY-MM-DD, inclusive). Use this to answer questions about shifts, appointments or today/tomorrow agenda. A shift (kind shift) is the work shift of its person, a family member, not the owner's: say it is that person's shift, never a shift with them.",
         pageOnly: true,
         assistantRead: true,
       })
