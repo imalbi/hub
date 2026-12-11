@@ -829,6 +829,36 @@ void test('R4: caelestia push opens theme.onCaelestia on open, deduplicates, sto
   assert.deepEqual(JSON.parse(ws2.sent[1] ?? '{}'), { t: 'caelestia', scheme: schemeA });
 });
 
+void test('secondary re-probes a local LLM that was not ready at start and re-announces local-llm', async (t) => {
+  const tokenPath = await createTokenFixture(t, 'tok_llm_late');
+  const sockets: FakeClientSocket[] = [];
+  let ready = false;
+  const link = createNodeLink({
+    nodeId: 'pc-late-llm',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    reconnectMs: 5,
+    probeRetryMs: 5,
+    probeLocalLlm: async () => ready,
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+  assert.equal(await link.start(), true);
+  sockets[0].open();
+  assert.deepEqual(JSON.parse(sockets[0].sent[0] ?? '{}').capabilities, []);
+
+  ready = true;
+  while (sockets.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(sockets[0].closedWith, [{ code: 1000, reason: 'Local LLM ready' }]);
+  sockets[1].open();
+  assert.deepEqual(JSON.parse(sockets[1].sent[0] ?? '{}').capabilities, ['local-llm']);
+  assert.equal(sockets.length, 2);
+});
+
 void test('A3: secondary advertises local-llm only when probe succeeds, serializes llm-fetch, checks allowlist, and forwards cancel', async (t) => {
   const tokenPath = await createTokenFixture(t, 'tok_llm_link');
   const sockets: FakeClientSocket[] = [];
