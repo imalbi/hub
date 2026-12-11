@@ -675,6 +675,7 @@
   "inbox_meta_yesterday": "{writer} · ieri alle {time}",
   "inbox_meta_date": "{writer} · {date} alle {time}",
   "chat_title": "Hub",
+  "chat_menu_label": "Menu Hub",
   "chat_new_conversation": "Nuova conversazione",
   "chat_deck_forbidden_title": "Questo dispositivo ha solo i comandi del Deck",
   "chat_deck_forbidden_description": "La chat richiede un codice per la scrivania dal PC Hub. Da qui puoi comunque usare il Deck.",
@@ -736,9 +737,11 @@
   "chat_status_action_failed": "Azione non riuscita.",
   "chat_status_model_unavailable": "Modello non disponibile sul PC.",
   "push_label": "Notifiche",
-  "push_ios_home_note": "Per le notifiche push aggiungi /chat alla schermata Home.",
+  "push_description": "Avvisa su questo telefono quando arriva qualcosa in Inbox o serve una conferma.",
+  "push_ios_home_note": "Per ricevere le notifiche apri Hub dall'icona sulla schermata Home.",
   "push_permission_denied": "Permesso notifiche negato nel browser.",
   "push_subscribe_error": "Impossibile attivare le notifiche push.",
   "push_unsubscribe_error": "Impossibile disattivare le notifiche push.",
-  "push_device_only": "Notifiche push attive solo dai dispositivi associati."
+  "push_device_only": "Notifiche push attive solo dai dispositivi associati.",
+  "push_status_error": "Stato delle notifiche non disponibile."
 }
