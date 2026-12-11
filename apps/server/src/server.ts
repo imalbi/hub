@@ -16,6 +16,7 @@ import { extname, join, relative } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './core/trpc.ts';
 import { createInbox, type Inbox } from './core/inbox.ts';
+import { createPush, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
@@ -146,6 +147,7 @@ export function buildServer({
     spawn?: StreamSpawn;
     onJobs?: (jobs: ReturnType<typeof createJobRunner>) => void;
     onInbox?: (inbox: Inbox) => void;
+    onPush?: (push: PushService) => void;
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
     schedulerNow?: () => number;
     hasAutoBackup?: () => boolean;
@@ -204,11 +206,21 @@ export function buildServer({
   const jobs = createJobRunner(db, deps.spawn ?? streamSpawn, config.jobs.maxConcurrent);
   deps.onJobs?.(jobs);
   const allowlist = allowedOrigins(config);
+  const baseFetch = deps.fetch ?? fetch;
   const app = fastify({
     logger: process.env.NODE_ENV === 'test' ? false : { serializers: { req: serializeRequest } },
     // A tRPC HTTP batch puts every procedure in one path parameter; the default 100 refused a page's batch with 414.
     routerOptions: { maxParamLength: 5000 },
   });
+  const push = createPush({
+    db,
+    role: config.server.role,
+    subject: resolveVapidSubject(allowlist),
+    fetch: baseFetch,
+    log: app.log,
+  });
+  deps.onPush?.(push);
+  app.addHook('onClose', () => push.close());
   app.register(fastifyHelmet, {
     global: true,
     hsts: false,
@@ -223,6 +235,7 @@ export function buildServer({
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
+        workerSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         fontSrc: ["'self'", 'data:'],
@@ -285,7 +298,9 @@ export function buildServer({
     });
   }
   const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
-  const confirmations = createConfirmations();
+  const confirmations = createConfirmations(Date.now, ({ name }) => {
+    push.notify({ title: `Conferma richiesta: ${name}`, url: '/chat' });
+  });
   deps.onConfirmations?.(confirmations);
   /** A node's token is read only from `Authorization: Bearer`, never the query string, and never logged. */
   const resolveNodeHeader = (authorization: string | undefined) => resolveNode(db, bearerToken(authorization));
@@ -380,11 +395,13 @@ export function buildServer({
       invoke: (action) => invokeAction(action),
     });
     deps.onScheduler?.({ scheduler, db });
-    const baseFetch = deps.fetch ?? fetch;
     const effectiveFetch =
       config.server.role === 'primary' ? createRemoteLlmFetch(nodeHub, baseFetch, app.log) : baseFetch;
     let nodeLink: NodeLink | undefined;
-    const inbox = createInbox({ db });
+    const inbox = createInbox({
+      db,
+      onInsert: (item) => push.notify({ title: item.title, url: item.link ?? '/chat' }),
+    });
     const discoveredDeps = {
       run,
       fetch: effectiveFetch,
@@ -423,6 +440,7 @@ export function buildServer({
       'backup',
       'assistant',
       'inbox',
+      'push',
       'brief',
       'extraction',
       'jobs',
@@ -549,6 +567,7 @@ export function buildServer({
         hasAutoBackup: deps.hasAutoBackup,
         inbox,
         onInbox: deps.onInbox,
+        push,
       },
     );
     scheduledRouter = appRouter;

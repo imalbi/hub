@@ -734,5 +734,11 @@
   "chat_status_awaiting_confirmation": "In attesa di conferma.",
   "chat_status_no_action": "Nessuna risposta disponibile.",
   "chat_status_action_failed": "Azione non riuscita.",
-  "chat_status_model_unavailable": "Modello non disponibile sul PC."
+  "chat_status_model_unavailable": "Modello non disponibile sul PC.",
+  "push_label": "Notifiche",
+  "push_ios_home_note": "Per le notifiche push aggiungi /chat alla schermata Home.",
+  "push_permission_denied": "Permesso notifiche negato nel browser.",
+  "push_subscribe_error": "Impossibile attivare le notifiche push.",
+  "push_unsubscribe_error": "Impossibile disattivare le notifiche push.",
+  "push_device_only": "Notifiche push attive solo dai dispositivi associati."
 }

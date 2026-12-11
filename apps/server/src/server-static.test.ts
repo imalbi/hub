@@ -129,6 +129,7 @@ void test('/chat and /chat/* rewrite the PWA manifest link to chat.webmanifest w
     join(manifestRoot, 'index.html'),
     '<!doctype html><head><link rel="manifest" href="/manifest.webmanifest" /></head><title>Hub</title>',
   );
+  writeFileSync(join(manifestRoot, 'chat-sw.js'), 'self.addEventListener("push", () => {});');
   const chatApp = buildServer({ dbPath: ':memory:', webRoot: manifestRoot });
   try {
     const deck = await chatApp.inject({ method: 'GET', url: '/deck' });
@@ -140,7 +141,14 @@ void test('/chat and /chat/* rewrite the PWA manifest link to chat.webmanifest w
       assert.equal(chat.statusCode, 200, url);
       assert.equal(chat.headers['cache-control'], 'no-cache', url);
       assert.match(chat.body, /href="\/chat\.webmanifest"/, url);
+      assert.match(chat.headers['content-security-policy'] ?? '', /worker-src 'self'/);
     }
+
+    const sw = await chatApp.inject({ method: 'GET', url: '/chat-sw.js' });
+    assert.equal(sw.statusCode, 200);
+    assert.equal(sw.headers['cache-control'], 'no-cache');
+    assert.match(sw.headers['content-type'] ?? '', /javascript/);
+    assert.match(sw.body, /addEventListener\("push"/);
   } finally {
     await chatApp.close();
   }

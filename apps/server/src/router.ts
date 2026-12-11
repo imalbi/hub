@@ -18,6 +18,7 @@ import { createScheduler, invokeScheduledAction, type Scheduler } from './core/s
 import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
 import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
+import { createPush, createPushRouter, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
@@ -88,6 +89,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     hasAutoBackup = () => autoBackup,
     inbox,
     onInbox,
+    push,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -111,6 +113,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     hasAutoBackup?: () => boolean;
     inbox?: Inbox;
     onInbox?: (inbox: Inbox) => void;
+    push?: PushService;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -126,7 +129,21 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
           return invokeScheduledAction(finalRouter, voiceContext, action, states, input);
         }
       : undefined);
-  const effectiveInbox = inbox ?? createInbox({ db: deps.db });
+  const effectivePush =
+    push ??
+    createPush({
+      db: deps.db,
+      role,
+      subject: resolveVapidSubject(parsedCore.server.allowedOrigins),
+      fetch: deps.fetch,
+      log: deps.log,
+    });
+  const effectiveInbox =
+    inbox ??
+    createInbox({
+      db: deps.db,
+      onInsert: (item) => effectivePush.notify({ title: item.title, url: item.link ?? '/chat' }),
+    });
   onInbox?.(effectiveInbox);
   const entries = modules.map((definition) => {
     const info = {
@@ -330,6 +347,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     ...app._def.record,
     assistant,
     inbox: createInboxRouter(effectiveInbox),
+    push: createPushRouter(effectivePush),
     voice: createVoiceRouter(voice, assistant, remoteAssistant),
     registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,
