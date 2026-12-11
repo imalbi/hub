@@ -16,6 +16,7 @@ const eventList = z.array(
     end: z.string().nullable(),
     kind: z.enum(['event', 'shift']),
     person: z.string().nullable(),
+    whose: z.string(),
     source: z.string(),
     seriesId: z.string().nullable(),
     seriesDay: z.string().nullable(),
@@ -35,10 +36,14 @@ function open() {
       },
       payload,
     });
-  const range = async (from: string, to: string, extra: { remoteAddress?: string; token?: string } = {}) => {
+  const range = async (
+    from: string,
+    to: string,
+    extra: { remoteAddress?: string; token?: string; who?: unknown } = {},
+  ) => {
     const res = await app.inject({
       method: 'GET',
-      url: `/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify({ from, to }))}`,
+      url: `/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify({ from, to, who: extra.who ?? 'all' }))}`,
       remoteAddress: extra.remoteAddress,
       headers: extra.token ? { authorization: `Bearer ${extra.token}` } : {},
     });
@@ -159,7 +164,7 @@ void test('a shift keeps a person and may run past midnight; the range returns k
     (await call('calendar.update', { id: shift.id, title: 'Turno', day: '2026-11-18', start: '21:00' })).statusCode,
     400,
   );
-  // Naming the kind turns it into an event, which keeps no person even when one is sent.
+  // Naming the kind turns it into an event; a person is a calendar now, so it goes with any kind.
   assert.equal(
     (
       await call('calendar.update', {
@@ -173,7 +178,7 @@ void test('a shift keeps a person and may run past midnight; the range returns k
     200,
   );
   const turned = (await range('2026-11-18', '2026-11-18')).events.find(({ id }) => id === shift.id);
-  assert.deepEqual([turned?.kind, turned?.person], ['event', null]);
+  assert.deepEqual([turned?.kind, turned?.person], ['event', 'Persona C']);
   for (const bad of [
     { ...night, person: undefined },
     { ...night, person: '  ' },
@@ -304,4 +309,58 @@ void test('range bounds reject huge spans quickly while allowing a full year', a
   const huge = await range('0100-01-01', '9999-12-31');
   assert.ok(performance.now() - started < 20);
   assert.equal(huge.status, 400);
+});
+
+void test('who picks the calendars: the owner by default, a person by name, all with each row marked', async (t) => {
+  const { app, call, range } = open();
+  t.after(() => app.close());
+  await call('calendar.add', { title: 'Dentista', day: '2026-12-14', start: '10:00' });
+  await call('calendar.add', {
+    title: 'Turno',
+    day: '2026-12-14',
+    start: '08:00',
+    end: '16:00',
+    kind: 'shift',
+    person: 'Leti',
+  });
+  await call('calendar.add', { title: 'Cena', day: '2026-12-15', start: '20:00', person: 'leti' });
+  await call('calendar.addSeries', {
+    title: 'Turni',
+    kind: 'shift',
+    person: 'LETI',
+    days: [{ weekday: 2, start: '08:00', end: '16:00' }],
+    fromDay: '2026-12-01',
+    untilDay: null,
+  });
+  const titles = async (who: unknown) =>
+    (await range('2026-12-14', '2026-12-16', { who })).events.map(({ title, whose }) => `${title}:${whose}`);
+  // The default is the owner's agenda, no matter how the shifts are stored.
+  const bare = await app.inject({
+    method: 'GET',
+    url: `/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify({ from: '2026-12-14', to: '2026-12-16' }))}`,
+  });
+  assert.deepEqual(
+    eventList.parse(bare.json().result.data).map(({ title, whose }) => `${title}:${whose}`),
+    ['Dentista:owner'],
+  );
+  assert.deepEqual(await titles(['Leti']), ['Turno:Leti', 'Turni:Leti', 'Cena:Leti']);
+  assert.deepEqual(await titles(['owner', 'leti']), ['Turno:Leti', 'Dentista:owner', 'Turni:Leti', 'Cena:Leti']);
+  assert.deepEqual(await titles('all'), ['Turno:Leti', 'Dentista:owner', 'Turni:Leti', 'Cena:Leti']);
+  assert.deepEqual(await titles(['Nessuno']), []);
+  // Case-insensitive names share one calendar, and "owner" cannot be a person.
+  assert.equal((await call('calendar.add', { title: 'x', day: '2026-12-14', person: 'Owner' })).statusCode, 400);
+});
+
+void test('update moves an event between calendars; null returns it to the owner', async (t) => {
+  const { app, call, range } = open();
+  t.after(() => app.close());
+  await call('calendar.add', { title: 'Visita', day: '2026-12-14', start: '10:00', person: 'Marco' });
+  const [event] = (await range('2026-12-14', '2026-12-14')).events;
+  assert.ok(event);
+  assert.equal(event.whose, 'Marco');
+  const keep = { id: event.id, title: 'Visita', day: '2026-12-14', start: '11:00' };
+  await call('calendar.update', keep);
+  assert.equal((await range('2026-12-14', '2026-12-14')).events[0]?.whose, 'Marco');
+  await call('calendar.update', { ...keep, person: null });
+  assert.equal((await range('2026-12-14', '2026-12-14')).events[0]?.whose, 'owner');
 });

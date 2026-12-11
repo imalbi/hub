@@ -57,7 +57,12 @@ void test('calendar shift question answers from calendar fixture without running
             message: {
               content: '',
               tool_calls: [
-                { function: { name: 'calendar_range', arguments: { from: '2026-12-04', to: '2026-12-04' } } },
+                {
+                  function: {
+                    name: 'calendar_range',
+                    arguments: { from: '2026-12-04', to: '2026-12-04', who: ['Familiare'] },
+                  },
+                },
               ],
             },
           });

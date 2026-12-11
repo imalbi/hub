@@ -28,6 +28,7 @@ const event = (id: string, day: string, start: string | null = null): CalendarEv
   end: null,
   kind: 'event',
   person: null,
+  whose: 'owner',
   source: 'desk',
   seriesId: null,
   seriesDay: null,

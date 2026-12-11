@@ -60,7 +60,8 @@ export function createCalendarSecretary({
     const nowMs = at.getTime();
     const leadMs = config.leadMinutes * 60_000;
     const horizon = new Date(nowMs + leadMs);
-    const occurrences = calendar.range(localDay(at), localDay(horizon));
+    // A relative's events are reference only: the secretary reminds the owner of the owner's calendar.
+    const occurrences = calendar.range(localDay(at), localDay(horizon), 'owner');
     let written = 0;
     for (const event of occurrences) {
       if (event.kind !== 'event' || !event.start) continue;

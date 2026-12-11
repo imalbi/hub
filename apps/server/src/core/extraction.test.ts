@@ -186,7 +186,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     return parsed.result.id;
   }
   const count = () => ({
-    events: calendar.range('2026-12-01', '2026-12-31').length,
+    events: calendar.range('2026-12-01', '2026-12-31', 'all').length,
     notes: notes.open().length,
     jobs: effects,
   });

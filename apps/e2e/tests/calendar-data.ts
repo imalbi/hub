@@ -27,7 +27,7 @@ export async function seedShifts(pc: APIRequestContext) {
 }
 
 export async function clean(pc: APIRequestContext) {
-  const range = { from: '2026-10-01', to: '2026-12-31' };
+  const range = { from: '2026-10-01', to: '2026-12-31', who: 'all' };
   const events: Array<{ id: string; seriesId: string | null }> = (
     await (await pc.get(`/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify(range))}`)).json()
   ).result.data;

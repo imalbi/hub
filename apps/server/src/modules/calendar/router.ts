@@ -29,10 +29,27 @@ const fields = z.object({
     .describe(
       'event (default) or shift, a work shift of a person: it needs a person, a start and an end, and an end not after the start means the next day; an update without it keeps the kind',
     ),
-  person: z.string().trim().min(1).max(60).nullish().describe('Who works the shift, 1 to 60 characters; shifts only'),
+  person: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .nullish()
+    .describe(
+      "Whose calendar the event is on, 1 to 60 characters: the name of a relative, created if new; leave it out for the owner's own event. A shift needs it. An update without it keeps the calendar, null moves it to the owner",
+    ),
 });
 const range = z
-  .object({ from: day, to: day })
+  .object({
+    from: day,
+    to: day,
+    who: z
+      .union([z.enum(['owner', 'all']), z.array(z.string().trim().min(1).max(60)).min(1).max(10)])
+      .default('owner')
+      .describe(
+        'Whose calendars to read: owner (default, the owner\'s own agenda), all, or a list of names such as ["Leti"]; the word owner in a list stands for the owner',
+      ),
+  })
   .refine((value) => value.from <= value.to, 'from is after to')
   .refine((value) => daysBetween(value.from, value.to) <= MAX_RANGE_DAYS, 'Range cannot exceed 400 days');
 
@@ -56,12 +73,12 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         label: 'Calendario e turni',
         description:
-          "Read calendar events and family work shifts between two local dates (from and to, YYYY-MM-DD, inclusive). Use this to answer questions about shifts, appointments or today/tomorrow agenda. A shift (kind shift) belongs to its person, a family member: it is on the calendar only for reference and is not part of the owner's agenda. When asked about the owner's agenda, list the owner's events first, then mention shifts separately as that person's shifts (who works when), never as the owner's commitments or as a shift with them.",
+          'Read calendar events and family work shifts between two local dates (from and to, YYYY-MM-DD, inclusive). Every row carries whose: owner, or the name of the relative whose calendar holds it (their shifts are only for reference, never the owner\'s commitments). The who input picks the calendars: leave it out for the owner\'s own agenda ("che ho in agenda", today or tomorrow); pass a name list such as ["Leti"] when the question names a person ("quando lavora Leti?"); pass ["owner", "Leti"] or all for a joint question ("siamo liberi sabato?") and answer keeping each one\'s events apart, saying whose each is.',
         pageOnly: true,
         assistantRead: true,
       })
       .input(range)
-      .query(({ input }) => store.range(input.from, input.to)),
+      .query(({ input }) => store.range(input.from, input.to, input.who)),
     addSeries: agentOrLoopbackProcedure
       .meta({
         propose: true,
@@ -114,7 +131,7 @@ export function createCalendarRouter(store: CalendarStore) {
         propose: true,
         label: 'Aggiungi evento',
         description:
-          'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it). Use it for an appointment the owner mentions.',
+          'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it). Use it for an appointment the owner mentions; add person (the name of a relative) only for an event on that relative calendar.',
       })
       .input(fields.refine((value) => fitsKind({ ...value, kind: value.kind ?? 'event' }), KIND_RULE))
       .mutation(({ input, ctx }) =>

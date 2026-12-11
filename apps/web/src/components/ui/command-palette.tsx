@@ -205,7 +205,9 @@ function rank(items: CommandItem[], query: string): Row[] {
       const score =
         (contiguous ? 60 : 30) + (start === 0 ? 40 : wordStart ? 20 : 0) - (marks[marks.length - 1] - start) * 0.5;
       rows.push({ item, marks, score });
-    } else if (item.keywords?.some((k) => match(k, q))) {
+      // Hub: keywords are long descriptions, where scattered letters match almost any query ("Pomodoro" hit "Aggiungi
+      // evento" in 196), so only a contiguous match counts there.
+    } else if (item.keywords?.some((k) => k.toLowerCase().includes(q.toLowerCase().replace(/\s+/g, ' ')))) {
       rows.push({ item, marks: [], score: 10 });
     }
   }
