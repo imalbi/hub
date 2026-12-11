@@ -20,7 +20,13 @@ import { agentOrLoopbackProcedure, protectedProcedure, router } from './trpc.ts'
 /** Exit code that asks the service manager for a new start (`Restart=on-failure` restarts on any non-zero code). */
 export const RESTART_EXIT_CODE = 75;
 
-const editableCoreSchema = coreConfigSchema.pick({ mcp: true, jobs: true, backup: true, assistant: true });
+const editableCoreSchema = coreConfigSchema.pick({
+  mcp: true,
+  jobs: true,
+  backup: true,
+  assistant: true,
+  secretary: true,
+});
 
 /** A note that throws is no note: the list must still draw. */
 function noteOf(setupNote: ModuleInfo['setupNote'], config: unknown) {

@@ -6,6 +6,8 @@ import { createProxyRouter, wrapCapabilityActions } from './core/node-proxy.ts';
 import { createNodesRouter } from './core/nodes-router.ts';
 import { peers } from './db/schema.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
+import { createCalendarSecretary } from './core/secretary.ts';
+import { createCalendar } from './modules/calendar/calendar.ts';
 import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
 import { llmGate } from './core/llm-gate.ts';
 /* oxlint-disable no-underscore-dangle -- Compose the existing typed router record with registry discovery. */
@@ -212,6 +214,18 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     inbox: inbox.writer,
   });
   onClose(() => brief.close());
+  const secretary = createCalendarSecretary({
+    calendar: createCalendar(deps.db),
+    inbox: inbox.writer,
+    config: {
+      // A secondary holds a replica of the primary's calendar: only one node may remind, or each reminder lands twice.
+      enabled: parsedCore.secretary.enabled && !off.includes('calendar') && role !== 'secondary',
+      leadMinutes: parsedCore.secretary.leadMinutes,
+    },
+    log: deps.log,
+  });
+  secretary.start();
+  onClose(() => secretary.close());
   const briefRouter = createBriefRouter(brief);
   const registered = router({
     ...app._def.record,

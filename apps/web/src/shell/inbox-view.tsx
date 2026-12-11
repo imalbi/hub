@@ -24,6 +24,7 @@ function localDayKey(date: Date): string {
 
 function formatWriter(writer: string): string {
   if (writer === 'brief') return m.inbox_writer_brief();
+  if (writer === 'calendar') return m.inbox_writer_calendar();
   if (!writer) return '';
   return `${writer.charAt(0).toUpperCase()}${writer.slice(1)}`;
 }
@@ -35,6 +36,7 @@ function safeInboxLink(link: string | null): string | null {
 
 function formatInboxLinkLabel(writer: string, link: string): string {
   if (writer === 'brief' && link === '/desk') return m.inbox_open_brief();
+  if (writer === 'calendar' && link === '/desk/calendar') return m.inbox_open_calendar();
   return m.inbox_open_link();
 }
 

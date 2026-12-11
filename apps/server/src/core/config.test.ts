@@ -22,6 +22,7 @@ void test('a missing config file is an empty config', () => {
     jobs: { maxConcurrent: 2 },
     mcp: { enabled: true, client: 'claude' },
     modulesOff: [],
+    secretary: { enabled: true, leadMinutes: 30 },
     server: {
       role: 'standalone',
       deviceTokenTtlDays: 90,
@@ -185,4 +186,16 @@ void test('legacy backup.keep is ignored and dropped when parsing config', () =>
   const parsed = loadConfig(configFile(JSON.stringify({ backup: { enabled: true, keep: 14 } })));
   assert.deepEqual(parsed.backup, { enabled: true });
   assert.equal('keep' in parsed.backup, false);
+});
+
+void test('secretary defaults and enforces bounded integer leadMinutes', () => {
+  assert.deepEqual(loadConfig(configFile('{}')).secretary, { enabled: true, leadMinutes: 30 });
+  assert.deepEqual(loadConfig(configFile('{"secretary":{"enabled":false,"leadMinutes":5}}')).secretary, {
+    enabled: false,
+    leadMinutes: 5,
+  });
+  assert.equal(loadConfig(configFile('{"secretary":{"leadMinutes":180}}')).secretary.leadMinutes, 180);
+  for (const leadMinutes of [4, 181, 0, -5, 15.5]) {
+    assert.throws(() => loadConfig(configFile(JSON.stringify({ secretary: { leadMinutes } }))), /leadMinutes/);
+  }
 });
