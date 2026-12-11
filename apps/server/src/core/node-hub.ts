@@ -343,7 +343,10 @@ export function createNodeHub({
 
   function matchesPeer(meta: PeerRuntimeMeta, moduleName: string, capability?: string): boolean {
     if (capability && !meta.capabilities.includes(capability)) return false;
-    return meta.modules.some((mod) => mod.name === moduleName && mod.status === 'on');
+    return meta.modules.some(
+      (mod) =>
+        mod.name === moduleName && (mod.status === 'on' || (capability !== undefined && mod.status === 'primary-node')),
+    );
   }
 
   function attachSubToConnection(entry: DesiredSubscription, conn: ActiveConnection) {

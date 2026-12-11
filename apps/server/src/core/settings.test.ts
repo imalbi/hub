@@ -364,7 +364,7 @@ void test('B13: settings.modules marks remote modules without schema; a node mod
         name: z.string(),
         kind: z.enum(['public', 'private']),
         status: z.enum(['on', 'off', 'failed']),
-        reason: z.enum(['other-node']).optional(),
+        reason: z.enum(['other-node', 'primary-node']).optional(),
         remote: z.literal(true).optional(),
         hasConfig: z.boolean(),
         note: z.string().optional(),

@@ -22,6 +22,7 @@ type PlayedEntry = z.infer<typeof playedEntrySchema>;
 function createReportTestModule() {
   return defineModule({
     name: 'reporttest',
+    runsOn: 'any',
     create: (deps) => {
       const history: PlayedEntry[] = [];
       const favorites: Array<{ id: string; title: string; artist: string }> = [];

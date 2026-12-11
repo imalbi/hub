@@ -935,6 +935,7 @@ async function startSecondaryNode() {
     deps: { run: secondaryRun, fetch: secondaryFetch, probeLocalLlm: async () => secondaryLocalLlm },
     config: secondaryConfig,
     isLoopback,
+    ...(webRoot && { webRoot }),
   });
   secondaryRunning = true;
   await secondaryApp.listen({ host: '127.0.0.1', port: 0 });

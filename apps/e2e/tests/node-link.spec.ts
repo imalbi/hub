@@ -517,4 +517,18 @@ test.describe('node-link UI degradation', () => {
       expect(stateBody.result.data.fallbackNotice).toBeUndefined();
     }
   });
+
+  test('B-T7: secondary settings shows primary-only modules as running on the server', async ({ page, pc }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    const fakeNodeRaw: unknown = await (await pc.get(`${SERVER_URL}/__fake/node`)).json();
+    const secondaryUrl =
+      isRecord(fakeNodeRaw) && typeof fakeNodeRaw.secondaryUrl === 'string' ? fakeNodeRaw.secondaryUrl : '';
+    expect(secondaryUrl).not.toBe('');
+
+    const targetUrl = new URL('/desk/settings/notes', secondaryUrl);
+    targetUrl.hostname = 'localhost';
+    await page.goto(targetUrl.toString());
+    // The fake secondary has no config file, so only the module list (not a module page) can load here.
+    await expect(page.getByRole('link', { name: /Post-it.*Gira sul server/ })).toBeVisible({ timeout: 15_000 });
+  });
 });

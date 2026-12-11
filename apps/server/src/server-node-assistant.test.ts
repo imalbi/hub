@@ -551,7 +551,7 @@ void test('B3: link down on secondary falls back to local assistant and records 
     primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
     secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
-    secondaryVoiceDeps: createFakeVoiceDeps('aggiungi nota locale'),
+    secondaryVoiceDeps: createFakeVoiceDeps('imposta volume al quaranta'),
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
       if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
@@ -560,7 +560,7 @@ void test('B3: link down on secondary falls back to local assistant and records 
           prompt_eval_count: 100,
           message: {
             content: '',
-            tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Nota offline locale' } } }],
+            tool_calls: [{ function: { name: 'audio_setVolume', arguments: { value: 0.4 } } }],
           },
         });
       }
@@ -575,13 +575,13 @@ void test('B3: link down on secondary falls back to local assistant and records 
   assert.equal(startRes.ok, true);
   const state = await waitForVoiceSettled(fx.secondaryCall);
   assert.equal(state.phase, 'idle');
-  assert.equal(state.answer?.steps[0]?.path, 'notes.add');
+  assert.equal(state.answer?.steps[0]?.path, 'audio.setVolume');
   assert.equal(state.answer?.steps[0]?.status, 'done');
 
-  const notesRes = await fx.secondaryCall('GET', 'notes.open');
-  assert.equal(notesRes.ok, true);
-  const notes = z.array(z.object({ text: z.string() })).parse(notesRes.data);
-  assert.ok(notes.some((note) => note.text === 'Nota offline locale'));
+  const audioRes = await fx.secondaryCall('GET', 'audio.state');
+  assert.equal(audioRes.ok, true);
+  const audio = z.object({ volume: z.number().nullable() }).parse(audioRes.data);
+  assert.equal(audio.volume, 0.4);
 
   const historyRes = await fx.secondaryCall('GET', 'assistant.history');
   assert.equal(historyRes.ok, true);

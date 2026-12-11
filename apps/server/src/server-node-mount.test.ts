@@ -20,7 +20,7 @@ const moduleEntrySchema = z.object({
   kind: z.enum(['public', 'private']),
   status: z.enum(['on', 'off', 'failed']),
   hasConfig: z.boolean(),
-  reason: z.enum(['other-node']).optional(),
+  reason: z.enum(['other-node', 'primary-node']).optional(),
   remote: z.boolean().optional(),
 });
 

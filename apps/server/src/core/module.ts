@@ -43,9 +43,30 @@ export type RemoteCaelestia = {
 
 export type ModuleRunsOn = 'any' | 'primary' | `capability:${string}`;
 
-/** Whether a module runs on this node: without a peer, capability-bound modules stay off on `primary`. */
+/**
+ * Whether a module runs fully on this node: on `primary` capability-bound modules stay off without a peer, while on
+ * `secondary` only `any` and `capability:*` modules run normally (others are skipped or trimmed to capability actions).
+ */
 export function runsOnNode(runsOn: ModuleRunsOn | undefined, role: NodeRole) {
+  if (role === 'secondary') return runsOn === 'any' || Boolean(runsOn?.startsWith('capability:'));
   return !(role === 'primary' && runsOn?.startsWith('capability:'));
+}
+
+/** Strips scheduling, inbox, capability registration and desktop notify hooks when probing modules on a secondary. */
+export function inertSecondaryDeps<
+  T extends Omit<DiscoveredDeps, 'inbox' | 'seedSchedule' | 'trackJob'> &
+    Partial<Pick<DiscoveredDeps, 'inbox' | 'seedSchedule' | 'trackJob'>>,
+>(deps: T) {
+  const copy = { ...deps };
+  delete copy.onCapability;
+  delete copy.desktopNotify;
+  return {
+    ...copy,
+    capabilities: createCapabilityRegistry(),
+    trackJob: deps.trackJob ?? noopTrackJob,
+    seedSchedule: noopSeedSchedule,
+    inbox: noopInbox,
+  };
 }
 
 /** What a discovered (private or example) module gets: never the core database. */

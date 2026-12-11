@@ -571,7 +571,8 @@ export function buildServer({
       },
     );
     scheduledRouter = appRouter;
-    scheduler.start();
+    // The secondary executes capabilities on demand; schedules run only on primary or standalone nodes.
+    if (config.server.role !== 'secondary') scheduler.start();
     onClose(() => scheduler.close());
     if (autoBackup) onClose(startDailyCheck(backup).stop);
     if (config.server.role === 'primary') {
@@ -680,6 +681,10 @@ export function buildServer({
       const capabilityModules = secondaryModules
         .filter((mod) => mod.runsOn?.startsWith('capability:'))
         .map((mod) => mod.name);
+      const isAdvertisedModule = (modName: string) => {
+        const st = states.get(modName);
+        return st?.status === 'on' || st?.reason === 'primary-node';
+      };
       const capabilities = [
         ...new Set([
           ...secondaryModules.flatMap((mod) =>
@@ -687,7 +692,7 @@ export function buildServer({
               ? [mod.runsOn.slice('capability:'.length)]
               : [],
           ),
-          ...listActionCapabilities(appRouter, (modName) => states.get(modName)?.status === 'on'),
+          ...listActionCapabilities(appRouter, isAdvertisedModule),
         ]),
       ];
       const createdNodeLink = createNodeLink({
@@ -698,7 +703,15 @@ export function buildServer({
         hubVersion: deps.hubVersion ?? defaultHubVersion,
         buildId,
         capabilities,
-        modules: states.list().map(({ name, status }) => ({ name, status })),
+        modules: states.list().map(({ name, status, reason }) => ({
+          name,
+          status:
+            status === 'off' &&
+            reason === 'primary-node' &&
+            listActionCapabilities(appRouter, (target) => target === name).length > 0
+              ? 'primary-node'
+              : status,
+        })),
         allowedModules: capabilityModules,
         remotePolicy: config.server.remotePolicy,
         router: appRouter,
