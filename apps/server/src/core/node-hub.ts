@@ -118,6 +118,7 @@ type PendingLlmResult = {
 type PendingLlmRequest = {
   resolve: (result: PendingLlmResult) => void;
   reject: (error: unknown) => void;
+  onChunk?: (chunk: string) => void;
   cleanupSignal?: () => void;
 };
 
@@ -645,6 +646,12 @@ export function createNodeHub({
         entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
         return;
       }
+      if (frame.t === 'llm-chunk' && activeConn) {
+        const entry = activeConn.pendingLlm.get(frame.reqId);
+        if (!entry) return;
+        entry.onChunk?.(frame.chunk);
+        return;
+      }
       if (frame.t === 'llm-res' && activeConn) {
         const entry = activeConn.pendingLlm.get(frame.reqId);
         if (!entry) return;
@@ -846,12 +853,14 @@ export function createNodeHub({
     contentType,
     body,
     signal,
+    onChunk,
   }: {
     url: string;
     method: 'GET' | 'POST';
     contentType?: string;
     body?: string;
     signal?: AbortSignal;
+    onChunk?: (chunk: string) => void;
   }): Promise<PendingLlmResult> {
     if (signal?.aborted) {
       return Promise.reject(
@@ -877,7 +886,7 @@ export function createNodeHub({
           }
         : undefined;
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
-      conn.pendingLlm.set(reqId, { resolve, reject, cleanupSignal });
+      conn.pendingLlm.set(reqId, { resolve, reject, onChunk, cleanupSignal });
       try {
         conn.socket.send(
           JSON.stringify({

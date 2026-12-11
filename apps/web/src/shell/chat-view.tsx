@@ -25,6 +25,18 @@ import {
   type TrackedApproval,
 } from './chat-parts.tsx';
 
+function makeRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 interface FailedAsk {
   text: string;
   error: unknown;
@@ -34,11 +46,8 @@ interface FailedAsk {
 interface PendingAsk {
   text: string;
   reply?: string;
+  streamedText: string;
   completedTurnId?: number | null;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'AbortError' || error.message.toLowerCase().includes('abort'));
 }
 
 export type ChatViewProps = {
@@ -79,7 +88,7 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
   const [extrasByTurnId, setExtrasByTurnId] = useState<Record<number, LiveTurnExtras>>({});
   const [confirmationTurnMap, setConfirmationTurnMap] = useState<Record<string, number>>({});
   const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, TrackedApproval>>({});
-  const abortRef = useRef<AbortController | null>(null);
+  const streamAbortRef = useRef<(() => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
   const focusedPanelRef = useRef(false);
@@ -150,88 +159,137 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
   }
 
   useEffect(() => {
+    return () => {
+      streamAbortRef.current?.();
+    };
+  }, []);
+
+  const streamedText = pendingAsk?.streamedText ?? '';
+  useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
-    if (turns.length === 0 && !busy && livePending.length === 0 && !failedAsk && !pcOff) return;
+    if (turns.length === 0 && !busy && !streamedText && livePending.length === 0 && !failedAsk && !pcOff) return;
     node.scrollTo({ top: node.scrollHeight });
-  }, [turns.length, busy, livePending.length, failedAsk, pcOff]);
+  }, [turns.length, busy, streamedText, livePending.length, failedAsk, pcOff]);
 
-  async function submitAsk(
-    text: string,
-    clarification?: { question: string; reply: string; historyId: number | null },
-  ) {
+  function submitAsk(text: string, clarification?: { question: string; reply: string; historyId: number | null }) {
     const trimmed = text.trim();
     if (!trimmed || busy || composerDisabled) return;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+    streamAbortRef.current?.();
+    let cancelled = false;
+    let settled = false;
 
     setFailedAsk(null);
-    setPendingAsk({ text: trimmed, reply: clarification?.reply });
+    setPendingAsk({ text: trimmed, reply: clarification?.reply, streamedText: '' });
     if (!clarification) setDraft('');
 
-    try {
-      const activeConv = conversationId;
-      const result: AssistantAnswer = await client.assistant.ask.mutate(
-        {
-          text: trimmed,
-          ...(activeConv ? { conversationId: activeConv } : {}),
-          ...(clarification ? { clarification } : {}),
-        },
-        { signal: controller.signal },
-      );
+    const requestId = makeRequestId();
+    const activeConv = conversationId;
+    let sub: { unsubscribe: () => void } | null = null;
 
-      if (controller.signal.aborted) return;
+    const cleanup = () => {
+      if (streamAbortRef.current === cancel) {
+        streamAbortRef.current = null;
+      }
+    };
 
-      const historyId = result.historyId ?? null;
-      setPendingAsk((prev) => (prev ? { ...prev, completedTurnId: historyId } : null));
-      if (historyId !== null) {
-        setExtrasByTurnId((prev) => ({
-          ...prev,
-          [historyId]: {
-            steps: result.steps,
-            options: result.options,
-            clarification: result.clarification,
-          },
-        }));
-        const idsToMap: Record<string, number> = {};
-        for (const step of result.steps) {
-          if (step.confirmationId) idsToMap[step.confirmationId] = historyId;
-        }
-        if (Object.keys(idsToMap).length > 0) {
-          setConfirmationTurnMap((prev) => ({ ...prev, ...idsToMap }));
-        }
-      }
-      await queryClient.invalidateQueries();
-    } catch (error) {
-      if (!controller.signal.aborted && !isAbortError(error)) {
-        setFailedAsk({ text: trimmed, error, clarification });
-      }
-      await queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() });
-    } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
+    const finish = () => {
+      cleanup();
       setPendingAsk(null);
+    };
+
+    async function settleRefresh(allQueries: boolean) {
+      try {
+        await (allQueries
+          ? queryClient.invalidateQueries()
+          : queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() }));
+      } finally {
+        finish();
+      }
     }
+
+    const cancel = () => {
+      if (cancelled || settled) return;
+      cancelled = true;
+      cleanup();
+      sub?.unsubscribe();
+      void settleRefresh(false);
+    };
+
+    streamAbortRef.current = cancel;
+
+    sub = client.assistant.askStream.subscribe(
+      {
+        requestId,
+        text: trimmed,
+        ...(activeConv ? { conversationId: activeConv } : {}),
+        ...(clarification ? { clarification } : {}),
+      },
+      {
+        onStarted() {
+          if (cancelled || settled) return;
+          setPendingAsk((prev) => (prev ? { ...prev, streamedText: '' } : null));
+        },
+        onData(event) {
+          if (cancelled) return;
+          if (event.type === 'chunk') {
+            setPendingAsk((prev) => (prev ? { ...prev, streamedText: prev.streamedText + event.text } : null));
+            return;
+          }
+          settled = true;
+          const result: AssistantAnswer = event.answer;
+          const historyId = result.historyId ?? null;
+          setPendingAsk((prev) => (prev ? { ...prev, completedTurnId: historyId } : null));
+          if (historyId !== null) {
+            setExtrasByTurnId((prev) => ({
+              ...prev,
+              [historyId]: {
+                steps: result.steps,
+                options: result.options,
+                clarification: result.clarification,
+              },
+            }));
+            const idsToMap: Record<string, number> = {};
+            for (const step of result.steps) {
+              if (step.confirmationId) idsToMap[step.confirmationId] = historyId;
+            }
+            if (Object.keys(idsToMap).length > 0) {
+              setConfirmationTurnMap((prev) => ({ ...prev, ...idsToMap }));
+            }
+          }
+          void settleRefresh(true);
+        },
+        onError(error) {
+          if (cancelled || settled) return;
+          settled = true;
+          setFailedAsk({ text: trimmed, error, clarification });
+          void settleRefresh(false);
+        },
+        onComplete() {
+          if (cancelled || settled) return;
+          settled = true;
+          void settleRefresh(false);
+        },
+      },
+    );
   }
 
   function handleComposerSubmit(value: string) {
     if (activeClarificationTurn?.question) {
       setDraft('');
-      void submitAsk(activeClarificationTurn.request ?? value, {
+      submitAsk(activeClarificationTurn.request ?? value, {
         question: activeClarificationTurn.question,
         reply: value,
         historyId: activeClarificationTurn.id,
       });
       return;
     }
-    void submitAsk(value);
+    submitAsk(value);
   }
 
   function handleClarifyReply(turn: ConversationTurn, question: string, reply: string) {
-    void submitAsk(turn.request ?? reply, {
+    submitAsk(turn.request ?? reply, {
       question,
       reply,
       historyId: turn.id,
@@ -239,12 +297,12 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
   }
 
   function handleStop() {
-    abortRef.current?.abort();
+    streamAbortRef.current?.();
   }
 
   function handleNewConversation() {
-    abortRef.current?.abort();
-    abortRef.current = null;
+    streamAbortRef.current?.();
+    streamAbortRef.current = null;
     newConvMutation.mutate();
   }
 
@@ -381,7 +439,7 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
                       key={chip}
                       type="button"
                       disabled={busy || composerDisabled}
-                      onClick={() => void submitAsk(chip)}
+                      onClick={() => submitAsk(chip)}
                       className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md py-xs text-caption text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
                     >
                       {chip}
@@ -422,12 +480,18 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
         {showPendingAsk ? (
           <div className="flex flex-col gap-sm">
             {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
-            <ToolCall
-              name="assistant.ask"
-              title={m.chat_tool_running()}
-              status="running"
-              labels={getToolCallLabels()}
-            />
+            {pendingAsk.streamedText ? (
+              <p className="m-0 text-label leading-relaxed font-normal whitespace-pre-wrap text-foreground">
+                {pendingAsk.streamedText}
+              </p>
+            ) : (
+              <ToolCall
+                name="assistant.ask"
+                title={m.chat_tool_running()}
+                status="running"
+                labels={getToolCallLabels()}
+              />
+            )}
           </div>
         ) : null}
 
@@ -438,7 +502,7 @@ export function ChatView({ mode = 'page', onClose, headerSlot }: ChatViewProps =
               kind={isPeerOfflineError(failedAsk.error) ? 'offline' : 'error'}
               title={isPeerOfflineError(failedAsk.error) ? m.pc_off() : m.chat_error_title()}
               description={formatPeerError(failedAsk.error, m.pc_off(), m.chat_error_generic())}
-              onRetry={() => void submitAsk(failedAsk.text, failedAsk.clarification)}
+              onRetry={() => submitAsk(failedAsk.text, failedAsk.clarification)}
               labels={getChatNoticeLabels()}
             />
           </div>
