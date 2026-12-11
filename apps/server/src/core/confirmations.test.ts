@@ -91,3 +91,40 @@ void test('finished entries are deleted after 10 minutes and status still answer
   assert.throws(() => pending.status(fresh, 2), { code: 'NOT_FOUND' });
   unsubscribe();
 });
+
+void test('a proposal runs with the edited input after validation; a bad edit leaves it pending', async (t) => {
+  const pending = createConfirmations();
+  t.after(pending.subscribe(() => {}));
+  const seen: unknown[] = [];
+  const request = (proposal: boolean) =>
+    pending.request({
+      agentId: 0,
+      name: 'assistente',
+      action: 'calendar.add',
+      label: 'Aggiungi evento',
+      input: { title: 'Colloquio', day: '2026-12-14', start: '11:15' },
+      proposal,
+      validate: async (edited) => {
+        if (typeof edited !== 'object' || edited === null || !('start' in edited) || edited.start === 'bad')
+          throw new Error('bad');
+      },
+      run: async (edited) => {
+        seen.push(edited);
+        return 'ok';
+      },
+    });
+  const id = request(true);
+  assert.ok(id);
+  await assert.rejects(pending.confirm(id, { kind: 'loopback' }, { start: 'bad' }), { code: 'BAD_REQUEST' });
+  assert.equal(seen.length, 0);
+  await pending.confirm(id, { kind: 'loopback' }, { title: 'Colloquio', day: '2026-12-14', start: '12:00' });
+  assert.deepEqual(seen, [{ title: 'Colloquio', day: '2026-12-14', start: '12:00' }]);
+  assert.deepEqual(pending.status(id, 0), { state: 'confirmed', result: 'ok' });
+
+  // Only a proposal takes an edit: a danger confirmation runs exactly what was asked.
+  const plain = request(false);
+  assert.ok(plain);
+  await assert.rejects(pending.confirm(plain, { kind: 'loopback' }, { start: '12:00' }), { code: 'BAD_REQUEST' });
+  await pending.confirm(plain, { kind: 'loopback' });
+  assert.deepEqual(seen.at(-1), undefined);
+});

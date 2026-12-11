@@ -10,6 +10,7 @@ import {
 } from '../components/ui/clarifying-question.tsx';
 import { ToolCall, type ToolCallLabels, type ToolCallStatus } from '../components/ui/tool-call.tsx';
 import { m } from '../paraglide/messages.js';
+import { ProposalCard } from './proposal-card.tsx';
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
 export type ConversationData = RouterOutputs['assistant']['conversation'];
@@ -36,6 +37,8 @@ export interface TrackedApproval {
     action: string;
     input?: unknown;
     expiresAt: number;
+    label?: string;
+    proposal?: boolean;
   };
   status: ApprovalStatus;
   turnId?: number | null;
@@ -138,13 +141,30 @@ export function ChatApprovalItem({
 }: {
   approval: TrackedApproval;
   registryByPath: ReadonlyMap<string, RegistryAction>;
-  onApprove: (item: TrackedApproval['item']) => Promise<void>;
+  onApprove: (item: TrackedApproval['item'], edited?: Record<string, unknown>) => Promise<void>;
   onDeny: (item: TrackedApproval['item']) => void;
   onExpire: (item: TrackedApproval['item']) => void;
 }) {
   const actionMeta = registryByPath.get(approval.item.action);
   const title = actionMeta?.label ?? approval.item.action;
   const expiredSent = useRef(false);
+  const expire = () => {
+    if (expiredSent.current) return;
+    expiredSent.current = true;
+    onExpire(approval.item);
+  };
+
+  if (approval.item.proposal)
+    return (
+      <ProposalCard
+        item={{ input: approval.item.input, label: actionMeta?.label ?? approval.item.label ?? approval.item.action }}
+        status={approval.status}
+        action={actionMeta}
+        onApprove={(edited) => onApprove(approval.item, edited)}
+        onDeny={() => onDeny(approval.item)}
+        onExpire={expire}
+      />
+    );
 
   return (
     <ApprovalCard
@@ -164,11 +184,7 @@ export function ChatApprovalItem({
       labels={getApprovalLabels()}
       onApprove={() => onApprove(approval.item)}
       onDeny={() => onDeny(approval.item)}
-      onExpire={() => {
-        if (expiredSent.current) return;
-        expiredSent.current = true;
-        onExpire(approval.item);
-      }}
+      onExpire={expire}
     />
   );
 }
@@ -190,7 +206,7 @@ export function ChatTurnItem({
   approvals: ReadonlyArray<TrackedApproval>;
   busy: boolean;
   onClarifyReply: (turn: ConversationTurn, question: string, reply: string) => void;
-  onApprove: (item: TrackedApproval['item']) => Promise<void>;
+  onApprove: (item: TrackedApproval['item'], edited?: Record<string, unknown>) => Promise<void>;
   onDeny: (item: TrackedApproval['item']) => void;
   onExpire: (item: TrackedApproval['item']) => void;
 }) {

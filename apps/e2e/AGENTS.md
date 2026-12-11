@@ -74,3 +74,5 @@ In `docs/agents/e2e-landmarks.md`: read it before writing a spec for a page.
 ## Private pass
 
 In `docs/agents/e2e-private.md`: read it before touching private module e2e.
+
+- `proposal.spec.ts` + `tests/proposal.ts` (step 195): the fake model turns "aggiungi il colloquio ..." into `calendar_add`, and every `segna ...` Post-it is now a proposal that needs `addProposal(scope, title, detail)` (tap Aggiungi). The proposal card is a fieldset (role group) named "Proposta, non ancora salvata: <label>", then "Aggiunto: <summary>". `HUB_E2E_SHOTS=<dir>` makes `proposal.spec.ts` keep its screenshots for the side-by-side check with the board.

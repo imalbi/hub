@@ -266,29 +266,36 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                 arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
               },
             ]
-          : text?.startsWith('segna ')
-            ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
-            : text === 'prepara la scrivania'
-              ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
-              : text === 'Cuffie'
-                ? [
-                    { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
-                    { name: 'audio_setVolume', arguments: { value: 0.45 } },
-                  ]
-                : text === 'spegni il pc'
-                  ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                  : text === 'accendi il forno' || text === 'come funziona Hub?'
-                    ? []
-                    : text === "metti su d'autobank"
-                      ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
-                      : text?.startsWith('metti su quella canzone dei Kraftwerk')
-                        ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
-                        : text &&
-                            [...fakeMusicSongs, ...fakeLongMusicSongs].some(
-                              (song) => `${song.title} - ${song.artist}` === text,
-                            )
-                          ? [{ name: 'music_playByName', arguments: { query: text } }]
-                          : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+          : text?.startsWith('aggiungi il colloquio')
+            ? [
+                {
+                  name: 'calendar_add',
+                  arguments: { title: 'Colloquio conoscitivo 30 min (Google Meet)', day: '2026-12-14', start: '11:15' },
+                },
+              ]
+            : text?.startsWith('segna ')
+              ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
+              : text === 'prepara la scrivania'
+                ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
+                : text === 'Cuffie'
+                  ? [
+                      { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+                      { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                    ]
+                  : text === 'spegni il pc'
+                    ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+                    : text === 'accendi il forno' || text === 'come funziona Hub?'
+                      ? []
+                      : text === "metti su d'autobank"
+                        ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                        : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                          ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                          : text &&
+                              [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                                (song) => `${song.title} - ${song.artist}` === text,
+                              )
+                            ? [{ name: 'music_playByName', arguments: { query: text } }]
+                            : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     const content = text === 'come funziona Hub?' ? 'Hub controlla il PC dalla scrivania o dal telefono.' : '';
     return Response.json({
       prompt_eval_count: 100,

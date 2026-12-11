@@ -1,0 +1,209 @@
+import { useState } from 'react';
+import { ApprovalCard, type ApprovalStatus } from '../components/ui/approval-card.tsx';
+import { Input } from '../components/ui/input.tsx';
+import { Select } from '../components/ui/select.tsx';
+import { m } from '../paraglide/messages.js';
+import type { PendingConfirmation } from './chat-parts.tsx';
+import type { RegistryAction } from './palette-input.ts';
+import {
+  applyEdits,
+  displayValue,
+  editableFields,
+  fieldText,
+  proposalFields,
+  type ProposalField,
+} from './proposal-fields.ts';
+
+const fieldLabels: Record<string, () => string> = {
+  title: m.proposal_field_what,
+  text: m.proposal_field_what,
+  label: m.proposal_field_what,
+  day: m.proposal_field_day,
+  forDay: m.proposal_field_day,
+  start: m.proposal_field_time,
+  end: m.proposal_field_to,
+  scheduledAt: m.proposal_field_when,
+  person: m.proposal_field_who,
+  kind: m.proposal_field_kind,
+};
+const fieldLabel = (name: string) => fieldLabels[name]?.() ?? name;
+const inputTypes = { text: 'text', time: 'time', number: 'number', datetime: 'datetime-local' } as const;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
+}
+
+function ProposalForm({
+  fields,
+  values,
+  setValues,
+  pending,
+  failed,
+  onSave,
+  onCancel,
+}: {
+  fields: readonly ProposalField[];
+  values: Record<string, string>;
+  setValues: (next: Record<string, string>) => void;
+  pending: boolean;
+  failed: boolean;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <form
+      className="mt-sm flex flex-col gap-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+    >
+      <div className="grid grid-cols-2 gap-x-sm gap-y-sm">
+        {fields.map((field) => {
+          const half = field.kind !== 'text' || field.name === 'day' || field.name === 'forDay';
+          const span = half ? '' : 'col-span-2';
+          const change = (value: string) => setValues({ ...values, [field.name]: value });
+          return field.kind === 'choice' ? (
+            <Select
+              key={field.name}
+              label={fieldLabel(field.name)}
+              className={span}
+              options={field.options.map((option) => ({ value: option, label: option }))}
+              value={values[field.name] ?? null}
+              onValueChange={change}
+              disabled={pending}
+            />
+          ) : (
+            <Input
+              key={field.name}
+              label={fieldLabel(field.name)}
+              className={span}
+              type={inputTypes[field.kind]}
+              value={values[field.name] ?? ''}
+              onValueChange={change}
+              maxLength={field.maxLength}
+              disabled={pending}
+            />
+          );
+        })}
+      </div>
+      {failed ? (
+        <p role="alert" className="text-caption text-danger">
+          {m.proposal_error()}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-end gap-xs">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          {m.proposal_cancel()}
+        </button>
+        <button
+          type="submit"
+          disabled={pending}
+          className="min-h-touch cursor-pointer rounded-md bg-primary px-md text-label font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+        >
+          {m.proposal_save()}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** "Colloquio ...: lunedì 14 dicembre, 11:15": the saved row, built from the fields the form knows. */
+function summarize(input: Record<string, unknown>, fields: ReadonlyMap<string, ProposalField>, fallback: string) {
+  const text = [input.title, input.text, input.label].find((value) => typeof value === 'string' && value !== '');
+  const when = ['day', 'forDay', 'start']
+    .map((name) => input[name])
+    .filter((value) => value !== undefined && value !== null && value !== '')
+    .map((value, index) => (index === 0 ? displayValue(fields.get('day'), value) : String(value)))
+    .join(', ');
+  return [typeof text === 'string' ? text : fallback, when].filter(Boolean).join(': ');
+}
+
+/** An assistant proposal: nothing is saved until Aggiungi. Modifica opens the fields of the action's own input schema. */
+export function ProposalCard({
+  item,
+  status,
+  action,
+  onApprove,
+  onDeny,
+  onExpire,
+}: {
+  item: Pick<PendingConfirmation, 'input' | 'label'>;
+  status: ApprovalStatus;
+  action: RegistryAction | undefined;
+  /** Rejects when the server refuses the edited input, so the form can say so. */
+  onApprove: (edited?: Record<string, unknown>) => Promise<void>;
+  onDeny: () => void;
+  onExpire: () => void;
+}) {
+  const input = asRecord(item.input);
+  const fields = editableFields(proposalFields(action?.schema ?? null), input);
+  const [editing, setEditing] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fieldByName = new Map(fields.map((field) => [field.name, field]));
+
+  function openEditor() {
+    setValues(Object.fromEntries(fields.map((field) => [field.name, fieldText(field, input[field.name])])));
+    setFailed(false);
+    setEditing(true);
+  }
+
+  async function approve(edited?: Record<string, unknown>) {
+    setPending(true);
+    setFailed(false);
+    try {
+      await onApprove(edited);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const details = Object.entries(input)
+    .filter(([name, value]) => fieldByName.has(name) && value !== null && value !== undefined && value !== '')
+    .map(([name, value]) => ({ label: fieldLabel(name), value: displayValue(fieldByName.get(name), value) }));
+
+  const title = status === 'pending' ? item.label : summarize(input, fieldByName, item.label);
+
+  return (
+    <ApprovalCard
+      title={title}
+      details={details}
+      status={status}
+      labels={{
+        pending: m.proposal_title(),
+        approved: m.proposal_added(),
+        denied: m.proposal_denied(),
+        expired: m.proposal_expired(),
+        neededPrefix: m.proposal_title(),
+      }}
+      tapApprove
+      approveLabel={m.proposal_add()}
+      denyLabel={m.proposal_cancel()}
+      editLabel={m.proposal_edit()}
+      {...(fields.length > 0 ? { onEdit: openEditor } : {})}
+      editing={editing}
+      editor={
+        <ProposalForm
+          fields={fields}
+          values={values}
+          setValues={setValues}
+          pending={pending}
+          failed={failed}
+          onSave={() => void approve(applyEdits(input, fields, values))}
+          onCancel={onDeny}
+        />
+      }
+      onApprove={() => approve()}
+      onDeny={onDeny}
+      onExpire={onExpire}
+    />
+  );
+}

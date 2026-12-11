@@ -64,6 +64,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .query(({ input }) => store.range(input.from, input.to)),
     addSeries: agentOrLoopbackProcedure
       .meta({
+        propose: true,
         label: 'Aggiungi serie',
         description: 'Add a weekly series of events or shifts with times for each weekday, instead of a single event',
       })
@@ -74,6 +75,7 @@ export function createCalendarRouter(store: CalendarStore) {
       }),
     updateSeries: agentOrLoopbackProcedure
       .meta({
+        propose: true,
         label: 'Modifica serie',
         description: 'Change any fields of a weekly series, affecting its occurrences rather than one event',
       })
@@ -81,6 +83,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .mutation(({ input: { id: seriesId, ...input } }) => store.updateSeries(seriesId, input)),
     removeSeries: agentOrLoopbackProcedure
       .meta({
+        propose: true,
         label: 'Elimina serie',
         description: 'Remove a weekly series while retaining separately edited occurrences as events',
       })
@@ -92,6 +95,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .mutation(({ input }) => store.setSeriesRemoved(input.id, false)),
     editOccurrence: agentOrLoopbackProcedure
       .meta({
+        propose: true,
         label: 'Modifica ricorrenza',
         description:
           'Edit or remove one occurrence of a weekly series without changing the other days; null fields remove that occurrence',
@@ -107,6 +111,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .mutation(({ input }) => store.restoreOccurrence(input.seriesId, input.day)),
     add: agentOrLoopbackProcedure
       .meta({
+        propose: true,
         label: 'Aggiungi evento',
         description:
           'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it). Use it for an appointment the owner mentions.',
@@ -117,13 +122,18 @@ export function createCalendarRouter(store: CalendarStore) {
       ),
     update: agentOrLoopbackProcedure
       .meta({
+        propose: true,
         label: 'Modifica evento',
         description: 'Change the title, day, times, kind and person of an event or shift by its id',
       })
       .input(fields.and(z.object({ id })))
       .mutation(({ input }) => store.update(input.id, input)),
     remove: agentOrLoopbackProcedure
-      .meta({ label: 'Elimina evento', description: 'Remove an event by its id; restore brings it back' })
+      .meta({
+        propose: true,
+        label: 'Elimina evento',
+        description: 'Remove an event by its id; restore brings it back',
+      })
       .input(z.object({ id }))
       .mutation(({ input }) => store.setRemoved(input.id, true)),
     restore: agentOrLoopbackProcedure

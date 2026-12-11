@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
+import type { createConfirmations } from './confirmations.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { createFakeVoice } from '../testing/fake-voice.ts';
 import { assistantActions } from './assistant.ts';
@@ -429,13 +430,17 @@ void test('context guard fits default 16384 budget with read tools and refuses a
   assert.equal(overflow.json().result.data.text, 'Troppe azioni per il modello: alza il contesto in Impostazioni');
 });
 
-void test('spoken or typed reminder creates one Post-it note and answers naming the created note', async (t) => {
+void test('a typed reminder becomes a Post-it proposal and the note exists only after Aggiungi', async (t) => {
   const bodies: ChatBody[] = [];
   let scenario: 'today' | 'tomorrow' = 'today';
+  let confirmations: ReturnType<typeof createConfirmations> | undefined;
   const app = buildServer({
     dbPath: ':memory:',
     config: configSchema.parse({ assistant: { enabled: true } }),
     deps: {
+      onConfirmations: (value) => {
+        confirmations = value;
+      },
       run: createFakeDesktop(),
       fetch: async (_url, init) => {
         const body = parseBody(init);
@@ -461,6 +466,13 @@ void test('spoken or typed reminder creates one Post-it note and answers naming 
     },
   });
   t.after(() => app.close());
+  let pending: Array<{ id: string; input: unknown; proposal: boolean }> = [];
+  assert.ok(confirmations);
+  t.after(
+    confirmations.subscribe((items) => {
+      pending = items;
+    }),
+  );
 
   const res = await app.inject({
     method: 'POST',
@@ -471,8 +483,12 @@ void test('spoken or typed reminder creates one Post-it note and answers naming 
   const data = res.json().result.data;
   assert.equal(data.steps.length, 1);
   assert.equal(data.steps[0].path, 'notes.add');
-  assert.equal(data.steps[0].status, 'done');
-  assert.match(data.text ?? '', /Comprare il latte/);
+  assert.equal(data.steps[0].status, 'awaiting confirmation');
+  assert.match(data.text ?? '', /Non è ancora salvata/);
+  assert.equal(pending[0]?.proposal, true);
+  const before = (await app.inject({ method: 'GET', url: '/trpc/notes.open' })).json().result.data;
+  assert.equal(before.length, 0);
+  await confirmations.confirm(pending[0]?.id ?? '', { kind: 'loopback' });
   const notes = (await app.inject({ method: 'GET', url: '/trpc/notes.open' })).json().result.data;
   assert.equal(notes.length, 1);
   assert.equal(notes[0].text, 'Comprare il latte');
@@ -486,9 +502,7 @@ void test('spoken or typed reminder creates one Post-it note and answers naming 
     payload: { text: 'ricordami domani di chiamare il medico' },
   });
   assert.equal(resTomorrow.statusCode, 200);
-  const tomorrowData = resTomorrow.json().result.data;
-  assert.match(tomorrowData.text ?? '', /Chiamare il medico/);
-  assert.match(tomorrowData.text ?? '', /2026-12-04/);
+  assert.deepEqual(pending.at(-1)?.input, { text: 'Chiamare il medico', forDay: '2026-12-04' });
 });
 
 void test('riproduci UNETHICAL handles one match, two matches, zero matches and leaves browser media untouched', async (t) => {

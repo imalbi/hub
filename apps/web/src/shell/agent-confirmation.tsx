@@ -10,7 +10,8 @@ export function AgentConfirmation({ deck = false }: { deck?: boolean }) {
   const pending = useSubscription(trpc.confirmations.onPending.subscriptionOptions()).data;
   const confirm = useMutation(trpc.confirmations.confirm.mutationOptions());
   const deny = useMutation(trpc.confirmations.deny.mutationOptions());
-  const item = pending?.[0];
+  // Proposals (step 195) have their own card in the assistant chat, where the owner can edit them.
+  const item = pending?.find((entry) => !entry.proposal);
   if (!item) return null;
   const actions = (
     <>

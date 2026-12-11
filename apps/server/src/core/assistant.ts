@@ -2,6 +2,16 @@ import { callTRPCProcedure, TRPCError, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { FastifyBaseLogger } from 'fastify';
 import { callAgentAction } from './agent-action.ts';
+import {
+  claimBlockedText,
+  claimsDoneChange,
+  isQuestion,
+  isRefusal,
+  namesReadDomain,
+  notCheckedText,
+  proposalText,
+  questionBlockedText,
+} from './assistant-guard.ts';
 import { assistantPrompt } from './assistant-prompt.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -26,7 +36,6 @@ const keepAlive = '30m';
 const clarifyName = 'hub_askClarification';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
-const noteAddInputSchema = z.object({ text: z.string().trim().min(1), forDay: z.string().optional() });
 const playByNameResultSchema = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('playing'),
@@ -282,7 +291,12 @@ export function createAssistantRouter(
       return { ...result, historyId: turn.id };
     }
     try {
-      const actions = assistantActions(app(), await hidden());
+      const allActions = assistantActions(app(), await hidden());
+      // A question runs reads only: mutations are not even offered, and one the model names anyway is dropped.
+      const questionTurn = isQuestion(input.text);
+      const actions = questionTurn ? allActions.filter((action) => action.kind === 'query') : allActions;
+      const isMutationCall = (name: string) =>
+        allActions.some((action) => action.kind === 'mutation' && action.path.replaceAll('.', '_') === name);
       const tools = actions.map((action) => ({
         type: 'function',
         function: {
@@ -344,14 +358,18 @@ export function createAssistantRouter(
               tools,
               keepAlive,
             });
-            const prepared = proposal.calls.map((call) => {
+            const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
+            const kept = questionTurn
+              ? proposal.calls.filter((call) => !isMutationCall(call.function.name))
+              : proposal.calls;
+            const prepared = kept.map((call) => {
               const matching = actions.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
               const args = { ...call.function.arguments };
               delete args.confirmed;
               return { args, action: matching.length === 1 ? matching[0] : undefined };
             });
-            let valid = proposal.calls.length <= 3;
-            if (valid && !proposal.calls.some((call) => call.function.name === clarifyName)) {
+            let valid = kept.length <= 3;
+            if (valid && !kept.some((call) => call.function.name === clarifyName)) {
               try {
                 for (const { action, args } of prepared) {
                   if (!action) throw new Error('Unavailable action');
@@ -361,7 +379,7 @@ export function createAssistantRouter(
                 valid = false;
               }
             }
-            return { ...proposal, prepared, valid };
+            return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
           },
           { counted: false, front: true, timeoutMs: chatTimeoutMs },
         );
@@ -383,6 +401,10 @@ export function createAssistantRouter(
           text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
         });
       if (requestSignal?.aborted) return respond('cancelled', { steps, text: 'Richiesta interrotta.' });
+      if (answer.blocked > 0) {
+        log.warn({ event: 'assistant.blocked_mutation' }, 'Assistant question tried to run a mutation; dropped');
+        if (answer.calls.length === 0) return respond('no_action', { steps, text: questionBlockedText });
+      }
       const clarificationCalls = answer.calls.filter((call) => call.function.name === clarifyName);
       if (clarificationCalls.length) {
         const question = questionSchema.safeParse(clarificationCalls[0]?.function.arguments);
@@ -443,7 +465,7 @@ export function createAssistantRouter(
         content: string;
         ok: boolean;
       }> = [];
-      const createdNotes: Array<{ text: string; forDay?: string | undefined }> = [];
+      let proposed = 0;
       let musicAnswer: string | undefined;
       let musicClarification: string | undefined;
       let musicOptions: AssistantOption[] | undefined;
@@ -491,7 +513,7 @@ export function createAssistantRouter(
           { kind: 'agent', agentId: 0, name: 'assistente' },
           action.path,
           args,
-          { forceConfirm },
+          { forceConfirm, propose: action.propose },
         );
         const pending = pendingSchema.safeParse(result.result);
         const stepStatus = result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done';
@@ -502,10 +524,7 @@ export function createAssistantRouter(
           result: boundedResult(result.result),
           ...(pending.success ? { confirmationId: pending.data.id } : {}),
         });
-        if (action.path === 'notes.add' && stepStatus === 'done') {
-          const note = noteAddInputSchema.safeParse(args);
-          if (note.success) createdNotes.push(note.data);
-        }
+        if (action.propose && pending.success) proposed += 1;
         if (action.path === 'music.playByName' && stepStatus === 'done') {
           const played = playByNameResultSchema.safeParse(result.result);
           if (played.success) {
@@ -580,38 +599,40 @@ export function createAssistantRouter(
         answerText = reply.text.trim() || 'Nessuna informazione trovata.';
       } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
         answerText = 'Non sono riuscito a leggere i dati richiesti.';
+      } else if (proposed > 0 && !requestSignal?.aborted && !steps.some((step) => step.status === 'failed')) {
+        answerText = proposalText;
       } else if (
         musicAnswer &&
         !requestSignal?.aborted &&
         !steps.some((step) => step.status === 'failed' || step.status === 'awaiting confirmation')
       ) {
         answerText = musicAnswer;
-      } else if (
-        createdNotes.length > 0 &&
-        !requestSignal?.aborted &&
-        !steps.some((step) => step.status === 'failed' || step.status === 'awaiting confirmation')
-      ) {
-        answerText = createdNotes
-          .map((note) =>
-            note.forDay
-              ? `Post-it aggiunto per il ${note.forDay}: "${note.text}".`
-              : `Post-it aggiunto per oggi: "${note.text}".`,
-          )
-          .join(' ');
       }
-      const plainAnswer = steps.length === 0 ? answer.text.trim() : '';
-      const status = requestSignal?.aborted
-        ? 'cancelled'
-        : steps.some((step) => step.status === 'failed')
-          ? 'action_failed'
-          : steps.some((step) => step.status === 'awaiting confirmation')
-            ? 'awaiting_confirmation'
-            : steps.length
-              ? 'success'
-              : plainAnswer
-                ? 'answered'
-                : 'unsupported';
-      if (status === 'answered' && plainAnswer) {
+      let plainAnswer = steps.length === 0 ? answer.text.trim() : '';
+      let blockedPlain = false;
+      if (plainAnswer && claimsDoneChange(plainAnswer)) {
+        log.warn({ event: 'assistant.blocked_claim' }, 'Assistant claimed a change with no action; replaced');
+        plainAnswer = claimBlockedText;
+        blockedPlain = true;
+      } else if (plainAnswer && namesReadDomain(input.text) && !isRefusal(plainAnswer)) {
+        log.warn({ event: 'assistant.unchecked_answer' }, 'Assistant answered about Hub data with no read; replaced');
+        plainAnswer = notCheckedText;
+        blockedPlain = true;
+      }
+      const status = blockedPlain
+        ? 'no_action'
+        : requestSignal?.aborted
+          ? 'cancelled'
+          : steps.some((step) => step.status === 'failed')
+            ? 'action_failed'
+            : steps.some((step) => step.status === 'awaiting confirmation')
+              ? 'awaiting_confirmation'
+              : steps.length
+                ? 'success'
+                : plainAnswer
+                  ? 'answered'
+                  : 'unsupported';
+      if ((status === 'answered' || blockedPlain) && plainAnswer) {
         onChunk?.(plainAnswer);
       }
       return respond(status, {
