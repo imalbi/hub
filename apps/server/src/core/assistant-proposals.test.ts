@@ -124,3 +124,49 @@ void test('195 C: the same action called directly (as MCP does) still runs at on
     ['Diretto'],
   );
 });
+
+// Owner, 2026-12-11 (choice A): a spoken reminder with no screen connected still saves the Post-it; other proposals
+// still need a screen to confirm on.
+async function unattended(tool: string, args: Record<string, unknown>) {
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async () =>
+        Response.json({
+          prompt_eval_count: 100,
+          message: { content: '', tool_calls: [{ function: { name: tool, arguments: args } }] },
+        }),
+    },
+  });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'Ricordami di chiamare il dentista' },
+  });
+  const steps = z.object({
+    result: z.object({ data: z.object({ steps: z.array(z.object({ status: z.string() }).passthrough()) }) }),
+  });
+  return { app, steps: steps.parse(res.json()).result.data.steps };
+}
+
+void test('195 A choice: with no screen connected an assistant Post-it is saved at once', async (t) => {
+  const { app, steps } = await unattended('notes_add', { text: 'Chiamare il dentista' });
+  t.after(() => app.close());
+  assert.equal(steps[0]?.status, 'done');
+  const notes = z.object({ result: z.object({ data: z.array(z.object({ text: z.string() }).passthrough()) }) });
+  const open = notes.parse((await app.inject('/trpc/notes.open')).json()).result.data;
+  assert.deepEqual(
+    open.map((note) => note.text),
+    ['Chiamare il dentista'],
+  );
+});
+
+void test('195 A choice: with no screen connected a calendar proposal still saves nothing', async (t) => {
+  const { app, steps } = await unattended('calendar_add', { title: 'Dentista', day: '2026-12-14', start: '10:00' });
+  t.after(() => app.close());
+  assert.equal(steps[0]?.status, 'failed');
+  const saved = eventsSchema.parse((await app.inject(calendarRange)).json()).result.data;
+  assert.equal(saved.length, 0);
+});
