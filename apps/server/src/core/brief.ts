@@ -67,7 +67,7 @@ export function createBrief({
     const at = now();
     const day = localDay(at);
     const events = createCalendar(db)
-      .range(day, day)
+      .range(day, day, 'all')
       .slice(0, 20)
       .map((event) => ({
         source: 'calendar',

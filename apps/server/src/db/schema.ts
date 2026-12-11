@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
 
 export const agents = sqliteTable('agents', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -156,6 +157,23 @@ export const notes = sqliteTable('notes', {
   removedAt: integer('removed_at', { mode: 'timestamp_ms' }),
 });
 
+// A relative whose calendar the owner keeps only to see it. An event or series with a null `person_id` is the owner's.
+// `name` is unique ignoring case. `tint` is an accent token name; the four `show*` flags say which pages list the person.
+export const calendarPeople = sqliteTable(
+  'calendar_people',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    tint: text('tint').notNull().default('accent'),
+    showCalendar: integer('show_calendar', { mode: 'boolean' }).notNull().default(true),
+    showToday: integer('show_today', { mode: 'boolean' }).notNull().default(true),
+    showDeck: integer('show_deck', { mode: 'boolean' }).notNull().default(true),
+    showOverview: integer('show_overview', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [uniqueIndex('calendar_people_name_idx').on(sql`lower(${table.name})`)],
+);
+
 // An event the owner (or an agent) put on the calendar: a local day (`YYYY-MM-DD`) and optional `HH:MM` times.
 // `source` is `desk`, `agent:<name>`, or later the name of an import. Removing sets `removedAt`, so Annulla can bring it back.
 export const calendarEvents = sqliteTable('calendar_events', {
@@ -166,7 +184,9 @@ export const calendarEvents = sqliteTable('calendar_events', {
   end: text('end'),
   // `event`, or `shift` (a person's work span, shown in the week and the agenda, never in the month grid). A shift may end the next day.
   kind: text('kind').notNull().default('event'),
+  // The text `person` is legacy (readable for one release, no longer written); `personId` is the calendar.
   person: text('person'),
+  personId: text('person_id'),
   seriesId: text('series_id'),
   seriesDay: text('series_day'),
   source: text('source').notNull(),
@@ -180,6 +200,7 @@ export const calendarSeries = sqliteTable('calendar_series', {
   title: text('title').notNull(),
   kind: text('kind').notNull(),
   person: text('person'),
+  personId: text('person_id'),
   days: text('days', { mode: 'json' })
     .$type<{ weekday: number; start: string | null; end: string | null }[]>()
     .notNull(),

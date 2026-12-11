@@ -5,7 +5,7 @@ export type Range = { from: string; to: string };
 
 export function useEvents(range: Range) {
   const trpc = useTRPC();
-  return useQuery(trpc.calendar.range.queryOptions(range));
+  return useQuery(trpc.calendar.range.queryOptions({ ...range, who: 'all' }));
 }
 
 export function useEventActions() {

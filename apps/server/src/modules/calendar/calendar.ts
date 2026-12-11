@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import type { Db } from '../../db/index.ts';
-import { calendarEvents, calendarSeries, calendarSeriesSkips } from '../../db/schema.ts';
+import { calendarEvents, calendarPeople, calendarSeries, calendarSeriesSkips } from '../../db/schema.ts';
 import { expandSeries, type Series } from './series.ts';
 import { isDay } from '../notes/notes.ts';
 
@@ -14,6 +14,8 @@ export type CalendarEvent = {
   end: string | null;
   kind: 'event' | 'shift';
   person: string | null;
+  /** `owner`, or the name of the person whose calendar holds the event. */
+  whose: string;
   source: string;
   seriesId: string | null;
   seriesDay: string | null;
@@ -28,6 +30,10 @@ type Fields = {
   person?: string | null | undefined;
 };
 
+/** Whose events a read returns: the owner's, every calendar, or a list of names (`owner` stands for the owner's). */
+export type Who = 'owner' | 'all' | string[];
+
+export const OWNER = 'owner';
 export const MAX_RANGE_DAYS = 400;
 
 export function daysBetween(from: string, to: string) {
@@ -65,11 +71,43 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
     return row;
   }
 
+  const names = () =>
+    new Map(
+      db
+        .select()
+        .from(calendarPeople)
+        .all()
+        .map((row) => [row.id, row.name]),
+    );
+
+  /** The calendar of a person by name, case-insensitive, created when new; null stays the owner's. */
+  function personId(name: string | null | undefined) {
+    const trimmed = name?.trim();
+    if (!trimmed) return null;
+    if (trimmed.toLowerCase() === OWNER)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'owner is not a person name' });
+    const found = db
+      .select({ id: calendarPeople.id })
+      .from(calendarPeople)
+      .where(sql`lower(${calendarPeople.name}) = lower(${trimmed})`)
+      .get();
+    if (found) return found.id;
+    const id = randomUUID();
+    db.insert(calendarPeople).values({ id, name: trimmed, createdAt: now() }).run();
+    return id;
+  }
+
   return {
-    /** Stored events and bounded virtual occurrences, sorted by day and time. */
-    range(from: string, to: string): CalendarEvent[] {
+    /** Stored events and bounded virtual occurrences of the chosen calendars, sorted by day and time. */
+    range(from: string, to: string, who: Who): CalendarEvent[] {
+      const people = names();
+      const wanted = Array.isArray(who) ? new Set(who.map((name) => name.trim().toLowerCase())) : null;
+      const keep = (id: string | null) =>
+        who === 'all' ||
+        (wanted ? wanted.has(id === null ? OWNER : (people.get(id) ?? '').toLowerCase()) : id === null);
       const allSeries = db.select().from(calendarSeries).all();
-      const live = allSeries.filter((row) => !row.removedAt).map(toSeries);
+      const live = allSeries.filter((row) => !row.removedAt).map((row) => toSeries(row, people));
+      const owners = new Map(allSeries.map((row) => [row.id, row.personId]));
       const skips = db.select().from(calendarSeriesSkips).all();
       const events: CalendarEvent[] = db
         .select()
@@ -77,8 +115,10 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
         .where(and(isNull(calendarEvents.removedAt), gte(calendarEvents.day, from), lte(calendarEvents.day, to)))
         .orderBy(asc(calendarEvents.day), asc(calendarEvents.start), asc(calendarEvents.createdAt))
         .all()
-        .map(({ id, title, day, start, end, kind, person, source, seriesId, seriesDay }) => {
+        .filter((row) => keep(row.personId))
+        .map(({ id, title, day, start, end, kind, personId: owner, source, seriesId, seriesDay }) => {
           const series = live.find((row) => row.id === seriesId) ?? null;
+          const person = owner === null ? null : (people.get(owner) ?? null);
           return {
             id,
             title,
@@ -87,20 +127,23 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
             end,
             kind: kind === 'shift' ? 'shift' : 'event',
             person,
+            whose: person ?? OWNER,
             source,
             seriesId: series?.id ?? null,
             seriesDay: series ? seriesDay : null,
             series,
           };
         });
-      const expanded = live.flatMap((series) =>
-        expandSeries(
-          series,
-          from,
-          to,
-          skips.filter((skip) => skip.seriesId === series.id).map((skip) => skip.day),
-        ).map((event) => ({ ...event, series })),
-      );
+      const expanded = live
+        .filter((series) => keep(owners.get(series.id) ?? null))
+        .flatMap((series) =>
+          expandSeries(
+            series,
+            from,
+            to,
+            skips.filter((skip) => skip.seriesId === series.id).map((skip) => skip.day),
+          ).map((event) => ({ ...event, whose: event.person ?? OWNER, series })),
+        );
       return [...events, ...expanded].toSorted(
         (a, b) => a.day.localeCompare(b.day) || (a.start ?? '').localeCompare(b.start ?? ''),
       );
@@ -108,17 +151,19 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
     addSeries(input: SeriesFields, source: string) {
       const id = randomUUID();
       const at = now();
+      const { person, ...rest } = input;
       db.insert(calendarSeries)
-        .values({ ...input, id, source, createdAt: at, updatedAt: at })
+        .values({ ...rest, personId: personId(person), id, source, createdAt: at, updatedAt: at })
         .run();
       return { id };
     },
     updateSeries(id: string, input: Partial<SeriesFields>) {
       const row = existingSeries(id);
-      const merged = { ...toSeries(row), ...input };
+      const merged = { ...toSeries(row, names()), ...input };
       validateSeries(merged);
+      const { person, ...rest } = input;
       db.update(calendarSeries)
-        .set({ ...input, updatedAt: now() })
+        .set({ ...rest, ...(person === undefined ? {} : { personId: personId(person) }), updatedAt: now() })
         .where(eq(calendarSeries.id, id))
         .run();
     },
@@ -130,7 +175,8 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
         .run();
     },
     editOccurrence(seriesId: string, day: string, fields: Fields | null) {
-      const series = toSeries(existingSeries(seriesId));
+      const row = existingSeries(seriesId);
+      const series = toSeries(row, names());
       if (!expandSeries(series, day, day, []).length)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Day is not an occurrence of this series' });
       if (
@@ -150,6 +196,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
         if (fields) {
           const kind = fields.kind ?? series.kind;
           const at = now();
+          const owner = fields.person === undefined ? row.personId : personId(fields.person);
           tx.insert(calendarEvents)
             .values({
               id: randomUUID(),
@@ -158,7 +205,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
               start: fields.start ?? null,
               end: fields.end ?? null,
               kind,
-              person: kind === 'shift' ? (fields.person === undefined ? series.person : fields.person) : null,
+              personId: owner,
               source: series.source,
               seriesId,
               seriesDay: day,
@@ -191,7 +238,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
           start: input.start ?? null,
           end: input.end ?? null,
           kind: input.kind ?? 'event',
-          person: input.kind === 'shift' ? (input.person ?? null) : null,
+          personId: personId(input.person),
           source,
           createdAt: at,
           updatedAt: at,
@@ -201,9 +248,10 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
     },
     update(id: string, input: Fields) {
       const row = existing(id);
-      // A missing kind keeps the stored one, and a shift keeps its person unless a new one is sent.
+      // A missing kind keeps the stored one, and the event keeps its calendar unless a person (or null: the owner) is sent.
       const kind = input.kind ?? (row.kind === 'shift' ? 'shift' : 'event');
-      const person = kind === 'shift' ? (input.person === undefined ? row.person : input.person) : null;
+      const person =
+        input.person === undefined ? (row.personId ? (names().get(row.personId) ?? null) : null) : input.person;
       if (!fitsKind({ kind, person, start: input.start, end: input.end }))
         throw new TRPCError({ code: 'BAD_REQUEST', message: KIND_RULE });
       db.update(calendarEvents)
@@ -213,7 +261,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
           start: input.start ?? null,
           end: input.end ?? null,
           kind,
-          person,
+          personId: input.person === undefined ? row.personId : personId(input.person),
           updatedAt: now(),
         })
         .where(eq(calendarEvents.id, id))
@@ -231,12 +279,12 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
 
 export type CalendarStore = ReturnType<typeof createCalendar>;
 
-function toSeries(row: typeof calendarSeries.$inferSelect): Series {
+function toSeries(row: typeof calendarSeries.$inferSelect, people: Map<string, string>): Series {
   return {
     id: row.id,
     title: row.title,
     kind: row.kind === 'shift' ? 'shift' : 'event',
-    person: row.person,
+    person: row.personId ? (people.get(row.personId) ?? null) : null,
     days: row.days,
     fromDay: row.fromDay,
     untilDay: row.untilDay,

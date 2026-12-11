@@ -154,7 +154,7 @@ void test('C1 includes series occurrences, respects skips and edited single occu
   assert.ok(inbox.list().some((item) => item.title === 'Tra 10 minuti: Riunione settimanale') && series.id.length > 0);
 });
 
-void test('C1 skips all-day, already-started, and shift occurrences, and writes nothing when turned off', (t) => {
+void test('C1 skips all-day, already-started, shift and relative occurrences, and writes nothing when turned off', (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
   const current = new Date(2026, 11, 11, 10, 0, 0, 0);
@@ -171,6 +171,8 @@ void test('C1 skips all-day, already-started, and shift occurrences, and writes 
     'desk',
   );
   calendar.add({ title: 'Appuntamento valido', day: '2026-12-11', start: '10:15' }, 'desk');
+  // A relative's plain 10:20 event is on their calendar, not the owner's: no reminder.
+  calendar.add({ title: 'Visita di Alex', day: '2026-12-11', start: '10:20', person: 'Alex' }, 'desk');
 
   const disabledSecretary = createCalendarSecretary({
     calendar,
