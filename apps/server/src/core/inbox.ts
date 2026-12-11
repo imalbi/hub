@@ -102,7 +102,15 @@ function normalizeWriter(writer: string): string {
   return trimmed;
 }
 
-export function createInbox({ db, now = Date.now }: { db: Db; now?: () => number }) {
+export function createInbox({
+  db,
+  now = Date.now,
+  onInsert,
+}: {
+  db: Db;
+  now?: () => number;
+  onInsert?: (item: InboxItem) => void;
+}) {
   function list(limit = INBOX_DEFAULT_LIMIT): InboxItem[] {
     const bounded = Math.max(1, Math.min(limit, INBOX_MAX_ROWS));
     return db
@@ -166,7 +174,14 @@ export function createInbox({ db, now = Date.now }: { db: Db; now?: () => number
     prune();
     void live.notify();
     const kept = db.select().from(agentResults).where(eq(agentResults.id, inserted.id)).get();
-    return kept ? toInboxItem(kept) : null;
+    if (!kept) return null;
+    const item = toInboxItem(kept);
+    try {
+      onInsert?.(item);
+    } catch {
+      // Push delivery never blocks or fails an inbox write.
+    }
+    return item;
   }
 
   function markRead(id: number): InboxItem | null {

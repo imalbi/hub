@@ -54,6 +54,7 @@ export type ChatViewProps = {
   mode?: 'page' | 'panel';
   onClose?: () => void;
   headerSlot?: ReactNode;
+  subHeaderSlot?: ReactNode;
   contentSlot?: ReactNode;
   hideNewConversation?: boolean;
 };
@@ -62,6 +63,7 @@ export function ChatView({
   mode = 'page',
   onClose,
   headerSlot,
+  subHeaderSlot,
   contentSlot,
   hideNewConversation = false,
 }: ChatViewProps = {}) {
@@ -416,6 +418,8 @@ export function ChatView({
           ) : null}
         </span>
       </header>
+
+      {subHeaderSlot}
 
       {contentSlot ? (
         contentSlot

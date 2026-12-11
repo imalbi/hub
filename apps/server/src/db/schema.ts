@@ -288,3 +288,27 @@ export const agentResults = sqliteTable(
     index('agent_results_created_at_idx').on(table.createdAt),
   ],
 );
+
+// Single row (id = 1) holding the generated VAPID keypair so keys travel with hub.db backups and replicas.
+export const pushVapid = sqliteTable('push_vapid', {
+  id: integer('id').primaryKey(),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+// Per-device Web Push subscriptions; revoking a device cascades deletion here.
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    deviceId: integer('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull().unique(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [index('push_subs_device_idx').on(table.deviceId)],
+);

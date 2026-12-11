@@ -19,7 +19,10 @@ type Entry = Request & { id: string; expiresAt: number; finishedAt?: number; sta
 const KEEP_FINISHED_MS = 10 * 60_000;
 type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'>;
 
-export function createConfirmations(now: () => number = Date.now) {
+export function createConfirmations(
+  now: () => number = Date.now,
+  onRequest?: (entry: { id: string; name: string; action: string }) => void,
+) {
   const entries = new Map<string, Entry>();
   const listeners = new Map<(items: Notice[]) => void, Client>();
   // Entries hold their `run` closure, so finished ones go after a grace period; `status` answers a gone id as expired.
@@ -60,6 +63,11 @@ export function createConfirmations(now: () => number = Date.now) {
       entries.set(id, { ...request, id, expiresAt: now() + 120_000, status: { state: 'pending' } });
       for (const delay of [120_000, 120_000 + KEEP_FINISHED_MS]) setTimeout(emit, delay).unref();
       emit();
+      try {
+        onRequest?.({ id, name: request.name, action: request.action });
+      } catch {
+        // Push delivery never blocks or fails confirmation requests.
+      }
       return id;
     },
     async confirm(id: string, client: Client) {

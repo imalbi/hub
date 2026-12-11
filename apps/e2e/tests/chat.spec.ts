@@ -393,3 +393,79 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     await context.close();
   }
 });
+
+test('C3: push toggle is off by default on paired /chat and /chat-sw.js serves as push-only JS', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `e2e-chat-c3-on-${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+
+  try {
+    const swRes = await pc.get(`${PHONE_URL}/chat-sw.js`);
+    expect(swRes.ok()).toBe(true);
+    const contentType = swRes.headers()['content-type'] ?? '';
+    expect(contentType).toMatch(/javascript/);
+    const swBody = await swRes.text();
+    expect(swBody).toContain("addEventListener('push'");
+    expect(swBody).not.toContain("addEventListener('fetch'");
+
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+
+    const pushSwitch = page.getByRole('switch', { name: 'Notifiche' });
+    await expect(pushSwitch).toBeVisible();
+    await expect(pushSwitch).not.toBeChecked();
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await context.close();
+  }
+});
+
+test('C3: /chat shows home-screen note when browser lacks Push support', async ({ browser, pc }) => {
+  const deviceName = `e2e-chat-c3-nosupp-${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  await context.addInitScript(() => {
+    Reflect.deleteProperty(window, 'PushManager');
+    if ('PushManager' in window) {
+      Object.defineProperty(window, 'PushManager', { value: undefined, configurable: true });
+    }
+  });
+  const page = await context.newPage();
+
+  try {
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+
+    await expect(page.getByText('Per le notifiche push aggiungi /chat alla schermata Home.')).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await context.close();
+  }
+});
