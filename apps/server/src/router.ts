@@ -17,7 +17,7 @@ import { createRegistryRouter, listActions } from './core/registry.ts';
 import { createScheduler, invokeScheduledAction, type Scheduler } from './core/scheduler.ts';
 import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
-import { createInbox, createInboxRouter, type Inbox } from './core/inbox.ts';
+import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
@@ -86,6 +86,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
+    inbox,
     onInbox,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
@@ -108,6 +109,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant?: RemoteAssistant;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
+    inbox?: Inbox;
     onInbox?: (inbox: Inbox) => void;
   } = {},
 ) {
@@ -124,6 +126,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
           return invokeScheduledAction(finalRouter, voiceContext, action, states, input);
         }
       : undefined);
+  const effectiveInbox = inbox ?? createInbox({ db: deps.db });
+  onInbox?.(effectiveInbox);
   const entries = modules.map((definition) => {
     const info = {
       name: definition.name,
@@ -163,6 +167,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     const instance = definition.create({
       ...deps,
       ...(invokeAction ? { invokeAction } : {}),
+      inbox: scopeInboxWriter(effectiveInbox.writer, definition.name),
       wakeTargets: parsedCore.server.wakeTargets,
       ...(ownDb && { db: ownDb }),
       config: config[definition.name],
@@ -203,20 +208,18 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       reservedNames: new Set([...modules.map((m) => m.name), ...RESERVED_CORE_NAMES]),
     });
   if (!catalog) onClose(() => effectiveCatalog.close());
-  const inbox = createInbox({ db: deps.db });
-  onInbox?.(inbox);
   const brief = createBrief({
     db: deps.db,
     config: parsedCore.assistant,
     fetcher: deps.fetch,
     log: deps.log,
     gate,
-    inbox: inbox.writer,
+    inbox: effectiveInbox.writer,
   });
   onClose(() => brief.close());
   const secretary = createCalendarSecretary({
     calendar: createCalendar(deps.db),
-    inbox: inbox.writer,
+    inbox: effectiveInbox.writer,
     config: {
       // A secondary holds a replica of the primary's calendar: only one node may remind, or each reminder lands twice.
       enabled: parsedCore.secretary.enabled && !off.includes('calendar') && role !== 'secondary',
@@ -326,7 +329,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const appRouter = router({
     ...app._def.record,
     assistant,
-    inbox: createInboxRouter(inbox),
+    inbox: createInboxRouter(effectiveInbox),
     voice: createVoiceRouter(voice, assistant, remoteAssistant),
     registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,

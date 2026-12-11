@@ -39,10 +39,24 @@ export type InboxWriteInput = {
   readAt?: Date | null;
 };
 
-/** Narrow write capability passed to core producers and (later) modules without exposing database access. */
+/** Narrow write capability passed to core producers without exposing database access. */
 export type InboxWriter = {
   write: (input: InboxWriteInput) => InboxItem | null;
 };
+
+export type ModuleInboxWriteInput = Omit<InboxWriteInput, 'writer'>;
+
+/** Narrow write capability passed to modules with the writer name fixed to the module's own name. */
+export type ModuleInboxWriter = {
+  write: (input: ModuleInboxWriteInput) => InboxItem | null;
+};
+
+/** Fixes `writer` after spreading so a module cannot write as another writer. */
+export function scopeInboxWriter(writer: InboxWriter, name: string): ModuleInboxWriter {
+  return {
+    write: (input) => writer.write({ ...input, writer: name }),
+  };
+}
 
 type AgentResultRow = typeof agentResults.$inferSelect;
 

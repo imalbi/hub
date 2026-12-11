@@ -6,7 +6,15 @@ import { z } from 'zod';
 import { moduleDbPath, openDatabase, type Db } from '../db/index.ts';
 import type { TrackJobFn } from './jobs.ts';
 import type { NodeRole } from './config-schema.ts';
-import { noopSeedSchedule, noopTrackJob, runsOnNode, type ModuleRunsOn, type SeedScheduleFn } from './module.ts';
+import {
+  noopInbox,
+  noopSeedSchedule,
+  noopTrackJob,
+  runsOnNode,
+  type ModuleRunsOn,
+  type SeedScheduleFn,
+} from './module.ts';
+import { scopeInboxWriter, type InboxWriter } from './inbox.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
 import type { NodeHub } from './node-hub.ts';
 import { proxyModuleRouter } from './node-proxy.ts';
@@ -77,13 +85,14 @@ export async function discoverModules({
   available = [],
   remoteNodes,
   onRunsOn,
+  inbox,
 }: {
   roots?: readonly string[];
   examples?: boolean;
   /** Folder names to load; unset loads every folder. Only tests set it, so a broken sibling module cannot fail them. */
   onlyModules?: readonly string[];
   reserved: readonly string[];
-  deps: Omit<DiscoveredDeps, 'trackJob' | 'seedSchedule'> & {
+  deps: Omit<DiscoveredDeps, 'trackJob' | 'seedSchedule' | 'inbox'> & {
     trackJob?: TrackJobFn;
     seedSchedule?: SeedScheduleFn;
   };
@@ -103,6 +112,7 @@ export async function discoverModules({
   remoteNodes?: NodeHub;
   /** Gets each parsed module's placement, so a secondary knows which discovered modules the primary may call. */
   onRunsOn?: (name: string, runsOn: ModuleRunsOn) => void;
+  inbox?: InboxWriter;
 }) {
   const routers: Record<string, ModuleInstance['router']> = {};
   const names = new Set(reserved);
@@ -179,6 +189,7 @@ export async function discoverModules({
         capabilities: createCapabilityRegistry(),
         trackJob: noopTrackJob,
         seedSchedule: noopSeedSchedule,
+        inbox: noopInbox,
         config: definition.config?.parse(config[definition.name]),
       }),
     );
@@ -236,6 +247,7 @@ export async function discoverModules({
         capabilities,
         trackJob: deps.trackJob ?? noopTrackJob,
         seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
+        inbox: inbox ? scopeInboxWriter(inbox, definition.name) : noopInbox,
         ...(db && { db }),
         config: definition.config?.parse(config[definition.name]),
       });
