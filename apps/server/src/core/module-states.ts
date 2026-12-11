@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export type ModuleStatus = 'on' | 'off' | 'failed';
-export type ModuleOffReason = 'other-node';
+export type ModuleOffReason = 'other-node' | 'primary-node';
 
 export type ModuleInfo = {
   name: string;

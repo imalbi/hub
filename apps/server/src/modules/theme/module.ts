@@ -5,6 +5,7 @@ import { createCustomThemesLive } from './router.ts';
 import { configSchema } from './config.ts';
 export const themeModule = defineModule({
   name: 'theme',
+  runsOn: 'any',
   coreDb: true,
   config: configSchema,
   create({ db, config, remoteCaelestia }) {

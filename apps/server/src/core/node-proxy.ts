@@ -302,3 +302,18 @@ export function wrapCapabilityActions<T extends AnyRouter | AnyProcedure>(
   }
   return router(tree);
 }
+
+/** Keeps only procedures marked with `meta.runsOn: 'capability:<name>'` inside a secondary-trimmed module router. */
+export function trimCapabilityRouter(localRouter: AnyRouter | AnyProcedure): AnyRouter | null {
+  if (!('_def' in localRouter) || !('procedures' in localRouter._def)) return null;
+  const tree: ProxyTree = {};
+  let kept = 0;
+  for (const [relPath, procedure] of Object.entries<unknown>(localRouter._def.procedures)) {
+    if (!isProcedure(procedure)) continue;
+    const parsed = actionMetaSchema.safeParse(procedure._def.meta);
+    if (!parsed.success || !parsed.data.runsOn?.startsWith('capability:')) continue;
+    setNestedProcedure(tree, relPath.split('.'), procedure);
+    kept += 1;
+  }
+  return kept > 0 ? router(tree) : null;
+}

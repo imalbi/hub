@@ -19,7 +19,7 @@ type ModuleEntry = {
   kind: 'public' | 'private';
   status: 'on' | 'off' | 'failed';
   hasConfig: boolean;
-  reason?: 'other-node';
+  reason?: 'other-node' | 'primary-node';
   note?: string;
 };
 

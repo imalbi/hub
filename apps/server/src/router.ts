@@ -2,7 +2,7 @@ import { createExtraction, startAutoMailExtraction } from './core/extraction.ts'
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
 import { createNodeHub, type NodeHub } from './core/node-hub.ts';
-import { createProxyRouter, wrapCapabilityActions } from './core/node-proxy.ts';
+import { createProxyRouter, trimCapabilityRouter, wrapCapabilityActions } from './core/node-proxy.ts';
 import { createNodesRouter } from './core/nodes-router.ts';
 import { peers } from './db/schema.ts';
 import { createBrief, createBriefRouter } from './core/brief.ts';
@@ -37,7 +37,13 @@ import { createCatalogService, type CatalogService } from './core/catalog.ts';
 import { createCatalogRouter } from './core/catalog-router.ts';
 import { RESERVED_CORE_NAMES } from './core/catalog-manifest.ts';
 import { installedRoot, privateRoot, reposRoot } from './core/discovery.ts';
-import { runsOnNode, type ModuleDefinition, type ModuleDeps, type ModuleInstance } from './core/module.ts';
+import {
+  inertSecondaryDeps,
+  runsOnNode,
+  type ModuleDefinition,
+  type ModuleDeps,
+  type ModuleInstance,
+} from './core/module.ts';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
 import type { publicModules } from './modules.ts';
@@ -160,6 +166,35 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       return [definition.name, router({})];
     }
     if (!runsOnNode(definition.runsOn, role)) {
+      if (role === 'secondary') {
+        if (definition.runsOn === 'primary') {
+          states.set({ ...info, status: 'off', reason: 'primary-node' });
+          return [definition.name, router({})];
+        }
+        const ownDb = definition.migrations
+          ? openDatabase(moduleDbPath(dbPath, definition.name), definition.migrations)
+          : undefined;
+        const instance = definition.create({
+          ...inertSecondaryDeps(deps),
+          ...(invokeAction ? { invokeAction } : {}),
+          wakeTargets: parsedCore.server.wakeTargets,
+          ...(ownDb && { db: ownDb }),
+          config: config[definition.name],
+        });
+        const trimmed = trimCapabilityRouter(instance.router);
+        states.set({ ...info, status: 'off', reason: 'primary-node' });
+        if (!trimmed) {
+          void instance.close?.();
+          ownDb?.$client.close();
+          return [definition.name, router({})];
+        }
+        if (ownDb) {
+          backup.add(definition.name, ownDb.$client);
+          onClose(() => ownDb.$client.close());
+        }
+        if (instance.close) onClose(instance.close);
+        return [definition.name, trimmed];
+      }
       if (role === 'primary' && hasPeers && definition.runsOn?.startsWith('capability:')) {
         const proxyRouter = createProxyRouter(definition, {
           deps,

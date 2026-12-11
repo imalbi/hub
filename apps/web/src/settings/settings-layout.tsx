@@ -66,7 +66,9 @@ export function SettingsLayout() {
                     : note
                   : status === 'off' && reason === 'other-node'
                     ? m.settings_state_other_node()
-                    : states[status]();
+                    : status === 'off' && reason === 'primary-node'
+                      ? m.settings_state_primary_node()
+                      : states[status]();
               return (
                 <Link
                   key={name}

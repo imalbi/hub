@@ -7,6 +7,7 @@ import { moduleDbPath, openDatabase, type Db } from '../db/index.ts';
 import type { TrackJobFn } from './jobs.ts';
 import type { NodeRole } from './config-schema.ts';
 import {
+  inertSecondaryDeps,
   noopInbox,
   noopSeedSchedule,
   noopTrackJob,
@@ -17,7 +18,7 @@ import {
 import { scopeInboxWriter, type InboxWriter } from './inbox.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
 import type { NodeHub } from './node-hub.ts';
-import { proxyModuleRouter } from './node-proxy.ts';
+import { proxyModuleRouter, trimCapabilityRouter } from './node-proxy.ts';
 import { router } from './trpc.ts';
 import type { DiscoveredDeps, ModuleInstance } from './module.ts';
 import { configSchemaOf, type ModuleInfo, type ModuleStates } from './module-states.ts';
@@ -165,6 +166,15 @@ export async function discoverModules({
           continue;
         }
         if (!runsOnNode(definition.runsOn, role)) {
+          if (role === 'secondary') {
+            if (definition.runsOn === 'primary') {
+              states?.set({ ...info, status: 'off', reason: 'primary-node' });
+              continue;
+            }
+            // Modules without `runsOn` may still expose individual `capability:*` actions for the primary.
+            candidates.push({ folder: folder.name, definition, info });
+            continue;
+          }
           // A module with its own database keeps data on the primary, so it cannot live wholly on a node.
           if (remoteNodes && definition.runsOn?.startsWith('capability:') && !definition.migrations) {
             routers[definition.name] = remoteRouter(definition, remoteNodes);
@@ -222,37 +232,66 @@ export async function discoverModules({
     if (finished.has(definition.name)) return live.has(definition.name);
     if (visiting.has(definition.name)) return false;
     visiting.add(definition.name);
+    const trimmedOnly = role === 'secondary' && !runsOnNode(definition.runsOn, role);
     let close: ModuleInstance['close'];
     let db: Db | undefined;
     try {
-      for (const name of definition.requires ?? []) {
-        if (!satisfied(name)) {
+      if (!trimmedOnly) {
+        for (const name of definition.requires ?? []) {
+          if (!satisfied(name)) {
+            const dependency = provider(name);
+            if (!dependency || !(await initialize(dependency)) || !satisfied(name))
+              throw new Error('Missing or cyclic module dependency');
+          }
+        }
+        for (const name of Object.keys(definition.optional ?? {})) {
           const dependency = provider(name);
-          if (!dependency || !(await initialize(dependency)) || !satisfied(name))
-            throw new Error('Missing or cyclic module dependency');
+          // An optional edge never makes an otherwise valid hard dependency cycle.
+          if (dependency && !dependsOn(dependency, definition.name)) await initialize(dependency);
         }
       }
-      for (const name of Object.keys(definition.optional ?? {})) {
-        const dependency = provider(name);
-        // An optional edge never makes an otherwise valid hard dependency cycle.
-        if (dependency && !dependsOn(dependency, definition.name)) await initialize(dependency);
-      }
-      const capabilities = createCapabilityRegistry(deps.capabilities);
-      if (definition.provides?.some((name) => deps.capabilities.has(name)))
+      const capabilities = createCapabilityRegistry(trimmedOnly ? undefined : deps.capabilities);
+      if (!trimmedOnly && definition.provides?.some((name) => deps.capabilities.has(name)))
         throw new Error('Duplicate capability provider');
-      if (definition.zones?.some((zone) => deps.zones.has(zone))) throw new Error('Duplicate desk zone');
+      if (!trimmedOnly && definition.zones?.some((zone) => deps.zones.has(zone)))
+        throw new Error('Duplicate desk zone');
       if (definition.migrations) db = openDatabase(moduleDbPath(dbPath, definition.name), definition.migrations);
-      const instance = definition.create({
-        ...deps,
-        capabilities,
-        trackJob: deps.trackJob ?? noopTrackJob,
-        seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
-        inbox: inbox ? scopeInboxWriter(inbox, definition.name) : noopInbox,
-        ...(db && { db }),
-        config: definition.config?.parse(config[definition.name]),
-      });
+      const instance = definition.create(
+        trimmedOnly
+          ? {
+              ...inertSecondaryDeps(deps),
+              ...(db && { db }),
+              config: definition.config?.parse(config[definition.name]),
+            }
+          : {
+              ...deps,
+              capabilities,
+              trackJob: deps.trackJob ?? noopTrackJob,
+              seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
+              inbox: inbox ? scopeInboxWriter(inbox, definition.name) : noopInbox,
+              ...(db && { db }),
+              config: definition.config?.parse(config[definition.name]),
+            },
+      );
       close = typeof instance.close === 'function' ? instance.close : undefined;
       const parsed = instanceSchema.parse(instance);
+      if (trimmedOnly) {
+        const trimmed = trimCapabilityRouter(parsed.router);
+        states?.set({ ...info, status: 'off', reason: 'primary-node' });
+        if (!trimmed) {
+          await close?.();
+          db?.$client.close();
+          return false;
+        }
+        routers[definition.name] = trimmed;
+        const own = db;
+        if (own) {
+          onDb?.(definition.name, own.$client);
+          onClose(() => own.$client.close());
+        }
+        if (parsed.close) onClose(parsed.close);
+        return false;
+      }
       router({ [definition.name]: parsed.router });
       for (const name of definition.provides ?? [])
         if (!capabilities.has(name)) throw new Error('Declared capability was not registered');

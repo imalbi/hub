@@ -15,6 +15,7 @@ async function readFreeDiskBytes(): Promise<number> {
 
 export const healthModule = defineModule({
   name: 'health',
+  runsOn: 'any',
   create: () => ({
     router: protectedProcedure.query(async ({ ctx }) => {
       const [freeDiskBytes, battery] = await Promise.all([readFreeDiskBytes(), readBatteryStatus(ctx.run)]);
