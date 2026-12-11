@@ -364,3 +364,91 @@ void test('update moves an event between calendars; null returns it to the owner
   await call('calendar.update', { ...keep, person: null });
   assert.equal((await range('2026-12-14', '2026-12-14')).events[0]?.whose, 'owner');
 });
+
+const peopleList = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    tint: z.string(),
+    showCalendar: z.boolean(),
+    showToday: z.boolean(),
+    showDeck: z.boolean(),
+    showOverview: z.boolean(),
+  }),
+);
+
+void test('the owner lists the people and switches one flag; nothing else changes', async (t) => {
+  const { app, call } = open();
+  t.after(() => app.close());
+  await call('calendar.add', {
+    title: 'Turno',
+    day: '2026-12-14',
+    kind: 'shift',
+    start: '09:00',
+    end: '13:30',
+    person: 'Leti',
+  });
+  await call('calendar.add', { title: 'Cena', day: '2026-12-14', person: 'Anna' });
+  const list = async () => {
+    const res = await app.inject({ method: 'GET', url: '/trpc/calendar.people' });
+    assert.equal(res.statusCode, 200);
+    return peopleList.parse(res.json().result.data);
+  };
+  const before = await list();
+  assert.deepEqual(
+    before.map(({ name, showCalendar, showToday, showDeck, showOverview }) => [
+      name,
+      showCalendar,
+      showToday,
+      showDeck,
+      showOverview,
+    ]),
+    [
+      ['Anna', true, true, true, true],
+      ['Leti', true, true, true, true],
+    ],
+  );
+  const leti = before.find((person) => person.name === 'Leti');
+  assert.ok(leti);
+  assert.equal((await call('calendar.updatePerson', { id: leti.id, showToday: false })).statusCode, 200);
+  assert.deepEqual(
+    (await list()).map(({ name, showCalendar, showToday }) => [name, showCalendar, showToday]),
+    [
+      ['Anna', true, true],
+      ['Leti', true, false],
+    ],
+  );
+  assert.equal((await call('calendar.updatePerson', { id: 'missing', showToday: true })).statusCode, 404);
+  assert.equal((await call('calendar.updatePerson', { id: leti.id, showToday: 'no' })).statusCode, 400);
+});
+
+void test('the people are for the owner: a paired phone is refused and an agent cannot see them', async (t) => {
+  const { app, call } = open();
+  t.after(() => app.close());
+  await call('calendar.add', { title: 'Cena', day: '2026-12-14', person: 'Anna' });
+  const code = z
+    .object({ result: z.object({ data: z.object({ code: z.string() }) }) })
+    .parse((await call('pairing.createCode', {})).json()).result.data.code;
+  const redeemed = await call('pairing.redeem', { code, deviceName: 'Test phone' }, { remoteAddress: LAN });
+  const token = z.object({ result: z.object({ data: z.object({ token: z.string() }) }) }).parse(redeemed.json()).result
+    .data.token;
+  const phone = { remoteAddress: LAN, token };
+  const list = await app.inject({
+    method: 'GET',
+    url: '/trpc/calendar.people',
+    remoteAddress: LAN,
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(list.statusCode, 403);
+  assert.equal((await call('calendar.updatePerson', { id: 'x', showToday: false }, phone)).statusCode, 403);
+  const listed = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { accept: 'application/json, text/event-stream' },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  assert.equal(listed.statusCode, 200);
+  assert.equal(listed.body.includes('calendar.add'), true);
+  assert.equal(listed.body.includes('calendar.people'), false);
+  assert.equal(listed.body.includes('calendar.updatePerson'), false);
+});

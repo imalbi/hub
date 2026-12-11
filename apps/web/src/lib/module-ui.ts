@@ -59,6 +59,8 @@ export type TodayLine = {
   chip?: string;
   text: string;
   muted?: string;
+  /** Draws the text muted even with a chip (someone else's event). */
+  quiet?: boolean;
   value?: string;
   href?: string;
   dismiss?: { label: string; run: () => void };
@@ -103,6 +105,8 @@ export type ModuleUI = {
   todayHeader?: ComponentType<{ look: 'block' | 'caption'; align?: 'start' | 'end' }>;
   /** Optional pre-form control; onSelect replaces the whole draft and uses the form's cancel/save flow. */
   settingsHeader?: ComponentType<{ onSelect: (value: unknown) => void }>;
+  /** A panel on the module's settings page, below the switch; with no config form it replaces the "no settings" line. */
+  settingsPanel?: ComponentType;
   /** The post-its of a day in Oggi, in the shape the size asks for. One per app (the post-its). */
   todayColumn?: ComponentType<{ day: TodayDay; variant: TodayColumnVariant; max: number }>;
   /** Read-only items for the Calendario page, in module order while the module is on. Not named `use...` by the caller (see `activities`). */

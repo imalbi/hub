@@ -344,7 +344,7 @@
   "today_lines_tomorrow": "Righe di domani",
   "calendar_tomorrow_none": "Nessun evento tuo",
   "calendar_chip": "Calendario",
-  "calendar_today_shift": "{start}-{end} Turno {person}",
+  "calendar_today_shift": "{start}-{end} Turno",
   "assistant_group": "Assistente",
   "assistant_ask": "Chiedi a Hub: «{query}»",
   "assistant_done": "fatto",

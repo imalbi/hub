@@ -3,7 +3,7 @@ import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { m } from '../../paraglide/messages.js';
-import { dayTitle, entriesByDay, monthDays, monthOf, monthTitle, shiftMonth, type DayEntry } from './days.ts';
+import { dayTitle, entriesByDay, isOther, monthDays, monthOf, monthTitle, shiftMonth, type DayEntry } from './days.ts';
 import { NavHeader, type Controls } from './header.tsx';
 import { useContributions } from './contributions.tsx';
 import { metaLine } from './kinds.ts';
@@ -126,7 +126,10 @@ export function MonthView({
                 {inMonth &&
                   entries.slice(0, shown).map((entry) => {
                     const text = `${entry.time ? `${entry.time} ` : ''}${entry.title}`;
-                    const style = `relative block max-w-full truncate rounded-sm px-xs text-caption ${chipStyle[entry.kind]}`;
+                    const look = isOther(entry)
+                      ? 'border border-dashed border-foreground/25 text-muted-foreground'
+                      : chipStyle[entry.kind];
+                    const style = `relative block max-w-full truncate rounded-sm px-xs text-caption ${look}`;
                     return entry.own || entry.href ? (
                       <button
                         key={entry.id}
@@ -173,7 +176,7 @@ export function MonthView({
                     {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
                   </>
                 );
-                const card = 'flex w-full flex-col gap-3xs rounded-md bg-foreground/10 px-md py-sm text-left';
+                const card = `flex w-full flex-col gap-3xs rounded-md px-md py-sm text-left ${isOther(entry) ? 'border border-dashed border-foreground/25 text-muted-foreground' : 'bg-foreground/10'}`;
                 return (
                   <li key={entry.id}>
                     {entry.own || entry.href ? (

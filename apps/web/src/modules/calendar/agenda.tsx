@@ -11,6 +11,7 @@ import {
   agendaName,
   entriesByDay,
   filterEntries,
+  isOther,
   monthDays,
   monthOf,
   type DayEntry,
@@ -33,18 +34,22 @@ const tagStyle: Record<DayEntry['kind'], string> = {
 };
 
 function AgendaRow({ entry, onOpen }: { entry: DayEntry; onOpen: (entry: DayEntry) => void }) {
-  const row = 'flex w-full items-baseline gap-sm text-left';
+  const other = isOther(entry);
+  const row = `flex w-full items-baseline gap-sm text-left ${other ? 'text-muted-foreground' : ''}`;
   const cells = (
     <>
       <span className="w-label-col shrink-0 text-label font-normal text-muted-foreground tabular-nums">
         {whenText(entry)}
       </span>
       <span
-        className={`w-agenda-tag shrink-0 truncate rounded-full px-xs py-3xs text-center text-caption ${tagStyle[entry.kind]}`}
+        className={`w-agenda-tag shrink-0 truncate rounded-full px-xs py-3xs text-center text-caption ${other ? 'border border-dashed border-foreground/25' : tagStyle[entry.kind]}`}
       >
         {kindName(entry.kind)}
       </span>
-      <span className="min-w-0 flex-1 text-body">{entry.title}</span>
+      <span className="min-w-0 flex-1 text-body">
+        {entry.title}
+        {other && entry.kind !== 'shift' && <span> · {entry.own.whose}</span>}
+      </span>
     </>
   );
   return entry.own || entry.href ? (

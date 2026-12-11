@@ -113,6 +113,33 @@ void test('bounded context includes live notes, events and series occurrences wi
   assert.equal(request.includes('x'.repeat(401)), false);
 });
 
+void test('the brief reads only the owner calendar, not a relative shift or event', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const calendar = createCalendar(db, () => at);
+  calendar.add({ title: 'Appuntamento', day: '2026-01-05', start: '09:00' }, 'desk');
+  calendar.add(
+    { title: 'Turno', day: '2026-01-05', start: '08:00', end: '16:00', kind: 'shift', person: 'Leti' },
+    'desk',
+  );
+  calendar.add({ title: 'Cena da Anna', day: '2026-01-05', start: '20:00', person: 'Anna' }, 'desk');
+  let request = '';
+  const brief = createBrief({
+    db,
+    config: config.assistant,
+    log: quiet,
+    now: () => at,
+    fetcher: async (_url, init) => {
+      request = typeof init?.body === 'string' ? init.body : '';
+      return response();
+    },
+  });
+  const result = await brief.ensureToday();
+  assert.equal(result.counts.calendar, 1);
+  assert.ok(request.includes('Appuntamento'));
+  for (const title of ['Turno', 'Cena da Anna', 'Leti']) assert.equal(request.includes(title), false);
+});
+
 void test('background triage and chat yield to interactive calls and never consume the daily cap', async (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());

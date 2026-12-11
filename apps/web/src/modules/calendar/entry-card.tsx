@@ -1,4 +1,4 @@
-import type { DayEntry } from './days.ts';
+import { isOther, type DayEntry } from './days.ts';
 import { metaLine } from './kinds.ts';
 
 // Cards of the week: the module's colour language, as in the month's chips (work filled, own and shifts outlined, post-its italic).
@@ -19,7 +19,11 @@ export function EntryCard({ entry, onOpen }: { entry: DayEntry; onOpen: (entry: 
       <span className="text-label font-normal">{entry.title}</span>
     </>
   );
-  const card = `flex w-full flex-col gap-3xs rounded-md px-sm py-xs text-left ${cardStyle[entry.kind]}`;
+  // Someone else's event: a dashed hairline and muted text, never the owner's outline.
+  const look = isOther(entry)
+    ? 'border border-dashed border-foreground/25 text-muted-foreground'
+    : cardStyle[entry.kind];
+  const card = `flex w-full flex-col gap-3xs rounded-md px-sm py-xs text-left ${look}`;
   return entry.own || entry.href ? (
     <button type="button" onClick={() => onOpen(entry)} className={`${card} cursor-pointer`}>
       {lines}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { agentOrLoopbackProcedure, protectedProcedure, router } from '../../core/trpc.ts';
+import { TRPCError } from '@trpc/server';
+import { agentOrLoopbackProcedure, loopbackProcedure, protectedProcedure, router } from '../../core/trpc.ts';
 import {
   daysBetween,
   fitsKind,
@@ -68,7 +69,28 @@ const occurrence = z.object({ seriesId: id, day });
 
 export function createCalendarRouter(store: CalendarStore) {
   // Reading is open to a paired phone; writing is for the PC and for agents, like the other modules' actions.
+  // The relatives' calendars are settings for the owner's desk: no agent, assistant or paired deck.
+  const owner = loopbackProcedure.meta({ pageOnly: true }).use(({ ctx, next }) => {
+    if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
+    return next();
+  });
   return router({
+    people: owner.query(() => store.people()),
+    updatePerson: owner
+      .meta({
+        label: 'Visibilità persona',
+        description: "Choose where a relative's calendar shows: the Calendario page, Oggi, the deck and Panoramica",
+      })
+      .input(
+        z.object({
+          id,
+          showCalendar: z.boolean().optional(),
+          showToday: z.boolean().optional(),
+          showDeck: z.boolean().optional(),
+          showOverview: z.boolean().optional(),
+        }),
+      )
+      .mutation(({ input: { id: personId, ...flags } }) => store.updatePerson(personId, flags)),
     range: protectedProcedure
       .meta({
         label: 'Calendario e turni',

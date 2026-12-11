@@ -35,7 +35,6 @@ export function useViewState() {
     return {
       work: !('work' in stored && stored.work === false),
       study: !('study' in stored && stored.study === false),
-      shift: !('shift' in stored && stored.shift === false),
       note: !('note' in stored && stored.note === false),
     };
   });

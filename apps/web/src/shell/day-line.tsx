@@ -72,7 +72,7 @@ export function DayLine() {
   const now = useNow('clock');
   const day = localDay(new Date(now));
   const range = { from: day, to: day };
-  const events = useEvents(range);
+  const events = useEvents(range, 'overview');
   const contributions = useContributions(range);
   const entries = (entriesByDay(events.data ?? [], contributions.items).get(day) ?? []).filter((entry) => entry.time);
   const captions = [

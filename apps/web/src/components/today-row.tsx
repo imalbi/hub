@@ -18,7 +18,7 @@ export function TodayRow({ line }: { line: TodayLine }) {
       )}
       <FadingLine
         subject={`${line.text}\n${line.muted ?? ''}`}
-        className={`flex-1 ${line.chip ? '' : 'text-muted-foreground'}`}
+        className={`flex-1 ${line.chip && !line.quiet ? '' : 'text-muted-foreground'}`}
       >
         {line.text}
         {line.muted && <span className="text-muted-foreground"> {line.muted}</span>}

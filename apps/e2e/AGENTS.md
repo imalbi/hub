@@ -76,3 +76,5 @@ In `docs/agents/e2e-landmarks.md`: read it before writing a spec for a page.
 In `docs/agents/e2e-private.md`: read it before touching private module e2e.
 
 - `proposal.spec.ts` + `tests/proposal.ts` (step 195): the fake model turns "aggiungi il colloquio ..." into `calendar_add`, and every `segna ...` Post-it is now a proposal that needs `addProposal(scope, title, detail)` (tap Aggiungi). The proposal card is a fieldset (role group) named "Proposta, non ancora salvata: <label>", then "Aggiunto: <summary>". `HUB_E2E_SHOTS=<dir>` makes `proposal.spec.ts` keep its screenshots for the side-by-side check with the board.
+
+- Calendar people (`calendar_people`) live in the fake server's core db and outlive a test: `clean` removes events, not people or their flags. A spec that changes a flag through `calendar.updatePerson` puts it back in `afterEach` (`calendar-people.spec.ts`); a visual spec that shows the people list pins `calendar.people` with `answerQueries` so test order cannot change the picture.

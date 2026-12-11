@@ -159,14 +159,13 @@ test('Oggi orders shifts among events, after all-day events', async ({ page, pc 
     headers: json,
   });
   await page.goto('/desk');
-  const lines = page.getByRole('list', { name: 'Righe di oggi' }).getByRole('link').filter({ hasText: 'Calendario' });
+  // Someone else's shift carries the person's name as its chip, not "Calendario".
+  const lines = page
+    .getByRole('list', { name: 'Righe di oggi' })
+    .getByRole('link')
+    .filter({ hasText: /Calendario|Persona A/ });
   await expect(lines).toHaveCount(4);
-  await expect(lines).toContainText([
-    'Tutto il giorno',
-    '08:00 Visita',
-    '09:30-17:00 Turno Persona A',
-    '16:30 Dentista',
-  ]);
+  await expect(lines).toContainText(['Tutto il giorno', '08:00 Visita', '09:30-17:00 Turno', '16:30 Dentista']);
 });
 
 test('Oggi shows a weekly shift except on a skipped occurrence', async ({ page, pc }) => {
@@ -196,11 +195,11 @@ test('Oggi shows a weekly shift except on a skipped occurrence', async ({ page, 
     headers: json,
   });
   await page.goto('/desk');
-  await expect(page.getByRole('link', { name: /09:30-17:00 Turno Persona A/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Persona A 09:30-17:00 Turno/ })).toBeVisible();
   await page.clock.setFixedTime(new Date(2026, 10, 22, 10));
   await page.reload();
   await expect(
-    page.getByRole('list', { name: 'Righe di oggi' }).getByRole('link', { name: /Turno Persona A/ }),
+    page.getByRole('list', { name: 'Righe di oggi' }).getByRole('link', { name: /Persona A.*Turno/ }),
   ).toHaveCount(0);
 });
 
@@ -219,7 +218,7 @@ test('tomorrow with only a shift does not say there are no events', async ({ pag
   });
   await page.goto('/desk');
   const lines = page.getByRole('list', { name: 'Righe di domani' });
-  await expect(lines.getByRole('link', { name: /09:30-17:00 Turno Persona A/ })).toBeVisible();
+  await expect(lines.getByRole('link', { name: /Persona A 09:30-17:00 Turno/ })).toBeVisible();
   await expect(lines.getByText('Nessun evento tuo')).toHaveCount(0);
 });
 
@@ -256,9 +255,11 @@ test('weekly shifts support editing a day, editing the series and removing one o
   await edit.getByRole('button', { name: 'Solo questo giorno' }).click();
   await edit.getByRole('textbox', { name: 'Persona' }).fill('Persona B');
   await edit.getByRole('button', { name: 'Salva' }).click();
-  await expect(monday.getByText('Persona B')).toBeVisible();
+  await expect(monday.getByText('Persona B', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Settimana successiva' }).click();
-  await expect(page.getByRole('region', { name: 'lunedì 23 novembre' }).getByText('Persona A')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'lunedì 23 novembre' }).getByText('Persona A', { exact: true }),
+  ).toBeVisible();
   await page
     .getByRole('region', { name: 'lunedì 23 novembre' })
     .getByRole('button', { name: /Persona A/ })
@@ -266,14 +267,18 @@ test('weekly shifts support editing a day, editing the series and removing one o
   await edit.getByRole('button', { name: 'Tutta la serie' }).click();
   await edit.getByRole('textbox', { name: 'Persona' }).fill('Persona C');
   await edit.getByRole('button', { name: 'Salva' }).click();
-  await expect(page.getByRole('region', { name: 'lunedì 23 novembre' }).getByText('Persona C')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'lunedì 23 novembre' }).getByText('Persona C', { exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Settimana precedente' }).click();
-  await expect(monday.getByText('Persona B')).toBeVisible();
-  await expect(wednesday.getByText('Persona C')).toBeVisible();
+  await expect(monday.getByText('Persona B', { exact: true })).toBeVisible();
+  await expect(wednesday.getByText('Persona C', { exact: true })).toBeVisible();
   await wednesday.getByRole('button', { name: /Persona C/ }).click();
   await edit.getByRole('button', { name: 'Solo questo giorno' }).click();
   await edit.getByRole('button', { name: 'Elimina' }).click();
-  await expect(wednesday.getByText('Persona C')).toHaveCount(0);
+  await expect(wednesday.getByText('Persona C', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Settimana successiva' }).click();
-  await expect(page.getByRole('region', { name: 'mercoledì 25 novembre' }).getByText('Persona C')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'mercoledì 25 novembre' }).getByText('Persona C', { exact: true }),
+  ).toBeVisible();
 });

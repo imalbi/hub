@@ -32,7 +32,6 @@ export function CalendarAside({
   const toggles: Array<[keyof Show, string]> = [
     ['work', m.calendar_kind_work()],
     ['study', m.calendar_kind_study()],
-    ['shift', m.calendar_shifts()],
     ['note', m.calendar_kind_note()],
   ];
   const card = 'flex flex-col gap-sm rounded-lg bg-muted p-md';

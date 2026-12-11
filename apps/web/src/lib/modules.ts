@@ -2,6 +2,7 @@ import { m } from '../paraglide/messages.js';
 import type { ModuleUI } from './module-ui.ts';
 import { CalendarDotsIcon } from '@phosphor-icons/react';
 import { CalendarWidgetSlot, CalendarZone } from '../modules/calendar/zone.tsx';
+import { PeoplePanel } from '../modules/calendar/people-panel.tsx';
 import { useCalendarTodayLines } from '../modules/calendar/today.tsx';
 import { useNotesCalendarItems } from '../modules/notes/calendar.ts';
 import { NotesColumn } from '../modules/notes/today.tsx';
@@ -34,6 +35,7 @@ export const moduleUIs: ModuleUI[] = [
     name: 'calendar',
     copy: {},
     todayItems: useCalendarTodayLines,
+    settingsPanel: PeoplePanel,
     zone: { id: 'calendar', label: m.calendar_title, icon: CalendarDotsIcon, page: CalendarZone, fill: true },
     widgets: [
       { id: 'calendar', label: m.calendar_title, sizes: ['small', 'medium', 'large'], component: CalendarWidgetSlot },

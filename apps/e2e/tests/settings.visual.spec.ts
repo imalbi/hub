@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { contrastRatio } from './contrast.ts';
+import { answerQueries } from './desktop.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
 
 // The settings list and two module pages at 4K, the size the desk is made for. The header's Pomodoro badge is the only
@@ -43,11 +44,35 @@ const pages = [
   { path: '/desk/settings/appearance', ready: 'Vale per questo schermo', file: 'desk-settings-appearance-4k.png' },
   // The core config page: MCP and job limits, never `server`.
   { path: '/desk/settings/core', ready: 'Job simultanei', file: 'desk-settings-core-4k.png' },
+  // Calendario has no form: its page is the Persone panel (plan 196), with pinned people so test order cannot change it.
+  { path: '/desk/settings/calendar', ready: 'Calendari di altri', file: 'desk-settings-calendar-4k.png' },
 ] as const;
+
+const people = [
+  {
+    id: 'a',
+    name: 'Persona A',
+    tint: 'accent',
+    showCalendar: true,
+    showToday: true,
+    showDeck: false,
+    showOverview: true,
+  },
+  {
+    id: 'b',
+    name: 'Persona B',
+    tint: 'accent',
+    showCalendar: true,
+    showToday: false,
+    showDeck: false,
+    showOverview: false,
+  },
+];
 
 // The example module only adds a sidebar entry: one page shows it, the others would repeat the public pass.
 for (const { path, ready, file } of suffix ? pages.filter((p) => p.path === '/desk/settings/core') : pages) {
   test(`${path} at 4K matches the baseline`, async ({ page }) => {
+    if (path === '/desk/settings/calendar') await answerQueries(page, { 'calendar.people': people });
     await page.goto(path);
     await expect(page.getByText(ready).first()).toBeVisible();
     if (path === '/desk/settings/audio') {
