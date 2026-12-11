@@ -31,6 +31,7 @@ export const assistantTurns = sqliteTable('assistant_turns', {
     enum: [
       'running',
       'success',
+      'answered',
       'action_failed',
       'clarification',
       'no_action',

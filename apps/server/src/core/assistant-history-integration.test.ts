@@ -36,7 +36,7 @@ void test('typed requests retain compound outcomes, unsupported requests, unknow
         return Response.json({
           prompt_eval_count: 100,
           message: {
-            content: 'private provider response',
+            content: scenario === 'unsupported' ? '' : 'private provider response',
             tool_calls: names.map((name) => ({ function: { name, arguments: {} } })),
           },
         });

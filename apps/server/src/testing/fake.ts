@@ -216,7 +216,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                 ]
               : text === 'spegni il pc'
                 ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                : text === 'accendi il forno'
+                : text === 'accendi il forno' || text === 'come funziona Hub?'
                   ? []
                   : text === "metti su d'autobank"
                     ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
@@ -228,9 +228,10 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                           )
                         ? [{ name: 'music_playByName', arguments: { query: text } }]
                         : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+    const content = text === 'come funziona Hub?' ? 'Hub controlla il PC dalla scrivania o dal telefono.' : '';
     return Response.json({
       prompt_eval_count: 100,
-      message: { content: '', tool_calls: calls.map((call) => ({ function: call })) },
+      message: { content, tool_calls: calls.map((call) => ({ function: call })) },
     });
   }
   return fetch(input, init);

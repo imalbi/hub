@@ -2,9 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
+import { openDb } from '../db/index.ts';
 import { configSchema } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { buildConversationMessages, deniedPrefixes } from './assistant.ts';
+import { createDeviceSockets } from './auth.ts';
+import { buildConversationMessages, createAssistantRouter, deniedPrefixes } from './assistant.ts';
+import { createAssistantHistory } from './assistant-history.ts';
+import { createConfirmations } from './confirmations.ts';
+import { streamSpawn } from './exec.ts';
+import { createFiles } from './files.ts';
+import { createJobRunner } from './jobs.ts';
+import { createLlmGate } from './llm-gate.ts';
+import { protectedProcedure, router } from './trpc.ts';
 
 const chatBodySchema = z.object({
   messages: z.array(z.object({ role: z.string(), content: z.string() })),
@@ -629,8 +638,129 @@ void test('palette ask turn with conversationId lands in the active conversation
       after.turns.map((turn) => turn.request),
       ['primo turno chat', 'turno dalla palette'],
     );
-    assert.deepEqual(prompts[1], ['primo turno chat', 'Non so ancora farlo: primo turno chat', 'turno dalla palette']);
+    assert.deepEqual(prompts[1], ['primo turno chat', 'Risposta ricevuta.', 'turno dalla palette']);
   } finally {
     await app.close();
   }
+});
+
+void test('A3: cancelled turn says Richiesta interrotta while unreachable model keeps its message', async (t) => {
+  for (const scenario of ['abort-planning', 'abort-second-pass', 'unreachable'] as const) {
+    await t.test(scenario, async (t) => {
+      const db = openDb(':memory:');
+      const files = createFiles();
+      const jobs = createJobRunner(db, streamSpawn, 2);
+      t.after(async () => {
+        jobs.close();
+        await files.close();
+        db.$client.close();
+      });
+      const controller = new AbortController();
+      const actions = router({
+        notes: router({
+          open: protectedProcedure
+            .meta({ label: 'Post-it aperti', description: 'List open notes', assistantRead: true })
+            .query(() => [{ text: 'latte' }]),
+        }),
+      });
+      const history = createAssistantHistory(db, { warn: () => {} });
+      let calls = 0;
+      const assistant = createAssistantRouter(
+        () => actions,
+        createConfirmations(),
+        async (_url, init) => {
+          calls += 1;
+          if (scenario === 'unreachable') throw new Error('connect ECONNREFUSED');
+          if (scenario === 'abort-planning' || (scenario === 'abort-second-pass' && calls === 2)) {
+            controller.abort();
+            throw init?.signal?.reason ?? new Error('Aborted');
+          }
+          return Response.json({
+            prompt_eval_count: 100,
+            message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+          });
+        },
+        { warn: () => {} },
+        createLlmGate(),
+        history,
+      );
+      const result = await assistant
+        .createCaller(
+          {
+            db,
+            files,
+            jobs,
+            run: createFakeDesktop(),
+            config: configSchema.parse({ assistant: { enabled: true } }),
+            client: { kind: 'loopback' },
+            remoteAddress: '',
+            sockets: createDeviceSockets(),
+            restart: () => false,
+          },
+          { signal: controller.signal },
+        )
+        .ask({ text: 'che note ho?' });
+      const saved = history.list();
+      if (scenario === 'unreachable') {
+        assert.equal(saved[0]?.status, 'model_unavailable');
+        assert.equal(result.text, 'Il modello locale non è disponibile.');
+      } else {
+        assert.equal(saved[0]?.status, 'cancelled');
+        assert.equal(result.text, 'Richiesta interrotta.');
+      }
+    });
+  }
+});
+
+void test('A1 and A2: no tool call with text answers cleanly; empty text stays unsupported', async (t) => {
+  let replyContent = '';
+  let executed = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        demo: router({
+          ping: protectedProcedure.meta({ label: 'Ping', description: 'Run ping action' }).mutation(() => {
+            executed += 1;
+            return { ok: true };
+          }),
+        }),
+      },
+      fetch: async () => Response.json({ prompt_eval_count: 80, message: { content: replyContent, tool_calls: [] } }),
+    },
+  });
+  t.after(() => app.close());
+
+  replyContent = '  Ciao! Dimmi pure cosa ti serve.  ';
+  const answeredRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'Test' },
+  });
+  assert.equal(answeredRes.statusCode, 200, answeredRes.body);
+  const answered = answeredRes.json().result.data;
+  assert.deepEqual(answered.steps, []);
+  assert.equal(answered.text, 'Ciao! Dimmi pure cosa ti serve.');
+  assert.equal(executed, 0);
+
+  replyContent = '   ';
+  const unsupportedRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'apri il frigo' },
+  });
+  assert.equal(unsupportedRes.statusCode, 200, unsupportedRes.body);
+  const unsupported = unsupportedRes.json().result.data;
+  assert.deepEqual(unsupported.steps, []);
+  assert.equal(unsupported.text, 'Non so ancora farlo: apri il frigo');
+  assert.equal(executed, 0);
+
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history.length, 2);
+  assert.equal(history[0].status, 'unsupported');
+  assert.equal(history[0].outcome, 'Non so ancora farlo: apri il frigo');
+  assert.equal(history[1].status, 'answered');
+  assert.equal(history[1].outcome, 'Ciao! Dimmi pure cosa ti serve.');
 });

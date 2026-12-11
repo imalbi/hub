@@ -192,6 +192,60 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
       await setNode(pc, { reset: true }).catch(() => {});
     }
     await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
+test('A5: /chat plain answer without tool call shows answer bubble and no tool rows', async ({
+  browser,
+  page: deskPage,
+  pc,
+}) => {
+  const deviceName = `iPhone Plain ${Date.now()}`;
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+
+    await page.goto('/chat');
+    await page.getByLabel('Codice').fill(code);
+    await page.getByLabel('Nome del dispositivo').fill(deviceName);
+    await page.getByRole('button', { name: 'Abbina' }).click();
+
+    await expect(page.getByPlaceholder('Chiedi a Hub')).toBeVisible();
+    await page.getByPlaceholder('Chiedi a Hub').fill('come funziona Hub?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Fatto|Errore/ })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Fatto|Errore/ })).toHaveCount(0);
+
+    // Also verify the desk panel at 4K renders the same plain answer without tool rows.
+    await deskPage.setViewportSize({ width: 3840, height: 2160 });
+    await deskPage.goto('/desk');
+    await deskPage.getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = deskPage.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(panel.getByRole('button', { name: /Fatto|Errore/ })).toHaveCount(0);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
     await context.close();
   }
 });

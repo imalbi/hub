@@ -344,7 +344,7 @@ export function createAssistantRouter(
             if (isPeerOfflineError(error)) throw error;
             return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
               steps: [],
-              text: 'Il modello locale non è disponibile.',
+              text: requestSignal?.aborted ? 'Richiesta interrotta.' : 'Il modello locale non è disponibile.',
             });
           }
           turn.update({
@@ -538,7 +538,7 @@ export function createAssistantRouter(
               if (isPeerOfflineError(error)) throw error;
               return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
                 steps,
-                text: 'Il modello locale non è disponibile.',
+                text: requestSignal?.aborted ? 'Richiesta interrotta.' : 'Il modello locale non è disponibile.',
               });
             }
             if (reply.promptEvalCount === undefined || reply.promptEvalCount >= config.numCtx - 512)
@@ -573,6 +573,7 @@ export function createAssistantRouter(
               )
               .join(' ');
           }
+          const plainAnswer = steps.length === 0 ? answer.text.trim() : '';
           const status = requestSignal?.aborted
             ? 'cancelled'
             : steps.some((step) => step.status === 'failed')
@@ -581,13 +582,19 @@ export function createAssistantRouter(
                 ? 'awaiting_confirmation'
                 : steps.length
                   ? 'success'
-                  : 'unsupported';
+                  : plainAnswer
+                    ? 'answered'
+                    : 'unsupported';
           return respond(status, {
             steps,
             ...(answerText ? { text: answerText } : {}),
-            ...(steps.length === 0 ? { text: `Non so ancora farlo: ${input.text}` } : {}),
+            ...(steps.length === 0 ? { text: plainAnswer || `Non so ancora farlo: ${input.text}` } : {}),
             ...(requestSignal?.aborted
-              ? { text: 'Richiesta interrotta. Le azioni già concluse restano eseguite.' }
+              ? {
+                  text: steps.length
+                    ? 'Richiesta interrotta. Le azioni già concluse restano eseguite.'
+                    : 'Richiesta interrotta.',
+                }
               : {}),
           });
         } catch (error) {
