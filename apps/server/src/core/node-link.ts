@@ -26,6 +26,8 @@ import { themeValuesSchema } from '../modules/theme/values.ts';
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const ASSISTANT_ASK_TIMEOUT_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 5_000;
+// At boot the hub can start before Ollama or Strata answer; keep probing so the link can announce local-llm later.
+const DEFAULT_PROBE_RETRY_MS = 15_000;
 const CALLER_TTL_MS = 60_000;
 const MAX_FRAME_BYTES = 1 << 20;
 const WS_OPEN = 1;
@@ -128,6 +130,7 @@ export function createNodeLink({
   primaryUrl,
   tokenPath,
   reconnectMs = DEFAULT_RECONNECT_MS,
+  probeRetryMs = DEFAULT_PROBE_RETRY_MS,
   hubVersion = '1.0.0',
   buildId = 'unknown',
   capabilities,
@@ -148,6 +151,7 @@ export function createNodeLink({
   primaryUrl: string;
   tokenPath: string;
   reconnectMs?: number;
+  probeRetryMs?: number;
   hubVersion?: string;
   buildId?: string;
   capabilities?: readonly string[];
@@ -184,6 +188,7 @@ export function createNodeLink({
   }
   let reconnectTimer: NodeJS.Timeout | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
+  let probeTimer: NodeJS.Timeout | undefined;
   let llmQueue: Promise<void> = Promise.resolve();
   const inFlight = new Map<string, AbortController>();
   const pendingAssistant = new Map<
@@ -266,6 +271,44 @@ export function createNodeLink({
       if (stopped) return;
       connect();
     }, reconnectMs).unref();
+  }
+
+  function clearProbeTimer() {
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = undefined;
+    }
+  }
+
+  /** Re-probes until the local LLM answers, then reconnects so the next hello carries local-llm. */
+  function scheduleProbeRetry(gen: number, probe: () => Promise<boolean>) {
+    probeTimer = setTimeout(() => {
+      probeTimer = undefined;
+      void probe()
+        .catch(() => false)
+        .then((ready) => {
+          if (stopped || gen !== sessionGeneration) return;
+          if (!ready) {
+            scheduleProbeRetry(gen, probe);
+            return;
+          }
+          probedLocalLlm = true;
+          log.info({ nodeId }, 'Local LLM ready, announcing it to the primary');
+          const ws = socket;
+          if (!ws) return;
+          // Same detach as the heartbeat timeout: the close event must not schedule a second reconnect.
+          socket = null;
+          setConnected(false);
+          clearHeartbeatTimer();
+          abortAllWork();
+          try {
+            ws.close(1000, 'Local LLM ready');
+          } catch {
+            // Ignore close failures on an already dead transport.
+          }
+          scheduleReconnect();
+        });
+    }, probeRetryMs).unref();
   }
 
   function resetHeartbeatTimer(ws: NodeClientSocket) {
@@ -751,6 +794,8 @@ export function createNodeLink({
       if (gen !== sessionGeneration) return false;
     }
     probedLocalLlm = hasLocalLlm;
+    clearProbeTimer();
+    if (probeLocalLlm && !hasLocalLlm) scheduleProbeRetry(gen, probeLocalLlm);
 
     token = read.token;
     stopped = false;
@@ -764,6 +809,7 @@ export function createNodeLink({
     setConnected(false);
     clearReconnectTimer();
     clearHeartbeatTimer();
+    clearProbeTimer();
     abortAllWork();
     const current = socket;
     socket = null;
