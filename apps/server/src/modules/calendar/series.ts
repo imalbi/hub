@@ -6,16 +6,36 @@ export type Series = {
   source: string;
   fromDay: string;
   untilDay: string | null;
-  days: { weekday: number; start: string | null; end: string | null }[];
+  /** Cycle length in days; null or missing is a weekly series. */
+  every?: number | null;
+  /** Weekly: `weekday` 1-7. Cycle: `offset` 0..every-1 from `fromDay`. Several entries on one day are its time pairs. */
+  days: SeriesDay[];
 };
+export type SeriesDay = { weekday?: number; offset?: number; start: string | null; end: string | null };
+
+/** An occurrence key is its day, plus `:n` for the second and later time pair of that day (the first keeps the plain day). */
+export const occurrenceKey = (day: string, slot: number) => (slot ? `${day}:${slot}` : day);
+export const keyDay = (key: string) => key.slice(0, 10);
 
 const MAX_EXPANSION_DAYS = 401;
 
 export function expandSeries(series: Series, from: string, to: string, skips: readonly string[]) {
-  const result = [];
+  const result: {
+    id: string;
+    title: string;
+    day: string;
+    start: string | null;
+    end: string | null;
+    kind: 'event' | 'shift';
+    person: string | null;
+    source: string;
+    seriesId: string;
+    seriesDay: string;
+  }[] = [];
   const first = from > series.fromDay ? from : series.fromDay;
   const last = series.untilDay && series.untilDay < to ? series.untilDay : to;
   const skipped = new Set(skips);
+  const startTime = Date.parse(`${series.fromDay}T00:00:00Z`);
   const lastTime = Date.parse(`${last}T00:00:00Z`);
   let count = 0;
   for (
@@ -24,10 +44,16 @@ export function expandSeries(series: Series, from: string, to: string, skips: re
     date.setUTCDate(date.getUTCDate() + 1), count++
   ) {
     const day = date.toISOString().slice(0, 10);
-    const rule = series.days.find((item) => item.weekday === (date.getUTCDay() || 7));
-    if (rule && !skipped.has(day)) {
+    const rules = series.days.filter((item) =>
+      series.every
+        ? item.offset === Math.round((date.getTime() - startTime) / 86_400_000) % series.every
+        : item.weekday === (date.getUTCDay() || 7),
+    );
+    rules.forEach((rule, slot) => {
+      const key = occurrenceKey(day, slot);
+      if (skipped.has(key)) return;
       result.push({
-        id: `series:${series.id}:${day}`,
+        id: `series:${series.id}:${key}`,
         title: series.title,
         day,
         start: rule.start,
@@ -36,9 +62,9 @@ export function expandSeries(series: Series, from: string, to: string, skips: re
         person: series.person,
         source: series.source,
         seriesId: series.id,
-        seriesDay: day,
+        seriesDay: key,
       });
-    }
+    });
   }
   return result;
 }

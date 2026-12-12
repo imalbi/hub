@@ -3,7 +3,7 @@ import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import type { Db } from '../../db/index.ts';
 import { calendarEvents, calendarPeople, calendarSeries, calendarSeriesSkips } from '../../db/schema.ts';
-import { expandSeries, type Series } from './series.ts';
+import { expandSeries, keyDay, type Series } from './series.ts';
 import { isDay } from '../notes/notes.ts';
 
 export type CalendarEvent = {
@@ -61,6 +61,7 @@ export const fitsKind = (row: {
 }) => (row.kind === 'shift' ? !!row.person && !!row.start && !!row.end : endsAfterStart(row.start, row.end));
 
 export type SeriesFields = Omit<Series, 'id' | 'source'>;
+export const MAX_CYCLE_DAYS = 28;
 
 export function createCalendar(db: Db, now: () => Date = () => new Date()) {
   function existing(id: string) {
@@ -203,7 +204,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
     editOccurrence(seriesId: string, day: string, fields: Fields | null) {
       const row = existingSeries(seriesId);
       const series = toSeries(row, names());
-      if (!expandSeries(series, day, day, []).length)
+      if (!expandSeries(series, keyDay(day), keyDay(day), []).some((event) => event.seriesDay === day))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Day is not an occurrence of this series' });
       if (
         fields &&
@@ -312,18 +313,57 @@ function toSeries(row: typeof calendarSeries.$inferSelect, people: Map<string, s
     kind: row.kind === 'shift' ? 'shift' : 'event',
     person: row.personId ? (people.get(row.personId) ?? null) : null,
     days: row.days,
+    every: row.every,
     fromDay: row.fromDay,
     untilDay: row.untilDay,
     source: row.source,
   };
 }
 
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/** Minutes from midnight of the start day; an end not after the start runs into the next day. */
+function span(day: { start: string | null; end: string | null }): [number, number] | null {
+  if (!day.start) return null;
+  const start = minutes(day.start);
+  if (!day.end) return [start, start + 1];
+  const end = minutes(day.end);
+  return [start, end > start ? end : end + 1440];
+}
+
 export function validateSeries(series: SeriesFields) {
+  const every = series.every ?? null;
   if (
     (series.untilDay && series.untilDay < series.fromDay) ||
     !series.days.length ||
-    new Set(series.days.map((day) => day.weekday)).size !== series.days.length ||
     series.days.some((day) => !fitsKind({ ...day, kind: series.kind, person: series.person }))
   )
     throw new TRPCError({ code: 'BAD_REQUEST', message: KIND_RULE });
+  if (every !== null && (!Number.isInteger(every) || every < 2 || every > MAX_CYCLE_DAYS))
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `A cycle repeats every 2 to ${MAX_CYCLE_DAYS} days` });
+  const slots = new Map<number, { start: string | null; end: string | null }[]>();
+  for (const day of series.days) {
+    const slot = every === null ? day.weekday : day.offset;
+    const valid =
+      every === null
+        ? day.offset === undefined && slot !== undefined && slot >= 1 && slot <= 7
+        : day.weekday === undefined && slot !== undefined && slot >= 0 && slot < every;
+    if (!valid || slot === undefined)
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          every === null
+            ? 'A weekly series needs a weekday 1 to 7 on each day'
+            : 'A cycle needs an offset from 0 to every-1 on each day',
+      });
+    slots.set(slot, [...(slots.get(slot) ?? []), day]);
+  }
+  for (const pairs of slots.values()) {
+    const spans = pairs.map(span);
+    const overlap = spans.some((a, i) => spans.some((b, j) => j > i && (!a || !b || (a[0] < b[1] && b[0] < a[1]))));
+    if (overlap)
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Time pairs on the same day must have times and not overlap',
+      });
+  }
 }

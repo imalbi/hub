@@ -297,6 +297,62 @@ void test('weekly series validate rules and support occurrence edits, removal an
   assert.equal((await range('2026-11-23', '2026-11-23')).events[0]?.title, 'Nuovo');
 });
 
+void test('cycle series validate offsets and overlaps, and skip or edit one pair of a day', async (t) => {
+  const { app, call, range } = open();
+  t.after(() => app.close());
+  const input = {
+    title: 'Turno',
+    kind: 'shift',
+    person: 'Persona B',
+    fromDay: '2026-12-11',
+    untilDay: null,
+    every: 6,
+    days: [
+      { offset: 0, start: '07:00', end: '15:00' },
+      { offset: 2, start: '07:00', end: '10:00' },
+      { offset: 2, start: '15:00', end: '20:00' },
+    ],
+  };
+  const bad = [
+    { ...input, days: [{ offset: 6, start: '07:00', end: '15:00' }] },
+    { ...input, days: [{ weekday: 1, start: '07:00', end: '15:00' }] },
+    { ...input, days: [input.days[1], { offset: 2, start: '09:00', end: '16:00' }] },
+    { ...input, every: 1 },
+  ];
+  for (const payload of bad) assert.equal((await call('calendar.addSeries', payload)).statusCode, 400);
+  const added = await call('calendar.addSeries', input);
+  assert.equal(added.statusCode, 200);
+  const id = z.object({ result: z.object({ data: z.object({ id: z.string() }) }) }).parse(added.json()).result.data.id;
+  const ids = async () => (await range('2026-12-13', '2026-12-13')).events.map((event) => event.id);
+  assert.deepEqual(await ids(), [`series:${id}:2026-12-13`, `series:${id}:2026-12-13:1`]);
+  const second = { seriesId: id, day: '2026-12-13:1' };
+  assert.equal((await call('calendar.editOccurrence', { ...second, fields: null })).statusCode, 200);
+  assert.deepEqual(await ids(), [`series:${id}:2026-12-13`]);
+  assert.equal((await call('calendar.restoreOccurrence', second)).statusCode, 200);
+  const fields = {
+    title: 'Altro',
+    day: '2026-12-13',
+    kind: 'shift',
+    person: 'Persona B',
+    start: '16:00',
+    end: '21:00',
+  };
+  assert.equal((await call('calendar.editOccurrence', { ...second, fields })).statusCode, 200);
+  const edited = (await range('2026-12-13', '2026-12-13')).events;
+  assert.deepEqual(
+    edited.map((event) => [event.title, event.start, event.seriesDay]),
+    [
+      ['Turno', '07:00', '2026-12-13'],
+      ['Altro', '16:00', '2026-12-13:1'],
+    ],
+  );
+  assert.equal(
+    (await call('calendar.editOccurrence', { seriesId: id, day: '2026-12-13:2', fields: null })).statusCode,
+    400,
+  );
+  assert.equal((await call('calendar.updateSeries', { id, every: 2 })).statusCode, 400);
+});
+
 void test('range bounds reject huge spans quickly while allowing a full year', async (t) => {
   const { app, call, range } = open();
   t.after(() => app.close());

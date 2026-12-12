@@ -59,13 +59,37 @@ const seriesFields = z.object({
   kind: z.enum(['event', 'shift']),
   person: z.string().trim().min(1).max(60).nullable(),
   days: z
-    .array(z.object({ weekday: z.number().int().min(1).max(7), start: time.nullable(), end: time.nullable() }))
+    .array(
+      z.object({
+        weekday: z.number().int().min(1).max(7).optional(),
+        offset: z.number().int().min(0).max(27).optional(),
+        start: time.nullable(),
+        end: time.nullable(),
+      }),
+    )
     .min(1)
-    .max(7),
+    .max(120)
+    .describe(
+      'One entry per time pair. Weekly (no every): weekday 1 (Monday) to 7; the same weekday twice is a second pair that day (a split shift). Cycle (every set): offset 0 to every-1, day 0 being fromDay; give the same offset again for a second pair; days with no entry are rest days',
+    ),
+  every: z
+    .number()
+    .int()
+    .min(2)
+    .max(28)
+    .nullish()
+    .describe(
+      'Omit for a weekly series. 2 to 28 makes a cycle of that many days counted from fromDay, such as 6 for "4 days of work and 2 of rest": offsets 0 to 3 get times, 4 and 5 are rest',
+    ),
   fromDay: day,
   untilDay: day.nullable(),
 });
-const occurrence = z.object({ seriesId: id, day });
+// A day, or `YYYY-MM-DD:n` for the second and later time pair of that day (the `seriesDay` of an occurrence).
+const occurrenceDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}(:\d{1,2})?$/)
+  .refine((value) => isDay(value.slice(0, 10)), 'Not a calendar day');
+const occurrence = z.object({ seriesId: id, day: occurrenceDay });
 
 export function createCalendarRouter(store: CalendarStore) {
   // Reading is open to a paired phone; writing is for the PC and for agents, like the other modules' actions.
@@ -105,7 +129,8 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         propose: true,
         label: 'Aggiungi serie',
-        description: 'Add a weekly series of events or shifts with times for each weekday, instead of a single event',
+        description:
+          'Add a repeating series of events or shifts instead of a single event. Weekly: one entry per weekday with its times. A cycle such as "4 days of work and 2 of rest": every 6 and an entry with an offset 0 to 3 for each working day, counted from fromDay (the first work day). A day with two time pairs (a split shift) has two entries with the same weekday or offset',
       })
       .input(seriesFields)
       .mutation(({ input, ctx }) => {
@@ -116,7 +141,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         propose: true,
         label: 'Modifica serie',
-        description: 'Change any fields of a weekly series, affecting its occurrences rather than one event',
+        description: 'Change any fields of a series (weekly or cycle), affecting its occurrences rather than one event',
       })
       .input(seriesFields.partial().extend({ id }))
       .mutation(({ input: { id: seriesId, ...input } }) => store.updateSeries(seriesId, input)),
