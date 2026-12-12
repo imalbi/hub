@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { StatusDot } from '../components/status-dot.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
+import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 
@@ -290,8 +291,8 @@ export function DeskVoice({ onOpenAssistant }: { onOpenAssistant?: () => void } 
           {working && (
             <>
               <div className="flex flex-col gap-xs" aria-hidden="true" data-voice-skeleton="">
-                <span className="block h-md w-2/3 rounded-md bg-muted motion-safe:animate-pulse" />
-                <span className="block h-md w-5/12 rounded-md bg-muted motion-safe:animate-pulse" />
+                <Bone className="block h-md w-2/3 rounded-md" />
+                <Bone className="block h-md w-5/12 rounded-md" />
               </div>
               <div className="flex justify-start">
                 <button

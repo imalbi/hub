@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
+import { Bone } from '../../components/ui/loading-skeleton.tsx';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 
@@ -12,10 +13,9 @@ export function OutputSwitch({ className = '' }: { className?: string }) {
   const stale = useConnectionLost();
   if (!audio.data && !stale)
     return (
-      <output
-        aria-label={m.tile_loading()}
-        className="h-2xl w-3xl rounded-md bg-muted-foreground/20 motion-safe:animate-pulse"
-      />
+      <output aria-label={m.tile_loading()} className="flex">
+        <Bone className="h-2xl w-3xl rounded-md" />
+      </output>
     );
   if (!audio.data?.outputs.length) return null;
   const current = audio.data.current?.label;

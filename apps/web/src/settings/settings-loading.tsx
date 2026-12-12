@@ -1,5 +1,6 @@
 import { Panel } from '../components/panel.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
+import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { m } from '../paraglide/messages.js';
 
 export function SettingsLoading({ title, module = false }: { title: string; module?: boolean }) {
@@ -17,7 +18,7 @@ export function SettingsLoading({ title, module = false }: { title: string; modu
         <header className="sticky top-0 z-10 -mb-sm flex flex-col gap-xs bg-surface pb-sm">
           <div className="flex flex-wrap items-center gap-lg">
             <h2 className="text-heading">{title}</h2>
-            <span aria-hidden className="h-md w-3xl rounded-sm bg-muted-foreground/20" />
+            <Bone className="h-md w-3xl rounded-sm" />
             {actions}
           </div>
         </header>
@@ -34,8 +35,8 @@ export function SettingsLoading({ title, module = false }: { title: string; modu
           <output aria-label={m.settings_loading()} className="grid grid-cols-2 gap-lg">
             {[0, 1, 2, 3].map((item) => (
               <span key={item} aria-hidden className="flex flex-col gap-xs">
-                <span className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-                <span className="h-touch rounded-md bg-muted-foreground/20 motion-safe:animate-pulse" />
+                <Bone className="h-md w-3xl rounded-sm" />
+                <Bone className="h-touch rounded-md" />
               </span>
             ))}
           </output>
