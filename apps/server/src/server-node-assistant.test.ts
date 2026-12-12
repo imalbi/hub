@@ -49,6 +49,7 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
       model: 'test-model',
       numCtx: 4096,
       decisionModel: 'sentinel-model',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     primaryFetch: async (input) => {
       primarySeenUrls.push(requestUrl(input));
@@ -139,6 +140,7 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
       model: 'test-model',
       numCtx: 4096,
       decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
@@ -199,6 +201,7 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
       model: 'test-model',
       numCtx: 4096,
       decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
   });
 
@@ -231,7 +234,13 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
     config: {
       ...emptyConfig,
       server: { ...emptyConfig.server, role: 'standalone' },
-      assistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+      assistant: {
+        enabled: true,
+        model: 'test-model',
+        numCtx: 4096,
+        decisionModel: '',
+        cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      },
     },
   });
   t.after(() => standalone.close());
@@ -275,6 +284,7 @@ void test('A3: dangerous planned tool waits in primary confirmations, rejects de
       model: 'test-model',
       numCtx: 4096,
       decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
@@ -411,8 +421,20 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
 
   const fx = await startNodePairFixture(t, {
     captureFrames: true,
-    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
-    secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    primaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
+    secondaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('cosa ho oggi in calendario', spoken),
     secondaryFetch: async (input, init) => {
@@ -508,8 +530,20 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
 
   const fx = await startNodePairFixture(t, {
     captureFrames: true,
-    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
-    secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    primaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
+    secondaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('annulla questa richiesta'),
     secondaryFetch: async (input, init) => {
@@ -567,8 +601,20 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
 
 void test('B3: link down on secondary falls back to local assistant and records local history', async (t) => {
   const fx = await startNodePairFixture(t, {
-    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
-    secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    primaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
+    secondaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('imposta volume al quaranta'),
     secondaryFetch: async (input) => {
@@ -614,7 +660,13 @@ void test('B3: link down on secondary falls back to local assistant and records 
 
 void test('B3: assistant-ask is unreachable from /trpc, MCP, and device tokens, and oversize text is rejected by zod', async (t) => {
   const fx = await startNodePairFixture(t, {
-    primaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
+    primaryAssistant: {
+      enabled: true,
+      model: 'test-model',
+      numCtx: 4096,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
     primaryMcp: { ...emptyConfig.mcp, enabled: true },
   });
 

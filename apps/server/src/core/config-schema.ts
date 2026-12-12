@@ -46,8 +46,50 @@ export const coreConfigSchema = z.object({
         title: 'Modello decisionale',
         description: 'Modello /v1/systemone per valutare il rischio delle azioni (vuoto = disattivato).',
       }),
+      cloud: z
+        .object({
+          url: z.string().trim().default('').meta({
+            manual: true,
+            title: 'Indirizzo',
+            description:
+              'Indirizzo base del provider compatibile OpenAI (per esempio https://api.groq.com/openai/v1). I dati della richiesta lasciano il server e vanno al provider. Vuoto = disattivato.',
+          }),
+          apiKey: z
+            .string()
+            .trim()
+            .optional()
+            .meta({ secret: true, title: 'Chiave', description: 'Chiave API del provider.' }),
+          model: z
+            .string()
+            .trim()
+            .default('')
+            .meta({ title: 'Modello', description: 'Nome del modello del provider.' }),
+          mode: z
+            .enum(['fallback', 'preferred'])
+            .default('fallback')
+            .meta({
+              title: 'Quando usarlo',
+              description: 'Solo a PC spento, oppure prima del modello locale (il locale resta il ripiego).',
+              optionLabels: { fallback: 'Solo a PC spento', preferred: 'Prima del locale' },
+            }),
+          dailyCap: z.number().int().min(1).default(200).meta({
+            title: 'Richieste al giorno',
+            description: 'Oltre questo numero il modello cloud non viene più chiamato fino a domani.',
+          }),
+        })
+        .default({ url: '', model: '', mode: 'fallback', dailyCap: 200 })
+        .meta({
+          title: 'Modello cloud',
+          description: 'Risponde quando il PC è spento, oppure prima del modello locale se scegli così.',
+        }),
     })
-    .default({ enabled: false, model: 'gemma4:12b-it-qat', numCtx: 16384, decisionModel: '' })
+    .default({
+      enabled: false,
+      model: 'gemma4:12b-it-qat',
+      numCtx: 16384,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    })
     .meta({ title: 'Assistente', description: 'Modello locale per le azioni richieste nella ricerca.' }),
   mcp: z
     .object({

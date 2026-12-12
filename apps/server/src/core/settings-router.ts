@@ -29,6 +29,17 @@ const editableCoreSchema = coreConfigSchema.pick({
   secretary: true,
 });
 
+/** Only submitted keys replace stored ones, also inside nested objects (a kept secret is simply not sent). */
+function mergeSubmitted(stored: unknown, values: Record<string, unknown>, submitted: Record<string, unknown>) {
+  const merged: Record<string, unknown> = isObject(stored) ? { ...stored } : {};
+  for (const [key, value] of Object.entries(values)) {
+    if (!Object.hasOwn(submitted, key)) continue;
+    const sent = submitted[key];
+    merged[key] = isObject(value) && isObject(sent) ? mergeSubmitted(merged[key], value, sent) : value;
+  }
+  return merged;
+}
+
 /** A note that throws is no note: the list must still draw. */
 function noteOf(setupNote: ModuleInfo['setupNote'], config: unknown) {
   try {
@@ -134,10 +145,7 @@ export function createSettingsRouter({ states, configPath }: { states: ModuleSta
           for (const [section, values] of Object.entries(input)) {
             const submitted = getAt(ctx.corePatch, [section]);
             if (!isObject(submitted)) continue;
-            next[section] = {
-              ...(isObject(file[section]) ? file[section] : {}),
-              ...Object.fromEntries(Object.entries(values).filter(([key]) => Object.hasOwn(submitted, key))),
-            };
+            next[section] = mergeSubmitted(file[section], values, submitted);
           }
           if (
             (ctx.client.kind === 'agent' || ctx.agentRequest) &&

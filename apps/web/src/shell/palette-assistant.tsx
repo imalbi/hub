@@ -74,6 +74,7 @@ export function PaletteAssistant({
         </p>
       ))}
       {answer.text && <p className="text-body">{answer.text}</p>}
+      {answer.cloud && <p className="text-label text-muted-foreground">{m.assistant_cloud_note()}</p>}
       {answer.clarification && status !== 'cancelled' && (
         <form
           className="flex flex-col gap-sm"

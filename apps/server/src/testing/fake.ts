@@ -188,9 +188,25 @@ const fakeNewsRouter = router({
     .mutation(() => ({ ok: true })),
 });
 
+const fakeCloudUrl = 'https://cloud.fake/v1';
+
 /** YouTube artwork answer from fixtures; anything else goes to the real network as before. */
 async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.startsWith(fakeCloudUrl))
+    return Response.json({
+      usage: { prompt_tokens: 100 },
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [
+              { function: { name: 'notes_add', arguments: JSON.stringify({ text: 'Chiamare il dentista' }) } },
+            ],
+          },
+        },
+      ],
+    });
   const extracted = extraction.fetch(url, init);
   if (extracted) return extracted;
   if (url.endsWith('/api/chat')) {
@@ -406,9 +422,15 @@ function build() {
     return { ok: true };
   });
   app.post('/__fake/assistant', (request, reply) => {
-    const parsed = z.object({ enabled: z.boolean(), persist: z.boolean().optional() }).safeParse(request.body);
+    const parsed = z
+      .object({ enabled: z.boolean(), persist: z.boolean().optional(), cloud: z.boolean().optional() })
+      .safeParse(request.body);
     if (!parsed.success) return reply.code(400).send();
     effectiveConfig.assistant.enabled = parsed.data.enabled;
+    // A cloud model that answers first, so the note shows whatever the PC state.
+    effectiveConfig.assistant.cloud = parsed.data.cloud
+      ? { url: fakeCloudUrl, apiKey: 'fake-key', model: 'fake', mode: 'preferred', dailyCap: 200 }
+      : { url: '', model: '', mode: 'fallback', dailyCap: 200 };
     if (parsed.data.persist) {
       const stored = readStoredConfig();
       stored.assistant = { enabled: parsed.data.enabled };

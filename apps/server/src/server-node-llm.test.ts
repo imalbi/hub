@@ -40,6 +40,7 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
       model: 'test-model',
       numCtx: 2048,
       decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     primaryFetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -185,6 +186,7 @@ void test('D1: primary without peer lists fixture mail while brief.refresh and e
       model: 'test-model',
       numCtx: 2048,
       decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
   });
 

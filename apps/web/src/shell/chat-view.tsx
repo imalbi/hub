@@ -113,8 +113,12 @@ export function ChatView({
     registryByPath.set(action.path, action);
   }
 
+  // With a cloud model set up the assistant still answers while the PC is off.
   const pcOff =
-    nodesState?.role === 'primary' && nodesState.peers.length > 0 && nodesState.peers.every((peer) => !peer.online);
+    nodesState?.role === 'primary' &&
+    nodesState.peers.length > 0 &&
+    nodesState.peers.every((peer) => !peer.online) &&
+    !stateQuery.data?.cloud;
   const assistantDisabled = stateQuery.data?.enabled === false;
   const busy = pendingAsk !== null;
   const composerDisabled = pcOff || assistantDisabled || conversationQuery.isPending;
@@ -259,6 +263,7 @@ export function ChatView({
                 steps: result.steps,
                 options: result.options,
                 clarification: result.clarification,
+                cloud: result.cloud,
               },
             }));
             const idsToMap: Record<string, number> = {};

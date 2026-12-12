@@ -173,6 +173,8 @@ type ChatInput = {
   model: string;
   messages: Message[];
   tools?: Tool[];
+  /** `none` lets a provider see past tool calls without calling again (Groq refuses tool history with no tools listed). */
+  toolChoice?: 'none';
   numCtx: number;
   signal?: AbortSignal;
   format?: object;
@@ -180,24 +182,26 @@ type ChatInput = {
   keepAlive?: string;
 };
 
-async function strataChat(fetcher: typeof fetch, input: ChatInput) {
+type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: string };
+
+/** The OpenAI-compatible chat call, shared by Strata (loopback) and the cloud provider. */
+async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: OpenAiEndpoint) {
   try {
-    if (input.messages.length === 0) {
-      const response = await fetcher(strataModelsUrl, { signal: input.signal });
-      if (!response.ok) throw new OllamaError(response.status);
-      return { text: '', calls: [], promptEvalCount: 0 };
-    }
-    const response = await fetcher(strataUrl, {
+    const response = await fetcher(endpoint.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(endpoint.apiKey && { authorization: `Bearer ${endpoint.apiKey}` }),
+      },
       signal: input.signal,
       body: JSON.stringify({
         model: input.model,
         messages: toOpenAiMessages(input.messages),
         ...(input.tools && { tools: input.tools }),
+        ...(input.toolChoice && { tool_choice: input.toolChoice }),
         stream: false,
         temperature: input.temperature ?? 0,
-        reasoning_effort: 'none',
+        reasoning_effort: endpoint.reasoningEffort,
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
         }),
@@ -217,6 +221,29 @@ async function strataChat(fetcher: typeof fetch, input: ChatInput) {
     if (error instanceof OllamaError || error instanceof TRPCError) throw error;
     throw new OllamaError();
   }
+}
+
+async function strataChat(fetcher: typeof fetch, input: ChatInput) {
+  if (input.messages.length === 0) {
+    try {
+      const response = await fetcher(strataModelsUrl, { signal: input.signal });
+      if (!response.ok) throw new OllamaError(response.status);
+      return { text: '', calls: [], promptEvalCount: 0 };
+    } catch (error) {
+      if (error instanceof OllamaError || error instanceof TRPCError) throw error;
+      throw new OllamaError();
+    }
+  }
+  return openAiChat(fetcher, input, { url: strataUrl, reasoningEffort: 'none' });
+}
+
+/** One chat call to the cloud provider's base URL (OpenAI-compatible); Groq's gpt-oss refuses `none`, so it reasons at `low`. */
+export function cloudChat(fetcher: typeof fetch, input: ChatInput, cloud: { url: string; apiKey: string }) {
+  return openAiChat(fetcher, input, {
+    url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
+    apiKey: cloud.apiKey,
+    reasoningEffort: 'low',
+  });
 }
 
 export async function ollamaChat(fetcher: typeof fetch, input: ChatInput) {
