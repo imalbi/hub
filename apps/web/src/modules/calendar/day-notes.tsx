@@ -4,6 +4,7 @@ import { useTRPC } from '../../lib/trpc.ts';
 import { NoteCard } from '../notes/card.tsx';
 import { openCapture } from '../notes/store.ts';
 import { useNotes } from '../notes/use-notes.ts';
+import { ActionButton } from '../../components/ui/action-button.tsx';
 
 /** A day projects existing post-its and the stored Brief; opening it never generates content. */
 export function DayNotes({ day }: { day: string }) {
@@ -18,13 +19,9 @@ export function DayNotes({ day }: { day: string }) {
           <NoteCard key={note.id} note={note} />
         ))}
       </ul>
-      <button
-        type="button"
-        className="min-h-touch cursor-pointer self-start rounded-full border border-border px-md text-label hover:bg-muted"
-        onClick={() => openCapture(undefined, null, day)}
-      >
+      <ActionButton variant="outline" onClick={() => openCapture(undefined, null, day)} className="self-start">
         {m.notes_add()}
-      </button>
+      </ActionButton>
       {stored && (
         <details className="rounded-md border border-border p-sm">
           <summary className="min-h-touch cursor-pointer text-label">{m.calendar_day_brief()}</summary>

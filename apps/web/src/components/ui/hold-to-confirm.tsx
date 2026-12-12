@@ -145,7 +145,7 @@ export function HoldToConfirm({
           </svg>
           <span className="absolute inset-0 flex items-center justify-center" style={interactionIcon(pending, reduced)}>
             <span
-              className={`size-md rounded-full border-[1.5px] border-current/30 border-t-current ${pending && !reduced ? 'animate-spin' : ''}`}
+              className={`size-md shrink-0 rounded-full border-[1.5px] border-current/30 border-t-current ${pending && !reduced ? 'animate-spin' : ''}`}
             />
           </span>
           <svg viewBox="0 0 20 20" className="absolute inset-0 size-md" style={interactionIcon(succeeded, reduced)}>

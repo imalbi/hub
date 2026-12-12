@@ -110,7 +110,7 @@ export function SplitButton({
                 style={interactionIcon(loading, reduced)}
               >
                 <span
-                  className={`size-sm rounded-full border-[1.5px] border-current border-t-transparent ${loading ? 'animate-spin' : ''}`}
+                  className={`size-sm shrink-0 rounded-full border-[1.5px] border-current border-t-transparent ${loading ? 'animate-spin' : ''}`}
                 />
               </span>
             </span>

@@ -3,6 +3,7 @@ import { StatusDot } from '../components/status-dot.tsx';
 import { useNodeState } from '../lib/node-state.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
+import { ActionButton } from '../components/ui/action-button.tsx';
 
 const timeFormat = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 
@@ -36,14 +37,14 @@ export function FallbackBanner() {
           <StatusDot tone="accent" size="md" />
           <span>{m.fallback_notice({ date: notice.backupDate })}</span>
         </div>
-        <button
-          type="button"
+        <ActionButton
+          variant="outline"
           disabled={dismiss.isPending}
           onClick={() => dismiss.mutate()}
-          className="min-h-touch shrink-0 rounded-full border border-border px-md text-label text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+          className="shrink-0"
         >
           {m.fallback_notice_dismiss()}
-        </button>
+        </ActionButton>
       </output>
     );
   }

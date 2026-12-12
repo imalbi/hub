@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTRPCClient } from '../lib/trpc.ts';
 import { formatPeerError } from '../lib/peer-error.ts';
 import { m } from '../paraglide/messages.js';
+import { ActionButton } from '../components/ui/action-button.tsx';
 
 type Answer = Awaited<ReturnType<ReturnType<typeof useTRPCClient>['assistant']['ask']['mutate']>>;
 
@@ -109,26 +110,21 @@ export function PaletteAssistant({
         </form>
       )}
       {status === 'pending' && (
-        <button
-          type="button"
-          className="min-h-touch rounded-full border border-border px-md text-label"
+        <ActionButton
+          variant="outline"
           onClick={() => {
             request.current?.abort();
             setStatus('cancelled');
           }}
         >
           {m.assistant_cancel()}
-        </button>
+        </ActionButton>
       )}
       {onOpenAssistant && (
         <div className="flex justify-start">
-          <button
-            type="button"
-            className="min-h-touch rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted"
-            onClick={onOpenAssistant}
-          >
+          <ActionButton variant="outline" onClick={onOpenAssistant}>
             {m.assistant_open()}
-          </button>
+          </ActionButton>
         </div>
       )}
       <output className="text-caption text-muted-foreground">

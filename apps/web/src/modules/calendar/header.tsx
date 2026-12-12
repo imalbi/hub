@@ -3,6 +3,7 @@ import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { TabBarActions } from '../../shell/header-slot.tsx';
 import { m } from '../../paraglide/messages.js';
 import type { View } from './view-state.ts';
+import { ActionButton } from '../../components/ui/action-button.tsx';
 
 const roundButton =
   'flex size-touch cursor-pointer items-center justify-center rounded-full border border-border text-foreground hover:bg-muted';
@@ -66,13 +67,9 @@ export function NavHeader({
         <button type="button" aria-label={nextLabel} onClick={onNext} className={roundButton}>
           <CaretRightIcon className="size-icon-sm" aria-hidden />
         </button>
-        <button
-          type="button"
-          onClick={onToday}
-          className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted"
-        >
+        <ActionButton variant="outline" onClick={onToday}>
           {m.calendar_today()}
-        </button>
+        </ActionButton>
         <div className="flex-1" />
         <ViewSwitch view={controls.view} onView={controls.onView} />
         <NewEventButton onNew={controls.onNew} />

@@ -215,7 +215,7 @@ export function ActionButton({
     // Spins only while pending, so a hidden spinner never keeps the page busy.
     pending: (
       <span
-        className={`inline-flex rounded-full border-[1.5px] border-current border-t-transparent ${s.spinnerSize} ${busy ? 'animate-spin' : ''}`}
+        className={`inline-flex shrink-0 rounded-full border-[1.5px] border-current border-t-transparent ${s.spinnerSize} ${busy ? 'animate-spin' : ''}`}
       />
     ),
     success: <SelfDrawingCheck drawn={status === 'success'} reduced={reduced} size={s.iconSize} />,
