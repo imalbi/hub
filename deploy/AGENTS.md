@@ -25,6 +25,8 @@
 - After `/trpc/health` succeeds, deploy queries `/trpc/settings.modules` with `host.token` and fails if any deployed module reports `status: 'failed'`; `runsOn: 'capability:*'` modules report `off` (`other-node`) on primary and pass.
 - On the always-on server, the owner sets `server.trustLoopback: false` in `config.local.json` so loopback requests without a token are never treated as owner.
 - Tailscale on the phone: after a fresh login run `tailscale set --auto-update=false` once (CLI with the empty PATH from `boot-start.sh`), or tailscaled dies with SIGSYS on the first tailnet auto-update default (Android seccomp blocks `faccessat2`).
+- Syncthing (plan 194 decision 5): `boot-start.sh` starts it only when `syncthing` is installed (Termux `pkg`), because the deploy overwrites the boot script. Folders are send-only on the PC, receive-only under `~/sync/` on the server; the server's Studio paths and Lavoro `paths.local.json` point there.
+- Termux:Boot runs every file in `~/.termux/boot/`, backups included: a `start.sh.bak` there starts a second Hub at boot ("database is locked", `host.token` rewritten by the instance that then dies, node link refused). Keep backups in `~/.termux/boot-old/`.
 - Deploy ships `scripts/` too. To pair clients or nodes on that server over ssh, run `pnpm pairing:code [--scope deck|owner-desk|node]` (reads `host.token` next to the database).
 
 # Server migrate
