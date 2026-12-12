@@ -1178,7 +1178,7 @@ export function TagInput({
                       >
                         <span className="absolute inset-0 flex items-center justify-center" style={swap(busy, reduced)}>
                           <span
-                            className={`size-3 rounded-full border-[1.5px] border-current border-t-transparent text-muted-foreground motion-reduce:animate-none ${busy ? 'animate-spin' : ''}`}
+                            className={`size-3 shrink-0 rounded-full border-[1.5px] border-current border-t-transparent text-muted-foreground motion-reduce:animate-none ${busy ? 'animate-spin' : ''}`}
                           />
                         </span>
                         <span

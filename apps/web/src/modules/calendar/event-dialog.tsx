@@ -10,6 +10,7 @@ import { dayTitle, type CalendarEvent } from './days.ts';
 import { RepeatEditor } from './repeat-editor.tsx';
 import { overlappingKeys, type RuleRow } from './series-rule.ts';
 import { useEventActions } from './use-calendar.tsx';
+import { ActionButton } from '../../components/ui/action-button.tsx';
 
 const EXIT_MS = 220;
 // The calendar also edits events already past, so it has no useful minimum.
@@ -386,14 +387,9 @@ function EventForm({
         <p className="text-caption text-muted-foreground">{m.calendar_event_hint()}</p>
         <div className="flex gap-xs">
           {editing && (
-            <button
-              type="button"
-              disabled={scope === null || pending}
-              onClick={() => void remove()}
-              className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label"
-            >
+            <ActionButton variant="outline" disabled={scope === null || pending} onClick={() => void remove()}>
               {m.calendar_event_remove()}
-            </button>
+            </ActionButton>
           )}
           <button
             type="button"

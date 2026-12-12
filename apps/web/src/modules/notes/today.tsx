@@ -10,6 +10,7 @@ import { openCapture } from './store.ts';
 import { useNoteActions, useNotes } from './use-notes.ts';
 import { AboutLink } from './about-link.tsx';
 import { AnimatedRow, AnimatedRows } from '../../components/animated-list.tsx';
+import { ActionButton } from '../../components/ui/action-button.tsx';
 
 /**
  * The post-its of a day in Oggi (step 66), in the shape the widget's size asks for: a count (Medio), a titled column
@@ -50,14 +51,9 @@ export function NotesColumn({ day, variant, max }: { day: TodayDay; variant: Tod
       {day === 'tomorrow' && (
         <div className="flex items-center justify-between gap-sm">
           <p className="text-caption text-muted-foreground">{count}</p>
-          <button
-            type="button"
-            onClick={() => openCapture('tomorrow')}
-            aria-label={m.notes_add_tomorrow()}
-            className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted"
-          >
+          <ActionButton variant="outline" onClick={() => openCapture('tomorrow')} aria-label={m.notes_add_tomorrow()}>
             {m.notes_add()}
-          </button>
+          </ActionButton>
         </div>
       )}
     </section>

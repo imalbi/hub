@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { PomodoroSettings } from './settings.tsx';
 import { Panel } from '../../components/panel.tsx';
 import { Readout } from '../../components/readout.tsx';
+import { ProgressBar } from '../../components/progress-bar.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
@@ -91,12 +92,7 @@ function MediumPomodoro() {
             <span className="text-caps text-muted-foreground">{m.pomodoro_on_what()}</span>
             <span className="min-w-0 truncate text-label text-foreground">{tagLabel ?? m.pomodoro_untagged()}</span>
           </div>
-          <div aria-hidden className="h-2xs w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-foreground"
-              style={{ width: `${Math.round(timer.progress * 100)}%` }}
-            />
-          </div>
+          <ProgressBar value={timer.progress} />
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-xs">
             <span className="truncate text-label text-muted-foreground tabular-nums">
               {m.pomodoro_study_today({ minutes })}

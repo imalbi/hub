@@ -121,7 +121,7 @@ function StatusMark({
       >
         {icon ?? (
           <span
-            className={`size-[85%] rounded-full border-[1.5px] border-current/30 border-t-current ${status === 'running' ? 'animate-spin' : ''} motion-reduce:animate-none`}
+            className={`size-[85%] shrink-0 rounded-full border-[1.5px] border-current/30 border-t-current ${status === 'running' ? 'animate-spin' : ''} motion-reduce:animate-none`}
           />
         )}
       </span>

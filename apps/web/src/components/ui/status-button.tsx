@@ -139,7 +139,7 @@ export function StatusButton({
     // Spins only while pending, so a hidden spinner never keeps the page busy.
     pending: (
       <span
-        className={`${sm ? 'size-sm' : 'size-sm'} rounded-full border-[1.5px] border-current border-t-transparent opacity-80 motion-reduce:animate-none ${status === 'pending' ? 'animate-spin' : ''}`}
+        className={`shrink-0 ${sm ? 'size-sm' : 'size-sm'} rounded-full border-[1.5px] border-current border-t-transparent opacity-80 motion-reduce:animate-none ${status === 'pending' ? 'animate-spin' : ''}`}
       />
     ),
     success: <Check drawn={status === 'success'} reduced={reduced} />,

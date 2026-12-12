@@ -5,6 +5,7 @@ import type { inferRouterInputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { Popover } from '../../components/ui/popover.tsx';
+import { Switch } from '../../components/ui/switch.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 
@@ -136,17 +137,13 @@ export function PomodoroSettings({ settings }: { settings: Settings | undefined 
               }}
             />
           </form>
-          <label className="flex min-h-touch cursor-pointer items-center justify-between gap-md text-label">
-            {m.pomodoro_sound()}
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={settings.sound}
-              checked={settings.sound}
-              onChange={(event) => void save({ sound: event.target.checked }).catch(() => {})}
-              className="switch"
-            />
-          </label>
+          <Switch
+            label={m.pomodoro_sound()}
+            labelPosition="start"
+            checked={settings.sound}
+            onCheckedChange={(sound) => save({ sound })}
+            className="min-h-touch items-center"
+          />
           <p className="text-caption text-muted-foreground">{m.pomodoro_settings_note()}</p>
         </div>
       )}

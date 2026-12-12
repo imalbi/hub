@@ -619,7 +619,7 @@ test('assistant clarification can be interrupted without showing a late success'
     await palette.getByRole('button', { name: 'Continua', exact: true }).click();
     await expect(palette.getByRole('textbox', { name: 'Risposta' })).toBeDisabled();
     await palette.getByRole('button', { name: 'Interrompi', exact: true }).click();
-    await expect(palette.getByRole('status')).toContainText('Richiesta interrotta');
+    await expect(palette.getByRole('status').filter({ hasText: 'Richiesta interrotta' })).toBeVisible();
     release();
     await expect(palette.getByRole('textbox', { name: 'Risposta' })).toHaveCount(0);
     await expect(palette).not.toContainText('Late success');

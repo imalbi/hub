@@ -145,7 +145,7 @@ export function Switch({
           style={interactionIcon(pending, reduced)}
         >
           <span
-            className={`size-[60%] rounded-full border-[1.5px] border-current border-t-transparent ${pending ? 'animate-spin' : ''}`}
+            className={`size-[60%] shrink-0 rounded-full border-[1.5px] border-current border-t-transparent ${pending ? 'animate-spin' : ''}`}
           />
         </span>
       </span>
