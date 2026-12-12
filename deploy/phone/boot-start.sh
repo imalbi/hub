@@ -20,6 +20,12 @@ if [ -x "$PREFIX_DIR/bin/tailscaled" ] && ! pgrep -f "$PREFIX_DIR/bin/tailscaled
   nohup env -u LD_PRELOAD PATH="$TS_STATE/no-path" "$PREFIX_DIR/bin/tailscaled" --tun=userspace-networking --socket="$PREFIX_DIR/var/run/tailscaled.sock" --statedir="$TS_STATE" < /dev/null >> "$TS_STATE/tailscaled.log" 2>&1 &
 fi
 
+# Syncthing (plan 194 decision 5): receives the PC's folders; started only when the owner installed it.
+if command -v syncthing >/dev/null 2>&1 && ! pgrep -x syncthing >/dev/null 2>&1; then
+  mkdir -p "$HOME/.local/state/syncthing"
+  nohup syncthing serve --no-browser --no-restart < /dev/null >> "$HOME/.local/state/syncthing/syncthing.log" 2>&1 &
+fi
+
 STATE_DIR="$HOME/.local/state/hub"
 PID_FILE="$STATE_DIR/hub.pid"
 LOG_FILE="$STATE_DIR/hub.log"
