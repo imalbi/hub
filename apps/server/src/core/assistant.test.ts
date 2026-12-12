@@ -1187,7 +1187,7 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
   const sub1Abort = new AbortController();
   const sub1Iterable = await subscribeRaw(
     loopbackCtx,
-    { text: 'fai ping e leggi', requestId: reattachId },
+    { text: 'fai ping e leggi le notes', requestId: reattachId },
     sub1Abort.signal,
   );
   const sub1Events: AssistantStreamEvent[] = [];
@@ -1201,7 +1201,7 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
   assert.deepEqual(sub1Events, [{ type: 'chunk', text: 'Prima ' }]);
 
   await new Promise((resolve) => setTimeout(resolve, 10));
-  const sub2Iterable = await subscribeRaw(loopbackCtx, { text: 'fai ping e leggi', requestId: reattachId });
+  const sub2Iterable = await subscribeRaw(loopbackCtx, { text: 'fai ping e leggi le notes', requestId: reattachId });
   releaseSecondChunk();
   const sub2Events: AssistantStreamEvent[] = [];
   for await (const ev of sub2Iterable) {

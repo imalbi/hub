@@ -42,6 +42,7 @@ export function createThemeRouter(caelestia: CaelestiaSource, customThemes: Cust
     save: protectedProcedure
       .meta({
         label: 'Salva tema',
+        assistant: false,
         description: 'Create a custom color theme, or replace the colors and name of an existing one',
       })
       .input(z.object({ id: id.optional(), name, base: z.string().min(1).max(40), values: themeValuesSchema }))
@@ -71,7 +72,7 @@ export function createThemeRouter(caelestia: CaelestiaSource, customThemes: Cust
       }),
 
     rename: protectedProcedure
-      .meta({ label: 'Rinomina tema', description: 'Rename a custom color theme' })
+      .meta({ label: 'Rinomina tema', assistant: false, description: 'Rename a custom color theme' })
       .input(z.object({ id, name }))
       .mutation(({ ctx, input }) => {
         const updated = ctx.db
@@ -87,6 +88,7 @@ export function createThemeRouter(caelestia: CaelestiaSource, customThemes: Cust
     delete: protectedProcedure
       .meta({
         label: 'Elimina tema',
+        assistant: false,
         description: 'Delete a custom color theme; devices using it fall back to the default dark theme',
         danger: true,
       })

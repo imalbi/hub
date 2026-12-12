@@ -5,9 +5,11 @@ import { callAgentAction } from './agent-action.ts';
 import {
   claimBlockedText,
   claimsDoneChange,
+  defaultActions,
   isQuestion,
   isRefusal,
   namesReadDomain,
+  offersPath,
   notCheckedText,
   proposalText,
   questionBlockedText,
@@ -28,6 +30,7 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
     (action) =>
       ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
       action.path.replaceAll('.', '_') !== clarifyName &&
+      action.assistant &&
       !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
   );
 }
@@ -301,7 +304,23 @@ export function createAssistantRouter(
       const allActions = assistantActions(app(), await hidden());
       // A question runs reads only: mutations are not even offered, and one the model names anyway is dropped.
       const questionTurn = isQuestion(input.text);
-      const actions = questionTurn ? allActions.filter((action) => action.kind === 'query') : allActions;
+      const questionActions = questionTurn ? allActions.filter((action) => action.kind === 'query') : allActions;
+      // One filter for the local and the cloud model: the modules the request names, else a small default set.
+      const request = `${input.text} ${input.clarification?.reply ?? ''}`;
+      const named = requestedModules(request);
+      // A module called by its own name ("hue", "audio") is named too.
+      for (const action of questionActions) {
+        const module = action.path.split('.')[0] ?? '';
+        if (new RegExp(`(?<!\\p{L})${module}(?!\\p{L})`, 'iu').test(request)) named.add(module);
+      }
+      // A question keeps every read (about 1k tokens): "quando lavora Leti" names Lavoro but needs the calendar.
+      const actions = questionTurn
+        ? questionActions
+        : questionActions.filter((action) =>
+            named.size > 0
+              ? offersPath(named, action.path)
+              : action.kind === 'query' || defaultActions.has(action.path),
+          );
       const isMutationCall = (name: string) =>
         allActions.some((action) => action.kind === 'mutation' && action.path.replaceAll('.', '_') === name);
       const tools = actions.map((action) => ({
@@ -355,21 +374,14 @@ export function createAssistantRouter(
       const cloud = config.cloud;
       const cloudSource = cloud.url && cloud.apiKey && cloud.model ? buildCloudSource() : undefined;
       type Source = { cloud: boolean; tools: typeof tools; messages: typeof messages; offered: typeof actions };
-      // Only the tools of the modules the request names, so the prompt stays under the provider's token cap.
+      // The cloud runs only when the request names a module, and must fit the provider's token cap.
       function buildCloudSource(): Source | undefined {
-        const named = requestedModules(`${input.text} ${input.clarification?.reply ?? ''}`);
-        const offered = actions.filter((action) => named.has(action.path.split('.')[0] ?? ''));
-        if (offered.length === 0) return undefined;
-        const cloudTools = tools.filter(
-          (tool) =>
-            tool.function.name === clarifyName ||
-            offered.some((action) => action.path.replaceAll('.', '_') === tool.function.name),
-        );
+        if (named.size === 0 || actions.length === 0) return undefined;
         const fits = (list: typeof messages) =>
-          estimateTokens(JSON.stringify(cloudTools)) + estimateTokens(JSON.stringify(list)) <= cloudPromptTokens;
+          estimateTokens(JSON.stringify(tools)) + estimateTokens(JSON.stringify(list)) <= cloudPromptTokens;
         const withoutContext = [...messages.slice(0, 1), ...messages.slice(1 + contextMessages.length)];
         const cloudMessages = [messages, withoutContext].find(fits);
-        return cloudMessages && { cloud: true, tools: cloudTools, messages: cloudMessages, offered };
+        return cloudMessages && { cloud: true, tools, messages: cloudMessages, offered: actions };
       }
       const localSource: Source = { cloud: false, tools, messages, offered: actions };
       function plan(source: Source) {

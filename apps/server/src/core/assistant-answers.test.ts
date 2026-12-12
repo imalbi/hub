@@ -295,7 +295,7 @@ void test('agenda question combines calendar, study and notes and bounds oversiz
   const res = await app.inject({
     method: 'POST',
     url: '/trpc/assistant.ask',
-    payload: { text: 'cosa ho oggi?' },
+    payload: { text: 'cosa ho oggi in agenda, di studio e nei post-it?' },
   });
   assert.equal(res.statusCode, 200, res.body);
   const data = res.json().result.data;

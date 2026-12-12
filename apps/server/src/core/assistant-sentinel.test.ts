@@ -52,7 +52,7 @@ void test('Sentinel can tighten confirmations and never relax danger metadata', 
               assert.equal(url, ollamaSystemOneUrl);
               const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
               assert.equal(body.model, 'decision-test');
-              assert.equal(body.state.request, 'test action');
+              assert.equal(body.state.request, 'audio e spegni il pc');
               assert.equal(body.state.actions.length, 1);
               assert.equal(body.state.actions[0].path, danger ? 'system.powerOff' : 'audio.toggleMicMute');
               assert.equal(typeof body.state.actions[0].label, 'string');
@@ -74,7 +74,7 @@ void test('Sentinel can tighten confirmations and never relax danger metadata', 
           const res = await app.inject({
             method: 'POST',
             url: '/trpc/assistant.ask',
-            payload: { text: 'test action' },
+            payload: { text: 'audio e spegni il pc' },
           });
           assert.equal(res.statusCode, 200);
           const needsConfirmation = danger || risk === 'high';
@@ -127,7 +127,11 @@ void test('Sentinel sees the validated plan and high risk stops at its first con
     pending = items;
   });
   try {
-    const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'test' } });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'audio e spegni il pc' },
+    });
     assert.deepEqual(
       res.json().result.data.steps.map((step: { status: string }) => step.status),
       ['awaiting confirmation', 'skipped', 'skipped'],
@@ -168,7 +172,13 @@ void test('Sentinel skips turns with no offered actions or a full context', asyn
     });
     try {
       assert.equal(
-        (await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'test' } })).statusCode,
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/trpc/assistant.ask',
+            payload: { text: 'audio e spegni il pc' },
+          })
+        ).statusCode,
         200,
       );
       assert.equal(requests, 1);
@@ -228,7 +238,11 @@ void test('Sentinel failures warn without provider data and preserve safe and da
       assert.ok(confirmations);
       const unsubscribe = confirmations.subscribe(() => undefined);
       try {
-        const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'test' } });
+        const res = await app.inject({
+          method: 'POST',
+          url: '/trpc/assistant.ask',
+          payload: { text: 'audio e spegni il pc' },
+        });
         assert.equal(res.statusCode, 200);
         assert.deepEqual(
           res.json().result.data.steps.map((step: { status: string }) => step.status),
@@ -287,7 +301,11 @@ void test('Sentinel runs through the shared queue with front priority and withou
     },
   });
   try {
-    const response = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'test' } });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'audio e spegni il pc' },
+    });
     assert.equal(response.statusCode, 200);
     assert.deepEqual(
       response.json().result.data.steps.map((step: { status: string }) => step.status),

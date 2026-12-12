@@ -46,6 +46,7 @@ export function createLayoutRouter() {
     save: protectedProcedure
       .meta({
         label: 'Salva disposizione widget',
+        assistant: false,
         description: 'Save the arrangement of widgets on a desk zone: which widgets, their size and position',
       })
       .input(z.object({ zone, items: layoutItemsSchema }))
@@ -60,6 +61,7 @@ export function createLayoutRouter() {
     reset: protectedProcedure
       .meta({
         label: 'Ripristina disposizione widget',
+        assistant: false,
         description: 'Put the widgets of a desk zone back to the default arrangement',
       })
       .input(z.object({ zone }))

@@ -12,6 +12,7 @@ const metadata = z.object({
   ownerOnly: z.boolean().default(false),
   desktopLauncher: z.boolean().default(false),
   assistantRead: z.boolean().default(false),
+  assistant: z.boolean().default(true),
   propose: z.boolean().default(false),
   schedulable: z.boolean().default(false),
   job: z.boolean().default(false),

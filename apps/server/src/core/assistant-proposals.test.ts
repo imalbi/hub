@@ -143,7 +143,7 @@ async function unattended(tool: string, args: Record<string, unknown>) {
   const res = await app.inject({
     method: 'POST',
     url: '/trpc/assistant.ask',
-    payload: { text: 'Ricordami di chiamare il dentista' },
+    payload: { text: 'Ricordami domani di chiamare il dentista' },
   });
   const steps = z.object({
     result: z.object({ data: z.object({ steps: z.array(z.object({ status: z.string() }).passthrough()) }) }),

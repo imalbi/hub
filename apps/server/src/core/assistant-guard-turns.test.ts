@@ -99,7 +99,7 @@ void test('probe 7 and 6: a plain answer about Hub data with no read says it did
 void test('probe 5: a question never runs a mutation, and is not even offered one', async (t) => {
   const { app, ask, offered, executed } = setup([{ content: '', calls: [{ name: 'lavoro_raccogli', arguments: {} }] }]);
   t.after(() => app.close());
-  const answer = await ask('Ci sono annunci nuovi che valgono la pena?');
+  const answer = await ask('Ci sono annunci nuovi domani che valgono la pena?');
   assert.equal(executed.raccogli, 0);
   assert.deepEqual(answer.steps, []);
   assert.equal(answer.text, 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.');
