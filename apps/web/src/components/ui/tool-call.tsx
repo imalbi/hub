@@ -13,6 +13,7 @@ import {
 import { NumberRoll } from './number-roll.tsx';
 import { TextMorph } from './text-morph.tsx';
 import { INTERACTION_FOCUS, interactionIcon, useInteractionReducedMotion } from './ui-interaction-motion.ts';
+import { SHEEN } from './loading-skeleton.tsx';
 
 export type ToolCallStatus = 'preparing' | 'running' | 'done' | 'error' | 'denied';
 
@@ -48,8 +49,6 @@ export interface ToolCallProps extends Omit<React.HTMLAttributes<HTMLDivElement>
 }
 
 const MORPH = 'cubic-bezier(0.16,1,0.3,1)';
-const SHEEN =
-  'text-foreground [mask-image:linear-gradient(90deg,rgb(0_0_0/0.45)_35%,#000_50%,rgb(0_0_0/0.45)_65%)] [mask-size:200%_100%] animate-[ui-sheen_1.4s_linear_infinite] motion-reduce:animate-none motion-reduce:[mask-image:none] motion-reduce:text-foreground/70';
 
 const DEFAULT_STATUS_LABELS: Record<ToolCallStatus, string> = {
   preparing: 'Preparing',

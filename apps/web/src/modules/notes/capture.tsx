@@ -1,6 +1,7 @@
 import { CalendarBlankIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { Calendar } from '../../components/ui/calendar.tsx';
 import { Chip } from '../../components/chip.tsx';
 import { MODAL_ROOT, SCRIM, useModal } from '../../components/ui/modal.ts';
@@ -87,8 +88,11 @@ function CaptureForm() {
       // The error line below says it; the draft stays.
     }
   }
-  const segment = (active: boolean) =>
-    `flex min-h-xl cursor-pointer items-center justify-center rounded-full px-md text-label ${active ? 'bg-foreground font-medium text-background' : 'text-foreground'}`;
+  const chooseDay = (day: 'today' | 'tomorrow') => {
+    setWhen(day);
+    setChoosing(false);
+  };
+  const toggleChoosing = () => setChoosing((open) => !open);
   return (
     <div className="flex flex-col gap-md">
       {about && (
@@ -115,47 +119,29 @@ function CaptureForm() {
         />
       </label>
       <div className="flex items-center justify-between gap-md">
-        <fieldset className="flex gap-2xs rounded-full border border-border p-2xs">
-          <legend className="sr-only">{m.notes_for()}</legend>
-          <button
-            type="button"
-
-            aria-pressed={when === 'today'}
-            className={segment(when === 'today')}
-            onClick={() => {
-              setWhen('today');
-              setChoosing(false);
-            }}
-          >
-            {m.notes_today()}
-          </button>
-          <button
-            type="button"
-
-            aria-pressed={when === 'tomorrow'}
-            className={segment(when === 'tomorrow')}
-            onClick={() => {
-              setWhen('tomorrow');
-              setChoosing(false);
-            }}
-          >
-            {m.notes_tomorrow()}
-          </button>
-          <button
-            type="button"
-            aria-pressed={when === 'other'}
-            aria-expanded={choosing}
-            aria-label={when === 'other' ? undefined : m.notes_pick_day()}
-            className={segment(when === 'other')}
-            onClick={() => setChoosing((open) => !open)}
-          >
-            {when === 'other' ? (
-              laterDay(picked, today, true)
-            ) : (
-              <CalendarBlankIcon className="size-icon-sm" aria-hidden />
-            )}
-          </button>
-        </fieldset>
+        <ButtonGroup
+          label={m.notes_for()}
+          collapseLabels={false}
+          items={[
+            { id: 'today', label: m.notes_today(), active: when === 'today', onClick: () => chooseDay('today') },
+            {
+              id: 'tomorrow',
+              label: m.notes_tomorrow(),
+              active: when === 'tomorrow',
+              onClick: () => chooseDay('tomorrow'),
+            },
+            when === 'other'
+              ? { id: 'other', label: laterDay(picked, today, true), active: true, onClick: toggleChoosing }
+              : {
+                  id: 'other',
+                  label: m.notes_pick_day(),
+                  icon: <CalendarBlankIcon className="size-icon-sm" />,
+                  iconOnly: true,
+                  active: false,
+                  onClick: toggleChoosing,
+                },
+          ]}
+        />
         <p className="text-caption text-muted-foreground">{m.notes_save_hint()}</p>
       </div>
       {choosing && (

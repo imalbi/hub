@@ -2,6 +2,7 @@ import { CalendarBlankIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Calendar } from '../../components/ui/calendar.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
+import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { MODAL_ROOT, SCRIM, useModal } from '../../components/ui/modal.ts';
 import { localDay } from '../../lib/day.ts';
 import { parseDay } from '../../lib/parse-day.ts';
@@ -255,24 +256,25 @@ function EventForm({
       {editing?.seriesId && (
         <div className="flex flex-col gap-xs">
           <p className="text-label text-muted-foreground">{m.calendar_occurrence_choose()}</p>
-          <div className="flex gap-xs">
-            <button
-              type="button"
-              aria-pressed={scope === 'day'}
-              onClick={() => chooseScope('day')}
-              className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label aria-pressed:bg-foreground aria-pressed:text-background"
-            >
-              {m.calendar_occurrence_only()}
-            </button>
-            <button
-              type="button"
-              aria-pressed={scope === 'series'}
-              onClick={() => chooseScope('series')}
-              className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label aria-pressed:bg-foreground aria-pressed:text-background"
-            >
-              {m.calendar_occurrence_series()}
-            </button>
-          </div>
+          <ButtonGroup
+            label={m.calendar_occurrence_choose()}
+            collapseLabels={false}
+            className="self-start"
+            items={[
+              {
+                id: 'day',
+                label: m.calendar_occurrence_only(),
+                active: scope === 'day',
+                onClick: () => chooseScope('day'),
+              },
+              {
+                id: 'series',
+                label: m.calendar_occurrence_series(),
+                active: scope === 'series',
+                onClick: () => chooseScope('series'),
+              },
+            ]}
+          />
         </div>
       )}
       <Switch label={m.calendar_event_shift()} checked={shift} onCheckedChange={setShift} />
