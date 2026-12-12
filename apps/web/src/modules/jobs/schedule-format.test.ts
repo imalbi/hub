@@ -9,15 +9,12 @@ import {
   lastRunWhenParts,
   nextRunParts,
   outcomeTone,
-  toggleWeekday,
+  weekdayMask,
 } from './schedule-format.ts';
 
-void test('weekday bitmask toggles and keeps Monday-first display order', () => {
+void test('weekday bitmask builds from days and keeps Monday-first display order', () => {
   // Monday (1) | Wednesday (3) | Friday (5) = 2 + 8 + 32 = 42
-  let mask: number | null = null;
-  mask = toggleWeekday(mask, 1);
-  mask = toggleWeekday(mask, 5);
-  mask = toggleWeekday(mask, 3);
+  let mask = weekdayMask([1, 5, 3]);
   assert.equal(mask, 42);
   assert.equal(hasWeekday(mask, 1), true);
   assert.equal(hasWeekday(mask, 0), false);
@@ -36,15 +33,11 @@ void test('weekday bitmask toggles and keeps Monday-first display order', () => 
   );
 
   // Sunday (bit 0) displays last after Saturday
-  mask = toggleWeekday(mask, 0);
+  mask = weekdayMask([1, 3, 5, 0]);
   assert.deepEqual(activeWeekdaysInOrder(mask), [1, 3, 5, 0]);
 
-  // Clearing every bit normalizes back to null (meaning all days)
-  mask = toggleWeekday(mask, 1);
-  mask = toggleWeekday(mask, 3);
-  mask = toggleWeekday(mask, 5);
-  mask = toggleWeekday(mask, 0);
-  assert.equal(mask, null);
+  // No day chosen is null (meaning all days)
+  assert.equal(weekdayMask([]), null);
   assert.deepEqual(activeWeekdaysInOrder(127), []);
 });
 

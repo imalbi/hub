@@ -1,3 +1,5 @@
+import { ButtonGroup } from '../../components/ui/button-group.tsx';
+import { TogglePills } from '../../components/ui/toggle-pills.tsx';
 import { StepperInput } from '../../components/ui/stepper-input.tsx';
 import { addDays, dayDate } from '../../lib/day.ts';
 import { m } from '../../paraglide/messages.js';
@@ -5,8 +7,6 @@ import { cyclePreview, overlappingKeys, pairsText, type RuleRow } from './series
 
 const field = 'min-h-touch rounded-md bg-muted px-md text-body outline-2 outline-transparent focus:outline-accent';
 const timeField = `${field} aria-invalid:outline-danger w-full min-w-0`;
-const pill =
-  'min-h-touch cursor-pointer rounded-full border border-border px-md text-label aria-pressed:bg-foreground aria-pressed:text-background';
 const PREVIEW_DAYS = 12;
 const DEFAULT_CYCLE = 6;
 const dateLabel = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric' });
@@ -54,13 +54,14 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
     onEvery(next);
     onRows(rows.filter((row) => row.key < next));
   }
-  function toggle(key: number) {
+  // A key that stays keeps its pairs; a new one starts from the first pair's times.
+  const chooseKeys = (next: number[]) =>
     onRows(
-      active.includes(key)
-        ? rows.filter((row) => row.key !== key)
-        : [...rows, { key, ...firstTimes }].toSorted((a, b) => a.key - b.key),
+      next.flatMap((key) => {
+        const own = rows.filter((row) => row.key === key);
+        return own.length ? own : [{ key, ...firstTimes }];
+      }),
     );
-  }
   const edit = (target: RuleRow, patch: Partial<RuleRow>) =>
     onRows(rows.map((row) => (row === target ? { ...row, ...patch } : row)));
   function addPair(key: number) {
@@ -73,14 +74,20 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
 
   return (
     <div className="flex flex-col gap-md">
-      <div className="flex gap-xs">
-        <button type="button" aria-pressed={every === null} onClick={() => chooseMode('weekly')} className={pill}>
-          {m.calendar_repeat_weekly()}
-        </button>
-        <button type="button" aria-pressed={every !== null} onClick={() => chooseMode('cycle')} className={pill}>
-          {m.calendar_repeat_cycle()}
-        </button>
-      </div>
+      <ButtonGroup
+        label={m.calendar_repeat()}
+        collapseLabels={false}
+        className="self-start"
+        items={[
+          {
+            id: 'weekly',
+            label: m.calendar_repeat_weekly(),
+            active: every === null,
+            onClick: () => chooseMode('weekly'),
+          },
+          { id: 'cycle', label: m.calendar_repeat_cycle(), active: every !== null, onClick: () => chooseMode('cycle') },
+        ]}
+      />
       {every !== null && (
         <div className="flex items-center gap-sm">
           <span className="text-label text-muted-foreground">{m.calendar_cycle_of()}</span>
@@ -97,23 +104,17 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
           />
         </div>
       )}
-      <fieldset
-        className="flex flex-wrap gap-xs"
-        aria-label={every === null ? m.calendar_weekdays() : m.calendar_cycle_pills()}
-      >
-        {keys.map((key) => (
-          <button
-            key={key}
-            type="button"
-            aria-label={keyShort(key)}
-            aria-pressed={active.includes(key)}
-            onClick={() => toggle(key)}
-            className={`${pill} flex-1 basis-touch px-0`}
-          >
-            {every === null ? keyShort(key).slice(0, 3) : `G${key + 1}`}
-          </button>
-        ))}
-      </fieldset>
+      <TogglePills
+        label={every === null ? m.calendar_weekdays() : m.calendar_cycle_pills()}
+        fill
+        options={keys.map((key) => ({
+          id: key,
+          name: keyShort(key),
+          label: every === null ? keyShort(key).slice(0, 3) : `G${key + 1}`,
+        }))}
+        value={active}
+        onValueChange={chooseKeys}
+      />
       {active.map((key) => {
         const pairs = rows.filter((row) => row.key === key);
         const name = keyName(key);

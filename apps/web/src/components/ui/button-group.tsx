@@ -85,7 +85,8 @@ export function ButtonGroup({
     const root = rootRef.current;
     if (!root || !items.length) return undefined;
     const measure = () => {
-      const el = activeId ? root.querySelector<HTMLElement>(`[data-group-item="${CSS.escape(activeId)}"]`) : null;
+      const el =
+        activeId !== null ? root.querySelector<HTMLElement>(`[data-group-item="${CSS.escape(activeId)}"]`) : null;
       if (!el) return setMark(null);
       const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
       setMark((p) => (p && p.x === next.x && p.y === next.y && p.w === next.w && p.h === next.h ? p : next));

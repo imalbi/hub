@@ -38,11 +38,9 @@ export function hasWeekday(mask: number | null, jsDay: number): boolean {
   return (mask & (1 << jsDay)) !== 0;
 }
 
-/** Toggles one Date.getDay() bit, returning null when every bit clears so the server treats it as all days. */
-export function toggleWeekday(mask: number | null, jsDay: number): number | null {
-  const current = mask ?? 0;
-  const next = current ^ (1 << jsDay);
-  return next === 0 ? null : next;
+/** The mask of the given Date.getDay() values, null when none is chosen so the server treats it as all days. */
+export function weekdayMask(days: readonly number[]): number | null {
+  return days.length ? days.reduce((mask, day) => mask | (1 << day), 0) : null;
 }
 
 /** Returns selected Date.getDay() values in Monday-first order, or empty when null/0/127 (meaning every day). */

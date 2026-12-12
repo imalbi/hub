@@ -18,6 +18,7 @@ import { PillSelect } from '../../components/ui/pill-select.tsx';
 import { StepperInput } from '../../components/ui/stepper-input.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { toast } from '../../components/ui/toast-stack.tsx';
+import { TogglePills } from '../../components/ui/toggle-pills.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { m } from '../../paraglide/messages.js';
@@ -37,7 +38,7 @@ import {
   lastRunWhenParts,
   nextRunParts,
   outcomeTone,
-  toggleWeekday,
+  weekdayMask,
   type LastRunWhen,
   type SkipReason,
 } from './schedule-format.ts';
@@ -278,25 +279,17 @@ function ScheduleWhenFields({
           />
           <div className="flex flex-col">
             <span className="px-sm pb-2xs text-label">{m.schedules_days_label()}</span>
-            <fieldset className="grid grid-cols-7 gap-xs" aria-label={m.schedules_days_label()}>
-              {WEEKDAY_ORDER.map((jsDay) => {
-                const active = hasWeekday(weekdays, jsDay);
-                return (
-                  <button
-                    key={jsDay}
-                    type="button"
-                    aria-label={WEEKDAY_FULL_MESSAGES[jsDay]?.() ?? ''}
-                    aria-pressed={active}
-                    onClick={() => onWeekdaysChange(toggleWeekday(weekdays, jsDay))}
-                    className={`min-h-touch cursor-pointer rounded-full border border-border px-0 text-label transition-colors ${
-                      active ? 'bg-foreground text-background' : ''
-                    }`}
-                  >
-                    {shortDays[jsDay]}
-                  </button>
-                );
-              })}
-            </fieldset>
+            <TogglePills
+              label={m.schedules_days_label()}
+              fill
+              options={WEEKDAY_ORDER.map((jsDay) => ({
+                id: jsDay,
+                name: WEEKDAY_FULL_MESSAGES[jsDay]?.() ?? '',
+                label: shortDays[jsDay] ?? '',
+              }))}
+              value={WEEKDAY_ORDER.filter((jsDay) => hasWeekday(weekdays, jsDay))}
+              onValueChange={(next) => onWeekdaysChange(weekdayMask(next))}
+            />
             {hasSpecificDays ? null : (
               <p className="px-sm pt-2xs text-caption text-muted-foreground">{m.schedules_days_all_hint()}</p>
             )}
