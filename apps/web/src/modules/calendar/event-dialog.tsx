@@ -7,6 +7,8 @@ import { localDay } from '../../lib/day.ts';
 import { parseDay } from '../../lib/parse-day.ts';
 import { m } from '../../paraglide/messages.js';
 import { dayTitle, type CalendarEvent } from './days.ts';
+import { RepeatEditor } from './repeat-editor.tsx';
+import { overlappingKeys, type RuleRow } from './series-rule.ts';
 import { useEventActions } from './use-calendar.tsx';
 
 const EXIT_MS = 220;
@@ -18,8 +20,6 @@ export type EventDraft = { event: CalendarEvent } | { day: string } | null;
 export type RemovedEvent =
   | { id: string; title: string; kind: 'event' | 'series' }
   | { id: string; title: string; kind: 'occurrence'; day: string };
-// The editor is weekly only until the cycle editor lands (plan 207 slice B).
-type RuleDay = { weekday: number; start: string | null; end: string | null };
 
 /** The card for a new or an existing event: Invio saves, Esc closes, Elimina removes with Annulla (in the page). */
 export function EventDialog({
@@ -33,7 +33,13 @@ export function EventDialog({
   onSaved: (day: string) => void;
   onRemoved: (event: RemovedEvent) => void;
 }) {
-  const { dialog, mounted, shown } = useModal(draft !== null, onClose, EXIT_MS);
+  // Two time pairs a row do not fit the narrow card, so it widens while the repeat rule shows.
+  const [wide, setWide] = useState(false);
+  const close = () => {
+    setWide(false);
+    onClose();
+  };
+  const { dialog, mounted, shown } = useModal(draft !== null, close, EXIT_MS);
   if (!mounted) return null;
   return (
     <dialog
@@ -44,17 +50,19 @@ export function EventDialog({
       <div
         role="presentation"
         className={SCRIM}
-        onClick={onClose}
+        onClick={close}
         style={{ opacity: shown ? 1 : 0, transition: `opacity ${EXIT_MS}ms ease-out` }}
       />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-lg">
         <div
           data-modal-panel=""
           tabIndex={-1}
-          className="pointer-events-auto max-h-full w-full max-w-dialog-sm overflow-y-auto rounded-lg border border-border bg-surface p-lg shadow-lg outline-none"
+          className={`pointer-events-auto max-h-full w-full ${wide ? 'max-w-dialog-md' : 'max-w-dialog-sm'} overflow-y-auto rounded-lg border border-border bg-surface p-lg shadow-lg outline-none`}
           style={{ opacity: shown ? 1 : 0, transition: `opacity ${EXIT_MS}ms ease-out` }}
         >
-          {draft && <EventForm draft={draft} onClose={onClose} onSaved={onSaved} onRemoved={onRemoved} />}
+          {draft && (
+            <EventForm draft={draft} onClose={close} onWide={setWide} onSaved={onSaved} onRemoved={onRemoved} />
+          )}
         </div>
       </div>
     </dialog>
@@ -67,11 +75,13 @@ const field = 'min-h-touch rounded-md bg-muted px-md text-body outline-2 outline
 function EventForm({
   draft,
   onClose,
+  onWide,
   onSaved,
   onRemoved,
 }: {
   draft: NonNullable<EventDraft>;
   onClose: () => void;
+  onWide: (wide: boolean) => void;
   onSaved: (day: string) => void;
   onRemoved: (event: RemovedEvent) => void;
 }) {
@@ -86,7 +96,8 @@ function EventForm({
   const [end, setEnd] = useState(editing?.end ?? '');
   const [scope, setScope] = useState<'day' | 'series' | null>(editing?.seriesId ? null : 'day');
   const [repeat, setRepeat] = useState(false);
-  const [rules, setRules] = useState<RuleDay[]>([]);
+  const [rules, setRules] = useState<RuleRow[]>([]);
+  const [every, setEvery] = useState<number | null>(null);
   const [fromDay, setFromDay] = useState(editing?.day ?? ('day' in draft ? draft.day : today));
   const [untilDay, setUntilDay] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -99,19 +110,11 @@ function EventForm({
     actions.updateSeries.isPending ||
     actions.editOccurrence.isPending ||
     actions.removeSeries.isPending;
-  const weekdays = [
-    m.calendar_repeat_monday(),
-    m.calendar_repeat_tuesday(),
-    m.calendar_repeat_wednesday(),
-    m.calendar_repeat_thursday(),
-    m.calendar_repeat_friday(),
-    m.calendar_repeat_saturday(),
-    m.calendar_repeat_sunday(),
-  ];
   // A shift may end the next day, so only an event has an order to keep.
   const badTimes = !shift && end !== '' && (start === '' || end <= start);
   const rulesValid =
     rules.length > 0 &&
+    overlappingKeys(rules).size === 0 &&
     rules.every((rule) => (shift ? !!rule.start && !!rule.end : !rule.end || (!!rule.start && rule.end > rule.start)));
   const ready =
     scope !== null &&
@@ -127,12 +130,17 @@ function EventForm({
       setTitle(series.title);
       setShift(series.kind === 'shift');
       setPerson(series.person ?? '');
+      setEvery(series.every ?? null);
       setRules(
-        series.days.flatMap(({ weekday, start, end }) => (weekday === undefined ? [] : [{ weekday, start, end }])),
+        series.days.flatMap(({ weekday, offset, start, end }) => {
+          const key = series.every ? offset : weekday;
+          return key === undefined ? [] : [{ key, start, end }];
+        }),
       );
       setFromDay(series.fromDay);
       setUntilDay(series.untilDay ?? '');
       setRepeat(true);
+      onWide(true);
     } else {
       setTitle(editing?.title ?? '');
       setShift(editing?.kind === 'shift');
@@ -140,25 +148,16 @@ function EventForm({
       setStart(editing?.start ?? '');
       setEnd(editing?.end ?? '');
       setRepeat(false);
+      onWide(false);
     }
   }
   function changeRepeat(value: boolean) {
     setRepeat(value);
+    onWide(value);
     if (value && !rules.length)
-      setRules([{ weekday: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, start: start || null, end: end || null }]);
+      setRules([{ key: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, start: start || null, end: end || null }]);
     if (value) setFromDay(day);
   }
-  function toggleDay(weekday: number) {
-    setRules((current) =>
-      current.some((rule) => rule.weekday === weekday)
-        ? current.filter((rule) => rule.weekday !== weekday)
-        : [...current, { weekday, start: start || null, end: end || null }].toSorted((a, b) => a.weekday - b.weekday),
-    );
-  }
-  function setRuleTime(weekday: number, key: 'start' | 'end', value: string) {
-    setRules((current) => current.map((rule) => (rule.weekday === weekday ? { ...rule, [key]: value || null } : rule)));
-  }
-
   function pick(next: string) {
     setDay(next);
     setChoosing(false);
@@ -193,7 +192,10 @@ function EventForm({
           title: input.title,
           kind: input.kind,
           person: input.person,
-          days: rules,
+          days: rules.map(({ key, start, end }) =>
+            every === null ? { weekday: key, start, end } : { offset: key, start, end },
+          ),
+          every,
           fromDay,
           untilDay: untilDay || null,
         };
@@ -368,69 +370,17 @@ function EventForm({
         />
       )}
       {repeat && (
-        <div className="flex flex-col gap-sm">
-          <fieldset className="grid grid-cols-7 gap-xs" aria-label={m.calendar_weekdays()}>
-            {weekdays.map((name, index) => (
-              <button
-                key={name}
-                type="button"
-                aria-label={name}
-                aria-pressed={rules.some((rule) => rule.weekday === index + 1)}
-                onClick={() => toggleDay(index + 1)}
-                className="min-h-touch cursor-pointer rounded-full border border-border px-0 text-label aria-pressed:bg-foreground aria-pressed:text-background"
-              >
-                {name.slice(0, 3)}
-              </button>
-            ))}
-          </fieldset>
-          {rules.map((rule, index) => (
-            <div key={rule.weekday} className="flex items-end gap-xs">
-              <span className="flex min-h-touch w-2xl shrink-0 items-center text-label">
-                {weekdays[rule.weekday - 1]?.slice(0, 3)}
-              </span>
-              <label className="flex min-w-0 flex-1 flex-col gap-xs">
-                {index === 0 && <span className="text-caption text-muted-foreground">{m.calendar_event_start()}</span>}
-                <input
-                  aria-label={m.calendar_repeat_day_start({ day: weekdays[rule.weekday - 1] ?? '' })}
-                  type="time"
-                  value={rule.start ?? ''}
-                  onChange={(event) => setRuleTime(rule.weekday, 'start', event.target.value)}
-                  className={field}
-                />
-              </label>
-              <label className="flex min-w-0 flex-1 flex-col gap-xs">
-                {index === 0 && <span className="text-caption text-muted-foreground">{m.calendar_event_end()}</span>}
-                <input
-                  aria-label={m.calendar_repeat_day_end({ day: weekdays[rule.weekday - 1] ?? '' })}
-                  type="time"
-                  value={rule.end ?? ''}
-                  onChange={(event) => setRuleTime(rule.weekday, 'end', event.target.value)}
-                  className={field}
-                />
-              </label>
-            </div>
-          ))}
-          <div className="flex gap-xs">
-            <label className="flex min-w-0 flex-1 flex-col gap-xs">
-              <span className="text-label text-muted-foreground">{m.calendar_repeat_from()}</span>
-              <input
-                type="date"
-                value={fromDay}
-                onChange={(event) => setFromDay(event.target.value)}
-                className={field}
-              />
-            </label>
-            <label className="flex min-w-0 flex-1 flex-col gap-xs">
-              <span className="text-label text-muted-foreground">{m.calendar_repeat_until()}</span>
-              <input
-                type="date"
-                value={untilDay}
-                onChange={(event) => setUntilDay(event.target.value)}
-                className={field}
-              />
-            </label>
-          </div>
-        </div>
+        <RepeatEditor
+          every={every}
+          rows={rules}
+          fromDay={fromDay}
+          untilDay={untilDay}
+          seed={{ start: start || null, end: end || null }}
+          onEvery={setEvery}
+          onRows={setRules}
+          onFromDay={setFromDay}
+          onUntilDay={setUntilDay}
+        />
       )}
       <div className="flex items-center justify-between gap-md">
         <p className="text-caption text-muted-foreground">{m.calendar_event_hint()}</p>

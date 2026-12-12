@@ -230,7 +230,7 @@ test('weekly shifts support editing a day, editing the series and removing one o
   await card.getByRole('textbox', { name: 'Persona' }).fill('Persona A');
   await card.getByLabel('Dalle', { exact: true }).fill('09:00');
   await card.getByLabel('Alle', { exact: true }).fill('13:00');
-  await card.getByRole('switch', { name: 'Ripeti ogni settimana' }).click();
+  await card.getByRole('switch', { name: 'Ripeti', exact: true }).click();
   await card.getByRole('button', { name: 'Domenica', exact: true }).click();
   for (const name of ['Lunedì', 'Mercoledì', 'Venerdì']) await card.getByRole('button', { name, exact: true }).click();
   await card.getByLabel('Mercoledì, alle').fill('17:00');

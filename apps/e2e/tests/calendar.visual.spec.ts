@@ -46,7 +46,7 @@ for (const size of sizes) {
     await dialog.getByRole('textbox', { name: 'Persona' }).fill('Persona A');
     await dialog.getByLabel('Dalle', { exact: true }).fill('09:00');
     await dialog.getByLabel('Alle', { exact: true }).fill('13:00');
-    await dialog.getByRole('switch', { name: 'Ripeti ogni settimana' }).click();
+    await dialog.getByRole('switch', { name: 'Ripeti', exact: true }).click();
     await dialog.getByRole('button', { name: 'Domenica', exact: true }).click();
     for (const name of ['Lunedì', 'Mercoledì', 'Venerdì'])
       await dialog.getByRole('button', { name, exact: true }).click();
