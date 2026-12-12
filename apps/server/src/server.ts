@@ -672,6 +672,7 @@ export function buildServer({
     onClose(() => backup.close());
     if (replicaSecondary) onClose(() => replicaSecondary.close());
     if (config.server.role === 'secondary' && config.server.primary) {
+      let replicaSchedule: ReturnType<typeof startReplicaSchedule> | undefined;
       const enterWatcher = replicaSecondary
         ? createFallbackEnterWatcher({
             dbPath,
@@ -748,7 +749,10 @@ export function buildServer({
             ...(sound ? [runNotifyCmd('pw-play', [pomodoroChimePath])] : []),
           ]);
         },
-        onStatusChange: (connected) => enterWatcher?.notifyConnected(connected),
+        onStatusChange: (connected) => {
+          enterWatcher?.notifyConnected(connected);
+          replicaSchedule?.notifyConnected(connected);
+        },
         llmFetch: baseFetch,
         llmGate: gate,
         probeLocalLlm: deps.probeLocalLlm ?? (() => probeLocalLlm(baseFetch)),
@@ -761,7 +765,12 @@ export function buildServer({
       if (started) {
         enterWatcher?.notifyConnected(createdNodeLink.isConnected());
       }
-      if (replicaSecondary && autoBackup) onClose(startReplicaSchedule(replicaSecondary).stop);
+      if (replicaSecondary && autoBackup) {
+        const schedule = startReplicaSchedule(replicaSecondary);
+        replicaSchedule = schedule;
+        onClose(() => schedule.stop());
+        schedule.notifyConnected(createdNodeLink.isConnected());
+      }
     }
     if (config.mcp.enabled)
       registerMcp(

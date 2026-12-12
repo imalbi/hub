@@ -38,7 +38,18 @@ function place(tree: Tree, segments: readonly string[], proc: AnyProcedure) {
 export function forwardToPc<T extends AnyRouter>(
   local: T,
   nodeHub: NodeHub,
-  { prefix, timeoutMs, only = () => true }: { prefix: string; timeoutMs: number; only?: (type: string) => boolean },
+  {
+    prefix,
+    timeoutMs,
+    only = () => true,
+    localReads = false,
+  }: {
+    prefix: string;
+    timeoutMs: number;
+    only?: (type: string) => boolean;
+    /** A query from a caller without `pc_access` runs on the primary under the procedure's own owner rule instead of being refused. */
+    localReads?: boolean;
+  },
 ): T {
   const tree: Tree = {};
   for (const [relPath, procedure] of Object.entries<unknown>(local._def.procedures)) {
@@ -57,6 +68,7 @@ export function forwardToPc<T extends AnyRouter>(
     async function allow(ctx: Context): Promise<'local' | 'pc'> {
       if (ctx.client.kind === 'loopback') return 'local';
       if (await hasPcAccess(ctx.db, ctx.client)) return 'pc';
+      if (localReads && type === 'query') return 'local';
       throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
     }
     function callLocal(ctx: Context, input: unknown, signal?: AbortSignal) {

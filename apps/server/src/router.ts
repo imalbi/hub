@@ -385,7 +385,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     prefix: string,
     timeoutMs: number,
     only?: (type: string) => boolean,
-  ): R => (role === 'primary' ? forwardToPc(local, effectiveNodeHub, { prefix, timeoutMs, only }) : local);
+    localReads?: boolean,
+  ): R => (role === 'primary' ? forwardToPc(local, effectiveNodeHub, { prefix, timeoutMs, only, localReads }) : local);
   const appRouter = router({
     ...app._def.record,
     assistant,
@@ -400,7 +401,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     brief: briefRouter,
     modules: createEnabledRouter(states),
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
-    catalog: forwardOnPrimary(createCatalogRouter(effectiveCatalog), 'catalog', 180_000, (type) => type === 'mutation'),
+    catalog: forwardOnPrimary(createCatalogRouter(effectiveCatalog), 'catalog', 180_000, undefined, true),
     extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
     nodes: createNodesRouter(effectiveNodeHub),
     schedules: schedulesRouter,

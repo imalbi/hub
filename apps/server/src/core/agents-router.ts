@@ -26,9 +26,10 @@ export const agentsRouter = router({
       ctx.db.select().from(agentCalls).where(eq(agentCalls.agentId, input.id)).orderBy(desc(agentCalls.id)).limit(20),
     ),
   list: loopbackProcedure.query(async ({ ctx }) =>
-    (await ctx.db.select().from(agents).orderBy(agents.id)).map(({ id, name, createdAt }) => ({
+    (await ctx.db.select().from(agents).orderBy(agents.id)).map(({ id, name, createdAt, pcAccess }) => ({
       id,
       name,
+      pcAccess,
       createdAt: createdAt.getTime(),
     })),
   ),
@@ -42,6 +43,21 @@ export const agentsRouter = router({
         .values({ name: input.name, tokenHash: hashToken(token), createdAt: new Date() })
         .returning({ id: agents.id });
       return { id: agent.id, token };
+    }),
+  setPcAccess: loopbackProcedure
+    .meta({
+      label: 'Agente può usare il PC',
+      description: 'Let an agent run the actions that open a file or a terminal on the PC',
+      pageOnly: true,
+    })
+    .input(z.object({ id: z.number().int(), pcAccess: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const updated = await ctx.db
+        .update(agents)
+        .set({ pcAccess: input.pcAccess })
+        .where(eq(agents.id, input.id))
+        .returning({ id: agents.id });
+      if (!updated.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'No such agent' });
     }),
   revoke: loopbackProcedure
     .meta({ label: 'Revoca agente', description: 'Revoke an agent token', danger: true })

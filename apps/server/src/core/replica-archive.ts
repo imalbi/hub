@@ -42,7 +42,8 @@ export const replicaManifestSchema = z
 
 export type ReplicaFileEntry = z.infer<typeof replicaFileEntrySchema>;
 export type ReplicaManifest = z.infer<typeof replicaManifestSchema>;
-export type ReplicaState = { at: number | null; copies: number };
+/** `at` is when the newest copy was written; `checkedAt` is the last time it was confirmed equal to the server (a pull or a matching manifest check), never before `at`. */
+export type ReplicaState = { at: number | null; copies: number; checkedAt: number | null };
 
 export function manifestsMatch(a: ReplicaManifest, b: ReplicaManifest): boolean {
   if (a.files.length !== b.files.length) return false;

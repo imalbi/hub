@@ -23,6 +23,13 @@ export async function hasPcAccess(db: Db, client: Client): Promise<boolean> {
   return row?.pcAccess ?? false;
 }
 
+/** Same rule for an MCP agent (the `Locale` pseudo-agent has id 0 and no row): read per call, never cached. */
+export async function hasAgentPcAccess(db: Db, client: Client): Promise<boolean> {
+  if (client.kind !== 'agent' || client.agentId === 0) return false;
+  const [row] = await db.select({ pcAccess: agents.pcAccess }).from(agents).where(eq(agents.id, client.agentId));
+  return row?.pcAccess ?? false;
+}
+
 export const isDeckDevice = (client: Client): boolean =>
   client.kind === 'device' && (client.scope ?? 'deck') === 'deck';
 

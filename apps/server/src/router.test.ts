@@ -62,6 +62,7 @@ void test('every mutation carries an Italian label and an English description in
   assert.deepEqual(mutations.map((m) => m.path).toSorted(), [
     'agents.create',
     'agents.revoke',
+    'agents.setPcAccess',
     'assistant.ask',
     'assistant.clearHistory',
     'assistant.newConversation',

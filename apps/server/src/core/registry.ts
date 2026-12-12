@@ -9,6 +9,8 @@ const metadata = z.object({
   deviceForbidden: z.boolean().optional(),
   danger: z.boolean().default(false),
   pageOnly: z.boolean().default(false),
+  ownerOnly: z.boolean().default(false),
+  desktopLauncher: z.boolean().default(false),
   assistantRead: z.boolean().default(false),
   propose: z.boolean().default(false),
   schedulable: z.boolean().default(false),

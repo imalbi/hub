@@ -1,6 +1,6 @@
 import type { Files } from './files.ts';
 import { initTRPC, TRPCError } from '@trpc/server';
-import { isOwner, type Client, type DeviceSockets, type NodeSockets } from './auth.ts';
+import { hasAgentPcAccess, isOwner, type Client, type DeviceSockets, type NodeSockets } from './auth.ts';
 import type { CoreConfig } from './config-schema.ts';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
@@ -16,6 +16,10 @@ export type ActionMeta = {
   danger?: boolean;
   /** Paired devices cannot execute or approve this action. */
   deviceForbidden?: boolean;
+  /** Set by the owner and host-local base procedures: an agent is refused unless `desktopLauncher` and its `pc_access` allow it. */
+  ownerOnly?: boolean;
+  /** Opens something on the PC (a file, a folder, a terminal): an agent the owner switched "Può usare il PC" on may call it even though it is owner-only. */
+  desktopLauncher?: boolean;
   /** Only its own page runs it: left out of the palette and of MCP, so no agent can call it even with the owner's confirmation (sending mail). */
   pageOnly?: boolean;
   /** Opt-in read-only query offered to the local assistant to answer questions from Hub data. */
@@ -102,10 +106,14 @@ export const jobProcedure = protectedProcedure.use(({ ctx, meta, path, next }) =
 });
 
 /** The owner (host loopback or paired `owner-desk` browser): device administration, settings, and confirmations. */
-export const ownerProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
-  if (!isOwner(ctx.client)) throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
-  return next();
-});
+export const ownerProcedure = protectedProcedure
+  .meta({ deviceForbidden: true, ownerOnly: true })
+  .use(async ({ ctx, meta, next }) => {
+    // Read on each call, so the owner's switch takes effect at once; only launchers, never settings or devices.
+    if (!isOwner(ctx.client) && !(meta?.desktopLauncher && (await hasAgentPcAccess(ctx.db, ctx.client))))
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
+    return next();
+  });
 
 /** Settings exposed to agents remain unavailable to deck devices. */
 export const agentOrOwnerProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
@@ -115,10 +123,12 @@ export const agentOrOwnerProcedure = protectedProcedure.meta({ deviceForbidden: 
 });
 
 /** Strict TCP loopback on the running host only (owner-desk pairing code minting, local voice, catalog install). */
-export const hostLocalProcedure = protectedProcedure.meta({ deviceForbidden: true }).use(({ ctx, next }) => {
-  if (ctx.client.kind !== 'loopback') throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
-  return next();
-});
+export const hostLocalProcedure = protectedProcedure
+  .meta({ deviceForbidden: true, ownerOnly: true })
+  .use(({ ctx, next }) => {
+    if (ctx.client.kind !== 'loopback') throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
+    return next();
+  });
 
 export const loopbackProcedure = ownerProcedure;
 export const agentOrLoopbackProcedure = agentOrOwnerProcedure;

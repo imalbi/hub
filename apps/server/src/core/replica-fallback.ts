@@ -65,7 +65,12 @@ export function createFallbackEnterWatcher({
 }: {
   dbPath: string;
   afterMs: number;
-  latestReplica: () => Promise<{ folderName: string; at: number; manifest: ReplicaManifest } | null>;
+  latestReplica: () => Promise<{
+    folderName: string;
+    at: number;
+    checkedAt?: number;
+    manifest: ReplicaManifest;
+  } | null>;
   onEnter: () => void;
   now?: () => Date;
   log?: Log;
@@ -83,11 +88,12 @@ export function createFallbackEnterWatcher({
       version: 1,
       since: now().getTime(),
       replicaFolder: latest.folderName,
-      replicaAt: latest.at,
+      // The banner shows when the copy was last confirmed equal to the server, not when its data last changed.
+      replicaAt: latest.checkedAt ?? latest.at,
       manifest: latest.manifest,
     });
     triggered = true;
-    log.warn({ outcome: 'enter', replicaAt: latest.at }, 'Primary offline; entering fallback mode');
+    log.warn({ outcome: 'enter', replicaAt: latest.checkedAt ?? latest.at }, 'Primary offline; entering fallback mode');
     onEnter();
   }
 
