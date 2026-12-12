@@ -188,7 +188,7 @@ void test('execution stops on a failure and preserves earlier outcomes', async (
   });
   try {
     const result = (
-      await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'tre azioni' } })
+      await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'audio e spegni il pc' } })
     ).json().result.data;
     assert.deepEqual(
       result.steps.map((step: { status: string }) => step.status),
@@ -237,7 +237,7 @@ void test('a pending confirmation stops successors and its id identifies only th
   });
   try {
     const result = (
-      await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'tre azioni' } })
+      await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'audio e spegni il pc' } })
     ).json().result.data;
     assert.deepEqual(
       result.steps.map((step: { status: string }) => step.status),
@@ -316,7 +316,7 @@ void test('three valid actions run in order; cancellation skips successors and b
           },
           { signal: controller.signal },
         )
-        .ask({ text: 'tre azioni' });
+        .ask({ text: 'first second' });
       assert.deepEqual(order, cancel ? ['first'] : ['first', 'second', 'first']);
       const saved = history.list();
       if (scenario === 'storage failure') assert.equal(saved.length, 0);

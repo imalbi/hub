@@ -320,7 +320,7 @@ void test('A3: dangerous planned tool waits in primary confirmations, rejects de
   const deckToken = await pairToken('deck', 'Deck');
   const ownerDeskToken = await pairToken('owner-desk', 'Owner Desk');
 
-  const askRes = await fx.primaryCall('POST', 'assistant.ask', { text: 'esegui azione critica' });
+  const askRes = await fx.primaryCall('POST', 'assistant.ask', { text: 'esegui azione critica dangerprobe' });
   assert.equal(askRes.ok, true);
   const answer = answerSchema.parse(askRes.data);
   assert.equal(answer.steps[0]?.status, 'awaiting confirmation');

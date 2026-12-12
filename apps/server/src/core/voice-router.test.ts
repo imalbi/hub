@@ -68,7 +68,7 @@ for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
     const voice: VoiceDeps = {
       session: async () => ({
         accept: async () => true,
-        transcribe: async () => 'spegni il pc',
+        transcribe: async () => 'audio e spegni il pc',
         synthesize: async (text) => {
           spoken = text;
           return { samples: new Float32Array(1), sampleRate: 22050 };

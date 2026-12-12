@@ -89,7 +89,7 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
 
     const mcpPaths = await listMcpToolNames(fx.primary);
 
-    const askRes = await fx.primaryCall('POST', 'assistant.ask', { text: 'ciao' });
+    const askRes = await fx.primaryCall('POST', 'assistant.ask', { text: 'audio media pc notes wake' });
     if (expectAssistantOnline) {
       assert.equal(askRes.ok, true);
     } else {

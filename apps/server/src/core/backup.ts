@@ -389,7 +389,12 @@ export function createBackupRouter(
       return { ...base, replica: await replica.state() };
     }),
     run: agentOrLoopbackProcedure
-      .meta({ label: 'Esegui backup', description: 'Copy Hub databases to the backup folder now', schedulable: true })
+      .meta({
+        label: 'Esegui backup',
+        assistant: false,
+        description: 'Copy Hub databases to the backup folder now',
+        schedulable: true,
+      })
       .output(z.custom<BackupState>())
       .mutation(async () => {
         const base = await service.run();

@@ -37,21 +37,53 @@ export function namesReadDomain(text: string) {
   return domainRe.test(text);
 }
 
-// Cloud calls carry only the tools of the modules a request names (the provider caps tokens a minute).
+// Both models carry only the tools of the modules a request names (the cloud provider caps tokens a minute).
 const moduleRes: ReadonlyArray<[string, RegExp]> = [
   [
     'calendar',
     /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|domani|dopodomani|oggi|stasera|stamattina|alle\s+\d|ore\s+\d|\d{1,2}[:.]\d{2}|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)/iu,
   ],
   ['notes', /\b(?:not[ae]\b|post-?it|promemoria|ricordami)/iu],
-  ['lavoro', /\b(?:colloqu|collo\p{L}{2,4}hi|candidatur|annunc|lavor)/iu],
+  ['lavoro', /\b(?:colloqu|collo\p{L}{2,4}hi|candidatur|annunc|offert|lavor)/iu],
   ['study', /\bstudi/iu],
   ['mail', /\b(?:mail|posta)/iu],
+  // Mail to answer lives in Lavoro's mail check, the reads the owner asks for most.
+  ['lavoro.mailCheck', /\b(?:mail|posta)/iu],
+  ['system', /\b(?:pc|computer|sistema|schermo|chat|riavvi|sospend)/iu],
 ];
 
-/** Module names (first segment of an action path) the request is about; empty means no cloud call. */
+/** Offered when a request names no module: the assistant's reads plus the everyday controls, kept lean so an unnamed turn stays small. */
+export const defaultActions: ReadonlySet<string> = new Set([
+  'calendar.add',
+  'calendar.update',
+  'notes.add',
+  'music.play',
+  'music.playByName',
+  'music.skip',
+  'music.stop',
+  'music.setVolume',
+  'media.playPause',
+  'media.next',
+  'media.previous',
+  'pomodoro.start',
+  'pomodoro.startTagged',
+  'pomodoro.stop',
+  'audio.setOutput',
+  'audio.setVolume',
+  'audio.stepVolume',
+  'audio.toggleMicMute',
+  'hue.setPower',
+  'hue.setBrightness',
+]);
+
+/** Action path prefixes (a module, or a module section) the request is about; empty means no cloud call and the default set locally. */
 export function requestedModules(text: string) {
   return new Set(moduleRes.filter(([, re]) => re.test(text)).map(([name]) => name));
+}
+
+export function offersPath(prefixes: ReadonlySet<string>, path: string) {
+  for (const prefix of prefixes) if (path === prefix || path.startsWith(`${prefix}.`)) return true;
+  return false;
 }
 
 const refusalRe = /\bnon\s+(?:so|posso|riesco|sono in grado)\b/iu;
