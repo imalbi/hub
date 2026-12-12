@@ -46,6 +46,8 @@
   "device_scope_owner_desk": "Computer",
   "device_pc_access": "Può usare il PC",
   "device_pc_access_note": "Microfono e moduli del PC",
+  "agent_pc_access": "Può usare il PC",
+  "agent_pc_access_note": "Apre file, cartelle e terminale sul PC",
   "devices_step_open": "Apri il deck dal telefono e aggiungilo alla Home",
   "devices_step_open_lan": "Per aprire il deck da un telefono serve la rete locale: attivala nella configurazione di Hub.",
   "devices_step_code": "Scrivi il codice nell'app",

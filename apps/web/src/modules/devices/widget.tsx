@@ -49,7 +49,7 @@ export function DevicesWidget({ size }: { size: WidgetSize }) {
             <ul className="flex flex-col">
               <LocalAgentRow compact />
               {agents.data?.slice(0, 1).map((agent) => (
-                <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} compact />
+                <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} pcAccess={agent.pcAccess} compact />
               ))}
             </ul>
           </section>

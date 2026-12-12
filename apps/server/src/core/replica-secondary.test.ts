@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { REPLICA_MAGIC, type ReplicaManifest } from './replica-archive.ts';
-import { createReplicaSecondary, startReplicaSchedule } from './replica-secondary.ts';
+import { createReplicaSecondary, REPLICA_INTERVAL_MS, startReplicaSchedule } from './replica-secondary.ts';
 
 function makeSqliteBuffer(root: string, name: string, value: string): Buffer {
   const path = join(root, name);
@@ -88,13 +88,13 @@ void test('replica secondary pulls, skips unchanged, keeps 3, rejects tampered/c
   });
 
   // Initial state
-  assert.deepEqual(await secondary.state(), { at: null, copies: 0 });
+  assert.deepEqual(await secondary.state(), { at: null, copies: 0, checkedAt: null });
 
   // 1st pull succeeds
   const r1 = await secondary.pull();
   assert.equal(r1.outcome, 'pulled');
   assert.equal(latestCalls, 1);
-  assert.deepEqual(await secondary.state(), { at: clockMs, copies: 1 });
+  assert.deepEqual(await secondary.state(), { at: clockMs, copies: 1, checkedAt: clockMs });
 
   // Unchanged skips /latest
   clockMs += 60_000;
@@ -152,26 +152,13 @@ void test('replica secondary pulls, skips unchanged, keeps 3, rejects tampered/c
 
   const finalDirs = (await readdir(replicasDir)).toSorted();
   assert.equal(finalDirs.length, 3);
-  assert.deepEqual(await secondary.state(), { at: clockMs, copies: 3 });
+  assert.deepEqual(await secondary.state(), { at: clockMs, copies: 3, checkedAt: clockMs });
 
-  // Schedule hook skips when offline and pulls when online
-  const scheduledTasks: Array<() => Promise<void>> = [];
-  const sched = startReplicaSchedule(secondary, (task) => {
-    scheduledTasks.push(task);
-    return () => {
-      scheduledTasks.length = 0;
-    };
-  });
-  const [scheduledTask] = scheduledTasks;
-  assert.ok(scheduledTask);
+  // A pull while the link is down is skipped; once it is up the next pull sees matching hashes.
   linkUp = false;
-  await scheduledTask();
-  assert.equal(logs.at(-1)?.outcome, 'offline');
-
+  assert.equal((await secondary.pull()).outcome, 'offline');
   linkUp = true;
-  await scheduledTask();
-  assert.equal(logs.at(-1)?.outcome, 'unchanged');
-  sched.stop();
+  assert.equal((await secondary.pull()).outcome, 'unchanged');
 
   // Log safety: only outcome/bytes/durationMs, never paths or token
   for (const entry of logs) {
@@ -201,5 +188,73 @@ void test('replica secondary refuses symlink backup root', async (t) => {
   });
 
   assert.equal((await secondary.pull()).outcome, 'failed');
-  assert.deepEqual(await secondary.state(), { at: null, copies: 0 });
+  assert.deepEqual(await secondary.state(), { at: null, copies: 0, checkedAt: null });
+});
+
+void test('C1: the schedule pulls on link-up and on every reconnect, then hourly, never twice inside the interval', (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  let pulls = 0;
+  const schedule = startReplicaSchedule({
+    pull: async () => {
+      pulls += 1;
+      return { outcome: 'unchanged' as const, at: null };
+    },
+  });
+  t.after(() => schedule.stop());
+  assert.equal(pulls, 0);
+  // No hourly pull while the link has never come up.
+  mock.timers.tick(REPLICA_INTERVAL_MS);
+  assert.equal(pulls, 0);
+  schedule.notifyConnected(true);
+  assert.equal(pulls, 1);
+  // A repeated "connected" report is not a reconnect.
+  schedule.notifyConnected(true);
+  assert.equal(pulls, 1);
+  mock.timers.tick(REPLICA_INTERVAL_MS - 1);
+  assert.equal(pulls, 1);
+  mock.timers.tick(1);
+  assert.equal(pulls, 2);
+  // Link lost and back: one pull at once, and the hour restarts from there.
+  mock.timers.tick(30 * 60_000);
+  schedule.notifyConnected(false);
+  schedule.notifyConnected(true);
+  assert.equal(pulls, 3);
+  mock.timers.tick(REPLICA_INTERVAL_MS - 1);
+  assert.equal(pulls, 3);
+  mock.timers.tick(1);
+  assert.equal(pulls, 4);
+});
+
+void test('C2: a matching manifest moves checkedAt without writing a replica', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-rep-chk-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const db = await createDbBytes(root, 'a.db', 'one');
+  const manifest: ReplicaManifest = {
+    version: 1,
+    generatedAt: 1000,
+    files: [{ name: 'hub.db', sha256: sha256(db), bytes: db.byteLength, dataVersion: 1 }],
+  };
+  const archive = buildArchiveBytes(manifest, db);
+  let clockMs = 1_700_000_000_000;
+  const secondary = createReplicaSecondary({
+    backupRoot: join(root, 'backups'),
+    primaryUrl: 'https://hub.example.test',
+    tokenPath: join(root, 'node-token'),
+    readToken: async () => ({ ok: true, token: 'fixture-token' }),
+    fetch: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return url.endsWith('/node/backup/manifest')
+        ? Response.json(manifest)
+        : new Response(Readable.toWeb(Readable.from(archive)), { status: 200 });
+    },
+    now: () => new Date(clockMs),
+  });
+  assert.equal((await secondary.pull()).outcome, 'pulled');
+  const first = clockMs;
+  clockMs += 3_600_000;
+  assert.equal((await secondary.pull()).outcome, 'unchanged');
+  assert.deepEqual(await secondary.state(), { at: first, copies: 1, checkedAt: clockMs });
+  assert.equal((await secondary.latestReplica())?.checkedAt, clockMs);
+  assert.equal((await readdir(join(root, 'backups', 'replicas', 'primary'))).length, 1);
 });

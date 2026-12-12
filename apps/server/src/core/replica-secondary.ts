@@ -135,6 +135,8 @@ export function createReplicaSecondary({
   const replicasDir = join(resolve(backupRoot), 'replicas', 'primary');
   let pending = Promise.resolve();
   let running: Promise<ReplicaPullResult> | undefined;
+  // In memory on purpose: a restart pulls again as soon as the link is up, and until then `at` is the honest answer.
+  let checkedMs: number | null = null;
 
   function serial<T>(task: () => Promise<T>): Promise<T> {
     const result = pending.then(task);
@@ -187,9 +189,13 @@ export function createReplicaSecondary({
     try {
       const valid = await listValidDirs();
       const newest = valid.at(-1);
-      return { at: newest?.at ?? null, copies: valid.length };
+      return {
+        at: newest?.at ?? null,
+        copies: valid.length,
+        checkedAt: newest ? Math.max(newest.at, checkedMs ?? 0) : null,
+      };
     } catch {
-      return { at: null, copies: 0 };
+      return { at: null, copies: 0, checkedAt: null };
     }
   }
 
@@ -243,6 +249,7 @@ export function createReplicaSecondary({
 
       if (latest && manifestsMatch(remoteManifest, latest.manifest)) {
         const durationMs = Math.max(0, now().getTime() - startedAt);
+        checkedMs = now().getTime();
         log.info({ outcome: 'unchanged', bytes: 0, durationMs }, 'Primary replica pull unchanged');
         return { outcome: 'unchanged', bytes: 0, at: latest.at };
       }
@@ -284,6 +291,7 @@ export function createReplicaSecondary({
       }
 
       const durationMs = Math.max(0, now().getTime() - startedAt);
+      checkedMs = targetMs;
       log.info({ outcome: 'pulled', bytes: totalBytes, durationMs }, 'Primary replica pull succeeded');
       return { outcome: 'pulled', bytes: totalBytes, at: targetMs };
     } catch {
@@ -308,6 +316,7 @@ export function createReplicaSecondary({
     folder: string;
     folderName: string;
     at: number;
+    checkedAt: number;
     manifest: ReplicaManifest;
   } | null> {
     try {
@@ -318,6 +327,7 @@ export function createReplicaSecondary({
         folder: join(replicasDir, newest.name),
         folderName: newest.name,
         at: newest.at,
+        checkedAt: Math.max(newest.at, checkedMs ?? 0),
         manifest: newest.manifest,
       };
     } catch {
@@ -342,16 +352,39 @@ export function createReplicaSecondary({
 
 export type ReplicaSecondary = ReturnType<typeof createReplicaSecondary>;
 
-const hourly = (task: () => Promise<void>) => {
-  const timer = setInterval(() => void task(), REPLICA_INTERVAL_MS);
-  timer.unref();
-  return () => clearInterval(timer);
-};
-
-export function startReplicaSchedule(service: Pick<ReplicaSecondary, 'pull'>, schedule = hourly) {
+/**
+ * Pulls once the link is up, on every reconnect, then every `intervalMs` counted from the last connect or tick, so a
+ * flapping link never pulls twice inside the interval by timer. A repeated "connected" report is ignored.
+ */
+export function startReplicaSchedule(
+  service: Pick<ReplicaSecondary, 'pull'>,
+  { intervalMs = REPLICA_INTERVAL_MS }: { intervalMs?: number } = {},
+) {
+  let connected = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pull = () => void service.pull().catch(() => undefined);
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      arm();
+      // While the link is down a pull can only fail; the reconnect pulls at once.
+      if (connected) pull();
+    }, intervalMs);
+    timer.unref();
+  };
+  arm();
   return {
-    stop: schedule(async () => {
-      await service.pull();
-    }),
+    notifyConnected(up: boolean) {
+      if (stopped || up === connected) return;
+      connected = up;
+      if (!up) return;
+      arm();
+      pull();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
   };
 }

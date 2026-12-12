@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
-import { jobProcedure, protectedProcedure, router } from './core/trpc.ts';
+import { jobProcedure, ownerProcedure, protectedProcedure, router } from './core/trpc.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { emptyConfig } from './core/config.ts';
@@ -94,7 +94,10 @@ void test('SDK client sees the registry tools and can call a safe action', async
   assert.ok(tools.some((tool) => tool.name === 'demo.echo'));
   assert.deepEqual(
     tools.map((tool) => tool.name).toSorted(),
-    registry.map((action: { path: string }) => action.path).toSorted(),
+    registry
+      .filter((action: { ownerOnly: boolean }) => !action.ownerOnly)
+      .map((action: { path: string }) => action.path)
+      .toSorted(),
   );
   for (const tool of tools) {
     const action = registry.find((item: { path: string }) => item.path === tool.name);
@@ -313,4 +316,81 @@ void test('MCP discovers settings and edits only permitted core and module field
   }
   await restarted;
   assert.equal(restarts, 2);
+});
+
+void test('an agent reaches the PC launchers only with its pc_access switch, and nothing else owner-only', async (t) => {
+  let opened = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        demo: router({
+          open: ownerProcedure
+            .meta({ label: 'Apri', description: 'Open a file on the PC', desktopLauncher: true })
+            .mutation(() => ++opened),
+          lock: ownerProcedure
+            .meta({ label: 'Blocca', description: 'Owner only, not a launcher' })
+            .mutation(() => null),
+        }),
+      },
+    },
+    isLoopback: (peer) => peer.headers['x-test-remote'] !== 'yes',
+  });
+  t.after(() => app.close());
+  const created = await app.inject({ method: 'POST', url: '/trpc/agents.create', payload: { name: 'Test agent' } });
+  const { id, token } = created.json().result.data;
+  const rpc = async (method: string, params: unknown) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: {
+        'x-test-remote': 'yes',
+        authorization: `Bearer ${token}`,
+        accept: 'application/json, text/event-stream',
+      },
+      payload: { jsonrpc: '2.0', id: 1, method, params },
+    });
+    return z.object({ result: z.unknown() }).parse(response.json()).result;
+  };
+  const toolNames = async () =>
+    z
+      .object({ tools: z.array(z.object({ name: z.string() })) })
+      .parse(await rpc('tools/list', {}))
+      .tools.map((tool) => tool.name);
+  const call = async (name: string) =>
+    z
+      .object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string() })) })
+      .parse(await rpc('tools/call', { name, arguments: {} }));
+  // A1: switch off.
+  const off = await toolNames();
+  assert.equal(off.includes('demo.open'), false);
+  assert.equal(off.includes('demo.lock'), false);
+  assert.equal(off.includes('agents.create'), false);
+  assert.ok(off.includes('media.playPause'));
+  const refused = await call('demo.open');
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0]?.text ?? '', /Only the PC/);
+  assert.equal(opened, 0);
+  // A2: switch on, read from the database on the next call.
+  const set = await app.inject({ method: 'POST', url: '/trpc/agents.setPcAccess', payload: { id, pcAccess: true } });
+  assert.equal(set.statusCode, 200);
+  const on = await toolNames();
+  assert.ok(on.includes('demo.open'));
+  assert.equal(on.includes('demo.lock'), false);
+  assert.equal(on.includes('agents.create'), false);
+  assert.equal((await call('demo.open')).isError, undefined);
+  assert.equal(opened, 1);
+  for (const name of ['demo.lock', 'agents.create']) {
+    const result = await call(name);
+    assert.equal(result.isError, true, name);
+    assert.match(result.content[0]?.text ?? '', /Only the PC/);
+  }
+  // The switch is the owner's: the agent cannot reach it, and turning it off takes effect at once.
+  assert.equal((await call('agents.setPcAccess')).isError, true);
+  await app.inject({ method: 'POST', url: '/trpc/agents.setPcAccess', payload: { id, pcAccess: false } });
+  assert.equal((await call('demo.open')).isError, true);
+  assert.equal(opened, 1);
+  const listed = (await app.inject('/trpc/agents.list')).json().result.data;
+  assert.equal(listed[0].pcAccess, false);
 });

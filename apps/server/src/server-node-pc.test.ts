@@ -166,6 +166,44 @@ void test('A: with the PC offline the voice call answers Peer node offline', asy
   assert.equal(!res.ok && res.message, 'Peer node offline');
 });
 
+void test('B1: catalog.state of a pc_access desk is the PC catalog; offline, deck and agent get no server list', async (t) => {
+  const fx = await startFixture(t);
+  const desk = await pairedDevice(fx, 'owner-desk');
+  const deck = await pairedDevice(fx, 'deck');
+  const stateReqs = () =>
+    fx.capturedFrames.filter(
+      ({ direction, frame }) =>
+        direction === 'primary->secondary' && z.object({ path: z.literal('catalog.state') }).safeParse(frame).success,
+    ).length;
+  // Without the switch the desk keeps reading the server's own state, read-only.
+  assert.equal((await desk.call('GET', 'catalog.state')).ok, true);
+  assert.equal(stateReqs(), 0);
+
+  await fx.primaryCall('POST', 'devices.setPcAccess', { id: desk.id, pcAccess: true });
+  const state = await desk.call('GET', 'catalog.state');
+  assert.equal(z.object({ canManage: z.boolean() }).parse(state.ok && state.data).canManage, true);
+  assert.equal(stateReqs(), 1);
+  // The server's loopback keeps its local state: no frame goes out.
+  assert.equal((await fx.primaryCall('GET', 'catalog.state')).ok, true);
+  assert.equal(stateReqs(), 1);
+
+  assert.equal((await deck.call('GET', 'catalog.state')).ok, false);
+  const agent = await fx.primaryCall('POST', 'agents.create', { name: 'Fixture agent' });
+  const agentToken = z.object({ token: z.string() }).parse(agent.ok && agent.data).token;
+  const agentCall = await fx.primaryCall('GET', 'catalog.state', undefined, {
+    remoteAddress: '192.0.2.11',
+    headers: { authorization: `Bearer ${agentToken}` },
+  });
+  assert.equal(agentCall.ok, false);
+  assert.equal(stateReqs(), 1);
+
+  await fx.stopSecondary();
+  await fx.waitForPeerOnline(false);
+  const offline = await desk.call('GET', 'catalog.state');
+  assert.equal(!offline.ok && offline.code, 'PRECONDITION_FAILED');
+  assert.equal(!offline.ok && offline.message, 'Peer node offline');
+});
+
 void test('C1: catalog mutations reach the PC only for a pc_access desk, which then manages them', async (t) => {
   const fx = await startFixture(t);
   const desk = await pairedDevice(fx, 'owner-desk');

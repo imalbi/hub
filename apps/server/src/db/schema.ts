@@ -6,6 +6,8 @@ export const agents = sqliteTable('agents', {
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull().unique(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  // The owner lets this agent run the actions marked `desktopLauncher` (open a file or a terminal on the PC).
+  pcAccess: integer('pc_access', { mode: 'boolean' }).notNull().default(false),
 });
 
 export const agentCalls = sqliteTable('agent_calls', {

@@ -155,6 +155,15 @@ test('the token form is in a closed disclosure; a token is shown once, its calls
     process.env.HUB_EXAMPLE_MODULES === '1' ? 'agent-section-example.png' : 'agent-section.png',
     { mask: [page.getByRole('status', { name: 'Token agente' })] },
   );
+  // A token agent starts without the PC; the switch is the owner's and survives a reload.
+  const pcSwitch = page.getByRole('switch', { name: /Può usare il PC/ });
+  await expect(pcSwitch).toHaveAttribute('aria-checked', 'false');
+  // Wait for the save itself: under load a reload can cut the request the click started.
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes('agents.setPcAccess') && response.ok()),
+    pcSwitch.click(),
+  ]);
+  await expect(pcSwitch).toHaveAttribute('aria-checked', 'true');
   const call = await pc.post(`http://localhost:${SERVER_PORT}/mcp`, {
     headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
     data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'media.playPause', arguments: {} } },
@@ -162,6 +171,7 @@ test('the token form is in a closed disclosure; a token is shown once, its calls
   expect(call.ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole('status', { name: 'Token agente' })).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: /Può usare il PC/ })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Chiamate di Agente di prova' }).click();
   await expect(page.getByText('media.playPause', { exact: true }).first()).toBeVisible();
   const revoke = page.getByRole('button', { name: 'Tieni premuto per revocare Agente di prova' });

@@ -3,6 +3,7 @@ import { CaretRightIcon, CopyIcon, DesktopIcon, TerminalWindowIcon } from '@phos
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
+import { Switch } from '../../components/ui/switch.tsx';
 import { Popover } from '../../components/ui/popover.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
@@ -30,6 +31,7 @@ function AgentRow({
   summary,
   calls,
   children,
+  extra,
   compact = false,
 }: {
   name: string;
@@ -37,6 +39,7 @@ function AgentRow({
   summary: (last: Call | undefined, now: number) => string;
   calls: Call[] | undefined;
   children?: ReactNode;
+  extra?: ReactNode;
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -84,6 +87,7 @@ function AgentRow({
         )}
         {children}
       </div>
+      {extra}
       {open && (
         <div className="text-caption text-muted-foreground">
           <p>{m.agents_calls()}</p>
@@ -125,7 +129,17 @@ export function LocalAgentRow({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function TokenAgentRow({ id, name, compact = false }: { id: number; name: string; compact?: boolean }) {
+export function TokenAgentRow({
+  id,
+  name,
+  pcAccess,
+  compact = false,
+}: {
+  id: number;
+  name: string;
+  pcAccess: boolean;
+  compact?: boolean;
+}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const calls = useQuery(trpc.agents.calls.queryOptions({ id }));
@@ -134,10 +148,26 @@ export function TokenAgentRow({ id, name, compact = false }: { id: number; name:
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() }),
     }),
   );
+  const setPcAccess = useMutation(
+    trpc.agents.setPcAccess.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() }),
+    }),
+  );
   return (
     <AgentRow
       compact={compact}
       name={name}
+      extra={
+        !compact && (
+          <Switch
+            size="sm"
+            checked={pcAccess}
+            onCheckedChange={(next) => setPcAccess.mutateAsync({ id, pcAccess: next })}
+            label={m.agent_pc_access()}
+            description={m.agent_pc_access_note()}
+          />
+        )
+      }
       icon={<TerminalWindowIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />}
       calls={calls.data}
       summary={(last, now) =>
@@ -233,7 +263,7 @@ export function AgentsSection({ enabled }: { enabled: boolean }) {
           <AssistantHistory />
         </li>
         {agents.data?.map((agent) => (
-          <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} />
+          <TokenAgentRow key={agent.id} id={agent.id} name={agent.name} pcAccess={agent.pcAccess} />
         ))}
       </ul>
       <details className="group border-t border-dashed border-border pt-sm">

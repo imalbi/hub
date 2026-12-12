@@ -1,0 +1,1 @@
+ALTER TABLE `agents` ADD `pc_access` integer DEFAULT false NOT NULL;

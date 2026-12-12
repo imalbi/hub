@@ -11,7 +11,7 @@ import {
 import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import type { FastifyInstance } from 'fastify';
 import { isAllowedOrigin } from './origin.ts';
-import { extractToken, isHostTokenPeer, resolveAgent, type IsLoopback } from './auth.ts';
+import { extractToken, hasAgentPcAccess, isHostTokenPeer, resolveAgent, type IsLoopback } from './auth.ts';
 import type { Db } from '../db/index.ts';
 import { listActions } from './registry.ts';
 import { callAgentAction } from './agent-action.ts';
@@ -83,17 +83,21 @@ export function registerMcp(
         contents: [{ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(result) ?? 'null' }],
       };
     });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: listActions(router, await hidden())
-        .filter((action) => !action.pageOnly)
-        .map((action) =>
-          ToolSchema.parse({
-            name: action.path,
-            description: action.description,
-            inputSchema: action.schema ?? { type: 'object' },
-          }),
-        ),
-    }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      // A tool the agent would be refused for policy reasons is not offered (tools/call still refuses it).
+      const launchers = await hasAgentPcAccess(db, client);
+      return {
+        tools: listActions(router, await hidden())
+          .filter((action) => !action.pageOnly && (!action.ownerOnly || (action.desktopLauncher && launchers)))
+          .map((action) =>
+            ToolSchema.parse({
+              name: action.path,
+              description: action.description,
+              inputSchema: action.schema ?? { type: 'object' },
+            }),
+          ),
+      };
+    });
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       const { result, isError } = await callAgentAction(
         router,
