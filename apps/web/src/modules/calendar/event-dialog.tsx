@@ -18,7 +18,8 @@ export type EventDraft = { event: CalendarEvent } | { day: string } | null;
 export type RemovedEvent =
   | { id: string; title: string; kind: 'event' | 'series' }
   | { id: string; title: string; kind: 'occurrence'; day: string };
-type RuleDay = NonNullable<CalendarEvent['series']>['days'][number];
+// The editor is weekly only until the cycle editor lands (plan 207 slice B).
+type RuleDay = { weekday: number; start: string | null; end: string | null };
 
 /** The card for a new or an existing event: Invio saves, Esc closes, Elimina removes with Annulla (in the page). */
 export function EventDialog({
@@ -126,7 +127,9 @@ function EventForm({
       setTitle(series.title);
       setShift(series.kind === 'shift');
       setPerson(series.person ?? '');
-      setRules(series.days);
+      setRules(
+        series.days.flatMap(({ weekday, start, end }) => (weekday === undefined ? [] : [{ weekday, start, end }])),
+      );
       setFromDay(series.fromDay);
       setUntilDay(series.untilDay ?? '');
       setRepeat(true);
