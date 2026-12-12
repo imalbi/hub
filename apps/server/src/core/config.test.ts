@@ -16,7 +16,13 @@ function configFile(content: string) {
 
 void test('a missing config file is an empty config', () => {
   assert.deepEqual(loadConfig(join(dir, 'missing.json')), {
-    assistant: { enabled: false, model: 'gemma4:12b-it-qat', numCtx: 16384, decisionModel: '' },
+    assistant: {
+      enabled: false,
+      model: 'gemma4:12b-it-qat',
+      numCtx: 16384,
+      decisionModel: '',
+      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+    },
     audio: { outputs: [] },
     backup: { enabled: true },
     brief: { monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 },

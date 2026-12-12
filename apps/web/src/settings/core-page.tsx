@@ -93,7 +93,23 @@ export function CoreSettings() {
 }
 
 const editableSchema = z.object({
-  assistant: z.object({ enabled: z.boolean(), model: z.string(), decisionModel: z.string(), numCtx: z.number() }),
+  assistant: z.object({
+    enabled: z.boolean(),
+    model: z.string(),
+    decisionModel: z.string(),
+    numCtx: z.number(),
+    cloud: z.object({
+      url: z.string(),
+      // A kept secret arrives as `{ set: true }`: leave it out so the server keeps the stored key.
+      apiKey: z
+        .union([z.string(), z.object({ set: z.literal(true) })])
+        .optional()
+        .transform((key) => (typeof key === 'string' ? key : undefined)),
+      model: z.string(),
+      mode: z.enum(['fallback', 'preferred']),
+      dailyCap: z.number(),
+    }),
+  }),
   mcp: z.object({ enabled: z.boolean(), client: z.enum(['claude', 'codex']) }),
   jobs: z.object({ maxConcurrent: z.number() }),
   // An emptied folder field means "next to the database": leave it out rather than send an empty string.

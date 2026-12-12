@@ -12,7 +12,13 @@ process.env.NODE_ENV = 'test';
 const codeSchema = z.object({ code: z.string() });
 const tokenSchema = z.object({ token: z.string() });
 const stateSchema = z.object({ phase: z.string(), error: z.string().nullable(), text: z.string() });
-const AI = { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' };
+const AI = {
+  enabled: true,
+  model: 'test-model',
+  numCtx: 4096,
+  decisionModel: '',
+  cloud: { url: '', model: '', mode: 'fallback' as const, dailyCap: 200 },
+};
 const VOICE = { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' };
 
 function fakeVoiceDeps(spoken: string[]): VoiceDeps {

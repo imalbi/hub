@@ -28,6 +28,7 @@ export interface LiveTurnExtras {
   steps?: AssistantAnswer['steps'];
   options?: AssistantAnswer['options'];
   clarification?: string;
+  cloud?: boolean;
 }
 
 export interface TrackedApproval {
@@ -292,6 +293,7 @@ export function ChatTurnItem({
       {outcome ? (
         <p className="m-0 text-label leading-relaxed font-normal whitespace-pre-wrap text-foreground">{outcome}</p>
       ) : null}
+      {extras?.cloud ? <p className="m-0 text-label text-muted-foreground">{m.assistant_cloud_note()}</p> : null}
       {approvals.map((approval) => (
         <ChatApprovalItem
           key={approval.item.id}

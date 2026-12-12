@@ -348,6 +348,7 @@
   "assistant_group": "Assistente",
   "assistant_ask": "Chiedi a Hub: «{query}»",
   "assistant_done": "fatto",
+  "assistant_cloud_note": "Modello cloud",
   "assistant_confirm": "conferma con la pressione",
   "assistant_refused": "non consentito",
   "assistant_failed": "non riuscito",

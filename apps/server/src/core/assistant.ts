@@ -11,12 +11,13 @@ import {
   notCheckedText,
   proposalText,
   questionBlockedText,
+  requestedModules,
 } from './assistant-guard.ts';
 import { assistantPrompt } from './assistant-prompt.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { llmGate } from './llm-gate.ts';
-import { ollamaChat, ollamaChatStream, ollamaSystemOne } from './ollama.ts';
+import { createLlmGate, llmGate } from './llm-gate.ts';
+import { cloudChat, ollamaChat, ollamaChatStream, ollamaSystemOne } from './ollama.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 
@@ -33,6 +34,8 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
 
 // Ollama unloads after 5 minutes by default; the palette is opened less often than that.
 const keepAlive = '30m';
+// Groq's free tier allows 8,000 tokens a minute; leave room for the answer.
+const cloudPromptTokens = 6000;
 const clarifyName = 'hub_askClarification';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
@@ -99,6 +102,7 @@ export const assistantAnswerSchema = z.strictObject({
   clarification: z.string().optional(),
   options: z.array(assistantOptionSchema).max(5).optional(),
   historyId: z.number().int().positive().nullable().optional(),
+  cloud: z.boolean().optional(),
 });
 
 export const askInputSchema = z.strictObject({
@@ -220,6 +224,8 @@ export function createAssistantRouter(
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
   const maxRuns = streamOptions?.maxRuns ?? STREAM_RUN_MAX_ENTRIES;
   const streamRuns = new Map<string, StreamRun>();
+  // Its own daily counter, in memory: a restart resets it and the provider's own limit is the backstop.
+  const cloudGate = createLlmGate();
 
   function sweepExpiredRuns(now: number) {
     for (const [key, run] of streamRuns) {
@@ -281,6 +287,7 @@ export function createAssistantRouter(
     const stopPlanning = turn.time('planningMs');
     let stopExecution: (() => void) | undefined;
     const steps: AssistantStep[] = [];
+    let viaCloud = false;
     function respond(status: Parameters<typeof turn.update>[0]['status'], result: AssistantAnswer): AssistantAnswer {
       turn.update({
         status,
@@ -288,7 +295,7 @@ export function createAssistantRouter(
         outcome: result.text ?? null,
         ...(result.clarification ? { question: result.clarification } : {}),
       });
-      return { ...result, historyId: turn.id };
+      return { ...result, ...(viaCloud ? { cloud: true } : {}), historyId: turn.id };
     }
     try {
       const allActions = assistantActions(app(), await hidden());
@@ -345,57 +352,112 @@ export function createAssistantRouter(
         );
       }
       const chatTimeoutMs = config.model.startsWith('strata:') ? 120_000 : 30_000;
-      let answer;
-      try {
-        answer = await gate(
-          0,
-          async (signal) => {
-            const proposal = await ollamaChat(fetcher, {
-              model: config.model,
-              numCtx: config.numCtx,
-              signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
-              messages,
-              tools,
-              keepAlive,
-            });
-            const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
-            const kept = questionTurn
-              ? proposal.calls.filter((call) => !isMutationCall(call.function.name))
-              : proposal.calls;
-            const prepared = kept.map((call) => {
-              const matching = actions.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
-              const args = { ...call.function.arguments };
-              delete args.confirmed;
-              return { args, action: matching.length === 1 ? matching[0] : undefined };
-            });
-            let valid = kept.length <= 3;
-            if (valid && !kept.some((call) => call.function.name === clarifyName)) {
-              try {
-                for (const { action, args } of prepared) {
-                  if (!action) throw new Error('Unavailable action');
-                  await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
-                }
-              } catch {
-                valid = false;
-              }
-            }
-            return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
-          },
-          { counted: false, front: true, timeoutMs: chatTimeoutMs },
+      const cloud = config.cloud;
+      const cloudSource = cloud.url && cloud.apiKey && cloud.model ? buildCloudSource() : undefined;
+      type Source = { cloud: boolean; tools: typeof tools; messages: typeof messages; offered: typeof actions };
+      // Only the tools of the modules the request names, so the prompt stays under the provider's token cap.
+      function buildCloudSource(): Source | undefined {
+        const named = requestedModules(`${input.text} ${input.clarification?.reply ?? ''}`);
+        const offered = actions.filter((action) => named.has(action.path.split('.')[0] ?? ''));
+        if (offered.length === 0) return undefined;
+        const cloudTools = tools.filter(
+          (tool) =>
+            tool.function.name === clarifyName ||
+            offered.some((action) => action.path.replaceAll('.', '_') === tool.function.name),
         );
-      } catch (error) {
-        if (isPeerOfflineError(error)) throw error;
-        return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
-          steps: [],
-          text: requestSignal?.aborted ? 'Richiesta interrotta.' : 'Il modello locale non è disponibile.',
-        });
+        const fits = (list: typeof messages) =>
+          estimateTokens(JSON.stringify(cloudTools)) + estimateTokens(JSON.stringify(list)) <= cloudPromptTokens;
+        const withoutContext = [...messages.slice(0, 1), ...messages.slice(1 + contextMessages.length)];
+        const cloudMessages = [messages, withoutContext].find(fits);
+        return cloudMessages && { cloud: true, tools: cloudTools, messages: cloudMessages, offered };
+      }
+      const localSource: Source = { cloud: false, tools, messages, offered: actions };
+      function plan(source: Source) {
+        const work = async (signal: AbortSignal) => {
+          const merged = requestSignal ? AbortSignal.any([signal, requestSignal]) : signal;
+          const proposal = source.cloud
+            ? await cloudChat(
+                fetcher,
+                {
+                  model: cloud.model,
+                  numCtx: config.numCtx,
+                  signal: merged,
+                  messages: source.messages,
+                  tools: source.tools,
+                },
+                { url: cloud.url, apiKey: cloud.apiKey ?? '' },
+              )
+            : await ollamaChat(fetcher, {
+                model: config.model,
+                numCtx: config.numCtx,
+                signal: merged,
+                messages: source.messages,
+                tools: source.tools,
+                keepAlive,
+              });
+          const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
+          const kept = questionTurn
+            ? proposal.calls.filter((call) => !isMutationCall(call.function.name))
+            : proposal.calls;
+          const prepared = kept.map((call) => {
+            const matching = source.offered.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
+            const args = { ...call.function.arguments };
+            delete args.confirmed;
+            return { args, action: matching.length === 1 ? matching[0] : undefined };
+          });
+          let valid = kept.length <= 3;
+          if (valid && !kept.some((call) => call.function.name === clarifyName)) {
+            try {
+              for (const { action, args } of prepared) {
+                if (!action) throw new Error('Unavailable action');
+                await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
+              }
+            } catch {
+              valid = false;
+            }
+          }
+          return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
+        };
+        return source.cloud
+          ? cloudGate(cloud.dailyCap, work, { front: true })
+          : gate(0, work, { counted: false, front: true, timeoutMs: chatTimeoutMs });
+      }
+      let cloudTried = false;
+      // A cap, a 429 or any provider error leaves today's behaviour (local model, or the PC-off error).
+      async function tryCloud() {
+        if (!cloudSource) return undefined;
+        cloudTried = true;
+        try {
+          const result = await plan(cloudSource);
+          viaCloud = true;
+          return result;
+        } catch {
+          log.warn({ event: 'assistant.cloud.failed' }, 'Assistant cloud model unavailable; using the local path');
+          return undefined;
+        }
+      }
+      let answer = cloud.mode === 'preferred' ? await tryCloud() : undefined;
+      if (!answer) {
+        try {
+          answer = await plan(localSource);
+        } catch (error) {
+          if (isPeerOfflineError(error)) {
+            answer = cloudTried ? undefined : await tryCloud();
+            if (!answer) throw error;
+          } else {
+            return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
+              steps: [],
+              text: requestSignal?.aborted ? 'Richiesta interrotta.' : 'Il modello locale non è disponibile.',
+            });
+          }
+        }
       }
       turn.update({
         unknownTools: answer.calls
           .filter((call, index) => call.function.name !== clarifyName && !answer.prepared[index]?.action)
           .map((call) => call.function.name),
       });
-      if (answer.promptEvalCount === undefined || answer.promptEvalCount >= config.numCtx - 512)
+      if (!viaCloud && (answer.promptEvalCount === undefined || answer.promptEvalCount >= config.numCtx - 512))
         return respond('no_action', {
           steps: [],
           text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
@@ -552,33 +614,56 @@ export function createAssistantRouter(
       ) {
         let reply;
         try {
-          reply = await gate(
-            0,
-            (signal) =>
-              ollamaChatStream(fetcher, {
-                model: config.model,
-                numCtx: config.numCtx,
-                signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
-                messages: [
-                  ...messages,
+          const readMessages: typeof messages = [
+            ...(viaCloud && cloudSource ? cloudSource.messages : messages),
+            {
+              role: 'assistant',
+              content: answer.text,
+              tool_calls: executedReads.map(({ name, arguments: readArgs }) => ({
+                function: { name, arguments: readArgs },
+              })),
+            },
+            ...executedReads.map(({ name, content }) => ({
+              role: 'tool' as const,
+              tool_name: name,
+              content,
+            })),
+          ];
+          if (viaCloud) {
+            reply = await cloudGate(
+              cloud.dailyCap,
+              async (signal) => {
+                const done = await cloudChat(
+                  fetcher,
                   {
-                    role: 'assistant',
-                    content: answer.text,
-                    tool_calls: executedReads.map(({ name, arguments: readArgs }) => ({
-                      function: { name, arguments: readArgs },
-                    })),
+                    model: cloud.model,
+                    numCtx: config.numCtx,
+                    signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+                    messages: readMessages,
+                    tools: cloudSource?.tools,
+                    toolChoice: 'none',
                   },
-                  ...executedReads.map(({ name, content }) => ({
-                    role: 'tool' as const,
-                    tool_name: name,
-                    content,
-                  })),
-                ],
-                keepAlive,
-                onChunk,
-              }),
-            { counted: false, front: true, timeoutMs: chatTimeoutMs },
-          );
+                  { url: cloud.url, apiKey: cloud.apiKey ?? '' },
+                );
+                onChunk?.(done.text);
+                return done;
+              },
+              { front: true },
+            );
+          } else
+            reply = await gate(
+              0,
+              (signal) =>
+                ollamaChatStream(fetcher, {
+                  model: config.model,
+                  numCtx: config.numCtx,
+                  signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+                  messages: readMessages,
+                  keepAlive,
+                  onChunk,
+                }),
+              { counted: false, front: true, timeoutMs: chatTimeoutMs },
+            );
         } catch (error) {
           if (isPeerOfflineError(error)) throw error;
           return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
@@ -591,7 +676,7 @@ export function createAssistantRouter(
             steps,
             text: 'Richiesta interrotta. Le azioni già concluse restano eseguite.',
           });
-        if (reply.promptEvalCount === undefined || reply.promptEvalCount >= config.numCtx - 512)
+        if (!viaCloud && (reply.promptEvalCount === undefined || reply.promptEvalCount >= config.numCtx - 512))
           return respond('no_action', {
             steps,
             text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
@@ -697,7 +782,10 @@ export function createAssistantRouter(
         history.clear();
         return { ok: true };
       }),
-    state: loopbackProcedure.query(({ ctx }) => ({ enabled: ctx.config.assistant.enabled })),
+    state: loopbackProcedure.query(({ ctx }) => {
+      const { enabled, cloud } = ctx.config.assistant;
+      return { enabled, cloud: Boolean(cloud.url && cloud.apiKey && cloud.model) };
+    }),
     // Opening the palette loads the model while the sentence is typed: an empty `messages` list only loads it.
     warm: loopbackProcedure
       .meta({ label: 'Prepara assistente', description: 'Load the local assistant model', pageOnly: true })
