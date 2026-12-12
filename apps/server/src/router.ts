@@ -94,6 +94,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
+    briefDelivery = true,
     inbox,
     onInbox,
     push,
@@ -118,6 +119,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant?: RemoteAssistant;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
+    briefDelivery?: boolean;
     inbox?: Inbox;
     onInbox?: (inbox: Inbox) => void;
     push?: PushService;
@@ -267,8 +269,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     fetcher: deps.fetch,
     log: deps.log,
     gate,
-    inbox: effectiveInbox.writer,
+    // The e2e fake seeds Inbox rows itself: a Brief row would change every page's unread badge by test order.
+    inbox: briefDelivery ? effectiveInbox.writer : undefined,
+    onCapability: effectiveNodeHub.onCapability,
+    hours: parsedCore.brief,
   });
+  if (role !== 'secondary' && briefDelivery) brief.start();
   onClose(() => brief.close());
   const secretary = createCalendarSecretary({
     calendar: createCalendar(deps.db),

@@ -360,6 +360,7 @@ function build() {
       },
       schedulerNow: () => fakeSchedulerNow ?? Date.now(),
       hasAutoBackup: () => fakeAutoBackup,
+      briefDelivery: false,
       onScheduler: (ctx) => {
         schedulerCtx = ctx;
       },

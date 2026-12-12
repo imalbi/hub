@@ -25,6 +25,7 @@ const editableCoreSchema = coreConfigSchema.pick({
   jobs: true,
   backup: true,
   assistant: true,
+  brief: true,
   secretary: true,
 });
 
