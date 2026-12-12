@@ -95,6 +95,9 @@ test('settled palette bounds are identical when opened immediately and after the
     await expect(field).toBeVisible();
     await field.fill('Pomodoro');
     await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+    // "Avvia Pomodoro" is also in the unfiltered list (a 669 px panel instead of 237 was seen under load):
+    // measure only once the filter has dropped the rows that do not match.
+    await expect(dock.getByRole('option', { name: /Spegni PC/ })).toHaveCount(0);
     await expect
       .poll(() =>
         panel.evaluate(

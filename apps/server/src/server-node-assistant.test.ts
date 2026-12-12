@@ -146,6 +146,9 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
         return Response.json({ models: [{ name: 'test-model' }] });
       }
       if (url === ollamaUrl) {
+        // The prepared Brief also asks this model when the secondary connects; it is not an assistant turn.
+        if (typeof init?.body === 'string' && init.body.includes('riepilogo in italiano della giornata'))
+          return Response.json({ message: { content: JSON.stringify({ bullets: ['Giornata libera.'] }) } });
         chatCalls += 1;
         if (chatCalls === 1) {
           return Response.json({
@@ -412,10 +415,13 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
     secondaryAssistant: { enabled: true, model: 'test-model', numCtx: 4096, decisionModel: '' },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('cosa ho oggi in calendario', spoken),
-    secondaryFetch: async (input) => {
+    secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
       if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
       if (url === ollamaUrl) {
+        // The prepared Brief also asks this model when the secondary connects; it is not an assistant turn.
+        if (typeof init?.body === 'string' && init.body.includes('riepilogo in italiano della giornata'))
+          return Response.json({ message: { content: JSON.stringify({ bullets: ['Giornata libera.'] }) } });
         chatCalls += 1;
         if (chatCalls === 1) {
           return Response.json({

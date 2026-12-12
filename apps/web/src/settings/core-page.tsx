@@ -11,7 +11,7 @@ import { setAt, startsWith } from './path.ts';
 import { beginRestart } from './restart.ts';
 import { buildForm, type Path } from './schema-fields.ts';
 
-/** Impostazioni > Sistema e agenti: the editable core config sections (`mcp`, `jobs`, `backup`, `assistant`, `secretary`), never `server`. */
+/** Impostazioni > Sistema e agenti: the editable core config sections (`mcp`, `jobs`, `backup`, `assistant`, `brief`, `secretary`), never `server`. */
 export function CoreSettings() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -103,6 +103,15 @@ const editableSchema = z.object({
       .string()
       .optional()
       .transform((dir) => dir || undefined),
+  }),
+  brief: z.object({
+    monday: z.number(),
+    tuesday: z.number(),
+    wednesday: z.number(),
+    thursday: z.number(),
+    friday: z.number(),
+    saturday: z.number(),
+    sunday: z.number(),
   }),
   secretary: z.object({ enabled: z.boolean(), leadMinutes: z.number() }),
 });

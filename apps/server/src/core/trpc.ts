@@ -1,3 +1,4 @@
+import { notifyDataChange } from './data-changes.ts';
 import type { Files } from './files.ts';
 import { initTRPC, TRPCError } from '@trpc/server';
 import { hasAgentPcAccess, isOwner, type Client, type DeviceSockets, type NodeSockets } from './auth.ts';
@@ -87,8 +88,15 @@ const confirmDanger = t.middleware(async ({ ctx, meta, getRawInput, next }) => {
   return next();
 });
 
+// The prepared Brief reads the calendar and the notes: tell it when either one changes.
+const announceChange = t.middleware(async ({ ctx, path, type, next }) => {
+  const result = await next();
+  if (result.ok && type === 'mutation' && /^(calendar|notes)\./u.test(path)) notifyDataChange(ctx.db);
+  return result;
+});
+
 /** Anyone, even an unpaired device. Only `pairing.redeem` uses it. */
-export const publicProcedure = t.procedure.use(confirmDanger);
+export const publicProcedure = t.procedure.use(confirmDanger).use(announceChange);
 
 /** The PC or a paired device. */
 export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {

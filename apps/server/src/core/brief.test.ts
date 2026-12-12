@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { openDb } from '../db/index.ts';
 import { briefState } from '../db/schema.ts';
 import { createCalendar } from '../modules/calendar/calendar.ts';
@@ -17,6 +18,7 @@ import { streamSpawn } from './exec.ts';
 import { createBrief, createBriefRouter } from './brief.ts';
 import { configSchema } from './config.ts';
 import { createInbox } from './inbox.ts';
+import { notifyDataChange } from './data-changes.ts';
 import { createLlmGate } from './llm-gate.ts';
 import { createLlmUsageStore } from '../db/llm-usage.ts';
 
@@ -381,4 +383,188 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
   clock = new Date(2026, 0, 6, 8);
   await brief.ensureToday();
   assert.equal(inbox.list().length, 2);
+});
+
+function prepared() {
+  const db = openDb(':memory:');
+  let clock = new Date(2026, 0, 5, 15);
+  let online = true;
+  let calls = 0;
+  const timers: Array<{ fn: () => void; ms: number; live: boolean }> = [];
+  const inbox = createInbox({ db, now: () => clock.getTime() });
+  const brief = createBrief({
+    db,
+    config: config.assistant,
+    now: () => clock,
+    log: quiet,
+    inbox: inbox.writer,
+    schedule: (fn, ms) => {
+      const timer = { fn, ms, live: true };
+      timers.push(timer);
+      return () => {
+        timer.live = false;
+      };
+    },
+    fetcher: async () => {
+      if (!online) throw new Error('offline');
+      calls++;
+      return Response.json({ message: { content: JSON.stringify({ bullets: [`Preparato ${calls}`] }) } });
+    },
+  });
+  brief.start();
+  const quietTimers = () => timers.filter((timer) => timer.live && timer.ms === 10 * 60_000);
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await setImmediate();
+  };
+  return {
+    db,
+    brief,
+    inbox,
+    quietTimers,
+    settle,
+    calls: () => calls,
+    setClock: (value: Date) => (clock = value),
+    setOnline: (value: boolean) => (online = value),
+    notes: createNotes(db, () => clock),
+    change: async () => {
+      notifyDataChange(db);
+      for (const timer of quietTimers()) {
+        timer.live = false;
+        timer.fn();
+      }
+      await settle();
+    },
+  };
+}
+
+void test('A1: prepared at 15:00 on unchanged data, model off at delivery: the stored text is sent', async (t) => {
+  const f = prepared();
+  t.after(() => f.db.$client.close());
+  await f.notes.add({ text: 'Dentista', forDay: '2026-01-06' }, 'desk');
+  await f.change();
+  assert.equal(f.calls(), 1);
+  f.setOnline(false);
+  f.setClock(new Date(2026, 0, 6, 8));
+  await f.brief.ensureToday();
+  assert.equal(f.calls(), 1);
+  assert.deepEqual(
+    f.inbox.list().map((row) => row.summary),
+    ['Preparato 1'],
+  );
+});
+
+void test('A2: a note changed after preparing, model off: the plain list is sent', async (t) => {
+  const f = prepared();
+  t.after(() => f.db.$client.close());
+  await f.notes.add({ text: 'Dentista', forDay: '2026-01-06' }, 'desk');
+  await f.change();
+  await f.notes.add({ text: 'Comprare il pane', forDay: '2026-01-06' }, 'desk');
+  f.setOnline(false);
+  f.setClock(new Date(2026, 0, 6, 8));
+  await f.brief.ensureToday();
+  const rows = f.inbox.list();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0]?.summary.split('\n').toSorted(), ['Comprare il pane', 'Dentista']);
+});
+
+void test('A3: several changes with the model on cost one rewrite after 10 minutes of quiet', async (t) => {
+  const f = prepared();
+  t.after(() => f.db.$client.close());
+  for (const text of ['Uno', 'Due', 'Tre']) {
+    await f.notes.add({ text, forDay: '2026-01-06' }, 'desk');
+    notifyDataChange(f.db);
+  }
+  assert.equal(f.quietTimers().length, 1);
+  assert.equal(f.calls(), 0);
+  await f.change();
+  assert.equal(f.calls(), 1);
+});
+
+void test('A4: before noon of the day before nothing is prepared', async (t) => {
+  const f = prepared();
+  t.after(() => f.db.$client.close());
+  f.setClock(new Date(2026, 0, 5, 8));
+  await f.brief.ensureToday();
+  const afterDelivery = f.calls();
+  f.setClock(new Date(2026, 0, 5, 11));
+  await f.notes.add({ text: 'Dentista', forDay: '2026-01-06' }, 'desk');
+  await f.change();
+  assert.equal(f.calls(), afterDelivery);
+});
+
+void test('A5: one Inbox row per day whichever version is sent', async (t) => {
+  const f = prepared();
+  t.after(() => f.db.$client.close());
+  await f.notes.add({ text: 'Dentista', forDay: '2026-01-06' }, 'desk');
+  await f.change();
+  f.setClock(new Date(2026, 0, 6, 8));
+  await f.brief.ensureToday();
+  f.setOnline(false);
+  await f.notes.add({ text: 'Altro', forDay: '2026-01-06' }, 'desk');
+  await f.brief.refresh();
+  assert.equal(f.inbox.list().length, 1);
+});
+
+void test('delivery: the server sends the Brief at the hour of that weekday, and catches up after a late start', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  // 2026-01-05 is a Monday.
+  let clock = new Date(2026, 0, 5, 7);
+  const timers: Array<{ fn: () => void; ms: number; live: boolean }> = [];
+  const inbox = createInbox({ db, now: () => clock.getTime() });
+  const hours = { monday: 10, tuesday: 8, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 };
+  const make = () =>
+    createBrief({
+      db,
+      config: config.assistant,
+      now: () => clock,
+      log: quiet,
+      inbox: inbox.writer,
+      hours,
+      schedule: (fn, ms) => {
+        const timer = { fn, ms, live: true };
+        timers.push(timer);
+        return () => {
+          timer.live = false;
+        };
+      },
+      fetcher: async () => {
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      },
+    });
+  const brief = make();
+  brief.start();
+  const live = () => timers.filter((timer) => timer.live);
+  // Monday 07:00: noon in 5 h, delivery at Monday's 10:00 in 3 h, no catch-up before the hour.
+  assert.deepEqual(
+    live()
+      .map((timer) => timer.ms)
+      .toSorted((a, b) => a - b),
+    [3 * 3_600_000, 5 * 3_600_000],
+  );
+  const delivery = live().find((timer) => timer.ms === 3 * 3_600_000);
+  assert.ok(delivery);
+  clock = new Date(2026, 0, 5, 10);
+  delivery.live = false;
+  delivery.fn();
+  for (let i = 0; i < 20; i++) await setImmediate();
+  assert.deepEqual(
+    inbox.list().map((row) => row.summary),
+    ['Nessun impegno'],
+  );
+  // Re-armed for Tuesday's 08:00: 22 h after Monday 10:00.
+  assert.ok(live().some((timer) => timer.ms === 22 * 3_600_000));
+  await brief.close();
+
+  // A server started on Tuesday at 11:00, after Tuesday's hour, with no Brief yet: one catch-up in a minute.
+  clock = new Date(2026, 0, 6, 11);
+  timers.length = 0;
+  const late = make();
+  late.start();
+  const catchUp = live().find((timer) => timer.ms === 60_000);
+  assert.ok(catchUp);
+  catchUp.fn();
+  for (let i = 0; i < 20; i++) await setImmediate();
+  assert.equal(inbox.list().length, 2);
+  await late.close();
 });

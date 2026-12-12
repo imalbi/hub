@@ -274,6 +274,14 @@ export const briefState = sqliteTable('brief_state', {
   itemsJson: text('items_json').notNull(),
 });
 
+// The Brief written ahead for one day, valid only while the fingerprint of that day's items still matches.
+export const briefPrepared = sqliteTable('brief_prepared', {
+  day: text('day').primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  summary: text('summary').notNull(),
+  preparedAt: integer('prepared_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
 // Durable claims survive retries/restarts. An interrupted execution requires manual reconciliation.
 export const extractionReviews = sqliteTable('extraction_reviews', {
   id: text('id').primaryKey(),

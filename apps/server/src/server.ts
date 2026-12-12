@@ -151,6 +151,8 @@ export function buildServer({
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
     schedulerNow?: () => number;
     hasAutoBackup?: () => boolean;
+    /** False in the e2e fake: the Brief neither runs its timers nor writes Inbox rows, so unread badges stay put. */
+    briefDelivery?: boolean;
     onScheduler?: (ctx: { scheduler: ReturnType<typeof createScheduler>; db: Db }) => void;
     testRouters?: Record<string, AnyRouter>;
     testModules?: readonly ModuleDefinition[];
@@ -576,6 +578,7 @@ export function buildServer({
         remoteAssistant,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
+        briefDelivery: deps.briefDelivery,
         inbox,
         onInbox: deps.onInbox,
         push,

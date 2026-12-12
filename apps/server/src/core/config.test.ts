@@ -19,6 +19,7 @@ void test('a missing config file is an empty config', () => {
     assistant: { enabled: false, model: 'gemma4:12b-it-qat', numCtx: 16384, decisionModel: '' },
     audio: { outputs: [] },
     backup: { enabled: true },
+    brief: { monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 },
     jobs: { maxConcurrent: 2 },
     mcp: { enabled: true, client: 'claude' },
     modulesOff: [],

@@ -2,6 +2,8 @@ import { z } from 'zod';
 export const DEFAULT_DEVICE_TOKEN_TTL_DAYS = 90;
 export type NodeRole = 'standalone' | 'primary' | 'secondary';
 
+const briefHour = (day: string) => z.number().int().min(0).max(23).default(9).meta({ title: day, unit: 'ora' });
+
 export const coreConfigSchema = z.object({
   voice: z
     .strictObject({
@@ -91,6 +93,18 @@ export const coreConfigSchema = z.object({
     })
     .default({ enabled: true })
     .meta({ title: 'Backup', description: 'Copia giornaliera dei database di Hub.' }),
+  brief: z
+    .object({
+      monday: briefHour('Lunedì'),
+      tuesday: briefHour('Martedì'),
+      wednesday: briefHour('Mercoledì'),
+      thursday: briefHour('Giovedì'),
+      friday: briefHour('Venerdì'),
+      saturday: briefHour('Sabato'),
+      sunday: briefHour('Domenica'),
+    })
+    .default({ monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 })
+    .meta({ title: 'Brief del mattino', description: 'Ora in cui il Brief arriva nella Inbox, giorno per giorno.' }),
   secretary: z
     .object({
       enabled: z.boolean().default(true).meta({
