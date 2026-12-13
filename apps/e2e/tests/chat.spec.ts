@@ -51,14 +51,19 @@ async function setNode(pc: APIRequestContext, body: { online?: boolean; reset?: 
     .toBe(body.online ?? true);
 }
 
-async function holdButtonFor(page: Page, name: string, durationMs = 1250) {
+// The card can remount once when its turn lands (verify 2026-12-12: "Element is not attached" mid-hold),
+// so a hold that did not confirm is tried again on the fresh button.
+async function holdButtonFor(page: Page, name: string, done: string, durationMs = 1250) {
   const button = page.getByRole('button', { name });
-  await expect(button).toBeVisible();
-  await button.scrollIntoViewIfNeeded();
-  await button.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(durationMs);
-  await page.mouse.up();
+  const confirmed = page.getByText(done, { exact: true }).first();
+  await expect(async () => {
+    if (await confirmed.isVisible()) return;
+    await button.hover({ timeout: 2_000 });
+    await page.mouse.down();
+    await page.waitForTimeout(durationMs);
+    await page.mouse.up();
+    await expect(confirmed).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 test('deck-scoped device cannot use /chat and sees notice', async ({ browser }) => {
@@ -166,8 +171,7 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     await page.getByPlaceholder('Chiedi a Hub').fill('spegni il pc');
     await page.getByRole('button', { name: 'Invia' }).click();
     await expect(page.getByRole('button', { name: 'Tieni premuto per confermare' })).toBeVisible();
-    await holdButtonFor(page, 'Tieni premuto per confermare');
-    await expect(page.getByText('Confermato', { exact: true }).first()).toBeVisible();
+    await holdButtonFor(page, 'Tieni premuto per confermare', 'Confermato');
 
     await expect
       .poll(async () => (await readSystemCalls()).slice(beforeCalls))
@@ -190,6 +194,11 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     await expect(page.getByText('Il PC è spento: le risposte usano il suo modello.')).toBeVisible();
     await expect(page.getByPlaceholder('Chiedi a Hub')).toBeDisabled();
   } finally {
+    // A power-off request left pending would show in the next attempt's empty thread and keep it from being empty.
+    await page
+      .getByRole('button', { name: 'Annulla' })
+      .click({ timeout: 2_000 })
+      .catch(() => {});
     if (nodeModified) {
       await setNode(pc, { reset: true }).catch(() => {});
     }

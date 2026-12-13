@@ -19,14 +19,15 @@ function chunk(name: string, bytes: Buffer) {
 }
 
 /** Original geometric fixture, not a real album cover. Recreate with Node, no image dependency. */
-export function generateCover() {
+export function generateCover(inverted = false) {
   const side = 256;
   const pixels = Buffer.alloc((side * 3 + 1) * side);
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
       const circle = (x - 128) ** 2 + (y - 128) ** 2 < 84 ** 2;
       const colour = circle ? (x < 128 ? [225, 118, 73] : [160, 192, 186]) : y < 128 ? [229, 217, 191] : [48, 58, 59];
-      for (let channel = 0; channel < 3; channel++) pixels[y * (side * 3 + 1) + 1 + x * 3 + channel] = colour[channel];
+      for (let channel = 0; channel < 3; channel++)
+        pixels[y * (side * 3 + 1) + 1 + x * 3 + channel] = inverted ? 255 - colour[channel] : colour[channel];
     }
   }
   const header = Buffer.alloc(13);
@@ -41,4 +42,8 @@ export function generateCover() {
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
-if (import.meta.main) writeFileSync(new URL('./cover.png', import.meta.url), generateCover());
+if (import.meta.main) {
+  writeFileSync(new URL('./cover.png', import.meta.url), generateCover());
+  // The second track's cover, so a track change swaps the image.
+  writeFileSync(new URL('./cover-2.png', import.meta.url), generateCover(true));
+}

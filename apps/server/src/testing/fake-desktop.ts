@@ -63,7 +63,10 @@ export function createFakeDesktop({
   let sinkMuted = false;
   let micMuted = false;
   const titles = ['Title', 'Second Title', 'Third Title'];
-  const artUrl = new URL('../modules/media/fixtures/cover.png', import.meta.url).href;
+  // Track 2 has its own cover, so a track change really swaps the image; the others share the first.
+  const artUrls = ['cover.png', 'cover-2.png', 'cover.png'].map(
+    (file) => new URL(`../modules/media/fixtures/${file}`, import.meta.url).href,
+  );
 
   return (bin, args) => {
     const [command, target] = args;
@@ -170,7 +173,7 @@ export function createFakeDesktop({
       return Promise.resolve({ stdout: '', stderr: 'No players found', code: 1 });
     if (bin === 'playerctl' && command === 'metadata')
       return Promise.resolve(
-        ok(`${player.name ?? 'spotify'}\t${status}\tArtist\t${titles[track]}\t${artUrl}\t213000000\n`),
+        ok(`${player.name ?? 'spotify'}\t${status}\tArtist\t${titles[track]}\t${artUrls[track]}\t213000000\n`),
       );
     if (bin === 'playerctl' && command === 'position') {
       if (target !== undefined && Number.isFinite(Number(target)) && Number(target) >= 0) position = Number(target);

@@ -69,7 +69,15 @@ export function DeskDock({
   const selected = items.find((item) => item.id === id);
   const searchOpen = id === 'search' || id === 'proposals';
   const expanded = !!selected || (id === 'music' && mediaPage) || searchOpen;
+  const [jump, setJump] = useState(1);
   function select(next: string, button: HTMLButtonElement) {
+    // The highlight slides from the open chip to this one: the farther, the longer (see highlightDuration).
+    const from = id ? lastTrigger.current : null;
+    setJump(
+      from
+        ? Math.abs(button.getBoundingClientRect().left - from.getBoundingClientRect().left) / button.offsetHeight
+        : 1,
+    );
     lastTrigger.current = button;
     setSelection({ pathname, id: id === next ? '' : next });
   }
@@ -211,6 +219,7 @@ export function DeskDock({
             <AnimatePresence initial={false}>
               {mediaPage && !music && (
                 <DockChip
+                  jump={jump}
                   key="media"
                   label={m.zone_media()}
                   selected={expanded && id === 'music'}
@@ -223,6 +232,7 @@ export function DeskDock({
               )}
               {music && (
                 <DockChip
+                  jump={jump}
                   key={music.id}
                   label={music.title}
                   selected={id === music.id}
@@ -237,6 +247,7 @@ export function DeskDock({
                 .filter((item) => item.id === 'pomodoro')
                 .map((item) => (
                   <DockChip
+                    jump={jump}
                     key={item.id}
                     label={item.title}
                     selected={id === item.id}
@@ -250,6 +261,7 @@ export function DeskDock({
                 ))}
               {pending.length > 0 && (
                 <DockChip
+                  jump={jump}
                   key="proposals"
                   label={m.dock_proposals({ count: pending.length })}
                   selected={searchOpen}
@@ -273,6 +285,7 @@ export function DeskDock({
               )}
               {others.map((item) => (
                 <DockChip
+                  jump={jump}
                   key={item.id}
                   label={item.title}
                   selected={id === item.id}

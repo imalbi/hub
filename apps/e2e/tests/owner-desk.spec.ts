@@ -43,7 +43,10 @@ test('an owner-desk device can use /desk, open /desk/settings and /desk/devices,
 
     const phones = page.getByRole('region', { name: 'Telefoni e tablet' });
     await expect(phones.getByText(deviceName, { exact: true })).toBeVisible();
-    await expect(phones.getByText('Computer', { exact: true })).toBeVisible();
+    // Its own row: a chat spec cut short by a timeout can leave other Computer rows behind.
+    await expect(
+      phones.getByRole('listitem').filter({ hasText: deviceName }).getByText('Computer', { exact: true }),
+    ).toBeVisible();
 
     // A paired owner-desk client can mint deck codes, never another owner-desk code.
     await expect(page.getByRole('button', { name: 'Collega un computer' })).toHaveCount(0);
