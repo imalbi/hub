@@ -5,6 +5,14 @@ import { INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
 /** One spring for everything that moves in the dock, so chips, highlight and handle settle together. */
 export const DOCK_SPRING = { type: 'spring', bounce: 0.15, duration: 0.45 } as const;
 
+/**
+ * Seconds the highlight takes to jump `chips` chip widths. A spring has the same settling time at any distance, so a long
+ * jump moved much faster than a short one: the time grows with the square root of the distance (one chip keeps 0.45 s).
+ */
+export function highlightDuration(chips: number) {
+  return DOCK_SPRING.duration - 0.25 + 0.25 * Math.sqrt(Math.max(1, chips));
+}
+
 /** The dock's transition, instant under reduced motion (Motion's own reduced mode still fades opacity). */
 export function useDockTransition() {
   return useReducedMotion() ? { duration: 0 } : DOCK_SPRING;
@@ -30,6 +38,7 @@ export function DockChip({
   onClick,
   ref,
   keyshortcuts,
+  jump = 1,
 }: {
   label: string;
   selected?: boolean;
@@ -43,8 +52,11 @@ export function DockChip({
   onClick: (button: HTMLButtonElement) => void;
   ref?: Ref<HTMLButtonElement>;
   keyshortcuts?: string;
+  /** How many chip widths the highlight travels to reach this chip. */
+  jump?: number;
 }) {
   const transition = useDockTransition();
+  const highlight = transition === DOCK_SPRING ? { ...DOCK_SPRING, duration: highlightDuration(jump) } : transition;
   return (
     // The wrapper animates its width from and to 0, so the dock around it grows and shrinks frame by frame.
     <motion.div
@@ -67,7 +79,7 @@ export function DockChip({
           <motion.span
             aria-hidden
             layoutId="dock-chip-highlight"
-            transition={transition}
+            transition={highlight}
             className="absolute inset-0 rounded-full bg-primary"
           />
         )}
