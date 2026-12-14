@@ -5,12 +5,15 @@ import { callAgentAction } from './agent-action.ts';
 import {
   claimBlockedText,
   claimsDoneChange,
+  cloudFailedText,
+  cloudLimitText,
   defaultActions,
   isQuestion,
   isRefusal,
   namesReadDomain,
   offersPath,
   notCheckedText,
+  pcOffCloudText,
   proposalText,
   questionBlockedText,
   requestedModules,
@@ -18,8 +21,8 @@ import {
 import { assistantPrompt } from './assistant-prompt.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { createLlmGate, llmGate } from './llm-gate.ts';
-import { cloudChat, ollamaChat, ollamaChatStream, ollamaSystemOne } from './ollama.ts';
+import { createLlmGate, llmGate, LlmGateError } from './llm-gate.ts';
+import { cloudChat, OllamaError, ollamaChat, ollamaChatStream, ollamaSystemOne } from './ollama.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 
@@ -133,6 +136,13 @@ export type AssistantStreamEvent = z.infer<typeof assistantStreamEventSchema>;
 
 function isPeerOfflineError(error: unknown): error is TRPCError {
   return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
+}
+
+// A 429 or the daily cap: the cloud is there but refuses, which the owner can only wait out.
+function isCloudLimit(error: unknown) {
+  return (
+    (error instanceof OllamaError && error.status === 429) || (error instanceof LlmGateError && error.reason === 'cap')
+  );
 }
 
 function boundedResult(value: unknown) {
@@ -268,6 +278,10 @@ export function createAssistantRouter(
   ): Promise<AssistantAnswer> {
     const config = ctx.config.assistant;
     if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+    // Only the desk and deck chat own the active conversation: a script's ids stay apart (see `conversationKey`).
+    const external = ctx.viaHostToken === true || ctx.client.kind === 'agent';
+    const conversationId =
+      input.conversationId === undefined ? undefined : history.conversationKey(input.conversationId, external);
     const turn =
       ctx.assistantTurn ??
       (input.clarification && input.clarification.historyId !== undefined
@@ -277,7 +291,7 @@ export function createAssistantRouter(
             input.clarification.question,
             input.clarification.reply,
           )
-        : history.begin('text', input.text, input.conversationId ?? null));
+        : history.begin('text', input.text, conversationId ?? null));
     turn.update({
       request: input.text,
       ...(input.clarification
@@ -307,12 +321,19 @@ export function createAssistantRouter(
       const questionActions = questionTurn ? allActions.filter((action) => action.kind === 'query') : allActions;
       // One filter for the local and the cloud model: the modules the request names, else a small default set.
       const request = `${input.text} ${input.clarification?.reply ?? ''}`;
-      const named = requestedModules(request);
-      // A module called by its own name ("hue", "audio") is named too.
-      for (const action of questionActions) {
-        const module = action.path.split('.')[0] ?? '';
-        if (new RegExp(`(?<!\\p{L})${module}(?!\\p{L})`, 'iu').test(request)) named.add(module);
+      const recentTurns = conversationId ? history.recentContextTurns(conversationId, turn.id, 6) : [];
+      function namedIn(text: string) {
+        const modules = requestedModules(text);
+        // A module called by its own name ("hue", "audio") is named too.
+        for (const action of questionActions) {
+          const module = action.path.split('.')[0] ?? '';
+          if (new RegExp(`(?<!\\p{L})${module}(?!\\p{L})`, 'iu').test(text)) modules.add(module);
+        }
+        return modules;
       }
+      const named = namedIn(request);
+      // A follow-up ("nel modulo non ci sono?") keeps the modules of the last 2 requests of its conversation.
+      for (const earlier of recentTurns.slice(-2)) for (const module of namedIn(earlier.request)) named.add(module);
       // A question keeps every read (about 1k tokens): "quando lavora Elsa" names Lavoro but needs the calendar.
       const actions = questionTurn
         ? questionActions
@@ -356,9 +377,7 @@ export function createAssistantRouter(
           : 0) +
         32;
       const budgetTokens = Math.max(0, config.numCtx - 512 - basePromptTokens);
-      const contextMessages = input.conversationId
-        ? buildConversationMessages(history.recentContextTurns(input.conversationId, turn.id, 6), budgetTokens)
-        : [];
+      const contextMessages = buildConversationMessages(recentTurns, budgetTokens);
       const messages: Parameters<typeof ollamaChat>[1]['messages'] = [
         { role: 'system', content: systemPrompt },
         ...contextMessages,
@@ -374,9 +393,9 @@ export function createAssistantRouter(
       const cloud = config.cloud;
       const cloudSource = cloud.url && cloud.apiKey && cloud.model ? buildCloudSource() : undefined;
       type Source = { cloud: boolean; tools: typeof tools; messages: typeof messages; offered: typeof actions };
-      // The cloud runs only when the request names a module, and must fit the provider's token cap.
+      // The cloud gets the same tool set as the local model (a small default one for an unnamed request), if it fits the provider's token cap.
       function buildCloudSource(): Source | undefined {
-        if (named.size === 0 || actions.length === 0) return undefined;
+        if (actions.length === 0) return undefined;
         const fits = (list: typeof messages) =>
           estimateTokens(JSON.stringify(tools)) + estimateTokens(JSON.stringify(list)) <= cloudPromptTokens;
         const withoutContext = [...messages.slice(0, 1), ...messages.slice(1 + contextMessages.length)];
@@ -435,7 +454,8 @@ export function createAssistantRouter(
           : gate(0, work, { counted: false, front: true, timeoutMs: chatTimeoutMs });
       }
       let cloudTried = false;
-      // A cap, a 429 or any provider error leaves today's behaviour (local model, or the PC-off error).
+      let cloudLimited = false;
+      // A cap, a 429 or any provider error leaves today's behaviour (local model, or the PC-off reply).
       async function tryCloud() {
         if (!cloudSource) return undefined;
         cloudTried = true;
@@ -443,19 +463,27 @@ export function createAssistantRouter(
           const result = await plan(cloudSource);
           viaCloud = true;
           return result;
-        } catch {
+        } catch (error) {
+          cloudLimited = isCloudLimit(error);
           log.warn({ event: 'assistant.cloud.failed' }, 'Assistant cloud model unavailable; using the local path');
           return undefined;
         }
       }
-      let answer = cloud.mode === 'preferred' ? await tryCloud() : undefined;
+      // With the PC on, the cloud goes first only for a request that names a module.
+      let answer = cloud.mode === 'preferred' && named.size > 0 ? await tryCloud() : undefined;
       if (!answer) {
         try {
           answer = await plan(localSource);
         } catch (error) {
           if (isPeerOfflineError(error)) {
             answer = cloudTried ? undefined : await tryCloud();
-            if (!answer) throw error;
+            // No cloud configured, or the request does not fit it: the web app words the error as "PC spento".
+            if (!answer && !cloudTried) throw error;
+            if (!answer)
+              return respond('model_unavailable', {
+                steps: [],
+                text: cloudLimited ? cloudLimitText : pcOffCloudText,
+              });
           } else {
             return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
               steps: [],
@@ -678,9 +706,14 @@ export function createAssistantRouter(
             );
         } catch (error) {
           if (isPeerOfflineError(error)) throw error;
+          const unavailable = viaCloud
+            ? isCloudLimit(error)
+              ? cloudLimitText
+              : cloudFailedText
+            : 'Il modello locale non è disponibile.';
           return respond(requestSignal?.aborted ? 'cancelled' : 'model_unavailable', {
             steps,
-            text: requestSignal?.aborted ? 'Richiesta interrotta.' : 'Il modello locale non è disponibile.',
+            text: requestSignal?.aborted ? 'Richiesta interrotta.' : unavailable,
           });
         }
         if (requestSignal?.aborted)

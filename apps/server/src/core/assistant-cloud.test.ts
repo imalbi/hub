@@ -20,6 +20,7 @@ import { createSettingsRouter } from './settings-router.ts';
 
 const cloudUrl = 'https://cloud.test/openai/v1';
 const secretKey = 'sk-test-never-logged';
+const limitCopy = 'Limite del modello cloud raggiunto per oggi.';
 const plan = { title: 'Dentista', day: '2026-12-14', start: '09:00' };
 const bodySchema = z.object({
   tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
@@ -34,7 +35,7 @@ const askSchema = z.object({
   }),
 });
 
-type Cloud = 'plan' | 'read' | 429;
+type Cloud = 'plan' | 'read' | 'text' | 'error' | 429;
 
 function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc: 'offline' | 'plan'; cloud?: Cloud }) {
   const calls = { pc: 0, cloud: 0 };
@@ -68,6 +69,12 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
           cloudBodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
           cloudHeaders.push(z.record(z.string(), z.string()).parse(init?.headers));
           if (options.cloud === 429) return new Response('{}', { status: 429 });
+          if (options.cloud === 'error') return new Response('{}', { status: 500 });
+          if (options.cloud === 'text')
+            return Response.json({
+              usage: { prompt_tokens: 100 },
+              choices: [{ message: { content: 'Non so rispondere.' } }],
+            });
           if (options.cloud === 'read')
             return Response.json({
               usage: { prompt_tokens: 100 },
@@ -114,6 +121,7 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
   const unsubscribe = confirmations?.subscribe((items) => {
     pending = items;
   });
+  const toolNames = (index = 0) => (bodySchema.parse(cloudBodies[index]).tools ?? []).map((tool) => tool.function.name);
   const ask = async (text = 'domani alle 9 dentista') => {
     const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text } });
     return { status: res.statusCode, body: res.body, json: res.json() };
@@ -122,7 +130,15 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
     calls,
     cloudBodies,
     cloudHeaders,
+    toolNames,
     ask,
+    statuses: async () => {
+      const res = await app.inject({ method: 'GET', url: '/trpc/assistant.history' });
+      return z
+        .object({ result: z.object({ data: z.array(z.object({ status: z.string() })) }) })
+        .parse(res.json())
+        .result.data.map((turn) => turn.status);
+    },
     pending: () => pending,
     close: async () => {
       unsubscribe?.();
@@ -179,22 +195,72 @@ void test('B2: fallback never calls the cloud with the PC on; preferred goes fir
   assert.equal(second.steps[0]?.status, 'awaiting confirmation');
 });
 
-void test('B3: a 429, the daily cap and a request naming no module leave the PC-off behaviour, with no retry', async (t) => {
+void test('B3: a 429 and the daily cap with the PC off end in the fixed limit copy, with no retry', async (t) => {
   const limited = setup({ pc: 'offline', cloud: 429 });
   t.after(limited.close);
-  assert.equal((await limited.ask()).status, 412);
+  assert.equal(askSchema.parse((await limited.ask()).json).result.data.text, limitCopy);
   assert.equal(limited.calls.cloud, 1);
 
   const capped = setup({ pc: 'offline', dailyCap: 1 });
   t.after(capped.close);
   assert.equal((await capped.ask()).status, 200);
-  assert.equal((await capped.ask()).status, 412);
+  assert.equal(askSchema.parse((await capped.ask()).json).result.data.text, limitCopy);
   assert.equal(capped.calls.cloud, 1);
+});
 
-  const unnamed = setup({ pc: 'offline' });
-  t.after(unnamed.close);
-  assert.equal((await unnamed.ask('ciao come stai')).status, 412);
-  assert.equal(unnamed.calls.cloud, 0);
+void test('A1: PC off and a request naming no module still reaches the cloud, once, with the default tool set', async (t) => {
+  // The weekend failure: "Stanotte ha girato la ricerca?" answered model_unavailable in 100 ms with no cloud call.
+  const question = setup({ pc: 'offline', cloud: 'text' });
+  t.after(question.close);
+  const asked = askSchema.parse((await question.ask('Stanotte ha girato la ricerca?')).json).result.data;
+  assert.equal(question.calls.cloud, 1);
+  assert.equal(asked.cloud, true);
+  assert.equal(asked.text, 'Non so rispondere.');
+  const questionTools = question.toolNames();
+  assert.ok(questionTools.includes('calendar_range'));
+  assert.ok(questionTools.includes('hub_askClarification'));
+
+  const statement = setup({ pc: 'offline', cloud: 'text' });
+  t.after(statement.close);
+  assert.equal(askSchema.parse((await statement.ask('ciao come stai')).json).result.data.cloud, true);
+  assert.equal(statement.calls.cloud, 1);
+  const statementTools = statement.toolNames();
+  assert.ok(statementTools.includes('calendar_add'));
+  assert.equal(
+    statementTools.some((name) => name.startsWith('system_')),
+    false,
+  );
+});
+
+void test('A2: PC off: a cloud error says the PC is off, a limit says the limit, and neither mentions the local model', async (t) => {
+  const failed = setup({ pc: 'offline', cloud: 'error' });
+  t.after(failed.close);
+  const reply = await failed.ask('ciao come stai');
+  assert.equal(reply.status, 200);
+  const text = askSchema.parse(reply.json).result.data.text ?? '';
+  assert.equal(text, 'PC spento e modello cloud non raggiungibile.');
+  assert.equal(text.includes('locale'), false);
+  assert.deepEqual(await failed.statuses(), ['model_unavailable']);
+
+  const limited = setup({ pc: 'offline', cloud: 429 });
+  t.after(limited.close);
+  const limit = askSchema.parse((await limited.ask('ciao come stai')).json).result.data.text ?? '';
+  assert.equal(limit, limitCopy);
+  assert.equal(limit.includes('locale'), false);
+  assert.deepEqual(await limited.statuses(), ['model_unavailable']);
+});
+
+void test('A3: PC online and no module named: no cloud call, in fallback and in preferred mode', async (t) => {
+  const fallback = setup({ pc: 'plan' });
+  t.after(fallback.close);
+  await fallback.ask('ciao come stai');
+  assert.equal(fallback.calls.cloud, 0);
+
+  const preferred = setup({ mode: 'preferred', pc: 'plan' });
+  t.after(preferred.close);
+  await preferred.ask('ciao come stai');
+  assert.equal(preferred.calls.cloud, 0);
+  assert.equal(preferred.calls.pc, 1);
 });
 
 void test('B3: the module match names calendar, notes and nothing for small talk', () => {

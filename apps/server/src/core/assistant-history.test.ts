@@ -109,6 +109,27 @@ void test('deleting active turns or all history prevents later writes and clarif
   assert.deepEqual(history.list(), []);
 });
 
+void test('an external caller keeps its own conversation: resuming it or restarting never makes it the active one', (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const desk = history.currentConversationId();
+  history.begin('text', 'dal desk', desk).finish();
+
+  const key = history.conversationKey('script-1', true);
+  assert.notEqual(key, 'script-1');
+  assert.equal(history.conversationKey('script-1', false), 'script-1');
+  const external = history.begin('text', 'da uno script', key);
+  external.update({ status: 'clarification', question: 'Quale?' });
+  external.finish();
+  history.resume(external.id, 'da uno script', 'Quale?', 'questa').finish();
+  assert.equal(history.currentConversationId(), desk);
+
+  // Rows written before the marker existed: the probe script named its conversations `probe-...`.
+  history.begin('text', 'vecchia sonda', 'probe-1797014117443-0').finish();
+  assert.equal(createAssistantHistory(db, { warn: () => {} }).currentConversationId(), desk);
+});
+
 void test('storage errors are payload-free and never throw from recording', () => {
   const db = openDb(':memory:');
   const warnings: unknown[] = [];

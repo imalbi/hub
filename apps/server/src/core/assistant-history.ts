@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, isNotNull, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, ne, notInArray, notLike, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { scanContent } from '../../../../scripts/private-scanner.ts';
 import type { Db } from '../db/index.ts';
@@ -49,6 +49,13 @@ const NON_CONTEXT_STATUSES = [
   'audio_failed',
   'recognition_failed',
 ] as const;
+
+// A conversation id a script brought itself (host token) is stored with this prefix, so it can never be restored as
+// the desk's active conversation. `probe-` is the legacy id of the 195 probe script, written before the prefix existed.
+// shortcut: a legacy `probe-` match by prefix, drop once no such row is left in the 30-day history.
+const EXTERNAL_PREFIX = 'ext:';
+const LEGACY_PROBE_PREFIX = 'probe-';
+const isDeskConversation = (id: string) => !id.startsWith(EXTERNAL_PREFIX) && !id.startsWith(LEGACY_PROBE_PREFIX);
 
 export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'warn'>, now = Date.now) {
   let activeConversationId: string | null = null;
@@ -126,7 +133,13 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
       const latest = db
         .select({ conversationId: assistantTurns.conversationId })
         .from(assistantTurns)
-        .where(isNotNull(assistantTurns.conversationId))
+        .where(
+          and(
+            isNotNull(assistantTurns.conversationId),
+            notLike(assistantTurns.conversationId, `${EXTERNAL_PREFIX}%`),
+            notLike(assistantTurns.conversationId, `${LEGACY_PROBE_PREFIX}%`),
+          ),
+        )
         .orderBy(desc(assistantTurns.startedAt), desc(assistantTurns.id))
         .limit(1)
         .get();
@@ -136,6 +149,11 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
       warn();
       throw new Error('History unavailable');
     }
+  }
+
+  /** The id a turn is stored under: a caller that is not the desk or deck chat gets its own, never an active one. */
+  function conversationKey(id: string, external: boolean) {
+    return external ? `${EXTERNAL_PREFIX}${id}` : id;
   }
 
   function newConversation() {
@@ -166,6 +184,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
   return {
     begin,
     currentConversationId,
+    conversationKey,
     newConversation,
     resume(id: number | null, request: string, question: string, reply: string) {
       try {
@@ -178,7 +197,8 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
                 .where(and(eq(assistantTurns.id, id), eq(assistantTurns.status, 'clarification')))
                 .get();
         if (!row || row.request !== safeText(request) || row.question !== safeText(question)) return handle(null);
-        if (row.conversationId !== null) activeConversationId = row.conversationId;
+        if (row.conversationId !== null && isDeskConversation(row.conversationId))
+          activeConversationId = row.conversationId;
         const turn = handle(row.id, row);
         db.update(assistantTurns).set({ endedAt: null }).where(eq(assistantTurns.id, row.id)).run();
         turn.update({ reply, status: 'running' });
