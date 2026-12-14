@@ -91,6 +91,7 @@ export interface CalendarCapability {
   upsertLinked(ref: string, fields: LinkedEventFields): void;
   ensureLinked(ref: string, fields: LinkedEventFields, adoptTitleIncludes?: string): void;
   removeLinked(ref: string): void;
+  ownerAllDayEvents(from: string, to: string): { day: string; title: string }[];
 }
 
 /** Extend this interface with the shared contracts that modules actually consume. */

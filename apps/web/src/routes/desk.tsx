@@ -24,7 +24,10 @@ function DeskGate() {
 
   if (session.isPending && !token) return null;
 
-  const isAssistantRoute = pathname.replace(/\/$/, '') === '/desk/assistant';
+  const normalizedPath = pathname.replace(/\/$/, '');
+  const isAssistantRoute = normalizedPath === '/desk/assistant';
+  const isMessagesRoute = normalizedPath === '/desk/messaggi' || normalizedPath.startsWith('/desk/messaggi/');
+  const isDeskOnlyRoute = isAssistantRoute || isMessagesRoute;
   const isLoopback = session.data?.kind === 'loopback';
   const isDeckDevice = session.data?.kind === 'device' && session.data.scope !== 'owner-desk';
   const isUnpaired = (!token && Boolean(session.data) && !isLoopback) || session.data?.kind === 'anonymous';
@@ -37,14 +40,14 @@ function DeskGate() {
       </ThemeProvider>
     );
   }
-  if (isAssistantRoute && isDeckDevice) {
+  if (isDeskOnlyRoute && isDeckDevice) {
     return (
       <ThemeProvider remote={false} defaultBackdrop="plain">
-        <DeckForbiddenNotice />
+        <DeckForbiddenNotice description={isMessagesRoute ? m.messages_deck_forbidden_description() : undefined} />
         <Toaster position="bottom-center" label={m.toast_region()} dismissLabel={m.toast_dismiss()} />
       </ThemeProvider>
     );
   }
-  if (isAssistantRoute && session.isPending) return null;
+  if (isDeskOnlyRoute && session.isPending) return null;
   return <DeskShell />;
 }

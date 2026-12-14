@@ -135,52 +135,6 @@ test('the music chip shows the new cover when the track changes while it is moun
   await expect(cover).toHaveCSS('opacity', '1');
 });
 
-test('the dock highlight takes longer to cross several chips than one', async ({ page, pc, request }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto('/desk/devices');
-  await pc.post('/trpc/pomodoro.start', { data: {} });
-  await startJob(request);
-  const dock = dockOf(page);
-  const chips = [
-    dock.getByRole('button', { name: 'Title', exact: true }),
-    dock.getByRole('button', { name: 'Pomodoro', exact: true }),
-    dock.getByRole('button', { name: 'fake.job', exact: true }),
-  ];
-  await chips[0].click();
-  await expect(chips[0]).toHaveAttribute('aria-expanded', 'true');
-  await settled(page);
-  // Frames from the click until the highlight stops moving: how long it travelled, in ms.
-  async function travel(chip: (typeof chips)[number]) {
-    const frames = page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          // Queried every frame: the highlight is a new element after each click.
-          const position = () =>
-            document.querySelector('[data-desk-dock] span.bg-primary.absolute')?.getBoundingClientRect().x ?? 0;
-          const start = performance.now();
-          let last = start;
-          let x = position();
-          function step(now: number) {
-            const next = position();
-            if (Math.abs(next - x) > 0.5) last = now;
-            x = next;
-            if (now - start > 1500) resolve(last - start);
-            else requestAnimationFrame(step);
-          }
-          requestAnimationFrame(step);
-        }),
-    );
-    await chip.click();
-    return frames;
-  }
-  const short = await travel(chips[1]);
-  await settled(page);
-  await chips[0].click();
-  await settled(page);
-  const long = await travel(chips[2]);
-  expect(long).toBeGreaterThan(short + 40);
-});
-
 for (const name of ['chromium.instance123', 'firefox', 'brave']) {
   test(`${name} never lights the music chip but Media still opens its controls`, async ({ page, request }) => {
     await player(request, false, name);

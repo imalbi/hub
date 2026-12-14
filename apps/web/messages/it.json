@@ -683,6 +683,7 @@
   "chat_new_conversation": "Nuova conversazione",
   "chat_deck_forbidden_title": "Questo dispositivo ha solo i comandi del Deck",
   "chat_deck_forbidden_description": "La chat richiede un codice per la scrivania dal PC Hub. Da qui puoi comunque usare il Deck.",
+  "messages_deck_forbidden_description": "La posta richiede un codice per la scrivania dal PC Hub. Da qui puoi comunque usare il Deck.",
   "chat_deck_open_deck": "Apri Deck",
   "chat_disabled": "Assistente disattivato nelle impostazioni del server.",
   "chat_empty_title": "Chiedi qualcosa a Hub",

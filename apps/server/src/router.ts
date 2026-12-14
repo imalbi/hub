@@ -309,6 +309,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       numCtx: Math.min(assistantConfig.numCtx, 8192),
     },
     gate,
+    deps.log,
   );
   if (assistantConfig.enabled) {
     const mail = deps.capabilities.get('mail');

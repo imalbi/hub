@@ -118,3 +118,16 @@ void test('C6: an edit, removal and restore of a linked event reach the listener
     'lavoro:interview:8 2026-12-15 09:00 false',
   ]);
 });
+
+void test('ownerAllDayEvents returns owner all-day events and excludes timed events and relatives', (t) => {
+  const { db, calendar, linked } = open();
+  t.after(() => db.$client.close());
+  calendar.add({ title: 'Gita', day: '2026-12-15' }, 'desk');
+  calendar.add({ title: 'Dentista', day: '2026-12-15', start: '10:00' }, 'desk');
+  calendar.add(
+    { title: 'Turno', kind: 'shift', person: 'Persona A', day: '2026-12-15', start: '06:00', end: '14:00' },
+    'desk',
+  );
+  calendar.add({ title: 'Evento familiare', day: '2026-12-16', person: 'Persona A' }, 'desk');
+  assert.deepEqual(linked.ownerAllDayEvents('2026-12-14', '2026-12-17'), [{ day: '2026-12-15', title: 'Gita' }]);
+});

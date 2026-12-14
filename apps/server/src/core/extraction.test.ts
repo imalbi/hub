@@ -162,7 +162,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
           prompt_eval_count: promptTokens,
         });
   };
-  const make = (numCtx = 8192) =>
+  const make = (numCtx = 8192, log?: { warn: (obj: Record<string, unknown>, msg: string) => void }) =>
     createExtraction(
       () => app,
       confirmations,
@@ -170,6 +170,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
       fetcher,
       { model: 'fixture', decisionModel: 'fixture', numCtx },
       createLlmGate(),
+      log,
     );
   const service = make();
   async function preview() {
@@ -339,7 +340,7 @@ void test('unmentioned end times and overnight shift DST gaps remain blocked', a
     proposals: [
       {
         ...proposals()[0],
-        evidence: 'Shift',
+        evidence: 'Shift 2026-03-28 22:00',
         input: { title: 'Shift', day: '2026-03-28', start: '22:00', end: '02:30', kind: 'shift', person: 'Example' },
         date: { day: '2026-03-28', time: '22:00', timezone: 'Europe/Rome' },
       },
@@ -391,11 +392,112 @@ void test('unknown, ambiguous, overlong and invented proposals remain blocked wi
     });
 });
 
-void test('multiple source dates require review instead of selecting an ambiguous date', async (t) => {
-  const f = await fixture(t);
-  f.setSource({ ...f.source(), text: f.source().text + ' Alternative 2026-12-03 10:00.' });
-  assert.equal((await f.preview()).reviews[0]?.blocked, 'Ambiguous source date');
-  assert.deepEqual(f.count(), { events: 0, notes: 0, jobs: 0 });
+void test('multi-date mail is accepted when the proposal date matches its own evidence span (A1)', async (t) => {
+  for (const [label, evidenceText, expectedDay] of [
+    ['Italian textual date', 'Colloquio confermato il 12 dicembre 2026 10:00-11:00 in sede.', '2026-12-12'],
+    ['Italian slash date', 'Appuntamento del 12/12/2026 10:00-11:00 confermato.', '2026-12-12'],
+    ['Italian dot date', 'Appuntamento del 12.12.2026 10:00-11:00 confermato.', '2026-12-12'],
+    ['Abbreviated Italian month', 'Convocazione il 1° dic. 2026 10:00-11:00.', '2026-12-01'],
+    ['ISO date', 'Appuntamento 2026-12-12 10:00-11:00 confermato.', '2026-12-12'],
+  ] as const) {
+    await t.test(label, async (t) => {
+      const f = await fixture(t);
+      f.setSource({
+        ...f.source(),
+        text: `Mail inviata il 10 novembre 2026. ${evidenceText} Scadenza documenti 20/01/2027.`,
+      });
+      f.setOutput({
+        proposals: [
+          {
+            ...proposals()[0],
+            input: { title: 'Interview', day: expectedDay, start: '10:00', end: '11:00' },
+            evidence: evidenceText,
+            date: { day: expectedDay, time: '10:00', timezone: 'Europe/Rome' },
+          },
+        ],
+      });
+      const review = (await f.preview()).reviews[0];
+      assert.ok(review);
+      assert.equal(review.blocked, null);
+    });
+  }
+});
+
+void test('dates without a year, invalid dates, or dates outside proposal evidence are refused with logged reason and no mail text (A1, A2)', async (t) => {
+  const cases = [
+    {
+      name: 'date without year',
+      text: 'Colloquio il 12 dicembre 10:00 con Example Corp.',
+      evidence: 'Colloquio il 12 dicembre 10:00',
+      day: '2026-12-12',
+      expectedReason: 'missing_year',
+    },
+    {
+      name: 'slash date without year',
+      text: 'Colloquio il 12/12 10:00 con Example Corp.',
+      evidence: '12/12 10:00',
+      day: '2026-12-12',
+      expectedReason: 'missing_year',
+    },
+    {
+      name: 'date present in mail but not in proposal evidence',
+      text: 'Spedita il 2026-12-02 10:00. Colloquio confermato senza data precisa.',
+      evidence: 'Colloquio confermato senza data precisa',
+      day: '2026-12-02',
+      expectedReason: 'date_not_in_evidence',
+    },
+    {
+      name: 'impossible Italian calendar date',
+      text: 'Appuntamento il 31 febbraio 2026 10:00.',
+      evidence: 'Appuntamento il 31 febbraio 2026 10:00.',
+      day: '2026-02-31',
+      expectedReason: 'invalid_date',
+    },
+  ] as const;
+
+  for (const item of cases) {
+    await t.test(item.name, async (t) => {
+      const f = await fixture(t);
+      const warnings: { obj: Record<string, unknown>; msg: string }[] = [];
+      const service = f.make(8192, {
+        warn: (obj, msg) => warnings.push({ obj, msg }),
+      });
+      f.setSource({
+        ...f.source(),
+        title: 'Secret Mail Subject',
+        text: item.text,
+      });
+      f.setOutput({
+        proposals: [
+          {
+            ...proposals()[0],
+            input: { title: 'Interview', day: item.day, start: '10:00', end: '11:00' },
+            evidence: item.evidence,
+            date: { day: item.day, time: '10:00', timezone: 'Europe/Rome' },
+          },
+        ],
+      });
+      const auto = await service.preview(f.ctx, selection, { automatic: true });
+      assert.equal(auto.reviews.length, 0);
+      assert.equal(warnings.length, 1);
+      const entry = warnings[0];
+      assert.ok(entry);
+      assert.equal(entry.obj.event, 'extraction.proposal_blocked');
+      assert.equal(entry.obj.source, selection.source);
+      assert.equal(entry.obj.kind, 'calendar');
+      assert.equal(entry.obj.action, 'calendar.add');
+      assert.equal(entry.obj.reason, item.expectedReason);
+      const serialized = JSON.stringify(entry);
+      assert.ok(!serialized.includes(item.text));
+      assert.ok(!serialized.includes(item.evidence));
+      assert.ok(!serialized.includes('Secret Mail Subject'));
+      assert.ok(!serialized.includes('Interview'));
+
+      const manual = await service.preview(f.ctx, selection, { automatic: false });
+      assert.ok(manual.reviews[0]?.blocked);
+      assert.equal(warnings.length, 1);
+    });
+  }
 });
 
 void test('denied confirmations have no effects and require a new explicit approval', async (t) => {
@@ -553,6 +655,7 @@ void test('interview timestamps, source notes, and cross-module note links use e
       {
         ...p,
         action: 'lavoro.addInterview',
+        evidence: 'Interview 2026-12-02 10:00',
         input: {
           key: target.id,
           scheduledAt: extractionInstant('2026-12-02', '10:00', 'Europe/Rome'),
@@ -637,8 +740,10 @@ void test('approved agents cannot read, edit, reject or request owner extraction
   await assert.rejects(f.service.request(ctx, review.id), /Only the PC/);
 });
 
-void test('automatic extraction drops incomplete and invalid proposals before persistence', async (t) => {
+void test('automatic extraction drops incomplete and invalid proposals before persistence and logs reasons', async (t) => {
   const f = await fixture(t);
+  const warnings: { obj: Record<string, unknown>; msg: string }[] = [];
+  const service = f.make(8192, { warn: (obj, msg) => warnings.push({ obj, msg }) });
   const values = proposals();
   f.setOutput({
     proposals: values.map((proposal) =>
@@ -649,10 +754,14 @@ void test('automatic extraction drops incomplete and invalid proposals before pe
           : proposal,
     ),
   });
-  const result = await f.service.preview(f.ctx, selection, { automatic: true });
+  const result = await service.preview(f.ctx, selection, { automatic: true });
   assert.deepEqual(
     result.reviews.map((review) => review.kind),
     ['note'],
+  );
+  assert.deepEqual(
+    warnings.map((w) => w.obj.reason),
+    ['unknown_fields', 'invalid_target'],
   );
   assert.equal(f.db.select().from(extractionReviews).all().length, 1);
   assert.equal(f.service.pending(f.ctx).length, 1);

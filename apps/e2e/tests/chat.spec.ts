@@ -84,6 +84,26 @@ test('deck-scoped device cannot use /chat and sees notice', async ({ browser }) 
   }
 });
 
+test('deck-scoped device cannot use /desk/messaggi and sees notice', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    storageState: DECK_STATE,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto('/desk/messaggi');
+    await expect(page.getByText('Questo dispositivo ha solo i comandi del Deck')).toBeVisible();
+    await expect(
+      page.getByText('La posta richiede un codice per la scrivania dal PC Hub. Da qui puoi comunque usare il Deck.'),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Apri Deck' })).toBeVisible();
+    await expect(page.getByText('Impossibile caricare la posta')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('A4: /chat conversation flow, clarification, confirmation hold, new conversation, and PC off on phone', async ({
   browser,
   pc,

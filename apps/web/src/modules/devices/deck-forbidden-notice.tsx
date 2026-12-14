@@ -4,14 +4,14 @@ import { m } from '../../paraglide/messages.js';
 import { getChatNoticeLabels } from '../../shell/chat-parts.tsx';
 import { DeckFrame } from '../../shell/deck-frame.tsx';
 
-export function DeckForbiddenNotice() {
+export function DeckForbiddenNotice({ description = m.chat_deck_forbidden_description() }: { description?: string }) {
   return (
     <DeckFrame>
       <main className="flex flex-1 flex-col justify-center gap-md">
         <ChatNotice
           kind="error"
           title={m.chat_deck_forbidden_title()}
-          description={m.chat_deck_forbidden_description()}
+          description={description}
           labels={getChatNoticeLabels()}
         />
         <Link
