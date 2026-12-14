@@ -228,3 +228,103 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
     await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});
   }
 });
+
+async function latestHistoryEntry(pc: APIRequestContext): Promise<{ request?: string; status?: string } | null> {
+  const res = await pc.get('/trpc/assistant.history');
+  expect(res.ok()).toBe(true);
+  const body: unknown = await res.json();
+  if (!isRecord(body) || !isRecord(body.result) || !Array.isArray(body.result.data)) return null;
+  const first: unknown = body.result.data[0];
+  if (!isRecord(first)) return null;
+  return {
+    request: typeof first.request === 'string' ? first.request : undefined,
+    status: typeof first.status === 'string' ? first.status : undefined,
+  };
+}
+
+test('A1: desk Assistente panel renders bold, lists, and line breaks while leaving scripts and links as text at 4K', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    await panel.getByPlaceholder('Chiedi a Hub').fill('mostra un elenco formattato');
+    await panel.getByRole('button', { name: 'Invia' }).click();
+
+    const answer = panel.locator('div.break-words').filter({ hasText: 'Riepilogo rapido' }).last();
+    await expect(answer.locator('strong', { hasText: 'Riepilogo rapido' })).toBeVisible();
+    await expect(answer.locator('strong', { hasText: 'grassetto' })).toBeVisible();
+    await expect(answer.locator('p br')).toHaveCount(2);
+    await expect(answer.locator('ol > li')).toHaveCount(2);
+    await expect(answer.locator('ul > li')).toHaveCount(2);
+    await expect(answer.getByText('Voce con [esempio](https://example.com)')).toBeVisible();
+    await expect(answer.getByText('Testo sicuro: <script>alert(1)</script>')).toBeVisible();
+    await expect(answer).not.toContainText('**');
+    await expect(answer.locator('a')).toHaveCount(0);
+    await expect(answer.locator('script')).toHaveCount(0);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
+
+test('B1: closing Assistente panel or command palette keeps slow turn running and shows dock status at 4K', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+
+    // 1. Panel ask -> close with Escape mid-turn -> dock shows "Risposta pronta" -> reopen shows finished answer.
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    await panel.getByPlaceholder('Chiedi a Hub').fill('risposta lenta');
+    await panel.getByRole('button', { name: 'Invia' }).click();
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+
+    const readyChip = dock.getByRole('button', { name: 'Assistente, Risposta pronta', exact: true });
+    await expect(readyChip).toBeVisible({ timeout: 10_000 });
+    await readyChip.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText('Risposta arrivata in background.')).toBeVisible();
+    expect(await latestHistoryEntry(pc)).toEqual({ request: 'risposta lenta', status: 'answered' });
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+
+    // 2. Command palette ask -> close with Escape mid-turn -> dock shows "Risposta pronta" -> panel shows finished answer.
+    await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+    await page.keyboard.press('Control+k');
+    const field = paletteField(dock);
+    await expect(field).toBeFocused();
+    await field.fill('risposta lenta');
+    await dock.getByRole('option', { name: 'Chiedi a Hub: «risposta lenta»' }).click();
+    await expect(dock.getByRole('button', { name: 'Assistente, In corso', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+
+    await expect(readyChip).toBeVisible({ timeout: 10_000 });
+    await readyChip.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText('Risposta arrivata in background.')).toBeVisible();
+    expect(await latestHistoryEntry(pc)).toEqual({ request: 'risposta lenta', status: 'answered' });
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});

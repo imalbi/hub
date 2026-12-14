@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { useLocation, useRouter } from '@tanstack/react-router';
-import { CaretDownIcon, DotsThreeIcon, MagnifyingGlassIcon, MusicNoteIcon, SparkleIcon } from '@phosphor-icons/react';
+import {
+  CaretDownIcon,
+  CircleNotchIcon,
+  DotsThreeIcon,
+  MagnifyingGlassIcon,
+  MusicNoteIcon,
+  SparkleIcon,
+} from '@phosphor-icons/react';
 import { flushSync } from 'react-dom';
 import { m } from '../paraglide/messages.js';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
@@ -8,7 +15,8 @@ import { Readout } from '../components/readout.tsx';
 import { ProgressBar } from '../components/progress-bar.tsx';
 import { RegistryButton } from '../components/registry-button.tsx';
 import { Kbd } from '../components/ui/kbd.tsx';
-import { INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
+import { INTERACTION_PRESS, useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
+import { useOptionalAssistantState, type AssistantBackgroundStatus } from './assistant-state.tsx';
 import { useIsOn } from '../lib/enabled-modules.ts';
 import { useModuleOffline } from '../lib/node-state.ts';
 import { PlayerBar } from '../modules/media/player-bar.tsx';
@@ -29,6 +37,80 @@ function restoreFocus(target: HTMLElement | null, fallback: { current: HTMLButto
       fallback.current?.focus({ preventScroll: true });
     }
   });
+}
+
+function AssistantDockChip({
+  assistantOpen,
+  assistantStatus,
+  assistantUnreadCount,
+  assistantChipRef,
+  expanded,
+  reduced,
+  onToggle,
+}: {
+  assistantOpen: boolean;
+  assistantStatus: AssistantBackgroundStatus;
+  assistantUnreadCount?: number;
+  assistantChipRef?: Ref<HTMLButtonElement>;
+  expanded: boolean;
+  reduced: boolean;
+  onToggle: () => void;
+}) {
+  const chipState = !assistantOpen ? assistantStatus : 'idle';
+  const statusLabel =
+    chipState === 'streaming'
+      ? `${m.assistant_title()}, ${m.phone_assistant_running()}`
+      : chipState === 'ready'
+        ? `${m.assistant_title()}, ${m.phone_assistant_ready()}`
+        : m.assistant_title();
+  const label =
+    assistantUnreadCount && assistantUnreadCount > 0
+      ? `${statusLabel}, ${m.assistant_unread_label({ count: assistantUnreadCount })}`
+      : statusLabel;
+  const text =
+    chipState === 'streaming'
+      ? m.phone_assistant_running()
+      : chipState === 'ready'
+        ? m.phone_assistant_ready()
+        : m.assistant_title();
+  const icon =
+    chipState === 'streaming' ? (
+      <CircleNotchIcon
+        className={reduced ? 'size-icon-sm shrink-0' : 'size-icon-sm shrink-0 animate-spin'}
+        aria-hidden
+      />
+    ) : (
+      <SparkleIcon className={`size-icon-sm shrink-0 ${chipState === 'ready' ? 'text-primary' : ''}`} aria-hidden />
+    );
+  return (
+    <button
+      ref={assistantChipRef}
+      type="button"
+      className={`inline-flex h-touch shrink-0 cursor-pointer items-center justify-center rounded-full px-md text-label transition-colors focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
+        assistantOpen
+          ? 'bg-primary text-primary-foreground'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+      }`}
+      aria-label={label}
+      aria-expanded={assistantOpen}
+      onClick={onToggle}
+    >
+      {icon}
+      <span aria-hidden className="dock-chip-label" data-folded={expanded ? '' : undefined}>
+        {text}
+      </span>
+      {assistantUnreadCount !== undefined && assistantUnreadCount > 0 && (
+        <span
+          aria-hidden
+          className={`ml-xs inline-flex h-md min-w-md items-center justify-center rounded-full px-2xs text-caption font-medium tabular-nums transition-colors ${
+            assistantOpen ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'
+          }`}
+        >
+          {assistantUnreadCount}
+        </span>
+      )}
+    </button>
+  );
 }
 
 export function DeskDock({
@@ -60,6 +142,8 @@ export function DeskDock({
   const filled = useSlotContent(mediaSlot);
   const [selection, setSelection] = useState({ pathname, id: mediaPage ? 'music' : '' });
   const [handle, setHandle] = useState(false);
+  const assistantStatus = useOptionalAssistantState()?.backgroundStatus ?? 'idle';
+  const reduced = useInteractionReducedMotion();
   const lastTrigger = useRef<HTMLElement | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
@@ -314,33 +398,15 @@ export function DeskDock({
             </AnimatePresence>
           </div>
           {onToggleAssistant && (
-            <button
-              ref={assistantChipRef}
-              type="button"
-              aria-label={
-                assistantUnreadCount !== undefined && assistantUnreadCount > 0
-                  ? `${m.assistant_title()}, ${m.assistant_unread_label({ count: assistantUnreadCount })}`
-                  : m.assistant_title()
-              }
-              aria-pressed={assistantOpen}
-              aria-expanded={assistantOpen}
-              onClick={onToggleAssistant}
-              className={`inline-flex h-touch shrink-0 cursor-pointer items-center justify-center rounded-full px-md text-label transition-colors focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
-                assistantOpen
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <SparkleIcon className="size-icon-sm shrink-0" aria-hidden />
-              <span aria-hidden className="dock-chip-label" data-folded={expanded ? '' : undefined}>
-                {m.assistant_title()}
-              </span>
-              {assistantUnreadCount !== undefined && assistantUnreadCount > 0 ? (
-                <span className="ml-xs rounded-full bg-background px-xs text-caption text-foreground tabular-nums">
-                  {assistantUnreadCount}
-                </span>
-              ) : null}
-            </button>
+            <AssistantDockChip
+              assistantOpen={assistantOpen}
+              assistantStatus={assistantStatus}
+              assistantUnreadCount={assistantUnreadCount}
+              assistantChipRef={assistantChipRef}
+              expanded={expanded}
+              reduced={reduced}
+              onToggle={onToggleAssistant}
+            />
           )}
           {expanded && <span aria-hidden className="self-stretch border-l border-dashed border-border" />}
           <div data-dock-palette className={searchOpen ? 'flex min-w-0 flex-1' : 'contents'}>

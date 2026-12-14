@@ -7,6 +7,7 @@ import { Dialog } from '../components/ui/dialog.tsx';
 import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
+import { AssistantText } from './assistant-markdown.ts';
 
 const outlineButton =
   'inline-flex min-h-touch items-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted disabled:opacity-50';
@@ -451,7 +452,7 @@ export function DeskVoice({
                                 : m.assistant_failed()}
                       </p>
                     ))}
-                  {answer.text && <p className="text-body text-foreground">{answer.text}</p>}
+                  {answer.text && <AssistantText text={answer.text} className="text-body text-foreground" />}
                 </div>
               )}
 

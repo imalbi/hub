@@ -11,6 +11,7 @@ import { useLiveModuleUIs, useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
 import { useZones, zoneAt, zones as allZones } from './zones.ts';
 import { m } from '../paraglide/messages.js';
+import { useOptionalAssistantState } from './assistant-state.tsx';
 import { PaletteAssistant } from './palette-assistant.tsx';
 import { PaletteForm } from './palette-form.tsx';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
@@ -133,6 +134,7 @@ export function DeskCommandPalette({
     return () => window.clearTimeout(timer);
   }, [webcamOpen, open]);
   const isOn = useIsOn();
+  const assistantState = useOptionalAssistantState();
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);
   const assistant = useQuery(trpc.assistant.state.queryOptions(undefined, { enabled: open, staleTime: Infinity }));
@@ -147,11 +149,6 @@ export function DeskCommandPalette({
     onOpenChange(false);
     onOpenAssistant?.();
   }
-  const request = useRef<AbortController | null>(null);
-  useEffect(() => {
-    if (!open) request.current?.abort();
-    return () => request.current?.abort();
-  }, [open]);
   const answer = useRef<Awaited<ReturnType<typeof client.assistant.ask.mutate>> | null>(null);
   const [recent, setRecent] = useState(recentPaths);
   const zones = useZones();
@@ -234,15 +231,20 @@ export function DeskCommandPalette({
             group: m.assistant_group(),
             always: true,
             onSelect: async () => {
-              request.current?.abort();
-              request.current = new AbortController();
-              const conversationId =
-                conversation.data?.conversationId ?? (await client.assistant.conversation.query()).conversationId;
-              answer.current = await client.assistant.ask.mutate(
-                { text: query.trim(), ...(conversationId ? { conversationId } : {}) },
-                { signal: request.current.signal },
-              );
-              await queryClient.invalidateQueries();
+              let completed = false;
+              const endRun = assistantState?.beginBackgroundRun();
+              try {
+                const conversationId =
+                  conversation.data?.conversationId ?? (await client.assistant.conversation.query()).conversationId;
+                answer.current = await client.assistant.ask.mutate({
+                  text: query.trim(),
+                  ...(conversationId ? { conversationId } : {}),
+                });
+                completed = true;
+                await queryClient.invalidateQueries();
+              } finally {
+                endRun?.(completed);
+              }
             },
             // oxlint-disable-next-line react/no-unstable-nested-components -- `view` is called as a function by the palette, never mounted as a component.
             view: () =>

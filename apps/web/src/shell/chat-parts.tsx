@@ -10,6 +10,7 @@ import {
 } from '../components/ui/clarifying-question.tsx';
 import { ToolCall, type ToolCallLabels, type ToolCallStatus } from '../components/ui/tool-call.tsx';
 import { m } from '../paraglide/messages.js';
+import { AssistantText } from './assistant-markdown.ts';
 import { ProposalCard } from './proposal-card.tsx';
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
@@ -291,7 +292,7 @@ export function ChatTurnItem({
         />
       ) : null}
       {outcome ? (
-        <p className="m-0 text-label leading-relaxed font-normal whitespace-pre-wrap text-foreground">{outcome}</p>
+        <AssistantText text={outcome} className="text-label leading-relaxed font-normal text-foreground" />
       ) : null}
       {extras?.cloud ? <p className="m-0 text-label text-muted-foreground">{m.assistant_cloud_note()}</p> : null}
       {approvals.map((approval) => (

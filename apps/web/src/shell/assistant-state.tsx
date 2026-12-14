@@ -65,6 +65,7 @@ export interface AssistantStateValue {
   composerDisabled: boolean;
   newConversationPending: boolean;
   backgroundStatus: AssistantBackgroundStatus;
+  beginBackgroundRun: () => (completed: boolean) => void;
   submitAsk: (text: string, clarification?: { question: string; reply: string; historyId: number | null }) => void;
   handleComposerSubmit: (value: string) => void;
   handleClarifyReply: (turn: ConversationTurn, question: string, reply: string) => void;
@@ -97,6 +98,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const [extrasByTurnId, setExtrasByTurnId] = useState<Record<number, LiveTurnExtras>>({});
   const [confirmationTurnMap, setConfirmationTurnMap] = useState<Record<string, number>>({});
   const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, TrackedApproval>>({});
+  const [externalBusyCount, setExternalBusyCount] = useState(0);
   const [settledOffPageRunId, setSettledOffPageRunId] = useState(0);
   const [acknowledgedRunId, setAcknowledgedRunId] = useState(0);
 
@@ -147,7 +149,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     nodesState?.role === 'primary' && nodesState.peers.length > 0 && nodesState.peers.every((peer) => !peer.online);
   const pcOff = pcOffline && !stateQuery.data?.cloud;
   const assistantDisabled = stateQuery.data?.enabled === false;
-  const busy = pendingAsk !== null;
+  const busy = pendingAsk !== null || externalBusyCount > 0;
   const composerDisabled = pcOff || assistantDisabled || conversationQuery.isPending;
 
   const activeClarificationTurn = turns
@@ -192,6 +194,21 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     } else {
       orphanApprovals.push(approval);
     }
+  }
+
+  function beginBackgroundRun() {
+    const runId = runCounterRef.current + 1;
+    runCounterRef.current = runId;
+    setExternalBusyCount((count) => count + 1);
+    let ended = false;
+    return (completed: boolean) => {
+      if (ended) return;
+      ended = true;
+      setExternalBusyCount((count) => Math.max(0, count - 1));
+      if (completed && !onAssistantPageRef.current) {
+        setSettledOffPageRunId(runId);
+      }
+    };
   }
 
   function submitAsk(text: string, clarification?: { question: string; reply: string; historyId: number | null }) {
@@ -408,6 +425,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     composerDisabled,
     newConversationPending: newConvMutation.isPending,
     backgroundStatus,
+    beginBackgroundRun: () => beginBackgroundRun(),
     submitAsk,
     handleComposerSubmit,
     handleClarifyReply,
@@ -420,9 +438,17 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
 }
 
 /** Provides Desk-wide Assistant streaming state so a running turn survives route switches (decision 11). */
-export function AssistantStateProvider({ children }: { children: ReactNode }) {
+export function AssistantStateProvider({
+  children,
+  assistantOpen = false,
+}: {
+  children: ReactNode;
+  assistantOpen?: boolean;
+}) {
   const { pathname } = useLocation();
-  const value = useAssistantController({ onAssistantPage: pathname === '/desk/assistant' });
+  const value = useAssistantController({
+    onAssistantPage: pathname.replace(/\/$/, '') === '/desk/assistant' || assistantOpen,
+  });
   return <AssistantStateContext.Provider value={value}>{children}</AssistantStateContext.Provider>;
 }
 
