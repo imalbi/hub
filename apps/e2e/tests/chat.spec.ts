@@ -669,3 +669,60 @@ test('B1: leaving /desk/assistant keeps a slow turn running and shows Risposta p
     await context.close();
   }
 });
+
+test('C1: phone voice records a clip, transcribes on the fake PC, fills the field, and disables with PC off', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Voice ${Date.now()}`;
+  const screenshotDir = process.env.C1_SCREENSHOT_DIR;
+  let nodeModified = false;
+  nodeModified = true;
+  await setNode(pc, { online: true });
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post(`${SERVER_URL}/__fake/voice`, {
+    data: { missing: false, silence: false, text: 'apri calendario di domani', delay: 50 },
+  });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    const startMic = page.getByRole('button', { name: 'Parla', exact: true });
+    await expect(startMic).toBeEnabled();
+    await startMic.click();
+
+    const stopMic = page.getByRole('button', { name: 'Ferma registrazione', exact: true });
+    await expect(stopMic).toBeVisible();
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/c1-recording.png` });
+    }
+    // Wait long enough for MediaRecorder to emit audio frames on a 250 ms timeslice.
+    await page.waitForTimeout(450);
+    await stopMic.click();
+
+    const composer = page.getByPlaceholder('Chiedi a Hub');
+    await expect(composer).toHaveValue('apri calendario di domani', { timeout: 10_000 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow).toBe(false);
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/c1-transcribed.png` });
+    }
+
+    await setNode(pc, { online: false });
+    await page.reload();
+    const offlineMic = page.getByRole('button', { name: 'Serve il PC acceso', exact: true });
+    await expect(offlineMic).toBeVisible();
+    await expect(offlineMic).toBeDisabled();
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/c1-pc-offline.png` });
+    }
+  } finally {
+    await revokeDevices(pc, deviceName).catch(() => {});
+    if (nodeModified) {
+      await setNode(pc, { reset: true }).catch(() => {});
+    }
+    await pc.post(`${SERVER_URL}/__fake/voice`, { data: { text: '' } }).catch(() => {});
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});

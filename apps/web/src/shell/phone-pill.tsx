@@ -5,8 +5,6 @@ import {
   CaretUpIcon,
   ChatsIcon,
   CircleNotchIcon,
-  MicrophoneIcon,
-  MicrophoneSlashIcon,
   SparkleIcon,
   SquareIcon,
   SquaresFourIcon,
@@ -17,7 +15,7 @@ import { Sheet } from '../components/ui/sheet.tsx';
 import { useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { m } from '../paraglide/messages.js';
 import { useAssistantState } from './assistant-state.tsx';
-import { DeskVoice } from './voice.tsx';
+import { PhoneVoiceButton } from './phone-voice.tsx';
 import { useZones, zoneAt } from './zones.ts';
 
 interface PrimaryNavItem {
@@ -32,9 +30,6 @@ interface PrimaryNavItem {
 
 const PILL_CLASS =
   'fixed right-md bottom-phone-pill-bottom left-md z-40 desk-glass flex min-h-ball items-end gap-xs rounded-full border border-glass-border p-xs shadow-lg';
-
-const CIRCLE_BTN_CLASS =
-  'flex size-touch shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40';
 
 /** Bottom glass pill on phone (<48rem): page sheet trigger + Assistente status chip or live prompt input (decisions 6, 10, 11, 12). */
 export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
@@ -141,6 +136,13 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
     }
   }
 
+  function handleVoiceTranscript(text: string) {
+    const existing = assistant.draft.trimEnd();
+    const combined = existing ? `${existing} ${text}` : text;
+    handleDraftChange(combined.slice(0, 300));
+    textareaRef.current?.focus();
+  }
+
   function submitFromPill() {
     if (assistant.busy || assistant.composerDisabled) return;
     const trimmed = assistant.draft.trim();
@@ -195,31 +197,11 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
                 style={{ maxHeight: '6rem' }}
                 className="min-h-touch min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-xs pl-2xs text-body text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
               />
-              {assistant.pcOffline ? (
-                <button
-                  type="button"
-                  disabled
-                  aria-label={m.phone_voice_pc_off_label()}
-                  title={m.phone_voice_pc_off_label()}
-                  className={CIRCLE_BTN_CLASS}
-                >
-                  <MicrophoneSlashIcon aria-hidden="true" className="size-icon" />
-                </button>
-              ) : (
-                <DeskVoice
-                  renderTrigger={({ onClick, disabled }) => (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={onClick}
-                      aria-label={m.phone_voice_start()}
-                      className={CIRCLE_BTN_CLASS}
-                    >
-                      <MicrophoneIcon aria-hidden="true" className="size-icon" />
-                    </button>
-                  )}
-                />
-              )}
+              <PhoneVoiceButton
+                pcOffline={assistant.pcOffline}
+                disabled={assistant.composerDisabled || assistant.busy}
+                onTranscript={handleVoiceTranscript}
+              />
               {assistant.busy ? (
                 <button
                   type="button"

@@ -152,6 +152,7 @@ void test('every mutation carries an Italian label and an English description in
     'voice.start',
     'voice.stop',
     'voice.text',
+    'voice.transcribeClip',
     'wake.send',
   ]);
   for (const { path, procedure } of mutations) {

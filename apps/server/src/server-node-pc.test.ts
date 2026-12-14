@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
 import { ollamaUrl } from './core/ollama.ts';
+import { MAX_VOICE_CLIP_BYTES } from './core/voice-clip.ts';
 import type { VoiceDeps } from './core/voice.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
 
@@ -21,7 +22,10 @@ const AI = {
 };
 const VOICE = { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' };
 
-function fakeVoiceDeps(spoken: string[]): VoiceDeps {
+function fakeVoiceDeps(
+  spoken: string[],
+  decodedClips: Array<{ byteLength: number; mimeType: string }> = [],
+): VoiceDeps {
   return {
     session: async () => ({
       accept: async () => true,
@@ -33,6 +37,10 @@ function fakeVoiceDeps(spoken: string[]): VoiceDeps {
       close: async () => {},
     }),
     capture: async function* () {
+      yield new Uint8Array(2048);
+    },
+    decodeClip: async function* (clip, mimeType) {
+      decodedClips.push({ byteLength: clip.byteLength, mimeType });
       yield new Uint8Array(2048);
     },
     play: async () => {},
@@ -64,13 +72,17 @@ async function pairedDevice(fx: Fx, scope: 'deck' | 'owner-desk') {
   };
 }
 
-async function startFixture(t: Parameters<typeof startNodePairFixture>[0], spoken: string[] = []) {
+async function startFixture(
+  t: Parameters<typeof startNodePairFixture>[0],
+  spoken: string[] = [],
+  decodedClips: Array<{ byteLength: number; mimeType: string }> = [],
+) {
   return startNodePairFixture(t, {
     captureFrames: true,
     primaryAssistant: AI,
     secondaryAssistant: AI,
     secondaryVoice: VOICE,
-    secondaryVoiceDeps: fakeVoiceDeps(spoken),
+    secondaryVoiceDeps: fakeVoiceDeps(spoken, decodedClips),
     secondaryFetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
@@ -238,4 +250,116 @@ void test('C1: catalog mutations reach the PC only for a pc_access desk, which t
   assert.equal(forwarded.ok, false);
   assert.notEqual(!forwarded.ok && forwarded.code, 'FORBIDDEN');
   assert.equal(reqs(), 1);
+});
+
+function webmClip(size = 64) {
+  const buf = Buffer.alloc(size);
+  buf[0] = 0x1a;
+  buf[1] = 0x45;
+  buf[2] = 0xdf;
+  buf[3] = 0xa3;
+  return buf.toString('base64');
+}
+
+void test('Plan 200 C1: voice.transcribeClip allows owner-desk without pc_access and loopback, enforces caps, and fails when PC is offline', async (t) => {
+  const decodedClips: Array<{ byteLength: number; mimeType: string }> = [];
+  const fx = await startFixture(t, [], decodedClips);
+  const desk = await pairedDevice(fx, 'owner-desk');
+  const deck = await pairedDevice(fx, 'deck');
+  const agent = await fx.primaryCall('POST', 'agents.create', { name: 'Fixture agent' });
+  const agentToken = z.object({ token: z.string() }).parse(agent.ok && agent.data).token;
+
+  const forwardedReqs = () =>
+    fx.capturedFrames.filter(
+      ({ direction, frame }) =>
+        direction === 'primary->secondary' &&
+        z.object({ t: z.literal('req'), path: z.literal('voice.transcribeClip') }).safeParse(frame).success,
+    ).length;
+
+  // Owner-desk without pc_access succeeds and forwards over node link to the fake PC.
+  const fromDesk = await desk.call('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(64),
+    mimeType: 'audio/webm',
+    durationMs: 1200,
+  });
+  assert.equal(fromDesk.ok, true);
+  assert.deepEqual(fromDesk.ok && fromDesk.data, { text: 'che ore sono' });
+  assert.equal(decodedClips.length, 1);
+  assert.deepEqual(decodedClips[0], { byteLength: 64, mimeType: 'audio/webm' });
+  assert.equal(forwardedReqs(), 1);
+
+  // Loopback also forwards on primary.
+  const fromLoopback = await fx.primaryCall('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(48),
+    mimeType: 'audio/webm',
+    durationMs: 900,
+  });
+  assert.equal(fromLoopback.ok, true);
+  assert.deepEqual(fromLoopback.ok && fromLoopback.data, { text: 'che ore sono' });
+  assert.equal(decodedClips.length, 2);
+
+  // Deck, anonymous, and agent tokens are refused without forwarding.
+  const fromDeck = await deck.call('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(64),
+    mimeType: 'audio/webm',
+    durationMs: 1000,
+  });
+  assert.equal(!fromDeck.ok && fromDeck.code, 'FORBIDDEN');
+
+  const fromAnon = await fx.primaryCall(
+    'POST',
+    'voice.transcribeClip',
+    { audioBase64: webmClip(64), mimeType: 'audio/webm', durationMs: 1000 },
+    { remoteAddress: '192.0.2.15' },
+  );
+  assert.equal(!fromAnon.ok && fromAnon.code, 'UNAUTHORIZED');
+
+  const fromAgent = await fx.primaryCall(
+    'POST',
+    'voice.transcribeClip',
+    { audioBase64: webmClip(64), mimeType: 'audio/webm', durationMs: 1000 },
+    { remoteAddress: '192.0.2.16', headers: { authorization: `Bearer ${agentToken}` } },
+  );
+  assert.equal(!fromAgent.ok && fromAgent.code, 'UNAUTHORIZED');
+
+  // Validation caps: bad magic bytes, over-cap duration, over-cap byte size never reach the PC.
+  const badMagic = await desk.call('POST', 'voice.transcribeClip', {
+    audioBase64: Buffer.alloc(32).toString('base64'),
+    mimeType: 'audio/webm',
+    durationMs: 1000,
+  });
+  assert.equal(!badMagic.ok && badMagic.code, 'BAD_REQUEST');
+
+  const badDuration = await desk.call('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(32),
+    mimeType: 'audio/webm',
+    durationMs: 31_000,
+  });
+  assert.equal(!badDuration.ok && badDuration.code, 'BAD_REQUEST');
+
+  const overBytes = await desk.call('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(MAX_VOICE_CLIP_BYTES + 1),
+    mimeType: 'audio/webm',
+    durationMs: 5000,
+  });
+  assert.equal(!overBytes.ok && overBytes.code, 'PAYLOAD_TOO_LARGE');
+
+  const overBase64 = await desk.call('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(MAX_VOICE_CLIP_BYTES + 4),
+    mimeType: 'audio/webm',
+    durationMs: 5000,
+  });
+  assert.equal(!overBase64.ok && overBase64.code, 'BAD_REQUEST');
+  assert.equal(decodedClips.length, 2);
+
+  // PC offline answers PRECONDITION_FAILED 'Peer node offline'.
+  await fx.stopSecondary();
+  await fx.waitForPeerOnline(false);
+  const offline = await desk.call('POST', 'voice.transcribeClip', {
+    audioBase64: webmClip(64),
+    mimeType: 'audio/webm',
+    durationMs: 1000,
+  });
+  assert.equal(!offline.ok && offline.code, 'PRECONDITION_FAILED');
+  assert.equal(!offline.ok && offline.message, 'Peer node offline');
 });

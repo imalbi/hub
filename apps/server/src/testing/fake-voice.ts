@@ -24,6 +24,11 @@ export function createFakeVoice() {
       }
       yield new Uint8Array(2048);
     },
+    decodeClip: async function* (clip, _mimeType, signal) {
+      if (control.missing || clip.byteLength === 0) throw new Error('Fixture audio unavailable');
+      signal.throwIfAborted();
+      yield new Uint8Array(2048);
+    },
     play: async (_samples, _rate, signal) => {
       await setTimeout(control.delay, undefined, { signal });
     },

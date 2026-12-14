@@ -390,7 +390,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     local: R,
     prefix: string,
     timeoutMs: number,
-    only?: (type: string) => boolean,
+    only?: (type: string, relPath: string) => boolean,
     localReads?: boolean,
   ): R => (role === 'primary' ? forwardToPc(local, effectiveNodeHub, { prefix, timeoutMs, only, localReads }) : local);
   const appRouter = router({
@@ -398,7 +398,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     assistant,
     inbox: createInboxRouter(effectiveInbox),
     push: createPushRouter(effectivePush),
-    voice: forwardOnPrimary(createVoiceRouter(voice, assistant, remoteAssistant), 'voice', 15_000),
+    voice: forwardOnPrimary(
+      createVoiceRouter(voice, assistant, remoteAssistant, { nodeHub: effectiveNodeHub, role }),
+      'voice',
+      15_000,
+      (_type, relPath) => relPath !== 'transcribeClip',
+    ),
     registry: createRegistryRouter(() => registered, hiddenRemote),
     settings,
     agents: agentsRouter,

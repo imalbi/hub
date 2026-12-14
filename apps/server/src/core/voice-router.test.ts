@@ -52,6 +52,29 @@ void test('voice routes refuse devices, reject supplied paths and never register
     assert.equal(invalid.statusCode, 400);
     const registry = await app.inject({ method: 'GET', url: '/trpc/registry.list' });
     assert.equal(registry.body.includes('voice.'), false);
+
+    // voice.transcribeClip refuses deck devices and agents on standalone too.
+    const clipPayload = {
+      audioBase64: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).toString('base64'),
+      mimeType: 'audio/webm',
+      durationMs: 1000,
+    };
+    const clipDeck = await app.inject({
+      method: 'POST',
+      url: '/trpc/voice.transcribeClip',
+      remoteAddress: '192.0.2.20',
+      headers: { authorization: `Bearer ${token}` },
+      payload: clipPayload,
+    });
+    assert.equal(clipDeck.statusCode, 403);
+    const clipAgent = await app.inject({
+      method: 'POST',
+      url: '/trpc/voice.transcribeClip',
+      remoteAddress: '192.0.2.21',
+      headers: { authorization: `Bearer ${agentToken}` },
+      payload: clipPayload,
+    });
+    assert.equal(clipAgent.statusCode, 401);
   } finally {
     await app.close();
   }
