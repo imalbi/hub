@@ -319,6 +319,8 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                     ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
                     : text === 'accendi il forno' ||
                         text === 'come funziona Hub?' ||
+                        text === 'come funziona il seguito?' ||
+                        text === 'Sì, preparamele' ||
                         text === 'mostra un elenco formattato' ||
                         text === 'risposta lenta'
                       ? []
@@ -335,11 +337,15 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
     const content =
       text === 'come funziona Hub?'
         ? 'Hub controlla il PC dalla scrivania o dal telefono.'
-        : text === 'mostra un elenco formattato'
-          ? '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>'
-          : text === 'risposta lenta'
-            ? 'Risposta arrivata in background.'
-            : '';
+        : text === 'come funziona il seguito?'
+          ? 'Posso già preparare le bozze per le risposte.\nSEGUITO: Sì, preparamele'
+          : text === 'Sì, preparamele'
+            ? 'Bozze pronte.'
+            : text === 'mostra un elenco formattato'
+              ? '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>'
+              : text === 'risposta lenta'
+                ? 'Risposta arrivata in background.'
+                : '';
     return Response.json({
       prompt_eval_count: 100,
       message: { content, tool_calls: calls.map((call) => ({ function: call })) },

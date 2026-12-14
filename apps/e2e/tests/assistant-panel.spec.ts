@@ -328,3 +328,43 @@ test('B1: closing Assistente panel or command palette keeps slow turn running an
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('B1 (212): follow-up row appears in Assistente desk panel at 4K, persists on reload, and sends on click', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    await panel.getByPlaceholder('Chiedi a Hub').fill('come funziona il seguito?');
+    await panel.getByRole('button', { name: 'Invia' }).click();
+
+    await expect(panel.getByText('Posso già preparare le bozze per le risposte.')).toBeVisible();
+    await expect(panel.getByText('SEGUITO:')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Sì, preparamele', exact: true })).toBeVisible();
+
+    await page.reload();
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Sì, preparamele', exact: true })).toBeVisible();
+
+    const shotsDir = process.env.HUB_E2E_SHOTS;
+    if (shotsDir) {
+      await page.screenshot({ path: `${shotsDir}/desk-seguito.png` });
+    }
+
+    await panel.getByRole('button', { name: 'Sì, preparamele', exact: true }).click();
+    await expect(panel.getByText('Bozze pronte.')).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Sì, preparamele', exact: true })).toHaveCount(0);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});

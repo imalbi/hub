@@ -746,3 +746,50 @@ test('C1: phone voice records a clip, transcribes on the fake PC, fills the fiel
     await context.close();
   }
 });
+
+test('B1 (212): follow-up row appears under latest answer at 390x844, persists on reload, sends on tap, and clears when sending another message', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Seguito ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByPlaceholder('Chiedi a Hub').fill('come funziona il seguito?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    await expect(page.getByText('Posso già preparare le bozze per le risposte.')).toBeVisible();
+    await expect(page.getByText('SEGUITO:')).toHaveCount(0);
+
+    const followUpButton = page.getByRole('button', { name: 'Sì, preparamele', exact: true });
+    await expect(followUpButton).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Sì, preparamele', exact: true })).toBeVisible();
+
+    const shotsDir = process.env.HUB_E2E_SHOTS;
+    if (shotsDir) {
+      await page.screenshot({ path: `${shotsDir}/phone-seguito.png` });
+    }
+
+    await page.getByRole('button', { name: 'Sì, preparamele', exact: true }).click();
+    await expect(page.getByText('Bozze pronte.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sì, preparamele', exact: true })).toHaveCount(0);
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('come funziona il seguito?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByRole('button', { name: 'Sì, preparamele', exact: true })).toBeVisible();
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('come funziona Hub?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sì, preparamele', exact: true })).toHaveCount(0);
+  } finally {
+    await revokeDevices(pc, deviceName).catch(() => {});
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});

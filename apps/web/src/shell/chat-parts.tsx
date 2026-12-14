@@ -1,3 +1,4 @@
+import { ArrowUpIcon } from '@phosphor-icons/react';
 import { useRef } from 'react';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
@@ -29,6 +30,7 @@ export interface LiveTurnExtras {
   steps?: AssistantAnswer['steps'];
   options?: AssistantAnswer['options'];
   clarification?: string;
+  followUp?: string;
   cloud?: boolean;
 }
 
@@ -191,12 +193,38 @@ export function ChatApprovalItem({
   );
 }
 
+/** Ready follow-up reply row rendered below the latest assistant answer. */
+export function FollowUpRow({
+  text,
+  disabled = false,
+  onSelect,
+}: {
+  text: string;
+  disabled?: boolean;
+  onSelect: (text: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onSelect(text)}
+      className="flex min-h-2xl w-full cursor-pointer items-center justify-between gap-sm rounded-lg border border-dashed border-foreground/30 bg-transparent py-xs pr-sm pl-md text-left text-label font-normal text-foreground transition-colors hover:bg-muted/40 focus-visible:outline focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <span>{text}</span>
+      <ArrowUpIcon aria-hidden="true" className="size-icon-sm shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
 export function ChatTurnItem({
   turn,
   extras,
   registryByPath,
   approvals,
   busy,
+  followUp,
+  followUpDisabled = false,
+  onFollowUp,
   onClarifyReply,
   onApprove,
   onDeny,
@@ -207,6 +235,9 @@ export function ChatTurnItem({
   registryByPath: ReadonlyMap<string, RegistryAction>;
   approvals: ReadonlyArray<TrackedApproval>;
   busy: boolean;
+  followUp?: string | null;
+  followUpDisabled?: boolean;
+  onFollowUp?: (text: string) => void;
   onClarifyReply: (turn: ConversationTurn, question: string, reply: string) => void;
   onApprove: (item: TrackedApproval['item'], edited?: Record<string, unknown>) => Promise<void>;
   onDeny: (item: TrackedApproval['item']) => void;
@@ -305,6 +336,9 @@ export function ChatTurnItem({
           onExpire={onExpire}
         />
       ))}
+      {followUp && onFollowUp && !awaitingClarification && approvals.length === 0 ? (
+        <FollowUpRow text={followUp} disabled={followUpDisabled} onSelect={onFollowUp} />
+      ) : null}
     </div>
   );
 }
