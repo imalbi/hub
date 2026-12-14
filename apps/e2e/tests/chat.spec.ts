@@ -173,7 +173,13 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     await page.getByPlaceholder('Chiedi a Hub').fill('Cuffie');
     await page.getByRole('button', { name: 'Invia' }).click();
     await expect(page.getByPlaceholder('Chiedi a Hub')).toHaveValue('');
-    await expect(page.getByRole('button', { name: /Seleziona uscita audio/ })).toBeVisible();
+    const audioTrace = page.getByRole('button', { name: 'Audio', exact: true });
+    await expect(audioTrace).toBeVisible();
+    await expect(audioTrace).toHaveAttribute('aria-expanded', 'false');
+    await audioTrace.click();
+    await expect(audioTrace).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('Seleziona uscita audio')).toBeVisible();
+    await expect(page.getByText('audio.setOutput')).toHaveCount(0);
 
     // 6. Dangerous action: inline ApprovalCard, Annulla denies without running, HoldButton confirms.
     const readSystemCalls = async (): Promise<unknown[]> =>
@@ -787,6 +793,81 @@ test('B1 (212): follow-up row appears under latest answer at 390x844, persists o
     await page.getByRole('button', { name: 'Invia' }).click();
     await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sì, preparamele', exact: true })).toHaveCount(0);
+  } finally {
+    await revokeDevices(pc, deviceName).catch(() => {});
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
+test('A1/A2 (213): thinking trace shows running state, folds to module names on /chat 390x844, opens steps & inline result, and keeps failure open', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Traccia ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('controlla calendario e post-it');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    await expect(page.getByRole('button', { name: 'In corso', exact: true })).toBeVisible();
+    await expect(page.getByText("In calendario non ci sono impegni e c'è un post-it aperto.")).toBeVisible();
+
+    const traceToggle = page.getByRole('button', { name: 'Calendario, Post-it', exact: true });
+    await expect(traceToggle).toBeVisible();
+    await expect(traceToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByText('Calendario e turni')).not.toBeVisible();
+    await expect(page.getByText('Post-it aperti')).not.toBeVisible();
+
+    const shotsDir = process.env.HUB_E2E_SHOTS;
+    if (shotsDir) {
+      await page.screenshot({ path: `${shotsDir}/phone-strumenti-folded.png` });
+    }
+
+    await traceToggle.click();
+    await expect(traceToggle).toHaveAttribute('aria-expanded', 'true');
+    const firstStepButton = page.getByRole('button', { name: 'Calendario e turni', exact: true });
+    await expect(firstStepButton).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Post-it aperti', exact: true })).toBeVisible();
+
+    await firstStepButton.click();
+    await expect(firstStepButton).toHaveAttribute('aria-expanded', 'true');
+
+    if (shotsDir) {
+      await page.screenshot({ path: `${shotsDir}/phone-strumenti-open.png` });
+    }
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Calendario, Post-it', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await page.getByRole('button', { name: 'Calendario, Post-it', exact: true }).click();
+    await expect(page.getByText('Calendario', { exact: true }).last()).toBeVisible();
+
+    await page.getByPlaceholder('Chiedi a Hub').fill('controlla calendario e audio rotto');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    const failedToggle = page.getByRole('button', { name: 'Calendario, Audio non riuscito', exact: true });
+    await expect(failedToggle).toBeVisible();
+    await expect(failedToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: 'Seleziona uscita audio' })).toBeVisible();
+
+    if (shotsDir) {
+      await page.screenshot({ path: `${shotsDir}/phone-strumenti-fail.png` });
+    }
+
+    for (const machinePath of ['calendar.range', 'notes.open', 'audio.setOutput', 'assistant.ask']) {
+      await expect(page.getByText(machinePath)).toHaveCount(0);
+    }
+    const threadText = await page.locator('main').innerText();
+    expect(threadText).not.toMatch(/\b\d+\s*ms\b/);
+    expect(threadText).not.toMatch(/\b\d+\.\d+s\b/);
   } finally {
     await revokeDevices(pc, deviceName).catch(() => {});
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});

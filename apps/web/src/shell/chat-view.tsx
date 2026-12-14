@@ -4,13 +4,19 @@ import { PcOffNote } from '../components/pc-off-note.tsx';
 import { ChatNotice } from '../components/ui/chat-notice.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
 import { PromptComposer } from '../components/ui/prompt-composer.tsx';
-import { ToolCall } from '../components/ui/tool-call.tsx';
+import { ThinkingTrace } from '../components/ui/thinking-trace.tsx';
 import { formatPeerError, isPeerOfflineError } from '../lib/peer-error.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { useAssistantController, useOptionalAssistantState, type AssistantStateValue } from './assistant-state.tsx';
-import { ChatApprovalItem, ChatTurnItem, getChatNoticeLabels, getToolCallLabels, UserBubble } from './chat-parts.tsx';
+import {
+  ChatApprovalItem,
+  ChatTurnItem,
+  getChatNoticeLabels,
+  getThinkingTraceLabels,
+  UserBubble,
+} from './chat-parts.tsx';
 
 export type ChatViewProps = {
   mode?: 'page' | 'panel' | 'desk-page';
@@ -276,11 +282,12 @@ function ChatViewContent({
                     className="text-label leading-relaxed font-normal text-foreground"
                   />
                 ) : (
-                  <ToolCall
-                    name="assistant.ask"
-                    title={m.chat_tool_running()}
+                  <ThinkingTrace
+                    variant="tools"
                     status="running"
-                    labels={getToolCallLabels()}
+                    label={m.chat_tool_running()}
+                    steps={[{ label: m.chat_tool_running(), status: 'running' }]}
+                    labels={getThinkingTraceLabels()}
                   />
                 )}
               </div>

@@ -73,7 +73,21 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
           if (options.cloud === 'text')
             return Response.json({
               usage: { prompt_tokens: 100 },
-              choices: [{ message: { content: 'Non so rispondere.' } }],
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        function: {
+                          name: 'hub_answer',
+                          arguments: JSON.stringify({ text: 'Non so rispondere.' }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
             });
           if (options.cloud === 'read')
             return Response.json({
@@ -161,7 +175,10 @@ void test('B1: PC off and cloud set up: one cloud call with the named module too
   const names = (bodySchema.parse(cloudBodies[0]).tools ?? []).map((tool) => tool.function.name);
   assert.ok(names.includes('calendar_add'));
   assert.ok(names.includes('hub_askClarification'));
-  assert.ok(names.every((name) => name === 'hub_askClarification' || name.startsWith('calendar_')));
+  assert.ok(names.includes('hub_answer'));
+  assert.ok(
+    names.every((name) => name === 'hub_askClarification' || name === 'hub_answer' || name.startsWith('calendar_')),
+  );
 });
 
 void test('B1: the cloud second pass after a read lists the tools with tool_choice none, so Groq answers instead of refusing', async (t) => {

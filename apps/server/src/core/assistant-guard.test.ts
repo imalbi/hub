@@ -26,6 +26,11 @@ void test('namesReadDomain matches the modules the reads cover, misspellings inc
   assert.equal(namesReadDomain('Quanti collooghi ho fatto a novembre?'), true);
   assert.equal(namesReadDomain('Che ho in agenda lunedì?'), true);
   assert.equal(namesReadDomain('Cosa devo studiare oggi?'), true);
+  // Owner, 2026-12-14: "Che ho domani?" got an invented interview and revision with no calendar read.
+  assert.equal(namesReadDomain('Che ho domani?'), true);
+  assert.equal(namesReadDomain('E dopodomani?'), true);
+  assert.equal(namesReadDomain('Cosa faccio venerdì?'), true);
+  assert.equal(namesReadDomain('Sono libero alle 15?'), true);
   assert.equal(namesReadDomain('Test'), false);
   assert.equal(namesReadDomain('Metti il volume al massimo'), false);
 });

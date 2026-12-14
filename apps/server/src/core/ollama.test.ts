@@ -397,3 +397,35 @@ void test('ollamaChatStream: masks transport, HTTP, and parse errors', async () 
     );
   }
 });
+
+void test('strata: sends tool_choice required when requested', async () => {
+  let seenBody: unknown;
+  const fetcher: typeof fetch = async (_url, init) => {
+    seenBody = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [{ function: { name: 'hub_answer', arguments: '{"text":"Nessun impegno."}' } }],
+          },
+        },
+      ],
+      usage: { prompt_tokens: 42 },
+    });
+  };
+  const answer = await ollamaChat(fetcher, {
+    model: 'strata:qwen4-35b-a3b-compact',
+    messages: [{ role: 'user', content: 'Che ho domani?' }],
+    tools: [
+      { type: 'function', function: { name: 'hub_answer', description: 'Answer', parameters: { type: 'object' } } },
+    ],
+    toolChoice: 'required',
+    numCtx: 16384,
+  });
+  assert.equal(
+    typeof seenBody === 'object' && seenBody !== null && 'tool_choice' in seenBody && seenBody.tool_choice,
+    'required',
+  );
+  assert.equal(answer.calls[0]?.function.name, 'hub_answer');
+});

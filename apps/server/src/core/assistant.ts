@@ -19,6 +19,7 @@ import {
   requestedModules,
 } from './assistant-guard.ts';
 import { assistantPrompt } from './assistant-prompt.ts';
+import { buildAssistantContextSummary } from './assistant-context.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -36,6 +37,7 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
     (action) =>
       ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
       action.path.replaceAll('.', '_') !== clarifyName &&
+      action.path.replaceAll('.', '_') !== answerName &&
       action.assistant &&
       !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
   );
@@ -46,7 +48,9 @@ const keepAlive = '30m';
 // Groq's free tier allows 8,000 tokens a minute; leave room for the answer.
 const cloudPromptTokens = 6000;
 const clarifyName = 'hub_askClarification';
+const answerName = 'hub_answer';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
+const answerSchema = z.strictObject({ text: z.string().trim().min(1).max(6000) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
 const playByNameResultSchema = z.discriminatedUnion('status', [
   z.object({
@@ -361,14 +365,25 @@ export function createAssistantRouter(
           parameters: action.schema ?? { type: 'object' },
         },
       }));
-      tools.push({
-        type: 'function',
-        function: {
-          name: clarifyName,
-          description: 'Ask one concise question before acting when the request or a target is ambiguous.',
-          parameters: z.toJSONSchema(questionSchema),
+      tools.push(
+        {
+          type: 'function',
+          function: {
+            name: clarifyName,
+            description: 'Ask one concise question before acting when the request or a target is ambiguous.',
+            parameters: z.toJSONSchema(questionSchema),
+          },
         },
-      });
+        {
+          type: 'function',
+          function: {
+            name: answerName,
+            description:
+              'Reply to the user in plain Italian text (no Markdown) using only the Hub summary or tool results.',
+            parameters: z.toJSONSchema(answerSchema),
+          },
+        },
+      );
       const clarify = (question: string, options?: AssistantOption[]) =>
         respond(input.clarification ? 'no_action' : 'clarification', {
           steps,
@@ -376,7 +391,16 @@ export function createAssistantRouter(
             ? { text: `Nessuna azione eseguita. ${question}` }
             : { clarification: question, ...(options?.length ? { options } : {}) }),
         });
-      const systemPrompt = assistantPrompt(new Date());
+      const now = new Date();
+      const contextSummary = await buildAssistantContextSummary({
+        db: ctx.db,
+        router: app(),
+        ctx,
+        availablePaths: new Set(allActions.map((action) => action.path)),
+        now,
+        signal: requestSignal,
+      });
+      const systemPrompt = assistantPrompt(now, contextSummary);
       const basePromptTokens =
         estimateTokens(systemPrompt) +
         estimateTokens(JSON.stringify(tools)) +
@@ -424,6 +448,7 @@ export function createAssistantRouter(
                   signal: merged,
                   messages: source.messages,
                   tools: source.tools,
+                  toolChoice: 'required',
                 },
                 { url: cloud.url, apiKey: cloud.apiKey ?? '' },
               )
@@ -433,6 +458,7 @@ export function createAssistantRouter(
                 signal: merged,
                 messages: source.messages,
                 tools: source.tools,
+                toolChoice: 'required',
                 keepAlive,
               });
           const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
@@ -446,7 +472,7 @@ export function createAssistantRouter(
             return { args, action: matching.length === 1 ? matching[0] : undefined };
           });
           let valid = kept.length <= 3;
-          if (valid && !kept.some((call) => call.function.name === clarifyName)) {
+          if (valid && !kept.some((call) => call.function.name === clarifyName || call.function.name === answerName)) {
             try {
               for (const { action, args } of prepared) {
                 if (!action) throw new Error('Unavailable action');
@@ -503,7 +529,12 @@ export function createAssistantRouter(
       }
       turn.update({
         unknownTools: answer.calls
-          .filter((call, index) => call.function.name !== clarifyName && !answer.prepared[index]?.action)
+          .filter(
+            (call, index) =>
+              call.function.name !== clarifyName &&
+              call.function.name !== answerName &&
+              !answer.prepared[index]?.action,
+          )
           .map((call) => call.function.name),
       });
       if (!viaCloud && (answer.promptEvalCount === undefined || answer.promptEvalCount >= config.numCtx - 512))
@@ -524,6 +555,32 @@ export function createAssistantRouter(
             ? question.data.question
             : 'Quale singola operazione vuoi eseguire?',
         );
+      }
+      const answerCalls = answer.calls.filter((call) => call.function.name === answerName);
+      if (answerCalls.length) {
+        const reply = answerSchema.safeParse(answerCalls[0]?.function.arguments);
+        if (answer.calls.length !== 1 || !reply.success) {
+          return clarify('Quale singola operazione vuoi eseguire?');
+        }
+        const parsedAnswer = extractFollowUp(reply.data.text);
+        let plainAnswer = parsedAnswer.text.trim();
+        let plainFollowUp = plainAnswer ? parsedAnswer.followUp : undefined;
+        let blockedPlain = false;
+        if (plainAnswer && claimsDoneChange(plainAnswer)) {
+          log.warn({ event: 'assistant.blocked_claim' }, 'Assistant claimed a change with no action; replaced');
+          plainAnswer = claimBlockedText;
+          plainFollowUp = undefined;
+          blockedPlain = true;
+        }
+        if (!plainAnswer) {
+          return respond('unsupported', { steps, text: `Non so ancora farlo: ${input.text}` });
+        }
+        onChunk?.(plainAnswer);
+        return respond(blockedPlain ? 'no_action' : 'answered', {
+          steps,
+          text: plainAnswer,
+          ...(plainFollowUp ? { followUp: plainFollowUp } : {}),
+        });
       }
       if (answer.calls.length > 3) return clarify('Puoi limitare la richiesta a tre azioni?');
       if (!answer.valid)
@@ -763,6 +820,14 @@ export function createAssistantRouter(
         blockedPlain = true;
       } else if (plainAnswer && namesReadDomain(asked) && !isRefusal(plainAnswer)) {
         log.warn({ event: 'assistant.unchecked_answer' }, 'Assistant answered about Hub data with no read; replaced');
+        plainAnswer = notCheckedText;
+        plainFollowUp = undefined;
+        blockedPlain = true;
+      } else if (plainAnswer) {
+        log.warn(
+          { event: 'assistant.blocked_free_text' },
+          'Assistant answered with free text instead of a tool; replaced',
+        );
         plainAnswer = notCheckedText;
         plainFollowUp = undefined;
         blockedPlain = true;

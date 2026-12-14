@@ -344,7 +344,13 @@ void test('voice turns default to currentConversationId and accept an explicit c
           .object({ messages: z.array(z.object({ role: z.string(), content: z.string() })) })
           .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
         seenContexts.push(body.messages.filter((msg) => msg.role !== 'system').map((msg) => msg.content));
-        return Response.json({ prompt_eval_count: 80, message: { content: 'Fatto.' } });
+        return Response.json({
+          prompt_eval_count: 80,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+          },
+        });
       },
     },
   });

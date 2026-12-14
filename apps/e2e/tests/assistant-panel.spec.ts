@@ -368,3 +368,65 @@ test('B1 (212): follow-up row appears in Assistente desk panel at 4K, persists o
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('A1/A2 (213): thinking trace folds to module names, opens steps & output, and keeps failure open in Assistente panel at 4K', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+
+    await panel.getByPlaceholder('Chiedi a Hub').fill('controlla calendario e post-it');
+    await panel.getByRole('button', { name: 'Invia' }).click();
+
+    await expect(panel.getByRole('button', { name: 'In corso', exact: true })).toBeVisible();
+    await expect(panel.getByText("In calendario non ci sono impegni e c'è un post-it aperto.")).toBeVisible();
+
+    const traceToggle = panel.getByRole('button', { name: 'Calendario, Post-it', exact: true });
+    await expect(traceToggle).toBeVisible();
+    await expect(traceToggle).toHaveAttribute('aria-expanded', 'false');
+
+    await traceToggle.click();
+    await expect(traceToggle).toHaveAttribute('aria-expanded', 'true');
+    const firstStepButton = panel.getByRole('button', { name: 'Calendario e turni', exact: true });
+    await expect(firstStepButton).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Post-it aperti', exact: true })).toBeVisible();
+    await firstStepButton.click();
+    await expect(firstStepButton).toHaveAttribute('aria-expanded', 'true');
+
+    const shotsDir = process.env.HUB_E2E_SHOTS;
+    if (shotsDir) {
+      await panel.screenshot({ path: `${shotsDir}/desk-strumenti-open.png` });
+    }
+
+    await panel.getByPlaceholder('Chiedi a Hub').fill('controlla calendario e audio rotto');
+    await panel.getByRole('button', { name: 'Invia' }).click();
+
+    const failedToggle = panel.getByRole('button', { name: 'Calendario, Audio non riuscito', exact: true });
+    await expect(failedToggle).toBeVisible();
+    await expect(failedToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel.getByRole('button', { name: 'Seleziona uscita audio' })).toBeVisible();
+
+    if (shotsDir) {
+      await panel.screenshot({ path: `${shotsDir}/desk-strumenti-fail.png` });
+    }
+
+    for (const machinePath of ['calendar.range', 'notes.open', 'audio.setOutput', 'assistant.ask']) {
+      await expect(panel.getByText(machinePath)).toHaveCount(0);
+    }
+    const panelText = await panel.innerText();
+    expect(panelText).not.toMatch(/\b\d+\s*ms\b/);
+    expect(panelText).not.toMatch(/\b\d+\.\d+s\b/);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});

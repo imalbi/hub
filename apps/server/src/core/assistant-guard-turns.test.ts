@@ -81,7 +81,7 @@ void test('turn 55: a real calendar read and its answer pass', async (t) => {
 });
 
 void test('a plain refusal passes, even about a module domain', async (t) => {
-  const { app, ask } = setup([{ content: 'Non so farlo.' }]);
+  const { app, ask } = setup([{ content: '', calls: [{ name: 'hub_answer', arguments: { text: 'Non so farlo.' } }] }]);
   t.after(() => app.close());
   assert.equal((await ask('Aggiungi il colloquio al calendario')).text, 'Non so farlo.');
 });

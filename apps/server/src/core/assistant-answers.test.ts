@@ -805,7 +805,10 @@ void test('followUp is stripped, validated, stored, and returned across local, r
           throw new Error('Sentinel must not run for plain text replies');
         }
         assert.equal(url, ollamaUrl);
-        return Response.json({ prompt_eval_count: 100, message: { content: reply, tool_calls: [] } });
+        return Response.json({
+          prompt_eval_count: 100,
+          message: { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }] },
+        });
       },
     },
   });
@@ -948,7 +951,21 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
         if (url.startsWith(cloudUrl)) {
           return Response.json({
             usage: { prompt_tokens: 100 },
-            choices: [{ message: { content: 'Risposta dal cloud.\nSEGUITO: Sì, preparamele' } }],
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      function: {
+                        name: 'hub_answer',
+                        arguments: JSON.stringify({ text: 'Risposta dal cloud.\nSEGUITO: Sì, preparamele' }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
           });
         }
         throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
