@@ -121,8 +121,8 @@ void test('a long descriptive token identifier still identifies the separate sec
 void test('reports correct file, line and masked match without returning sensitive content', () => {
   const findings = scanContent('fixture.txt', `safe\n${homePath}\n${email}`);
   assert.deepEqual(findings, [
-    { file: 'fixture.txt', line: 2, rule: 'home-path', masked: '/h***' },
-    { file: 'fixture.txt', line: 3, rule: 'email', masked: 'pe***' },
+    { file: 'fixture.txt', line: 2, rule: 'home-path', masked: '/h***', index: 0, length: 13 },
+    { file: 'fixture.txt', line: 3, rule: 'email', masked: 'pe***', index: 0, length: 19 },
   ]);
   const report = JSON.stringify(findings);
   for (const value of [homePath, email]) assert.equal(report.includes(value), false);

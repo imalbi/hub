@@ -33,12 +33,32 @@ export type AssistantTurn = {
 function safeText(value: string | null, limit = 1000) {
   if (value === null) return null;
   // JSON quoting prevents request text from impersonating the guard's allow-comment syntax.
-  if (
-    scanContent('assistant-history', JSON.stringify(value)).length ||
-    /(?:password|secret|token|api[ _-]?key)\s*[:=]\s*\S+/i.test(value)
-  )
-    return '[redacted]';
-  return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+  if (/(?:password|secret|token|api[ _-]?key)\s*[:=]\s*\S+/i.test(value)) return '[redacted]';
+  const masked = maskFindings(JSON.stringify(value));
+  if (masked === null) return '[redacted]';
+  return masked.length > limit ? `${masked.slice(0, limit - 1)}…` : masked;
+}
+
+/** Replaces each private span (an address, a path) so the rest of a reply, such as a found mail, still reads. */
+function maskFindings(json: string) {
+  const findings = scanContent('assistant-history', json);
+  const spans: Array<[number, number]> = [];
+  for (const { index, length } of findings) {
+    if (index === undefined || length === undefined) return null;
+    spans.push([index, index + length]);
+  }
+  let out = json;
+  let cut = Infinity;
+  for (const [start, end] of spans.toSorted((a, b) => b[0] - a[0])) {
+    out = `${out.slice(0, start)}[redacted]${out.slice(Math.min(end, cut))}`;
+    cut = start;
+  }
+  try {
+    const parsed: unknown = JSON.parse(out);
+    return typeof parsed === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 const NON_CONTEXT_STATUSES = [
