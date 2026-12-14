@@ -8,7 +8,20 @@ export type { Page, APIRequestContext, Locator } from '@playwright/test';
  * Two API clients on the same fake server: `pc` calls it as the PC does (the desk, a media key), `phone` as a device
  * on the LAN would, with no trust of its own (see `fake.ts` for how the host tells them apart).
  */
-export const test = base.extend<{ pc: APIRequestContext; phone: APIRequestContext }>({
+export const test = base.extend<{ pc: APIRequestContext; phone: APIRequestContext; freshState: void }>({
+  // One fake server serves a whole shard: without this, a test inherits the previous test's assistant conversation
+  // (its follow-up topics narrow the offered tools), and the result depends on shard order.
+  freshState: [
+    async ({ playwright }, use) => {
+      const pc = await playwright.request.newContext({ baseURL: PC_URL });
+      // clearHistory, not newConversation: a rebuilt fake server restores the latest stored conversation.
+      const reset = await pc.post('/trpc/assistant.clearHistory', { data: { confirmed: true } });
+      await pc.dispose();
+      if (!reset.ok()) throw new Error(`freshState: assistant.clearHistory answered ${reset.status()}`);
+      await use();
+    },
+    { auto: true },
+  ],
   pc: async ({ playwright }, provide) => {
     const pc = await playwright.request.newContext({ baseURL: PC_URL });
     await provide(pc);

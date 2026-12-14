@@ -33,7 +33,7 @@ export function isQuestion(text: string) {
 
 // Stems, so "collooghi" (a real misspelling from the probe) and plurals still match.
 const domainRe =
-  /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|colloqu|collo\p{L}{2,4}hi|candidatur|annunc|lavor|segnat|not[ae]\b|post-?it|promemoria|studi|mail|posta)/iu;
+  /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|colloqu|collo\p{L}{2,4}hi|candidatur|annunc|lavor|segnat|not[ae]\b|post-?it|promemoria|studi|mail|posta|inviat[eoai])/iu;
 
 /** True when the request is about calendar, notes, Lavoro, study or mail, which the assistant can read. */
 export function namesReadDomain(text: string) {

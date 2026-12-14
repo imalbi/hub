@@ -1,5 +1,5 @@
 import { answerQueries } from './desktop.ts';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 import { dockOf } from './dock.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
 

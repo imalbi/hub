@@ -28,6 +28,8 @@ import { loopbackProcedure, router, type Context } from './trpc.ts';
 
 // These actions change access or setup, which a sentence must never change.
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
+const yesRe = /^(?:s[iì]|ok|okay|vai|fallo|certo|procedi)(?!\p{L})/iu;
+
 export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
   return listActions(app, hidden).filter(
     (action) =>
@@ -316,12 +318,16 @@ export function createAssistantRouter(
     }
     try {
       const allActions = assistantActions(app(), await hidden());
+      const recentTurns = conversationId ? history.recentContextTurns(conversationId, turn.id, 6) : [];
+      // "Sì" to "Non l'ho fatto. Vuoi che lo faccia?" means the request before it: run that one again (turn 90).
+      const last = recentTurns[0];
+      const asked =
+        last && last.outcome === claimBlockedText && yesRe.test(input.text.trim()) ? last.request : input.text;
       // A question runs reads only: mutations are not even offered, and one the model names anyway is dropped.
-      const questionTurn = isQuestion(input.text);
+      const questionTurn = isQuestion(asked);
       const questionActions = questionTurn ? allActions.filter((action) => action.kind === 'query') : allActions;
       // One filter for the local and the cloud model: the modules the request names, else a small default set.
-      const request = `${input.text} ${input.clarification?.reply ?? ''}`;
-      const recentTurns = conversationId ? history.recentContextTurns(conversationId, turn.id, 6) : [];
+      const request = `${asked} ${input.clarification?.reply ?? ''}`;
       function namedIn(text: string) {
         const modules = requestedModules(text);
         // A module called by its own name ("hue", "audio") is named too.
@@ -371,7 +377,7 @@ export function createAssistantRouter(
       const basePromptTokens =
         estimateTokens(systemPrompt) +
         estimateTokens(JSON.stringify(tools)) +
-        estimateTokens(input.text) +
+        estimateTokens(asked) +
         (input.clarification
           ? estimateTokens(input.clarification.question) + estimateTokens(input.clarification.reply)
           : 0) +
@@ -381,7 +387,7 @@ export function createAssistantRouter(
       const messages: Parameters<typeof ollamaChat>[1]['messages'] = [
         { role: 'system', content: systemPrompt },
         ...contextMessages,
-        { role: 'user', content: input.text },
+        { role: 'user', content: asked },
       ];
       if (input.clarification) {
         messages.push(
@@ -744,7 +750,7 @@ export function createAssistantRouter(
         log.warn({ event: 'assistant.blocked_claim' }, 'Assistant claimed a change with no action; replaced');
         plainAnswer = claimBlockedText;
         blockedPlain = true;
-      } else if (plainAnswer && namesReadDomain(input.text) && !isRefusal(plainAnswer)) {
+      } else if (plainAnswer && namesReadDomain(asked) && !isRefusal(plainAnswer)) {
         log.warn({ event: 'assistant.unchecked_answer' }, 'Assistant answered about Hub data with no read; replaced');
         plainAnswer = notCheckedText;
         blockedPlain = true;

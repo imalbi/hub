@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 import { answerQueries } from './desktop.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
 import { chooseTheme } from './themes.ts';
