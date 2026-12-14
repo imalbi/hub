@@ -52,7 +52,7 @@ void test('history masks before persistence and bounds every diagnostic field', 
   });
   const [row] = db.select().from(assistantTurns).all();
   assert.ok(row);
-  assert.equal(row.request, '[redacted]');
+  assert.equal(row.request?.startsWith('[redacted]'), true);
   assert.equal(row.question, '[redacted]');
   assert.equal(row.reply, '[redacted]');
   assert.ok((row.outcome?.length ?? 0) <= 6000);
@@ -61,6 +61,17 @@ void test('history masks before persistence and bounds every diagnostic field', 
   assert.ok(row.unknownTools.every((name) => name.length <= 100));
   assert.equal(JSON.stringify(row).includes(secret), false);
   assert.equal(JSON.stringify(row).includes(privatePath), false);
+});
+
+void test('history masks only the private part of a reply, so a found mail still reads', (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const address = ['careers', 'acme-hiring.it'].join('@');
+  const turn = history.begin('text', 'cerca nelle inviate');
+  turn.update({ reply: `Ho trovato "Re: candidatura", inviata a ${address} il 3 dicembre.` });
+  const [row] = db.select().from(assistantTurns).all();
+  assert.equal(row?.reply, 'Ho trovato "Re: candidatura", inviata a [redacted] il 3 dicembre.');
 });
 
 void test('restart interrupts unfinished turns, expires old rows and keeps the newest 500 with tied timestamps', (t) => {

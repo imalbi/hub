@@ -2,7 +2,8 @@ import { Buffer } from 'node:buffer';
 import { isIP } from 'node:net';
 import { inflateSync } from 'node:zlib';
 
-export type Finding = { file: string; line: number; rule: string; masked: string };
+// index and length locate a built-in finding in its line; private-word findings have none (they match a normalised line).
+export type Finding = { file: string; line: number; rule: string; masked: string; index?: number; length?: number };
 
 const HOME_PATH =
   /\/(?:home|Users)\/[^/\s"'`<>]+(?:\/|(?=$|[\s"'`<>]))|(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\\\\)Users(?:\\|\\\\)[^\\\s"'`<>]+(?:\\|(?=$|[\s"'`<>]))/g;
@@ -195,7 +196,14 @@ function scanLines(
       ) {
         for (const match of line.matchAll(pattern)) {
           if (accepts(match[0], match.index)) {
-            findings.push({ file, line: lineNum, rule, masked: `${match[0].slice(0, 2)}***` });
+            findings.push({
+              file,
+              line: lineNum,
+              rule,
+              masked: `${match[0].slice(0, 2)}***`,
+              index: match.index,
+              length: match[0].length,
+            });
           }
         }
       }
