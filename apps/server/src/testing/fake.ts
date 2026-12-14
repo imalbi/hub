@@ -271,6 +271,23 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
     }
     const text = body.messages.at(-1)?.content;
+    if (text === 'risposta lenta') {
+      await new Promise<void>((resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        const timer = setTimeout(() => {
+          init?.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, 700);
+        init?.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
     const prevUserMessage = body.messages.slice(1, -1).find((message) => message.role === 'user')?.content;
     const calls =
       text === 'riassumi le note'
@@ -300,7 +317,10 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                     ]
                   : text === 'spegni il pc'
                     ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                    : text === 'accendi il forno' || text === 'come funziona Hub?'
+                    : text === 'accendi il forno' ||
+                        text === 'come funziona Hub?' ||
+                        text === 'mostra un elenco formattato' ||
+                        text === 'risposta lenta'
                       ? []
                       : text === "metti su d'autobank"
                         ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
@@ -312,7 +332,14 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                               )
                             ? [{ name: 'music_playByName', arguments: { query: text } }]
                             : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
-    const content = text === 'come funziona Hub?' ? 'Hub controlla il PC dalla scrivania o dal telefono.' : '';
+    const content =
+      text === 'come funziona Hub?'
+        ? 'Hub controlla il PC dalla scrivania o dal telefono.'
+        : text === 'mostra un elenco formattato'
+          ? '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>'
+          : text === 'risposta lenta'
+            ? 'Risposta arrivata in background.'
+            : '';
     return Response.json({
       prompt_eval_count: 100,
       message: { content, tool_calls: calls.map((call) => ({ function: call })) },

@@ -8,6 +8,7 @@ import { ToolCall } from '../components/ui/tool-call.tsx';
 import { formatPeerError, isPeerOfflineError } from '../lib/peer-error.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
+import { AssistantText } from './assistant-markdown.ts';
 import { useAssistantController, useOptionalAssistantState, type AssistantStateValue } from './assistant-state.tsx';
 import { ChatApprovalItem, ChatTurnItem, getChatNoticeLabels, getToolCallLabels, UserBubble } from './chat-parts.tsx';
 
@@ -253,9 +254,10 @@ function ChatViewContent({
               <div className="flex flex-col gap-sm">
                 {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
                 {pendingAsk.streamedText ? (
-                  <p className="m-0 text-label leading-relaxed font-normal whitespace-pre-wrap text-foreground">
-                    {pendingAsk.streamedText}
-                  </p>
+                  <AssistantText
+                    text={pendingAsk.streamedText}
+                    className="text-label leading-relaxed font-normal text-foreground"
+                  />
                 ) : (
                   <ToolCall
                     name="assistant.ask"

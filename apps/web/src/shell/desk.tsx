@@ -90,7 +90,7 @@ export function DeskShell() {
     <RecordSourcesContext.Provider value={recordSources}>
       <ThemeProvider remote>
         <MediaProvider>
-          <AssistantStateProvider>
+          <AssistantStateProvider assistantOpen={assistantOpen}>
             <MediaDockSlot value={mediaSlot}>
               <RestartScreen />
               {!assistantOpen && !onAssistantPage && <AgentConfirmation />}

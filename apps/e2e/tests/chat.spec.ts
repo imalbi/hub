@@ -1,3 +1,4 @@
+import type { Browser } from '@playwright/test';
 import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
 import { revokeDevices } from './desktop.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
@@ -563,6 +564,108 @@ test('C3: /chat Hub menu shows an error, not a lasting loading line, when push.s
     await expect(menu.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
   } finally {
     await revokeDevices(pc, deviceName);
+    await context.close();
+  }
+});
+
+async function latestHistoryEntry(pc: APIRequestContext): Promise<{ request?: string; status?: string } | null> {
+  const res = await pc.get('/trpc/assistant.history');
+  expect(res.ok()).toBe(true);
+  const body: unknown = await res.json();
+  if (!isRecord(body) || !isRecord(body.result) || !Array.isArray(body.result.data)) return null;
+  const first: unknown = body.result.data[0];
+  if (!isRecord(first)) return null;
+  return {
+    request: typeof first.request === 'string' ? first.request : undefined,
+    status: typeof first.status === 'string' ? first.status : undefined,
+  };
+}
+
+async function pairPhoneAssistant(browser: Browser, pc: APIRequestContext, deviceName: string) {
+  const context = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  const codeRes = await pc.post('/trpc/pairing.createCode', {
+    data: { scope: 'owner-desk' },
+    headers: { 'content-type': 'application/json' },
+  });
+  expect(codeRes.ok()).toBe(true);
+  const code = (await codeRes.json()).result.data.code;
+  await page.goto('/chat');
+  await page.getByLabel('Codice').fill(code);
+  await page.getByLabel('Nome del dispositivo').fill(deviceName);
+  await page.getByRole('button', { name: 'Abbina' }).click();
+  await expect(page.getByPlaceholder('Chiedi a Hub')).toBeVisible();
+  return { context, page };
+}
+
+test('A1: /desk/assistant renders bold, lists, and line breaks while leaving scripts and links as text', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Markdown ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    await page.getByPlaceholder('Chiedi a Hub').fill('mostra un elenco formattato');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    const answer = page
+      .locator('main div')
+      .filter({ has: page.locator('> p > strong', { hasText: 'Riepilogo rapido' }) })
+      .first();
+    await expect(answer.locator('strong', { hasText: 'Riepilogo rapido' })).toBeVisible();
+    await expect(answer.locator('strong', { hasText: 'grassetto' })).toBeVisible();
+    await expect(answer.locator('p br')).toHaveCount(2);
+    await expect(answer.locator('ol > li')).toHaveCount(2);
+    await expect(answer.locator('ul > li')).toHaveCount(2);
+    await expect(answer.getByText('Voce con [esempio](https://example.com)')).toBeVisible();
+    await expect(answer.getByText('Testo sicuro: <script>alert(1)</script>')).toBeVisible();
+    await expect(answer).not.toContainText('**');
+    await expect(answer.locator('a')).toHaveCount(0);
+    await expect(answer.locator('script')).toHaveCount(0);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
+test('B1: leaving /desk/assistant keeps a slow turn running and shows Risposta pronta on PhonePill', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone SlowTurn ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    await page.getByPlaceholder('Chiedi a Hub').fill('risposta lenta');
+    await page.getByRole('button', { name: 'Invia' }).click();
+
+    const pill = page.locator('nav[aria-label="Zone"]');
+    await pill.getByRole('button', { name: 'Cambia pagina: Assistente' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Pagine' });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('link', { name: 'Oggi' }).click();
+    await expect(page).toHaveURL(/\/desk\/?$/);
+
+    const assistantPillLink = pill.locator('a[href="/desk/assistant"]');
+    await expect(assistantPillLink).toContainText('Risposta pronta', { timeout: 10_000 });
+    await assistantPillLink.click();
+    await expect(page).toHaveURL(/\/desk\/assistant/);
+    await expect(page.getByText('Risposta arrivata in background.')).toBeVisible();
+
+    const latest = await latestHistoryEntry(pc);
+    expect(latest).toEqual({ request: 'risposta lenta', status: 'answered' });
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
     await context.close();
   }
 });

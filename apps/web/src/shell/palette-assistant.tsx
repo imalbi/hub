@@ -4,6 +4,8 @@ import { useTRPCClient } from '../lib/trpc.ts';
 import { formatPeerError } from '../lib/peer-error.ts';
 import { m } from '../paraglide/messages.js';
 import { ActionButton } from '../components/ui/action-button.tsx';
+import { useOptionalAssistantState } from './assistant-state.tsx';
+import { AssistantText } from './assistant-markdown.ts';
 
 type Answer = Awaited<ReturnType<ReturnType<typeof useTRPCClient>['assistant']['ask']['mutate']>>;
 
@@ -20,15 +22,20 @@ export function PaletteAssistant({
 }) {
   const client = useTRPCClient();
   const cache = useQueryClient();
+  const assistantState = useOptionalAssistantState();
   const [answer, setAnswer] = useState(initial);
   const [reply, setReply] = useState('');
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed' | 'cancelled'>('idle');
   const [error, setError] = useState<unknown>(null);
   const request = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    mounted.current = true;
     field.current?.focus();
-    return () => request.current?.abort();
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   async function submit() {
     if (!answer.clarification || !reply.trim() || status === 'pending') return;
@@ -36,6 +43,8 @@ export function PaletteAssistant({
     request.current = controller;
     setStatus('pending');
     setError(null);
+    const endRun = assistantState?.beginBackgroundRun();
+    let completed = false;
     try {
       const result = await client.assistant.ask.mutate(
         {
@@ -45,17 +54,19 @@ export function PaletteAssistant({
         },
         { signal: controller.signal },
       );
-      if (!controller.signal.aborted) {
+      completed = true;
+      if (mounted.current && !controller.signal.aborted) {
         setAnswer(result);
         setStatus('idle');
       }
     } catch (err) {
-      if (!controller.signal.aborted) {
+      if (mounted.current && !controller.signal.aborted) {
         setError(err);
         setStatus('failed');
       }
     } finally {
-      void cache.invalidateQueries();
+      await cache.invalidateQueries();
+      endRun?.(completed);
     }
   }
   return (
@@ -74,7 +85,7 @@ export function PaletteAssistant({
                   : m.assistant_failed()}
         </p>
       ))}
-      {answer.text && <p className="text-body">{answer.text}</p>}
+      {answer.text && <AssistantText text={answer.text} className="text-body" />}
       {answer.cloud && <p className="text-label text-muted-foreground">{m.assistant_cloud_note()}</p>}
       {answer.clarification && status !== 'cancelled' && (
         <form
