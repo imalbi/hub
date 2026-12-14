@@ -1,5 +1,5 @@
 import { ArrowUpIcon } from '@phosphor-icons/react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { ApprovalCard, type ApprovalCardLabels, type ApprovalStatus } from '../components/ui/approval-card.tsx';
@@ -9,9 +9,11 @@ import {
   type ClarifyingQuestionLabels,
   type QuestionAnswer,
 } from '../components/ui/clarifying-question.tsx';
-import { ToolCall, type ToolCallLabels, type ToolCallStatus } from '../components/ui/tool-call.tsx';
+import { ThinkingTrace, type ThinkingStep, type ThinkingTraceLabels } from '../components/ui/thinking-trace.tsx';
 import { m } from '../paraglide/messages.js';
+import { moduleLabel } from '../settings/module-label.ts';
 import { AssistantText } from './assistant-markdown.ts';
+import { buildTurnTrace, type RawTurnStep } from './chat-trace.ts';
 import { ProposalCard } from './proposal-card.tsx';
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
@@ -48,16 +50,14 @@ export interface TrackedApproval {
   turnId?: number | null;
 }
 
-export function getToolCallLabels(): ToolCallLabels {
+export function getThinkingTraceLabels(): ThinkingTraceLabels {
   return {
-    running: m.chat_tool_running(),
-    preparing: m.chat_tool_preparing(),
-    done: m.chat_tool_done(),
-    error: m.chat_tool_error(),
-    denied: m.chat_tool_denied(),
-    input: m.chat_tool_input(),
-    output: m.chat_tool_output(),
-    noArgs: m.chat_tool_empty(),
+    running: { tools: m.chat_tool_running() },
+    done: m.chat_trace_done(),
+    error: m.chat_trace_error(),
+    cancelled: m.chat_cancelled(),
+    stepFailed: m.chat_trace_step_failed(),
+    more: (count) => m.chat_trace_more({ count }),
   };
 }
 
@@ -95,17 +95,14 @@ export function getChatNoticeLabels(): ChatNoticeLabels {
   };
 }
 
-function mapStepStatus(status: 'done' | 'awaiting confirmation' | 'refused' | 'failed' | 'skipped'): ToolCallStatus {
-  switch (status) {
-    case 'done':
-      return 'done';
-    case 'awaiting confirmation':
-      return 'preparing';
-    case 'refused':
-    case 'failed':
-      return 'error';
-    case 'skipped':
-      return 'denied';
+function formatStepOutput(output: string): string {
+  const trimmed = output.trim();
+  if (!trimmed) return m.chat_trace_empty();
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return output;
   }
 }
 
@@ -243,30 +240,68 @@ export function ChatTurnItem({
   onDeny: (item: TrackedApproval['item']) => void;
   onExpire: (item: TrackedApproval['item']) => void;
 }) {
-  const toolLabels = getToolCallLabels();
+  const [openStepIndex, setOpenStepIndex] = useState<number | null>(null);
+  const traceLabels = getThinkingTraceLabels();
   const clarifyLabels = getClarifyingLabels();
   const liveSteps = extras?.steps;
 
   // Hide the pending awaiting-confirmation step pill when its inline ApprovalCard renders directly below.
-  const rawSteps = liveSteps
+  const rawSteps: RawTurnStep[] = liveSteps
     ? liveSteps.map((step) => ({
         path: step.path,
-        title: step.label,
-        status: mapStepStatus(step.status),
+        label: step.label,
         rawStatus: step.status,
         output: step.result,
       }))
     : turn.actions.map((action) => ({
         path: action.path,
-        title: registryByPath.get(action.path)?.label ?? action.path,
-        status: mapStepStatus(action.status),
+        label: registryByPath.get(action.path)?.label,
         rawStatus: action.status,
-        output: undefined,
       }));
 
   const visibleSteps = approvals.length
     ? rawSteps.filter((step) => step.rawStatus !== 'awaiting confirmation')
     : rawSteps;
+
+  const trace = buildTurnTrace({
+    steps: visibleSteps,
+    resolveModuleName: moduleLabel,
+    formatModuleFailed: (mod) => m.chat_trace_module_failed({ module: mod }),
+  });
+
+  const traceSteps: ThinkingStep[] = trace.steps.map((step, index) => {
+    const hasOutput = step.output !== undefined;
+    const isExpanded = hasOutput && openStepIndex === index;
+    return {
+      label: step.label,
+      status: step.status,
+      interactive: hasOutput,
+      expanded: isExpanded,
+      panel: isExpanded ? (
+        <div className="pr-2xs pb-xs pl-lg">
+          <pre className="rounded-md bg-muted/60 px-sm py-xs font-sans text-caption leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+            {formatStepOutput(step.output ?? '')}
+          </pre>
+        </div>
+      ) : null,
+    };
+  });
+
+  function handleStepClick(_step: ThinkingStep, index: number) {
+    if (trace.steps[index]?.output === undefined) return;
+    setOpenStepIndex((current) => (current === index ? null : index));
+  }
+
+  const doneContent = trace.hasFailure ? (
+    <span>
+      {trace.summarySegments.map((segment, index) => (
+        <span key={`${segment.moduleName}-${index}`}>
+          {index > 0 ? ', ' : null}
+          <span className={segment.failed ? 'text-danger' : undefined}>{segment.text}</span>
+        </span>
+      ))}
+    </span>
+  ) : undefined;
 
   const clarificationText = extras?.clarification ?? turn.question;
   const awaitingClarification = turn.status === 'clarification' && Boolean(clarificationText);
@@ -290,19 +325,16 @@ export function ChatTurnItem({
   return (
     <div className="flex flex-col gap-sm">
       {turn.request ? <UserBubble text={turn.request} /> : null}
-      {visibleSteps.length > 0 && (
-        <div className="flex flex-col gap-2xs">
-          {visibleSteps.map((step, index) => (
-            <ToolCall
-              key={`${turn.id}-${step.path}-${index}`}
-              name={step.path}
-              title={step.title}
-              status={step.status}
-              output={step.output}
-              labels={toolLabels}
-            />
-          ))}
-        </div>
+      {traceSteps.length > 0 && (
+        <ThinkingTrace
+          variant="tools"
+          status={trace.status}
+          doneLabel={trace.summaryLabel}
+          doneContent={doneContent}
+          steps={traceSteps}
+          onStepClick={handleStepClick}
+          labels={traceLabels}
+        />
       )}
       {awaitingClarification && clarificationText ? (
         <ClarifyingQuestion

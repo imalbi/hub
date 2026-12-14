@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { briefPrepared, briefState, notes } from '../db/schema.ts';
-import { createCalendar } from '../modules/calendar/calendar.ts';
+import { createCalendar, type Who } from '../modules/calendar/calendar.ts';
 import { localDay } from './day.ts';
 import { INBOX_SUMMARY_MAX, type InboxWriter } from './inbox.ts';
 import { onDataChange } from './data-changes.ts';
@@ -13,6 +13,56 @@ import type { CoreConfig } from './config-schema.ts';
 import { llmGate } from './llm-gate.ts';
 import { ollamaChat, ollamaSystemOne } from './ollama.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from './trpc.ts';
+
+export type BriefCalendarItem = {
+  day: string;
+  start: string | null;
+  end: string | null;
+  title: string;
+  person: string | null;
+  text: string;
+};
+
+export type BriefNoteItem = {
+  forDay: string;
+  text: string;
+};
+
+/** Collects bounded calendar events for Brief and assistant context summaries. */
+export function collectCalendarItems(
+  db: Db,
+  from: string,
+  to: string,
+  who: Who = 'owner',
+  limit = 20,
+): BriefCalendarItem[] {
+  return createCalendar(db)
+    .range(from, to, who)
+    .slice(0, limit)
+    .map((event) => ({
+      day: event.day,
+      start: event.start,
+      end: event.end,
+      title: event.title,
+      person: event.person,
+      text: `${event.start ?? ''} ${event.title}`.trim().slice(0, 400),
+    }));
+}
+
+/** Collects bounded open post-it items for Brief and assistant context summaries. */
+export function collectNoteItems(db: Db, options?: { forDay?: string; limit?: number }): BriefNoteItem[] {
+  const condition = options?.forDay
+    ? and(eq(notes.forDay, options.forDay), isNull(notes.removedAt))
+    : isNull(notes.removedAt);
+  return db
+    .select({ forDay: notes.forDay, text: notes.text })
+    .from(notes)
+    .where(condition)
+    .orderBy(asc(notes.createdAt), asc(notes.id))
+    .limit(options?.limit ?? 20)
+    .all()
+    .map((note) => ({ forDay: note.forDay, text: note.text.slice(0, 400) }));
+}
 
 const itemSchema = z.strictObject({ source: z.enum(['calendar', 'notes']), text: z.string().max(400) });
 const itemsSchema = z.array(itemSchema).max(40);
@@ -87,21 +137,14 @@ export function createBrief({
   }
 
   function collect(day: string) {
-    const events = createCalendar(db)
-      .range(day, day, 'owner')
-      .slice(0, 20)
-      .map((event) => ({
-        source: 'calendar',
-        text: `${event.start ?? ''} ${event.title}`.trim().slice(0, 400),
-      }));
-    const postits = db
-      .select({ text: notes.text })
-      .from(notes)
-      .where(and(eq(notes.forDay, day), isNull(notes.removedAt)))
-      .orderBy(asc(notes.createdAt), asc(notes.id))
-      .limit(20)
-      .all()
-      .map((note) => ({ source: 'notes', text: note.text.slice(0, 400) }));
+    const events = collectCalendarItems(db, day, day, 'owner', 20).map((item) => ({
+      source: 'calendar',
+      text: item.text,
+    }));
+    const postits = collectNoteItems(db, { forDay: day, limit: 20 }).map((item) => ({
+      source: 'notes',
+      text: item.text,
+    }));
     return itemsSchema.parse([...events, ...postits]);
   }
 

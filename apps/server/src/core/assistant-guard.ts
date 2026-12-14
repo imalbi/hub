@@ -31,21 +31,22 @@ export function isQuestion(text: string) {
   return trimmed.endsWith('?') && !requestRe.test(trimmed);
 }
 
+// Day and time words name the calendar too: "Che ho domani?" must not be answered without a read.
+const calendarRe =
+  /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|domani|dopodomani|oggi|stasera|stamattina|alle\s+\d|ore\s+\d|\d{1,2}[:.]\d{2}|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)/iu;
+
 // Stems, so "collooghi" (a real misspelling from the probe) and plurals still match.
 const domainRe =
   /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|colloqu|collo\p{L}{2,4}hi|candidatur|annunc|lavor|segnat|not[ae]\b|post-?it|promemoria|studi|mail|posta|inviat[eoai])/iu;
 
 /** True when the request is about calendar, notes, Lavoro, study or mail, which the assistant can read. */
 export function namesReadDomain(text: string) {
-  return domainRe.test(text);
+  return domainRe.test(text) || calendarRe.test(text);
 }
 
 // Both models carry only the tools of the modules a request names (the cloud provider caps tokens a minute).
 const moduleRes: ReadonlyArray<[string, RegExp]> = [
-  [
-    'calendar',
-    /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|domani|dopodomani|oggi|stasera|stamattina|alle\s+\d|ore\s+\d|\d{1,2}[:.]\d{2}|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)/iu,
-  ],
+  ['calendar', calendarRe],
   ['notes', /\b(?:not[ae]\b|post-?it|promemoria|ricordami)/iu],
   ['lavoro', /\b(?:colloqu|collo\p{L}{2,4}hi|candidatur|annunc|offert|lavor|ricerc|parere|pareri)/iu],
   ['study', /\bstudi/iu],

@@ -4,6 +4,7 @@ import { m } from '../paraglide/messages.js';
 const publicNames: Record<string, () => string> = {
   health: m.module_health,
   audio: m.module_audio,
+  calendar: m.calendar_title,
   media: m.module_media,
   layout: m.module_layout,
   devices: m.module_devices,

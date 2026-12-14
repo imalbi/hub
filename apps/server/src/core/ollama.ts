@@ -173,8 +173,8 @@ type ChatInput = {
   model: string;
   messages: Message[];
   tools?: Tool[];
-  /** `none` lets a provider see past tool calls without calling again (Groq refuses tool history with no tools listed). */
-  toolChoice?: 'none';
+  /** `none` lets a provider see past tool calls without calling again (Groq refuses tool history with no tools listed); `required` forces a tool call. */
+  toolChoice?: 'none' | 'required';
   numCtx: number;
   signal?: AbortSignal;
   format?: object;

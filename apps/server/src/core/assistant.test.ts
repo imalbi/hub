@@ -384,7 +384,7 @@ void test('A1: conversationId replays previous request and answer text only, and
     });
     assert.equal(second.statusCode, 200);
     const secondMessages = seenRequests[2]?.messages ?? [];
-    assert.equal(JSON.stringify(secondMessages).includes('SECRET_TOOL_NOTE_PAYLOAD_42'), false);
+    assert.equal(JSON.stringify(secondMessages.slice(1)).includes('SECRET_TOOL_NOTE_PAYLOAD_42'), false);
     assert.equal(
       secondMessages.some((m) => m.role === 'tool'),
       false,
@@ -621,7 +621,13 @@ void test('palette ask turn with conversationId lands in the active conversation
       fetch: async (_url, init) => {
         const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
         prompts.push(body.messages.filter((m) => m.role !== 'system').map((m) => m.content));
-        return Response.json({ prompt_eval_count: 60, message: { content: 'Risposta ricevuta.' } });
+        return Response.json({
+          prompt_eval_count: 60,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
+          },
+        });
       },
     },
   });
@@ -739,7 +745,13 @@ void test('A1 and A2: no tool call with text answers cleanly; empty text stays u
           }),
         }),
       },
-      fetch: async () => Response.json({ prompt_eval_count: 80, message: { content: replyContent, tool_calls: [] } }),
+      fetch: async () =>
+        Response.json({
+          prompt_eval_count: 80,
+          message: replyContent.trim()
+            ? { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: replyContent } } }] }
+            : { content: replyContent, tool_calls: [] },
+        }),
     },
   });
   t.after(() => app.close());
@@ -814,7 +826,10 @@ void test('B1: askStream streams read-tool reply chunks in order and emits singl
         assert.equal(body.stream, false);
         return Response.json({
           prompt_eval_count: 60,
-          message: { content: noteContent, tool_calls: [] },
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: noteContent } } }],
+          },
         });
       }
       if (mode === 'unsupported') {
@@ -1060,7 +1075,12 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
         isolatedReplyIndex += 1;
         return Response.json({
           prompt_eval_count: 60,
-          message: { content: `Risposta caller ${isolatedReplyIndex}`, tool_calls: [] },
+          message: {
+            content: '',
+            tool_calls: [
+              { function: { name: 'hub_answer', arguments: { text: `Risposta caller ${isolatedReplyIndex}` } } },
+            ],
+          },
         });
       }
 

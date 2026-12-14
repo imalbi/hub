@@ -8,7 +8,7 @@ Hairline components retain their MIT copyright and license URL in each source he
 
 The original imports were vendored by hand or copied from a CLI scratch directory, as recorded in AGENTS.md and Git history. No upstream revision was recorded at import time. Do not invent a revision or claim synchronization with today's upstream; record the exact source revision when a future refresh actually checks it.
 
-`prompt-composer.tsx`, `tool-call.tsx`, `clarifying-question.tsx`, `approval-card.tsx` and `chat-notice.tsx` were imported from `https://hairlineui.com/r/<name>.json` on 2026-12-10, mapped to Hub tokens and Phosphor icons, with `approval-card.tsx` wired to the house `HoldButton`.
+`prompt-composer.tsx`, `clarifying-question.tsx`, `approval-card.tsx` and `chat-notice.tsx` were imported from `https://hairlineui.com/r/<name>.json` on 2026-12-10, mapped to Hub tokens and Phosphor icons, with `approval-card.tsx` wired to the house `HoldButton`. `thinking-trace.tsx` replaced `tool-call.tsx` from `https://hairlineui.com/r/thinking-trace.json` on 2026-12-14.
 
 ## Hub originals
 

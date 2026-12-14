@@ -69,6 +69,11 @@ export function openDb(path: string) {
   return openDatabase(path, coreMigrations);
 }
 
+/** Opens an existing SQLite database strictly read-only with no migrations or writes. */
+export function openReadOnlyDb(path: string) {
+  return drizzle({ client: new DatabaseSync(path, { readOnly: true }) });
+}
+
 /** A module keeps its file next to the core one; with an in-memory core (tests, e2e) it stays in memory too. */
 export function moduleDbPath(corePath: string, name: string) {
   return corePath === ':memory:' ? corePath : join(dirname(corePath), 'modules', `${name}.db`);

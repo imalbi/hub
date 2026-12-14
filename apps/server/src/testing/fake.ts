@@ -218,7 +218,13 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
     if (body.stream && body.messages.at(-1)?.role === 'tool') {
       const encoder = new TextEncoder();
-      const chunks = ['Hai un post-it ', 'aperto per oggi ', 'da controllare.'];
+      const userPrompt = body.messages.findLast((message) => message.role === 'user')?.content;
+      const chunks =
+        userPrompt === 'controlla calendario e post-it'
+          ? ['In calendario ', 'non ci sono impegni ', "e c'è un post-it aperto."]
+          : userPrompt === 'controlla calendario e audio rotto'
+            ? ['Ho letto il calendario, ', 'ma non riesco ', "a cambiare l'uscita audio."]
+            : ['Hai un post-it ', 'aperto per oggi ', 'da controllare.'];
       let closed = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let wake: (() => void) | null = null;
@@ -271,7 +277,8 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
     }
     const text = body.messages.at(-1)?.content;
-    if (text === 'risposta lenta') {
+    if (text === 'risposta lenta' || text === 'controlla calendario e post-it') {
+      const delayMs = text === 'risposta lenta' ? 700 : 600;
       await new Promise<void>((resolve, reject) => {
         if (init?.signal?.aborted) {
           reject(new DOMException('Aborted', 'AbortError'));
@@ -284,7 +291,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
         const timer = setTimeout(() => {
           init?.signal?.removeEventListener('abort', onAbort);
           resolve();
-        }, 700);
+        }, delayMs);
         init?.signal?.addEventListener('abort', onAbort, { once: true });
       });
     }
@@ -292,48 +299,62 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
     const calls =
       text === 'riassumi le note'
         ? [{ name: 'notes_open', arguments: {} }]
-        : text === 'segna quanto ho chiesto prima'
+        : text === 'controlla calendario e post-it'
           ? [
-              {
-                name: 'notes_add',
-                arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
-              },
+              { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-15' } },
+              { name: 'notes_open', arguments: {} },
             ]
-          : text?.startsWith('aggiungi il colloquio')
+          : text === 'controlla calendario e audio rotto'
             ? [
-                {
-                  name: 'calendar_add',
-                  arguments: { title: 'Colloquio conoscitivo 30 min (Google Meet)', day: '2026-12-14', start: '11:15' },
-                },
+                { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-15' } },
+                { name: 'audio_setOutput', arguments: { label: 'Uscita inesistente' } },
               ]
-            : text?.startsWith('segna ')
-              ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
-              : text === 'prepara la scrivania'
-                ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
-                : text === 'Cuffie'
-                  ? [
-                      { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
-                      { name: 'audio_setVolume', arguments: { value: 0.45 } },
-                    ]
-                  : text === 'spegni il pc'
-                    ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                    : text === 'accendi il forno' ||
-                        text === 'come funziona Hub?' ||
-                        text === 'come funziona il seguito?' ||
-                        text === 'Sì, preparamele' ||
-                        text === 'mostra un elenco formattato' ||
-                        text === 'risposta lenta'
-                      ? []
-                      : text === "metti su d'autobank"
-                        ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
-                        : text?.startsWith('metti su quella canzone dei Kraftwerk')
-                          ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
-                          : text &&
-                              [...fakeMusicSongs, ...fakeLongMusicSongs].some(
-                                (song) => `${song.title} - ${song.artist}` === text,
-                              )
-                            ? [{ name: 'music_playByName', arguments: { query: text } }]
-                            : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+            : text === 'segna quanto ho chiesto prima'
+              ? [
+                  {
+                    name: 'notes_add',
+                    arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
+                  },
+                ]
+              : text?.startsWith('aggiungi il colloquio')
+                ? [
+                    {
+                      name: 'calendar_add',
+                      arguments: {
+                        title: 'Colloquio conoscitivo 30 min (Google Meet)',
+                        day: '2026-12-14',
+                        start: '11:15',
+                      },
+                    },
+                  ]
+                : text?.startsWith('segna ')
+                  ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
+                  : text === 'prepara la scrivania'
+                    ? [{ name: 'hub_askClarification', arguments: { question: 'Quale uscita audio vuoi usare?' } }]
+                    : text === 'Cuffie'
+                      ? [
+                          { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+                          { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                        ]
+                      : text === 'spegni il pc'
+                        ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+                        : text === 'accendi il forno' ||
+                            text === 'come funziona Hub?' ||
+                            text === 'come funziona il seguito?' ||
+                            text === 'Sì, preparamele' ||
+                            text === 'mostra un elenco formattato' ||
+                            text === 'risposta lenta'
+                          ? []
+                          : text === "metti su d'autobank"
+                            ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                            : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                              ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                              : text &&
+                                  [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                                    (song) => `${song.title} - ${song.artist}` === text,
+                                  )
+                                ? [{ name: 'music_playByName', arguments: { query: text } }]
+                                : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     const content =
       text === 'come funziona Hub?'
         ? 'Hub controlla il PC dalla scrivania o dal telefono.'
@@ -348,7 +369,11 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                 : '';
     return Response.json({
       prompt_eval_count: 100,
-      message: { content, tool_calls: calls.map((call) => ({ function: call })) },
+      // Plan 214: a chat reply is a hub_answer call, as the real model sends it under tool_choice "required".
+      message:
+        calls.length === 0 && content
+          ? { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: content } } }] }
+          : { content, tool_calls: calls.map((call) => ({ function: call })) },
     });
   }
   return fetch(input, init);
