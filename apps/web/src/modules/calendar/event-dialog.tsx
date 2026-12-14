@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Calendar } from '../../components/ui/calendar.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
-import { MODAL_ROOT, SCRIM, useModal } from '../../components/ui/modal.ts';
+import { Dialog } from '../../components/ui/dialog.tsx';
 import { localDay } from '../../lib/day.ts';
 import { parseDay } from '../../lib/parse-day.ts';
 import { m } from '../../paraglide/messages.js';
@@ -13,7 +13,6 @@ import { overlappingKeys, type RuleRow } from './series-rule.ts';
 import { useEventActions } from './use-calendar.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 
-const EXIT_MS = 220;
 // The calendar also edits events already past, so it has no useful minimum.
 const EARLIEST = '2000-01-01';
 
@@ -41,33 +40,18 @@ export function EventDialog({
     setWide(false);
     onClose();
   };
-  const { dialog, mounted, shown } = useModal(draft !== null, close, EXIT_MS);
-  if (!mounted) return null;
   return (
-    <dialog
-      ref={dialog}
-      aria-label={draft && 'event' in draft ? draft.event.title : m.calendar_new()}
-      className={MODAL_ROOT}
+    <Dialog
+      open={draft !== null}
+      onOpenChange={(next) => {
+        if (!next) close();
+      }}
+      title={draft && 'event' in draft ? draft.event.title : m.calendar_new()}
+      size={wide ? 'md' : 'sm'}
+      className="bg-surface"
     >
-      <div
-        role="presentation"
-        className={SCRIM}
-        onClick={close}
-        style={{ opacity: shown ? 1 : 0, transition: `opacity ${EXIT_MS}ms ease-out` }}
-      />
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-lg">
-        <div
-          data-modal-panel=""
-          tabIndex={-1}
-          className={`pointer-events-auto max-h-full w-full ${wide ? 'max-w-dialog-md' : 'max-w-dialog-sm'} overflow-y-auto rounded-lg border border-border bg-surface p-lg shadow-lg outline-none`}
-          style={{ opacity: shown ? 1 : 0, transition: `opacity ${EXIT_MS}ms ease-out` }}
-        >
-          {draft && (
-            <EventForm draft={draft} onClose={close} onWide={setWide} onSaved={onSaved} onRemoved={onRemoved} />
-          )}
-        </div>
-      </div>
-    </dialog>
+      {draft && <EventForm draft={draft} onClose={close} onWide={setWide} onSaved={onSaved} onRemoved={onRemoved} />}
+    </Dialog>
   );
 }
 

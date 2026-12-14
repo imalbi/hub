@@ -4,12 +4,14 @@ import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '../../components/ui/toast-stack.tsx';
 import { localDay } from '../../lib/day.ts';
+import { useNarrow } from '../../lib/use-narrow.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { m } from '../../paraglide/messages.js';
 import { AgendaView } from './agenda.tsx';
 import { monthOf, type DayEntry } from './days.ts';
 import { EventDialog, type EventDraft, type RemovedEvent } from './event-dialog.tsx';
 import { MonthView } from './month.tsx';
+import { PhoneCalendar } from './phone-calendar.tsx';
 import { useEventActions } from './use-calendar.tsx';
 import { useViewState } from './view-state.ts';
 import { WeekView } from './week.tsx';
@@ -19,6 +21,7 @@ const daySearch = z.object({ day: z.iso.date().optional().catch(undefined) });
 
 /** Calendario: Mese, Settimana or Agenda (the choice is remembered), the event card and the Annulla toast. */
 export function CalendarPage() {
+  const narrow = useNarrow();
   const router = useRouter();
   const today = localDay(new Date(useNow('clock')));
   const requestedDay = daySearch.parse(useSearch({ strict: false })).day;
@@ -72,30 +75,45 @@ export function CalendarPage() {
   };
   return (
     <div className="flex min-h-0 flex-1 gap-lg">
-      {view === 'month' && (
-        <MonthView
+      {narrow ? (
+        <PhoneCalendar
           today={today}
-          month={month}
-          setMonth={setMonth}
           selected={selected}
-          setSelected={setSelected}
-          select={select}
-          open={open}
-          controls={controls}
-        />
-      )}
-      {view === 'week' && (
-        <WeekView
-          today={today}
-          anchor={anchor}
-          setAnchor={setAnchor}
+          onSelect={select}
           show={show}
-          setShow={setShow}
           open={open}
-          controls={controls}
+          onNew={() => setDraft({ day: selected })}
         />
+      ) : (
+        <>
+          {view === 'month' && (
+            <MonthView
+              today={today}
+              month={month}
+              setMonth={setMonth}
+              selected={selected}
+              setSelected={setSelected}
+              select={select}
+              open={open}
+              controls={controls}
+            />
+          )}
+          {view === 'week' && (
+            <WeekView
+              today={today}
+              anchor={anchor}
+              setAnchor={setAnchor}
+              show={show}
+              setShow={setShow}
+              open={open}
+              controls={controls}
+            />
+          )}
+          {view === 'agenda' && (
+            <AgendaView today={today} show={show} setShow={setShow} open={open} controls={controls} />
+          )}
+        </>
       )}
-      {view === 'agenda' && <AgendaView today={today} show={show} setShow={setShow} open={open} controls={controls} />}
       <EventDialog draft={draft} onClose={() => setDraft(null)} onSaved={select} onRemoved={showUndo} />
     </div>
   );

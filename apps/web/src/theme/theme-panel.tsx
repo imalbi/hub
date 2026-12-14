@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Panel } from '../components/panel.tsx';
 import { HoldButton } from '../components/hold-button.tsx';
 import { ButtonGroup } from '../components/ui/button-group.tsx';
+import { Dialog } from '../components/ui/dialog.tsx';
 import { Switch } from '../components/ui/switch.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
@@ -163,19 +164,21 @@ export function ThemePanel({ className = '' }: { className?: string }) {
         </div>
       </fieldset>
       <Shape />
-      {editing && (
-        // A modal side sheet: the editor never grows the widget's cell and the page stays visible as the live preview.
-        <dialog
-          ref={(element) => {
-            if (element && !element.open) element.showModal();
-          }}
-          onCancel={(event) => {
-            event.preventDefault();
-            closeEditor();
-          }}
-          aria-label={editing.id === undefined ? m.theme_editor_new() : m.theme_editor_edit()}
-          className="theme-sheet m-0 ml-auto h-dvh max-h-dvh bg-transparent py-xl pr-xl text-foreground backdrop:bg-transparent"
-        >
+      {/* A modal side sheet on desktop (the page stays visible behind it), bottom sheet below 48rem. */}
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(next) => {
+          if (!next) closeEditor();
+        }}
+        ariaLabel={
+          editing ? (editing.id === undefined ? m.theme_editor_new() : m.theme_editor_edit()) : m.theme_editor_new()
+        }
+        scrim={false}
+        flush
+        wrapperClassName="pointer-events-none absolute inset-0 flex justify-end py-xl pr-xl"
+        className="theme-sheet h-full max-h-none rounded-none bg-transparent shadow-none"
+      >
+        {editing && (
           <ThemeEditor
             key={`${editing.id ?? 'new'}-${editing.base}`}
             draft={editing}
@@ -185,8 +188,8 @@ export function ThemePanel({ className = '' }: { className?: string }) {
             }}
             onCancel={closeEditor}
           />
-        </dialog>
-      )}
+        )}
+      </Dialog>
     </Panel>
   );
 }

@@ -23,7 +23,13 @@ function shortQuestion(clarification: string) {
   return cut >= 0 ? clarification.slice(0, cut + 1) : clarification;
 }
 
-export function DeskVoice({ onOpenAssistant }: { onOpenAssistant?: () => void } = {}) {
+export function DeskVoice({
+  onOpenAssistant,
+  renderTrigger,
+}: {
+  onOpenAssistant?: () => void;
+  renderTrigger?: (api: { onClick: () => void; disabled: boolean }) => React.ReactNode;
+} = {}) {
   const trpc = useTRPC();
   const cache = useQueryClient();
   const assistant = useQuery(trpc.assistant.state.queryOptions());
@@ -215,21 +221,27 @@ export function DeskVoice({ onOpenAssistant }: { onOpenAssistant?: () => void } 
     Boolean(answer && !hasChoices && !hasFreeClarification) &&
     Boolean(answer?.steps.length && (!answer.text || answer.steps.some((step) => step.status !== 'done')));
 
+  function openVoice() {
+    setOpen(true);
+    setEditing(false);
+    if (canListen) start.mutate(conversationId ? { conversationId } : {});
+  }
+
   return (
     <>
-      <button
-        type="button"
-        aria-label={m.voice_title()}
-        title={m.voice_shortcut()}
-        className="flex size-touch items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-        onClick={() => {
-          setOpen(true);
-          setEditing(false);
-          if (canListen) start.mutate(conversationId ? { conversationId } : {});
-        }}
-      >
-        <MicrophoneIcon className="size-icon-lg" aria-hidden />
-      </button>
+      {renderTrigger ? (
+        renderTrigger({ onClick: openVoice, disabled: !canListen && blocked })
+      ) : (
+        <button
+          type="button"
+          aria-label={m.voice_title()}
+          title={m.voice_shortcut()}
+          className="flex size-touch items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+          onClick={openVoice}
+        >
+          <MicrophoneIcon className="size-icon-lg" aria-hidden />
+        </button>
+      )}
       <Dialog
         open={open}
         onOpenChange={changeOpen}

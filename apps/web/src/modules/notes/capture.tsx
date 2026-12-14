@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { Calendar } from '../../components/ui/calendar.tsx';
 import { Chip } from '../../components/chip.tsx';
-import { MODAL_ROOT, SCRIM, useModal } from '../../components/ui/modal.ts';
+import { Dialog } from '../../components/ui/dialog.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { addDays, localDay } from '../../lib/day.ts';
@@ -16,32 +16,22 @@ type When = 'today' | 'tomorrow' | 'other';
 
 // Late in the day a note is almost always for the next one.
 const EVENING_HOUR = 18;
-const EXIT_MS = 220;
 
 /** The card to type a post-it in: Invio saves, Esc closes. Mounted once by the desk shell. */
 export function NoteCapture() {
   const { capturing } = useNotesUi();
-  const { dialog, mounted, shown } = useModal(capturing, closeCapture, EXIT_MS);
-  if (!mounted) return null;
   return (
-    <dialog ref={dialog} aria-label={m.notes_new()} className={MODAL_ROOT}>
-      <div
-        role="presentation"
-        className={SCRIM}
-        onClick={closeCapture}
-        style={{ opacity: shown ? 1 : 0, transition: `opacity ${EXIT_MS}ms ease-out` }}
-      />
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-lg">
-        <div
-          data-modal-panel=""
-          tabIndex={-1}
-          className="pointer-events-auto w-full max-w-dialog-sm rounded-lg border border-border bg-surface p-lg shadow-lg outline-none"
-          style={{ opacity: shown ? 1 : 0, transition: `opacity ${EXIT_MS}ms ease-out` }}
-        >
-          <CaptureForm />
-        </div>
-      </div>
-    </dialog>
+    <Dialog
+      open={capturing}
+      onOpenChange={(next) => {
+        if (!next) closeCapture();
+      }}
+      title={m.notes_new()}
+      size="sm"
+      className="bg-surface"
+    >
+      {capturing && <CaptureForm />}
+    </Dialog>
   );
 }
 
@@ -100,8 +90,7 @@ function CaptureForm() {
           <Chip label={m.notes_about({ title: about.title })} onRemove={() => setAbout(null)} />
         </div>
       )}
-      <label className="flex flex-col gap-xs">
-        <span className="text-label text-muted-foreground">{m.notes_new()}</span>
+      <div className="flex flex-col gap-xs">
         <textarea
           data-initial-focus=""
           aria-label={m.notes_text()}
@@ -117,7 +106,7 @@ function CaptureForm() {
           }}
           className="resize-none rounded-md bg-muted px-md py-sm text-body outline-2 outline-transparent focus:outline-accent"
         />
-      </label>
+      </div>
       <div className="flex items-center justify-between gap-md">
         <ButtonGroup
           label={m.notes_for()}

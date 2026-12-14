@@ -1,0 +1,65 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useSubscription } from '@trpc/tanstack-react-query';
+import { LiquidTabs } from '../components/ui/liquid-tabs.tsx';
+import { useTRPC } from '../lib/trpc.ts';
+import { useNarrow } from '../lib/use-narrow.ts';
+import { z } from '../lib/zod-csp.ts';
+import { m } from '../paraglide/messages.js';
+import { ChatHubMenu } from '../shell/chat-push-control.tsx';
+import { ChatView } from '../shell/chat-view.tsx';
+import { InboxView } from '../shell/inbox-view.tsx';
+import { PageSurface } from '../shell/page-surface.tsx';
+
+const assistantSearch = z.object({
+  tab: z.enum(['chat', 'inbox']).optional().catch(undefined),
+});
+
+export const Route = createFileRoute('/desk/assistant')({
+  validateSearch: assistantSearch,
+  component: DeskAssistantPage,
+});
+
+function DeskAssistantPage() {
+  const { tab: rawTab } = Route.useSearch();
+  const tab = rawTab === 'inbox' ? 'inbox' : 'chat';
+  const navigate = useNavigate();
+  const narrow = useNarrow();
+  const trpc = useTRPC();
+  const inboxState = useSubscription(trpc.inbox.onState.subscriptionOptions());
+  const unreadCount = inboxState.data?.unreadCount ?? 0;
+  const items = inboxState.data?.items ?? [];
+
+  return (
+    <PageSurface fill>
+      <ChatView
+        mode="desk-page"
+        titleSlot={<ChatHubMenu />}
+        tabsSlot={
+          <LiquidTabs
+            label={m.inbox_tabs_label()}
+            size="md"
+            block={narrow}
+            value={tab}
+            onValueChange={(next) => {
+              void navigate({
+                to: '/desk/assistant',
+                search: next === 'inbox' ? { tab: 'inbox' } : {},
+                replace: true,
+              });
+            }}
+            tabs={[
+              { value: 'chat', label: m.chat_tab() },
+              { value: 'inbox', label: m.inbox_tab(), count: unreadCount > 0 ? unreadCount : undefined },
+            ]}
+          />
+        }
+        hideNewConversation={tab === 'inbox'}
+        contentSlot={
+          tab === 'inbox' ? (
+            <InboxView items={items} isLoading={inboxState.data === undefined} insetBottom={narrow} />
+          ) : undefined
+        }
+      />
+    </PageSurface>
+  );
+}

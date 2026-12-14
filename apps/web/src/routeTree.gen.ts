@@ -15,6 +15,7 @@ import { Route as DeckRouteImport } from './routes/deck'
 import { Route as DeskRouteImport } from './routes/desk'
 import { Route as DeskIndexRouteImport } from './routes/desk.index'
 import { Route as DeskModuleRouteImport } from './routes/desk.$module'
+import { Route as DeskAssistantRouteImport } from './routes/desk.assistant'
 import { Route as DeskDevicesRouteImport } from './routes/desk.devices'
 import { Route as DeskLavoroRouteImport } from './routes/desk.lavoro'
 import { Route as DeskMediaRouteImport } from './routes/desk.media'
@@ -55,6 +56,11 @@ const DeskIndexRoute = DeskIndexRouteImport.update({
 const DeskModuleRoute = DeskModuleRouteImport.update({
   id: '/$module',
   path: '/$module',
+  getParentRoute: () => DeskRoute,
+} as any)
+const DeskAssistantRoute = DeskAssistantRouteImport.update({
+  id: '/assistant',
+  path: '/assistant',
   getParentRoute: () => DeskRoute,
 } as any)
 const DeskDevicesRoute = DeskDevicesRouteImport.update({
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/deck': typeof DeckRoute
   '/desk': typeof DeskRouteWithChildren
   '/desk/$module': typeof DeskModuleRoute
+  '/desk/assistant': typeof DeskAssistantRoute
   '/desk/devices': typeof DeskDevicesRoute
   '/desk/lavoro': typeof DeskLavoroRoute
   '/desk/media': typeof DeskMediaRoute
@@ -137,6 +144,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
   '/desk/$module': typeof DeskModuleRoute
+  '/desk/assistant': typeof DeskAssistantRoute
   '/desk/devices': typeof DeskDevicesRoute
   '/desk/lavoro': typeof DeskLavoroRoute
   '/desk/media': typeof DeskMediaRoute
@@ -156,6 +164,7 @@ export interface FileRoutesById {
   '/deck': typeof DeckRoute
   '/desk': typeof DeskRouteWithChildren
   '/desk/$module': typeof DeskModuleRoute
+  '/desk/assistant': typeof DeskAssistantRoute
   '/desk/devices': typeof DeskDevicesRoute
   '/desk/lavoro': typeof DeskLavoroRoute
   '/desk/media': typeof DeskMediaRoute
@@ -177,6 +186,7 @@ export interface FileRouteTypes {
     | '/deck'
     | '/desk'
     | '/desk/$module'
+    | '/desk/assistant'
     | '/desk/devices'
     | '/desk/lavoro'
     | '/desk/media'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/deck'
     | '/desk/$module'
+    | '/desk/assistant'
     | '/desk/devices'
     | '/desk/lavoro'
     | '/desk/media'
@@ -213,6 +224,7 @@ export interface FileRouteTypes {
     | '/deck'
     | '/desk'
     | '/desk/$module'
+    | '/desk/assistant'
     | '/desk/devices'
     | '/desk/lavoro'
     | '/desk/media'
@@ -276,6 +288,13 @@ declare module '@tanstack/react-router' {
       path: '/$module'
       fullPath: '/desk/$module'
       preLoaderRoute: typeof DeskModuleRouteImport
+      parentRoute: typeof DeskRoute
+    }
+    '/desk/assistant': {
+      id: '/desk/assistant'
+      path: '/assistant'
+      fullPath: '/desk/assistant'
+      preLoaderRoute: typeof DeskAssistantRouteImport
       parentRoute: typeof DeskRoute
     }
     '/desk/devices': {
@@ -380,6 +399,7 @@ const DeskSettingsRouteWithChildren = DeskSettingsRoute._addFileChildren(
 
 interface DeskRouteChildren {
   DeskModuleRoute: typeof DeskModuleRoute
+  DeskAssistantRoute: typeof DeskAssistantRoute
   DeskDevicesRoute: typeof DeskDevicesRoute
   DeskLavoroRoute: typeof DeskLavoroRoute
   DeskMediaRoute: typeof DeskMediaRoute
@@ -391,6 +411,7 @@ interface DeskRouteChildren {
 
 const DeskRouteChildren: DeskRouteChildren = {
   DeskModuleRoute: DeskModuleRoute,
+  DeskAssistantRoute: DeskAssistantRoute,
   DeskDevicesRoute: DeskDevicesRoute,
   DeskLavoroRoute: DeskLavoroRoute,
   DeskMediaRoute: DeskMediaRoute,

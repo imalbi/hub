@@ -763,5 +763,17 @@
   "push_subscribe_error": "Impossibile attivare le notifiche push.",
   "push_unsubscribe_error": "Impossibile disattivare le notifiche push.",
   "push_device_only": "Notifiche push attive solo dai dispositivi associati.",
-  "push_status_error": "Stato delle notifiche non disponibile."
+  "push_status_error": "Stato delle notifiche non disponibile.",
+  "phone_nav_title": "Pagine",
+  "phone_nav_open": "Cambia pagina: {page}",
+  "phone_today_scheduled": "In programma",
+  "phone_today_upcoming": "Prossimi giorni",
+  "phone_today_empty": "Niente in programma per oggi",
+  "phone_assistant_running": "In corso",
+  "phone_assistant_ready": "Risposta pronta",
+  "phone_voice_pc_off": "Per parlare serve il PC acceso. Puoi scrivere: risponde il modello nel cloud.",
+  "phone_voice_pc_off_label": "Parla, serve il PC acceso",
+  "phone_voice_start": "Parla",
+  "phone_calendar_all_day": "tutto",
+  "phone_calendar_all_day_detail": "tutto il giorno"
 }

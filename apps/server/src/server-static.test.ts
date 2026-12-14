@@ -123,33 +123,33 @@ void test('A18: /node is never the app fallback', async () => {
   }
 });
 
-void test('/chat and /chat/* rewrite the PWA manifest link to chat.webmanifest while /deck keeps manifest.webmanifest', async () => {
-  const manifestRoot = mkdtempSync(join(tmpdir(), 'hub-chat-manifest-'));
+void test('/desk, /desk/*, /chat, and /chat/* rewrite the PWA manifest link to desk.webmanifest while /deck keeps manifest.webmanifest', async () => {
+  const manifestRoot = mkdtempSync(join(tmpdir(), 'hub-desk-manifest-'));
   writeFileSync(
     join(manifestRoot, 'index.html'),
     '<!doctype html><head><link rel="manifest" href="/manifest.webmanifest" /></head><title>Hub</title>',
   );
   writeFileSync(join(manifestRoot, 'chat-sw.js'), 'self.addEventListener("push", () => {});');
-  const chatApp = buildServer({ dbPath: ':memory:', webRoot: manifestRoot });
+  const deskApp = buildServer({ dbPath: ':memory:', webRoot: manifestRoot });
   try {
-    const deck = await chatApp.inject({ method: 'GET', url: '/deck' });
+    const deck = await deskApp.inject({ method: 'GET', url: '/deck' });
     assert.equal(deck.statusCode, 200);
     assert.match(deck.body, /href="\/manifest\.webmanifest"/);
 
-    for (const url of ['/chat', '/chat/thread']) {
-      const chat = await chatApp.inject({ method: 'GET', url });
-      assert.equal(chat.statusCode, 200, url);
-      assert.equal(chat.headers['cache-control'], 'no-cache', url);
-      assert.match(chat.body, /href="\/chat\.webmanifest"/, url);
-      assert.match(chat.headers['content-security-policy'] ?? '', /worker-src 'self'/);
+    for (const url of ['/desk', '/desk/assistant', '/chat', '/chat/thread']) {
+      const desk = await deskApp.inject({ method: 'GET', url });
+      assert.equal(desk.statusCode, 200, url);
+      assert.equal(desk.headers['cache-control'], 'no-cache', url);
+      assert.match(desk.body, /href="\/desk\.webmanifest"/, url);
+      assert.match(desk.headers['content-security-policy'] ?? '', /worker-src 'self'/);
     }
 
-    const sw = await chatApp.inject({ method: 'GET', url: '/chat-sw.js' });
+    const sw = await deskApp.inject({ method: 'GET', url: '/chat-sw.js' });
     assert.equal(sw.statusCode, 200);
     assert.equal(sw.headers['cache-control'], 'no-cache');
     assert.match(sw.headers['content-type'] ?? '', /javascript/);
     assert.match(sw.body, /addEventListener\("push"/);
   } finally {
-    await chatApp.close();
+    await deskApp.close();
   }
 });
