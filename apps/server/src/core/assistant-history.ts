@@ -14,6 +14,7 @@ type Patch = Partial<
     | 'reply'
     | 'status'
     | 'outcome'
+    | 'followUp'
     | 'actions'
     | 'unknownTools'
     | 'captureMs'
@@ -120,9 +121,10 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
       id,
       update(patch) {
         const safe = { ...patch };
-        for (const key of ['request', 'question', 'reply', 'outcome'] as const) {
+        for (const key of ['request', 'question', 'reply', 'outcome', 'followUp'] as const) {
           // The chat reads answers back from here, so an answer keeps the length the model gave it.
-          if (safe[key] !== undefined) safe[key] = safeText(safe[key], key === 'outcome' ? 6000 : 1000);
+          if (safe[key] !== undefined)
+            safe[key] = safeText(safe[key], key === 'outcome' ? 6000 : key === 'followUp' ? 60 : 1000);
         }
         if (safe.actions)
           safe.actions = safe.actions.slice(0, 3).map(({ path, status }) => ({

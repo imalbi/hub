@@ -48,6 +48,7 @@ export const assistantTurns = sqliteTable('assistant_turns', {
     ],
   }).notNull(),
   outcome: text('outcome'),
+  followUp: text('follow_up'),
   actions: text('actions', { mode: 'json' })
     .$type<
       {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -790,4 +791,186 @@ void test('music multiple returns five bounded trimmed options, plays chosen rep
     await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'metti su inesistente' } })
   ).json().result.data;
   assert.equal(zero.options, undefined);
+});
+
+void test('followUp is stripped, validated, stored, and returned across local, read-tool, and cloud answers', async (t) => {
+  let reply = 'Nessun colloquio previsto.\nSEGUITO: Sì, preparamele';
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (url) => {
+        if (url === ollamaSystemOneUrl) {
+          throw new Error('Sentinel must not run for plain text replies');
+        }
+        assert.equal(url, ollamaUrl);
+        return Response.json({ prompt_eval_count: 100, message: { content: reply, tool_calls: [] } });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const initialConv = (await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' })).json().result.data;
+  const conversationId = initialConv.conversationId;
+
+  const validRes = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'come funziona il seguito?', conversationId },
+    })
+  ).json().result.data;
+  assert.equal(validRes.text, 'Nessun colloquio previsto.');
+  assert.equal(validRes.followUp, 'Sì, preparamele');
+
+  const conv = (await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' })).json().result.data;
+  assert.equal(conv.turns[0].outcome, 'Nessun colloquio previsto.');
+  assert.equal(conv.turns[0].followUp, 'Sì, preparamele');
+
+  const history = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(history[0].outcome, 'Nessun colloquio previsto.');
+  assert.equal(history[0].followUp, 'Sì, preparamele');
+
+  reply = 'Risposta normale senza seguito.';
+  const plainRes = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'altra domanda?', conversationId },
+    })
+  ).json().result.data;
+  assert.equal(plainRes.text, 'Risposta normale senza seguito.');
+  assert.equal(plainRes.followUp, undefined);
+
+  reply = 'Risposta con markup.\nSEGUITO: **Prepara** tutto';
+  const markupRes = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'con markup?', conversationId },
+    })
+  ).json().result.data;
+  assert.equal(markupRes.text, 'Risposta con markup.');
+  assert.equal(markupRes.followUp, undefined);
+
+  reply = 'Risposta con link.\nSEGUITO: Apri https://example.com adesso';
+  const urlRes = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'con url?', conversationId },
+    })
+  ).json().result.data;
+  assert.equal(urlRes.text, 'Risposta con link.');
+  assert.equal(urlRes.followUp, undefined);
+
+  reply = `Risposta lunga.\nSEGUITO: ${'a'.repeat(61)}`;
+  const longRes = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'troppo lungo?', conversationId },
+    })
+  ).json().result.data;
+  assert.equal(longRes.text, 'Risposta lunga.');
+  assert.equal(longRes.followUp, undefined);
+
+  const updatedHistory = (await app.inject({ method: 'GET', url: '/trpc/assistant.history' })).json().result.data;
+  assert.equal(updatedHistory[0].followUp, null);
+  assert.equal(updatedHistory[1].followUp, null);
+  assert.equal(updatedHistory[2].followUp, null);
+  assert.equal(updatedHistory[3].followUp, null);
+  assert.equal(updatedHistory[4].followUp, 'Sì, preparamele');
+});
+
+void test('followUp works on local read-tool second pass and cloud preferred answers', async (t) => {
+  let localCalls = 0;
+  const localApp = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (url) => {
+        if (url === ollamaSystemOneUrl) {
+          throw new Error('Sentinel must not run for read-only turns');
+        }
+        assert.equal(url, ollamaUrl);
+        localCalls++;
+        if (localCalls === 1) {
+          return Response.json({
+            prompt_eval_count: 100,
+            message: {
+              content: '',
+              tool_calls: [
+                { function: { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } } },
+              ],
+            },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 100,
+          message: {
+            content: 'Nessun evento in agenda oggi.\nSEGUITO: Aggiungilo al calendario',
+            tool_calls: [],
+          },
+        });
+      },
+    },
+  });
+  t.after(() => localApp.close());
+
+  const readRes = (
+    await localApp.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'che eventi ho in agenda?' } })
+  ).json().result.data;
+  assert.equal(readRes.text, 'Nessun evento in agenda oggi.');
+  assert.equal(readRes.followUp, 'Aggiungilo al calendario');
+
+  const cloudUrl = 'https://cloud.test/openai/v1';
+  const cloudApp = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({
+      assistant: {
+        enabled: true,
+        cloud: {
+          url: cloudUrl,
+          apiKey: 'sk-test-never-logged',
+          model: 'cloud-model',
+          mode: 'preferred',
+          dailyCap: 200,
+        },
+      },
+    }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith(cloudUrl)) {
+          return Response.json({
+            usage: { prompt_tokens: 100 },
+            choices: [{ message: { content: 'Risposta dal cloud.\nSEGUITO: Sì, preparamele' } }],
+          });
+        }
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      },
+    },
+  });
+  t.after(() => cloudApp.close());
+
+  const cloudConvId = (await cloudApp.inject({ method: 'GET', url: '/trpc/assistant.conversation' })).json().result.data
+    .conversationId;
+  const cloudRes = (
+    await cloudApp.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'domanda generica?', conversationId: cloudConvId },
+    })
+  ).json().result.data;
+  assert.equal(cloudRes.cloud, true);
+  assert.equal(cloudRes.text, 'Risposta dal cloud.');
+  assert.equal(cloudRes.followUp, 'Sì, preparamele');
+
+  const cloudConv = (await cloudApp.inject({ method: 'GET', url: '/trpc/assistant.conversation' })).json().result.data;
+  assert.equal(cloudConv.turns[0].outcome, 'Risposta dal cloud.');
+  assert.equal(cloudConv.turns[0].followUp, 'Sì, preparamele');
 });

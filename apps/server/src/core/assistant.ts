@@ -19,6 +19,7 @@ import {
   requestedModules,
 } from './assistant-guard.ts';
 import { assistantPrompt } from './assistant-prompt.ts';
+import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { createLlmGate, llmGate, LlmGateError } from './llm-gate.ts';
@@ -107,6 +108,7 @@ export const assistantClarificationInputSchema = z.strictObject({
 export const assistantAnswerSchema = z.strictObject({
   steps: z.array(assistantStepSchema),
   text: z.string().optional(),
+  followUp: z.string().optional(),
   clarification: z.string().optional(),
   options: z.array(assistantOptionSchema).max(5).optional(),
   historyId: z.number().int().positive().nullable().optional(),
@@ -312,6 +314,7 @@ export function createAssistantRouter(
         status,
         actions: steps.map(({ path, status }) => ({ path, status })),
         outcome: result.text ?? null,
+        followUp: result.followUp ?? null,
         ...(result.clarification ? { question: result.clarification } : {}),
       });
       return { ...result, ...(viaCloud ? { cloud: true } : {}), historyId: turn.id };
@@ -653,6 +656,7 @@ export function createAssistantRouter(
       }
       if (musicClarification && !requestSignal?.aborted) return clarify(musicClarification, musicOptions);
       let answerText: string | undefined;
+      let readFollowUp: string | undefined;
       if (
         executedReads.some((entry) => entry.ok) &&
         !requestSignal?.aborted &&
@@ -678,8 +682,8 @@ export function createAssistantRouter(
           if (viaCloud) {
             reply = await cloudGate(
               cloud.dailyCap,
-              async (signal) => {
-                const done = await cloudChat(
+              (signal) =>
+                cloudChat(
                   fetcher,
                   {
                     model: cloud.model,
@@ -690,13 +694,11 @@ export function createAssistantRouter(
                     toolChoice: 'none',
                   },
                   { url: cloud.url, apiKey: cloud.apiKey ?? '' },
-                );
-                onChunk?.(done.text);
-                return done;
-              },
+                ),
               { front: true },
             );
-          } else
+          } else {
+            const filter = onChunk ? createFollowUpStreamFilter(onChunk) : undefined;
             reply = await gate(
               0,
               (signal) =>
@@ -706,10 +708,12 @@ export function createAssistantRouter(
                   signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
                   messages: readMessages,
                   keepAlive,
-                  onChunk,
+                  onChunk: filter?.push,
                 }),
               { counted: false, front: true, timeoutMs: chatTimeoutMs },
             );
+            filter?.flush();
+          }
         } catch (error) {
           if (isPeerOfflineError(error)) throw error;
           const unavailable = viaCloud
@@ -732,7 +736,11 @@ export function createAssistantRouter(
             steps,
             text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
           });
-        answerText = reply.text.trim() || 'Nessuna informazione trovata.';
+        const parsedRead = extractFollowUp(reply.text);
+        const readBody = parsedRead.text.trim();
+        answerText = readBody || 'Nessuna informazione trovata.';
+        readFollowUp = readBody ? parsedRead.followUp : undefined;
+        if (viaCloud && readBody) onChunk?.(answerText);
       } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
         answerText = 'Non sono riuscito a leggere i dati richiesti.';
       } else if (proposed > 0 && !requestSignal?.aborted && !steps.some((step) => step.status === 'failed')) {
@@ -744,15 +752,19 @@ export function createAssistantRouter(
       ) {
         answerText = musicAnswer;
       }
-      let plainAnswer = steps.length === 0 ? answer.text.trim() : '';
+      const parsedPlain = steps.length === 0 ? extractFollowUp(answer.text) : { text: '' };
+      let plainAnswer = parsedPlain.text.trim();
+      let plainFollowUp = plainAnswer ? parsedPlain.followUp : undefined;
       let blockedPlain = false;
       if (plainAnswer && claimsDoneChange(plainAnswer)) {
         log.warn({ event: 'assistant.blocked_claim' }, 'Assistant claimed a change with no action; replaced');
         plainAnswer = claimBlockedText;
+        plainFollowUp = undefined;
         blockedPlain = true;
       } else if (plainAnswer && namesReadDomain(asked) && !isRefusal(plainAnswer)) {
         log.warn({ event: 'assistant.unchecked_answer' }, 'Assistant answered about Hub data with no read; replaced');
         plainAnswer = notCheckedText;
+        plainFollowUp = undefined;
         blockedPlain = true;
       }
       const status = blockedPlain
@@ -771,10 +783,19 @@ export function createAssistantRouter(
       if ((status === 'answered' || blockedPlain) && plainAnswer) {
         onChunk?.(plainAnswer);
       }
+      const finalFollowUp =
+        !requestSignal?.aborted && !blockedPlain
+          ? status === 'success'
+            ? readFollowUp
+            : status === 'answered'
+              ? plainFollowUp
+              : undefined
+          : undefined;
       return respond(status, {
         steps,
         ...(answerText ? { text: answerText } : {}),
         ...(steps.length === 0 ? { text: plainAnswer || `Non so ancora farlo: ${input.text}` } : {}),
+        ...(finalFollowUp ? { followUp: finalFollowUp } : {}),
         ...(requestSignal?.aborted
           ? {
               text: steps.length

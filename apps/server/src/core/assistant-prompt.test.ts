@@ -13,4 +13,5 @@ void test('provides the next seven local dates, including month boundaries', () 
   );
   assert.match(prompt, /richiedono sempre la lettura in questo turno/);
   assert.match(prompt, /Non nominare mai gli strumenti né i loro nomi tecnici/);
+  assert.match(prompt, /SEGUITO:/);
 });

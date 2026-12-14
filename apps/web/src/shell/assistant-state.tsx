@@ -292,6 +292,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
                 steps: result.steps,
                 options: result.options,
                 clarification: result.clarification,
+                followUp: result.followUp,
                 cloud: result.cloud,
               },
             }));

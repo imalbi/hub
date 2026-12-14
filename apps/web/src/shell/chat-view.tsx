@@ -89,12 +89,26 @@ function ChatViewContent({
   }, [mode, composerDisabled]);
 
   const streamedText = pendingAsk?.streamedText ?? '';
+  const latestTurn = turns.at(-1);
+  const latestFollowUp =
+    showPendingAsk || busy || failedAsk || orphanApprovals.length > 0 || !latestTurn
+      ? null
+      : (extrasByTurnId[latestTurn.id]?.followUp ?? latestTurn.followUp) || null;
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
-    if (turns.length === 0 && !busy && !streamedText && livePendingCount === 0 && !failedAsk && !pcOff) return;
+    if (
+      turns.length === 0 &&
+      !busy &&
+      !streamedText &&
+      livePendingCount === 0 &&
+      !failedAsk &&
+      !pcOff &&
+      !latestFollowUp
+    )
+      return;
     node.scrollTo({ top: node.scrollHeight });
-  }, [turns.length, busy, streamedText, livePendingCount, failedAsk, pcOff]);
+  }, [turns.length, busy, streamedText, livePendingCount, failedAsk, pcOff, latestFollowUp]);
 
   const showEmpty =
     !conversationLoading &&
@@ -224,7 +238,7 @@ function ChatViewContent({
               </div>
             ) : null}
 
-            {turns.map((turn) => (
+            {turns.map((turn, index) => (
               <ChatTurnItem
                 key={turn.id}
                 turn={turn}
@@ -232,6 +246,9 @@ function ChatViewContent({
                 registryByPath={registryByPath}
                 approvals={approvalsByTurnId.get(turn.id) ?? []}
                 busy={busy}
+                followUp={index === turns.length - 1 ? latestFollowUp : null}
+                followUpDisabled={busy || composerDisabled}
+                onFollowUp={(text) => submitAsk(text)}
                 onClarifyReply={handleClarifyReply}
                 onApprove={handleApprove}
                 onDeny={handleDeny}
