@@ -31,10 +31,11 @@ import {
 
 // The curve sheets slide on: a soft start and a long settle, like the system drawers on phones.
 export const SHEET_DRAWER_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-export const SHEET_BOTTOM_OUTER_CLASS = 'pointer-events-none absolute inset-x-0 bottom-0 flex justify-center';
+export const SHEET_BOTTOM_OUTER_CLASS =
+  'pointer-events-none absolute inset-x-0 bottom-[var(--keyboard-inset,0px)] flex justify-center';
 export const SHEET_BOTTOM_SLIDE_WRAPPER_CLASS = 'pointer-events-auto flex w-full justify-center will-change-transform';
 export const SHEET_BOTTOM_PANEL_CLASS =
-  'flex max-h-[88dvh] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[max(var(--spacing-md),env(safe-area-inset-bottom))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
+  'flex max-h-[calc(88dvh-var(--keyboard-inset,0px))] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[max(var(--spacing-md),env(safe-area-inset-bottom))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
 
 export function useSheetDrag(side: 'right' | 'left' | 'bottom', close: () => void) {
   const panel = React.useRef<HTMLDivElement>(null);

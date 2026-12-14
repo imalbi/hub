@@ -13,7 +13,7 @@ test('an unpaired remote /desk shows the desk pairing screen and no rail', async
   await expect(page.getByRole('navigation', { name: 'Zone' })).toHaveCount(0);
 });
 
-test('an owner-desk device can use /desk, open /desk/settings and /desk/devices, mint deck codes, and is returned to pairing on revocation', async ({
+test('an owner-desk device can use /desk, open /desk/settings and /desk/devices, mint deck and desk codes, and is returned to pairing on revocation', async ({
   page,
   pc,
 }) => {
@@ -48,8 +48,9 @@ test('an owner-desk device can use /desk, open /desk/settings and /desk/devices,
       phones.getByRole('listitem').filter({ hasText: deviceName }).getByText('Computer', { exact: true }),
     ).toBeVisible();
 
-    // A paired owner-desk client can mint deck codes, never another owner-desk code.
-    await expect(page.getByRole('button', { name: 'Collega un computer' })).toHaveCount(0);
+    // A paired owner-desk client mints deck codes and desk codes (owner, 2026-12-14: the servrino has no screen).
+    await page.getByRole('button', { name: 'Collega un computer' }).click();
+    await expect(page.getByRole('status', { name: 'Codice di abbinamento' })).toHaveText(/^\d{6}$/);
     await page.getByRole('button', { name: 'Genera codice' }).click();
     await expect(page.getByRole('status', { name: 'Codice di abbinamento' })).toHaveText(/^\d{6}$/);
 

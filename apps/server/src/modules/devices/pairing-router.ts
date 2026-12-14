@@ -2,7 +2,7 @@ import type { PairingCodes } from './codes.ts';
 import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { hasPcAccess, hashToken, newToken } from '../../core/auth.ts';
+import { hasPcAccess, hashToken, isOwner, newToken } from '../../core/auth.ts';
 import { DEVICE_SCOPES, devices, peers, type DeviceScope } from '../../db/schema.ts';
 import { ownerProcedure, publicProcedure, router } from '../../core/trpc.ts';
 
@@ -28,8 +28,9 @@ export function createPairingRouter(pairing: PairingCodes) {
       .input(z.object({ scope: z.enum([...DEVICE_SCOPES, 'node']).optional() }).optional())
       .mutation(({ ctx, input }) => {
         const scope = input?.scope ?? 'deck';
-        // A node code and an owner-desk code are both host only: a paired device cannot mint either.
-        if ((scope === 'owner-desk' || scope === 'node') && ctx.client.kind !== 'loopback') {
+        // A node code is host only. A desk code also comes from a paired desk (owner, 2026-12-14): an always-on
+        // server's host has no screen, so the PC could otherwise never link a new desk.
+        if ((scope === 'node' || (scope === 'owner-desk' && !isOwner(ctx.client))) && ctx.client.kind !== 'loopback') {
           throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'Only the host machine can create this code',

@@ -106,8 +106,13 @@
     var(--spacing-md),
     calc(env(safe-area-inset-bottom) - var(--spacing-sm) - var(--standalone-gap, 0px))
   );
-  /* Phone Desk bottom glass pill: 26px (1.625rem) at bottom (matches approved board), or clears safe area. */
-  --spacing-phone-pill-bottom: max(1.625rem, calc(env(safe-area-inset-bottom) + var(--spacing-xs)));
+  /* Phone Desk bottom glass pill: 26px (1.625rem) at bottom (matches approved board), or clears safe area. The
+     home-screen app already ends above the home indicator (--standalone-gap): without the subtraction the pill
+     sat a whole inset too high on the iPhone (2026-12-14). */
+  --spacing-phone-pill-bottom: max(
+    var(--spacing-sm),
+    calc(max(1.625rem, env(safe-area-inset-bottom) + var(--spacing-xs)) - var(--standalone-gap, 0px))
+  );
   /* Scroll clearance below content on narrow Desk pages so the last row clears the 3.5rem floating pill. */
   --spacing-phone-clear: calc(var(--spacing-ball) + var(--spacing-phone-pill-bottom) + var(--spacing-md));
   --spacing-safe-left: env(safe-area-inset-left);

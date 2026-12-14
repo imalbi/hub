@@ -78,8 +78,9 @@ void test('A3: only the host machine creates a node code', async () => {
   const deck = await pairDevice('deck');
   assert.equal((await createCode('node', ownerDesk, LAN)).code, 'FORBIDDEN');
   assert.equal((await createCode('node', deck, LAN)).code, 'FORBIDDEN');
-  // 177 rules unchanged: owner-desk codes are host only, an owner-desk device may still mint a deck code.
-  assert.equal((await createCode('owner-desk', ownerDesk, LAN)).code, 'FORBIDDEN');
+  // An owner-desk device mints desk codes too (owner, 2026-12-14): on an always-on server the host has no screen.
+  assert.equal((await createCode('owner-desk', ownerDesk, LAN)).status, 200);
+  assert.equal((await createCode('owner-desk', deck, LAN)).code, 'FORBIDDEN');
   assert.equal((await createCode('deck', ownerDesk, LAN)).status, 200);
 });
 
