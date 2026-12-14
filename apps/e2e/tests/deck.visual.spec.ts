@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures.ts';
 import { freezePomodoro, pausedPomodoro } from './pomodoro-visual.ts';
 
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';

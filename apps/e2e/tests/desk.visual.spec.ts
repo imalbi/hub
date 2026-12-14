@@ -1,5 +1,5 @@
 import { dockOf } from './dock.ts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures.ts';
 import { freezePomodoro, pausedPomodoro } from './pomodoro-visual.ts';
 import { chooseTheme, createFrom } from './themes.ts';
 import { answerQueries } from './desktop.ts';

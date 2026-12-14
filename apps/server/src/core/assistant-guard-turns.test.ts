@@ -119,3 +119,26 @@ void test('an imperative with the same mutation still runs it', async (t) => {
     ['lavoro.raccogli'],
   );
 });
+
+void test('turn 90: "Sì" to "Vuoi che lo faccia?" runs the request before it, not an invented answer', async (t) => {
+  const { app, offered } = setup([
+    { content: 'Ho collegato la mail di Giesse al colloquio.' },
+    { content: 'Ho trovato nelle inviate una mail con Giesse.' },
+  ]);
+  t.after(() => app.close());
+  async function ask(text: string) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text, conversationId: 'c-90' },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    return turnSchema.parse(res.json().result.data);
+  }
+  assert.equal((await ask('Cerca nelle inviate giesse')).text, "Non l'ho fatto. Vuoi che lo faccia?");
+  const second = await ask('Sì');
+  // The model again answered with no read: about mail, so it is not passed off as a finding.
+  assert.equal(second.text, 'Non ho controllato: chiedimelo di nuovo.');
+  // And it was offered the mail module again, as for the first request.
+  assert.deepEqual(offered[1], offered[0]);
+});

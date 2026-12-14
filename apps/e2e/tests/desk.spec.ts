@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 
 test('the page renders and shows the server status', async ({ page }) => {
   await page.goto('/desk');

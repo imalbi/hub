@@ -17,6 +17,8 @@ Playwright (Chromium only) against a fake server: the real server code with a fa
 
 ## Writing specs
 
+- Import `test` and `expect` from `./fixtures.ts`, never from `@playwright/test`: its auto fixture `freshState` starts every test with an empty assistant history (`clearHistory`: a rebuilt fake server restores the latest stored conversation, so `newConversation` alone was not enough). One fake server serves a whole shard, and a conversation left by `chat.spec.ts` carried its follow-up topics into `palette.spec.ts`, so the offered tools lost audio and the result depended on shard order. Put any other state that leaks between tests there too, not in a spec's `finally`.
+
 - `mcp.spec.ts`, the deck confirmation test and the Agent test in `devices.spec.ts` use the fake server and `/__fake/system`; never run a real desktop action.
 - Locate by role and accessible name (`getByRole('button', { name: /^Audio:/ })`, `toHaveAccessibleName`): it checks the names AGENTS.md requires. The icon of a tile is the exception, assert its intentional `svg[data-icon="play"]` / `svg[data-icon="pause"]` hook. Phosphor icons use `regular` by default; the Luci bulb uses `data-icon="lightbulb"` with `data-weight="fill"` when on and `regular` when off. Never match SVG path data.
 - Wait with auto-waiting assertions, not sleeps. The connection-lost state needs a longer `timeout` (the tRPC client backs off between retries).
