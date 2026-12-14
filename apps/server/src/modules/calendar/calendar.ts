@@ -454,5 +454,11 @@ export function createCalendarCapability(
     removeLinked(ref) {
       db.delete(calendarEvents).where(eq(calendarEvents.sourceRef, ref)).run();
     },
+    ownerAllDayEvents(from, to) {
+      return calendar
+        .range(from, to, 'owner')
+        .filter((event) => event.start === null && event.kind === 'event')
+        .map((event) => ({ day: event.day, title: event.title }));
+    },
   };
 }
