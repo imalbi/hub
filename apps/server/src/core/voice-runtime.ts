@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { envWithNodeBin } from './exec.ts';
 import { voiceModels } from './voice-models.ts';
 import { selectWakeKeyword, wakeModels } from './voice-keywords.ts';
+import { clipExtensionForMime, MAX_VOICE_CLIP_SECONDS } from './voice-clip.ts';
 import type { VoiceDeps, VoiceSession } from './voice.ts';
 
 async function session(
@@ -116,7 +117,12 @@ type AudioSpawn = (bin: string, args: string[]) => ChildProcessWithoutNullStream
 function defaultAudioSpawn(bin: string, args: string[]) {
   return spawn(bin, args, { env: envWithNodeBin(), stdio: ['pipe', 'pipe', 'pipe'] });
 }
-function audioProcess(bin: 'pw-record' | 'pw-play', args: string[], signal: AbortSignal, spawnAudio: AudioSpawn) {
+function audioProcess(
+  bin: 'pw-record' | 'pw-play' | 'ffmpeg',
+  args: string[],
+  signal: AbortSignal,
+  spawnAudio: AudioSpawn,
+) {
   signal.throwIfAborted();
   const child = spawnAudio(bin, args);
   child.stderr.resume();
@@ -186,6 +192,65 @@ export function createVoiceRuntime(spawnAudio: AudioSpawn = defaultAudioSpawn): 
         if (!signal.aborted && process.failed()) throw new Error('Audio unavailable');
       } finally {
         await process.close();
+      }
+    },
+    decodeClip: async function* (clip, mimeType, signal) {
+      signal.throwIfAborted();
+      const tempDir = await mkdtemp(join(tmpdir(), 'hub-voice-clip-'));
+      const clipPath = join(tempDir, `clip${clipExtensionForMime(mimeType)}`);
+      let process: ReturnType<typeof audioProcess> | undefined;
+      try {
+        await writeFile(clipPath, clip, { mode: 0o600 });
+        signal.throwIfAborted();
+        process = audioProcess(
+          'ffmpeg',
+          [
+            '-nostdin',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            clipPath,
+            '-vn',
+            '-sn',
+            '-dn',
+            '-map',
+            '0:a:0',
+            '-t',
+            String(MAX_VOICE_CLIP_SECONDS),
+            '-f',
+            'f32le',
+            '-ac',
+            '1',
+            '-ar',
+            '16000',
+            'pipe:1',
+          ],
+          signal,
+          spawnAudio,
+        );
+        const maxPcmBytes = 16000 * 4 * MAX_VOICE_CLIP_SECONDS;
+        let totalBytes = 0;
+        for await (const raw of process.child.stdout) {
+          if (signal.aborted) break;
+          const chunk: unknown = raw;
+          if (!(chunk instanceof Buffer)) throw new Error('Invalid PCM');
+          for (let offset = 0; offset < chunk.length; offset += 65536) {
+            const remaining = maxPcmBytes - totalBytes;
+            if (remaining <= 0) break;
+            const end = Math.min(offset + 65536, offset + remaining);
+            const slice = chunk.subarray(offset, end);
+            totalBytes += slice.byteLength;
+            yield slice;
+            if (totalBytes >= maxPcmBytes) break;
+          }
+          if (totalBytes >= maxPcmBytes) break;
+        }
+        await process.finished;
+        if (!signal.aborted && process.failed()) throw new Error('Audio decode failed');
+      } finally {
+        await process?.close();
+        await rm(tempDir, { recursive: true, force: true });
       }
     },
     play: async (samples, sampleRate, signal) => {

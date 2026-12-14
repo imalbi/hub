@@ -3,6 +3,7 @@ import type { AssistantAnswer } from './assistant.ts';
 import type { AssistantTurn, createAssistantHistory } from './assistant-history.ts';
 import type { CoreConfig } from './config-schema.ts';
 import { createLiveHub } from './live.ts';
+import { MAX_VOICE_CLIP_SECONDS, type VoiceClipMimeType } from './voice-clip.ts';
 
 export type VoiceConfig = NonNullable<CoreConfig['voice']>;
 export type VoiceSession = {
@@ -15,6 +16,7 @@ export type VoiceDeps = {
   session: (config: VoiceConfig, signal: AbortSignal) => Promise<VoiceSession>;
   wake?: (config: VoiceConfig, signal: AbortSignal) => Promise<Pick<VoiceSession, 'accept' | 'close'>>;
   capture: (source: string, signal: AbortSignal, continuous?: boolean) => AsyncIterable<Uint8Array>;
+  decodeClip?: (clip: Uint8Array, mimeType: VoiceClipMimeType, signal: AbortSignal) => AsyncIterable<Uint8Array>;
   play: (samples: Float32Array, sampleRate: number, signal: AbortSignal) => Promise<void>;
 };
 type Phase = 'disabled' | 'idle' | 'capturing' | 'transcribing' | 'thinking' | 'speaking' | 'muted' | 'error';
@@ -73,6 +75,7 @@ export function createVoice(
   let closed = false;
   let wakeAsk: Ask | undefined;
   let wake: { controller: AbortController; task: Promise<void> } | undefined;
+  let transcribingClip = false;
   const live = createLiveHub(async () => state, null);
   function update(value: Partial<VoiceState>) {
     state = { ...state, ...value };
@@ -244,11 +247,73 @@ export function createVoice(
     if (wakeAsk) listen(wakeAsk);
     return state;
   }
+  async function transcribeClip(clip: Uint8Array, mimeType: VoiceClipMimeType, signal?: AbortSignal): Promise<string> {
+    if (closed || !config.voice?.enabled || !deps.decodeClip) {
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Voice transcription unavailable' });
+    }
+    if (transcribingClip) {
+      throw new TRPCError({ code: 'CONFLICT', message: 'Transcription already in progress' });
+    }
+    transcribingClip = true;
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    const deadline = setTimeout(() => controller.abort(), 30_000);
+    deadline.unref();
+    let session: VoiceSession | undefined;
+    let stage: 'decode' | 'speech' = 'decode';
+    try {
+      controller.signal.throwIfAborted();
+      session = await deps.session(config.voice, controller.signal);
+      controller.signal.throwIfAborted();
+      let bytes = 0;
+      const maxPcmBytes = 16000 * 4 * MAX_VOICE_CLIP_SECONDS;
+      for await (const pcm of deps.decodeClip(clip, mimeType, controller.signal)) {
+        controller.signal.throwIfAborted();
+        const remaining = maxPcmBytes - bytes;
+        if (remaining <= 0) break;
+        const slice = pcm.byteLength > remaining ? pcm.subarray(0, remaining) : pcm;
+        bytes += slice.byteLength;
+        await session.accept(slice);
+        if (bytes >= maxPcmBytes) break;
+      }
+      if (bytes === 0) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid audio clip' });
+      }
+      controller.signal.throwIfAborted();
+      stage = 'speech';
+      const text = (await session.transcribe()).trim().slice(0, 300).trim();
+      if (!text) {
+        throw new TRPCError({ code: 'UNPROCESSABLE_CONTENT', message: 'No speech detected' });
+      }
+      return text;
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      if (controller.signal.aborted) {
+        throw new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: 'Transcription cancelled' });
+      }
+      if (stage === 'decode') {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid audio clip' });
+      }
+      throw new TRPCError({ code: 'UNPROCESSABLE_CONTENT', message: 'No speech detected' });
+    } finally {
+      clearTimeout(deadline);
+      signal?.removeEventListener('abort', onAbort);
+      try {
+        await session?.close();
+      } catch {
+        // Ignore worker close error after transcription completes or fails.
+      }
+      transcribingClip = false;
+    }
+  }
   return {
     state: () => state,
     subscribe: (signal?: AbortSignal) => live.subscribe(signal),
     start,
     listen,
+    transcribeClip,
     stop: () => {
       active?.capture.abort();
       return state;

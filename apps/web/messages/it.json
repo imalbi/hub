@@ -771,9 +771,16 @@
   "phone_today_empty": "Niente in programma per oggi",
   "phone_assistant_running": "In corso",
   "phone_assistant_ready": "Risposta pronta",
+  "phone_voice_denied": "Permesso microfono negato",
+  "phone_voice_empty": "Nessuna voce rilevata",
+  "phone_voice_error": "Trascrizione non riuscita",
   "phone_voice_pc_off": "Per parlare serve il PC acceso. Puoi scrivere: risponde il modello nel cloud.",
-  "phone_voice_pc_off_label": "Parla, serve il PC acceso",
+  "phone_voice_pc_off_label": "Serve il PC acceso",
   "phone_voice_start": "Parla",
+  "phone_voice_stop": "Ferma registrazione",
+  "phone_voice_too_large": "Registrazione troppo lunga",
+  "phone_voice_transcribing": "Trascrizione in corso",
+  "phone_voice_unavailable": "Microfono non disponibile: serve HTTPS",
   "phone_calendar_all_day": "tutto",
   "phone_calendar_all_day_detail": "tutto il giorno"
 }

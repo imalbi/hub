@@ -2,8 +2,11 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { assistantClarificationInputSchema, type AssistantAnswer, type createAssistantRouter } from './assistant.ts';
 import type { AssistantTurn } from './assistant-history.ts';
+import type { NodeRole } from './config-schema.ts';
+import type { NodeHub } from './node-hub.ts';
+import { decodeValidatedClip, transcribeClipInputSchema, transcribeClipOutputSchema } from './voice-clip.ts';
 import type { createVoice } from './voice.ts';
-import { hostLocalProcedure, router, type Context } from './trpc.ts';
+import { hostLocalProcedure, ownerProcedure, router, type Context } from './trpc.ts';
 
 export type RemoteAssistant = {
   isConnected: () => boolean;
@@ -14,8 +17,13 @@ export function createVoiceRouter(
   voice: ReturnType<typeof createVoice>,
   assistant: ReturnType<typeof createAssistantRouter>,
   remoteAssistant?: RemoteAssistant,
+  { nodeHub, role }: { nodeHub?: NodeHub; role?: NodeRole } = {},
 ) {
   const local = hostLocalProcedure.use(({ ctx, next }) => {
+    if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
+    return next();
+  });
+  const owner = ownerProcedure.use(({ ctx, next }) => {
     if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN' });
     return next();
   });
@@ -61,5 +69,29 @@ export function createVoiceRouter(
       .meta({ label: 'Silenzia voce', description: 'Mute or unmute local voice', pageOnly: true })
       .input(z.strictObject({ muted: z.boolean() }))
       .mutation(({ input }) => voice.mute(input.muted)),
+    transcribeClip: owner
+      .meta({
+        label: 'Trascrivi audio',
+        description: 'Transcribe a recorded voice clip from the phone',
+        pageOnly: true,
+      })
+      .input(transcribeClipInputSchema)
+      .mutation(async ({ input, signal }) => {
+        const bytes = decodeValidatedClip(input);
+        if (role === 'primary' && nodeHub) {
+          const result = await nodeHub.request({
+            moduleName: '',
+            capability: 'desktop',
+            path: 'voice.transcribeClip',
+            kind: 'mutation',
+            input,
+            caller: { kind: 'pc' },
+            timeoutMs: 35_000,
+          });
+          return transcribeClipOutputSchema.parse(result);
+        }
+        const text = await voice.transcribeClip(bytes, input.mimeType, signal);
+        return { text };
+      }),
   });
 }

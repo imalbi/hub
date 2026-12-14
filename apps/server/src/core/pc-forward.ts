@@ -46,7 +46,7 @@ export function forwardToPc<T extends AnyRouter>(
   }: {
     prefix: string;
     timeoutMs: number;
-    only?: (type: string) => boolean;
+    only?: (type: string, relPath: string) => boolean;
     /** A query from a caller without `pc_access` runs on the primary under the procedure's own owner rule instead of being refused. */
     localReads?: boolean;
   },
@@ -56,7 +56,7 @@ export function forwardToPc<T extends AnyRouter>(
     if (!isProcedure(procedure)) continue;
     const type = procedure._def.type;
     const segments = relPath.split('.');
-    if (!only(type) || (type !== 'query' && type !== 'mutation' && type !== 'subscription')) {
+    if (!only(type, relPath) || (type !== 'query' && type !== 'mutation' && type !== 'subscription')) {
       place(tree, segments, procedure);
       continue;
     }
