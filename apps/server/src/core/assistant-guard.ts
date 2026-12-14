@@ -47,9 +47,9 @@ const moduleRes: ReadonlyArray<[string, RegExp]> = [
     /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|domani|dopodomani|oggi|stasera|stamattina|alle\s+\d|ore\s+\d|\d{1,2}[:.]\d{2}|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)/iu,
   ],
   ['notes', /\b(?:not[ae]\b|post-?it|promemoria|ricordami)/iu],
-  ['lavoro', /\b(?:colloqu|collo\p{L}{2,4}hi|candidatur|annunc|offert|lavor)/iu],
+  ['lavoro', /\b(?:colloqu|collo\p{L}{2,4}hi|candidatur|annunc|offert|lavor|ricerc|parere|pareri)/iu],
   ['study', /\bstudi/iu],
-  ['mail', /\b(?:mail|posta)/iu],
+  ['mail', /\b(?:mail|posta|inviat[eoai]|conferma)/iu],
   // Mail to answer lives in Lavoro's mail check, the reads the owner asks for most.
   ['lavoro.mailCheck', /\b(?:mail|posta)/iu],
   ['system', /\b(?:pc|computer|sistema|schermo|chat|riavvi|sospend)/iu],

@@ -104,3 +104,9 @@ void test('a mail request also offers the Lavoro mail check', () => {
   assert.ok(offersPath(named, 'mail.state'));
   assert.equal(offersPath(named, 'lavoro.edit'), false);
 });
+
+void test('overnight and sent-mail questions offer the Plan 210 reads', () => {
+  assert.ok(offersPath(requestedModules('Stanotte ha girato la ricerca?'), 'lavoro.activity'));
+  assert.ok(offersPath(requestedModules('Sono arrivati pareri?'), 'lavoro.activity'));
+  assert.ok(offersPath(requestedModules('Guarda nelle inviate se ho la conferma'), 'mail.find'));
+});
