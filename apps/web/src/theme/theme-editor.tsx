@@ -86,7 +86,7 @@ export function ThemeEditor({
   return (
     <form
       aria-labelledby={formId}
-      className="flex h-full flex-col rounded-xl border border-border bg-surface shadow-lg"
+      className="flex h-full flex-col md:rounded-xl md:border md:border-border md:bg-surface md:shadow-lg"
       onSubmit={(event) => {
         event.preventDefault();
         if (failures.length > 0) return;

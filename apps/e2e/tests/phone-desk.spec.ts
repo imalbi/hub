@@ -1,0 +1,127 @@
+import { clean, seed } from './calendar-data.ts';
+import { expect, test } from './fixtures.ts';
+import { SERVER_URL } from './hosts.ts';
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+
+async function expectNoHorizontalOverflow(page: import('@playwright/test').Page, label: string) {
+  const fit = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(
+    fit.scrollWidth,
+    `${label}: scrollWidth=${fit.scrollWidth} > clientWidth=${fit.clientWidth}`,
+  ).toBeLessThanOrEqual(fit.clientWidth);
+}
+
+test.beforeEach(async ({ page, pc }) => {
+  await page.setViewportSize(PHONE);
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await seed(pc);
+});
+
+test.afterEach(async ({ pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  await clean(pc);
+});
+
+test('B1: four core public phone pages and Desk zones have zero horizontal overflow at 390x844', async ({ page }) => {
+  await page.goto('/desk');
+  await expect(page.getByRole('heading', { level: 1, name: 'Oggi' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk');
+
+  await page.goto('/desk/calendar');
+  await expect(page.getByRole('heading', { level: 1, name: 'Calendario' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/calendar');
+
+  await page.goto('/desk/system');
+  await expect(page.locator('nav[aria-label="Zone"]')).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/system');
+
+  await page.goto('/desk/media');
+  await expect(page.locator('nav[aria-label="Zone"]')).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/media');
+
+  await page.goto('/desk/devices');
+  await expect(page.locator('nav[aria-label="Zone"]')).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/devices');
+
+  await page.goto('/desk/assistant');
+  await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/assistant?tab=chat');
+
+  await page.getByRole('tab', { name: /Inbox/ }).click();
+  await expect(page).toHaveURL(/\/desk\/assistant\?tab=inbox/);
+  await expectNoHorizontalOverflow(page, '/desk/assistant?tab=inbox');
+});
+
+test('Nav C: bottom pill opens page Sheet without visible X, closes on Escape, and has no music controls', async ({
+  page,
+}) => {
+  await page.goto('/desk');
+  const pill = page.locator('nav[aria-label="Zone"]');
+  await expect(pill).toBeVisible();
+  await expect(pill.getByRole('button', { name: /Riproduci|Pausa/i })).toHaveCount(0);
+
+  await pill.getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Pagine' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-sheet-grip]')).toBeVisible();
+
+  const closeButton = sheet.getByRole('button', { name: 'Chiudi' });
+  await expect(closeButton).toHaveCount(1);
+  const closeBox = await closeButton.boundingBox();
+  expect(closeBox?.width ?? 0).toBeLessThanOrEqual(2);
+  expect(closeBox?.height ?? 0).toBeLessThanOrEqual(2);
+
+  await sheet.getByRole('link', { name: 'Calendario' }).click();
+  await expect(page).toHaveURL(/\/desk\/calendar/);
+  await expect(sheet).toHaveCount(0);
+
+  await pill.getByRole('button', { name: 'Cambia pagina: Calendario' }).click();
+  await expect(page.getByRole('dialog', { name: 'Pagine' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Pagine' })).toHaveCount(0);
+});
+
+test('Decision 8: EventDialog morphs between bottom Sheet and centered Dialog across 48rem resize preserving input', async ({
+  page,
+}) => {
+  await page.goto('/desk/calendar');
+  await page.getByRole('button', { name: 'Nuovo evento' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Nuovo evento' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-sheet-grip]')).toBeVisible();
+
+  const titleInput = dialog.getByRole('textbox').first();
+  await titleInput.fill('Prova resize mantenuta');
+
+  await page.setViewportSize(DESKTOP);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-sheet-grip]')).toHaveCount(0);
+  await expect(titleInput).toHaveValue('Prova resize mantenuta');
+
+  await page.setViewportSize(PHONE);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-sheet-grip]')).toBeVisible();
+  await expect(titleInput).toHaveValue('Prova resize mantenuta');
+});
+
+test('Decisions 9-10: /chat redirects to /desk/assistant and typing in Inbox pill switches to Chat', async ({
+  page,
+}) => {
+  await page.goto('/chat');
+  await expect(page).toHaveURL(/\/desk\/assistant/);
+
+  await page.goto('/desk/assistant?tab=inbox');
+  const pillComposer = page.locator('nav[aria-label="Zone"]').getByPlaceholder('Chiedi a Hub');
+  await expect(pillComposer).toBeVisible();
+
+  await pillComposer.fill('Ciao dal telefono');
+  await expect(page).toHaveURL(/\/desk\/assistant\?tab=chat/);
+  await expect(page.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
+  await expect(pillComposer).toHaveValue('Ciao dal telefono');
+});

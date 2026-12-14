@@ -1,15 +1,15 @@
-// Push-only service worker for /chat: intentionally omits fetch handlers and caching.
+// Push-only service worker for /desk: intentionally omits fetch handlers and caching.
 
 function normalizePushUrl(value) {
-  if (typeof value !== 'string') return '/chat';
+  if (typeof value !== 'string') return '/desk/assistant';
   const trimmed = value.trim();
-  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return '/chat';
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return '/desk/assistant';
   return trimmed;
 }
 
 function parsePushPayload(event) {
   const fallbackTitle = 'Hub';
-  if (!event.data) return { title: fallbackTitle, url: '/chat' };
+  if (!event.data) return { title: fallbackTitle, url: '/desk/assistant' };
   try {
     const parsed = event.data.json();
     const title = typeof parsed?.title === 'string' && parsed.title.trim() ? parsed.title.trim() : fallbackTitle;
@@ -17,9 +17,9 @@ function parsePushPayload(event) {
   } catch {
     try {
       const text = event.data.text().trim();
-      return { title: text || fallbackTitle, url: '/chat' };
+      return { title: text || fallbackTitle, url: '/desk/assistant' };
     } catch {
-      return { title: fallbackTitle, url: '/chat' };
+      return { title: fallbackTitle, url: '/desk/assistant' };
     }
   }
 }

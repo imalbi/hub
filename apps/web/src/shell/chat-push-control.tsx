@@ -97,7 +97,7 @@ export function ChatHubMenu() {
           return;
         }
         const vapidKey = publicKeyQuery.data?.publicKey ?? (await client.push.publicKey.query()).publicKey;
-        await navigator.serviceWorker.register('/chat-sw.js', { scope: '/chat' });
+        await navigator.serviceWorker.register('/chat-sw.js', { scope: '/desk' });
         const registration = await navigator.serviceWorker.ready;
         const existing = await registration.pushManager.getSubscription();
         const subscription =
@@ -126,7 +126,7 @@ export function ChatHubMenu() {
     }
 
     try {
-      const registration = await navigator.serviceWorker.getRegistration('/chat');
+      const registration = await navigator.serviceWorker.getRegistration('/desk');
       const subscription = await registration?.pushManager.getSubscription();
       const endpoint = subscription?.endpoint;
       if (subscription) {

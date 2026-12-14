@@ -1,0 +1,443 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSubscription } from '@trpc/tanstack-react-query';
+import { TRPCClientError } from '@trpc/client';
+import type { ApprovalStatus } from '../components/ui/approval-card.tsx';
+import { useNodeState } from '../lib/node-state.ts';
+import { isPeerOfflineError } from '../lib/peer-error.ts';
+import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
+import {
+  type AssistantAnswer,
+  type ConversationData,
+  type ConversationTurn,
+  type LiveTurnExtras,
+  type RegistryAction,
+  type TrackedApproval,
+} from './chat-parts.tsx';
+
+function makeRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export interface FailedAsk {
+  text: string;
+  error: unknown;
+  clarification?: { question: string; reply: string; historyId: number | null };
+}
+
+export interface PendingAsk {
+  text: string;
+  reply?: string;
+  streamedText: string;
+  completedTurnId?: number | null;
+}
+
+export type AssistantBackgroundStatus = 'idle' | 'streaming' | 'ready';
+
+export interface AssistantStateValue {
+  draft: string;
+  setDraft: (value: string) => void;
+  pendingAsk: PendingAsk | null;
+  failedAsk: FailedAsk | null;
+  extrasByTurnId: Record<number, LiveTurnExtras>;
+  turns: ConversationTurn[];
+  conversationLoading: boolean;
+  conversationError: unknown;
+  refetchConversation: () => Promise<unknown>;
+  registryByPath: Map<string, RegistryAction>;
+  approvalsByTurnId: Map<number, TrackedApproval[]>;
+  orphanApprovals: TrackedApproval[];
+  livePendingCount: number;
+  showPendingAsk: boolean;
+  pcOff: boolean;
+  pcOffline: boolean;
+  assistantDisabled: boolean;
+  busy: boolean;
+  composerDisabled: boolean;
+  newConversationPending: boolean;
+  backgroundStatus: AssistantBackgroundStatus;
+  submitAsk: (text: string, clarification?: { question: string; reply: string; historyId: number | null }) => void;
+  handleComposerSubmit: (value: string) => void;
+  handleClarifyReply: (turn: ConversationTurn, question: string, reply: string) => void;
+  handleStop: () => void;
+  handleNewConversation: () => void;
+  handleApprove: (item: TrackedApproval['item'], edited?: Record<string, unknown>) => Promise<void>;
+  handleDeny: (item: TrackedApproval['item']) => void;
+  handleExpire: (item: TrackedApproval['item']) => void;
+}
+
+const AssistantStateContext = createContext<AssistantStateValue | null>(null);
+
+function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean }): AssistantStateValue {
+  const trpc = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
+  const nodesState = useNodeState();
+
+  const stateQuery = useQuery(trpc.assistant.state.queryOptions());
+  const conversationQuery = useQuery(trpc.assistant.conversation.queryOptions());
+  const registryQuery = useQuery(trpc.registry.list.queryOptions());
+  const pendingConfirmations = useSubscription(trpc.confirmations.onPending.subscriptionOptions());
+
+  const confirmMutation = useMutation(trpc.confirmations.confirm.mutationOptions());
+  const denyMutation = useMutation(trpc.confirmations.deny.mutationOptions());
+
+  const [draft, setDraft] = useState('');
+  const [pendingAsk, setPendingAsk] = useState<PendingAsk | null>(null);
+  const [failedAsk, setFailedAsk] = useState<FailedAsk | null>(null);
+  const [extrasByTurnId, setExtrasByTurnId] = useState<Record<number, LiveTurnExtras>>({});
+  const [confirmationTurnMap, setConfirmationTurnMap] = useState<Record<string, number>>({});
+  const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, TrackedApproval>>({});
+  const [settledOffPageRunId, setSettledOffPageRunId] = useState(0);
+  const [acknowledgedRunId, setAcknowledgedRunId] = useState(0);
+
+  const runCounterRef = useRef(0);
+  const onAssistantPageRef = useRef(onAssistantPage);
+  const streamAbortRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    onAssistantPageRef.current = onAssistantPage;
+  }, [onAssistantPage]);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.();
+    };
+  }, []);
+
+  if (onAssistantPage && settledOffPageRunId > acknowledgedRunId) {
+    setAcknowledgedRunId(settledOffPageRunId);
+  }
+
+  const newConvMutation = useMutation(
+    trpc.assistant.newConversation.mutationOptions({
+      onSuccess: async () => {
+        setPendingAsk(null);
+        setFailedAsk(null);
+        setExtrasByTurnId({});
+        setConfirmationTurnMap({});
+        setResolvedApprovals({});
+        setSettledOffPageRunId(0);
+        setAcknowledgedRunId(0);
+        await queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() });
+      },
+    }),
+  );
+
+  const conversation: ConversationData | undefined = conversationQuery.data;
+  const conversationId = conversation?.conversationId;
+  const turns = conversation?.turns ?? [];
+
+  const registryByPath = new Map<string, RegistryAction>();
+  for (const action of registryQuery.data ?? []) {
+    registryByPath.set(action.path, action);
+  }
+
+  // With a cloud model set up the assistant still answers while the PC is off.
+  const pcOffline =
+    nodesState?.role === 'primary' && nodesState.peers.length > 0 && nodesState.peers.every((peer) => !peer.online);
+  const pcOff = pcOffline && !stateQuery.data?.cloud;
+  const assistantDisabled = stateQuery.data?.enabled === false;
+  const busy = pendingAsk !== null;
+  const composerDisabled = pcOff || assistantDisabled || conversationQuery.isPending;
+
+  const activeClarificationTurn = turns
+    .toReversed()
+    .find((turn) => turn.status === 'clarification' && Boolean(turn.question));
+
+  const livePending = pendingConfirmations.data ?? [];
+  const allApprovals = new Map<string, TrackedApproval>();
+  for (const item of livePending) {
+    // Wait until an in-flight ask maps its confirmation id to the new turn so HoldButton never remounts mid-hold.
+    if (busy && !(item.id in confirmationTurnMap) && !(item.id in resolvedApprovals)) continue;
+    const resolved = resolvedApprovals[item.id];
+    allApprovals.set(item.id, {
+      item,
+      status: resolved ? resolved.status : 'pending',
+      turnId: confirmationTurnMap[item.id] ?? resolved?.turnId ?? null,
+    });
+  }
+  for (const [id, resolved] of Object.entries(resolvedApprovals)) {
+    if (!allApprovals.has(id)) {
+      allApprovals.set(id, resolved);
+    }
+  }
+
+  // Group approvals under their originating turn; fallback unmapped active approvals to an awaiting turn or the bottom.
+  const resolvedTurnIds = new Set(
+    Object.values(resolvedApprovals)
+      .map((entry) => entry.turnId)
+      .filter((id): id is number => typeof id === 'number'),
+  );
+  const awaitingTurn = turns
+    .toReversed()
+    .find((turn) => turn.status === 'awaiting_confirmation' && !resolvedTurnIds.has(turn.id));
+  const approvalsByTurnId = new Map<number, TrackedApproval[]>();
+  const orphanApprovals: TrackedApproval[] = [];
+  for (const approval of allApprovals.values()) {
+    const targetTurnId = approval.turnId ?? awaitingTurn?.id ?? null;
+    if (targetTurnId !== null && turns.some((turn) => turn.id === targetTurnId)) {
+      const existing = approvalsByTurnId.get(targetTurnId) ?? [];
+      existing.push(approval);
+      approvalsByTurnId.set(targetTurnId, existing);
+    } else {
+      orphanApprovals.push(approval);
+    }
+  }
+
+  function submitAsk(text: string, clarification?: { question: string; reply: string; historyId: number | null }) {
+    const trimmed = text.trim();
+    if (!trimmed || busy || composerDisabled) return;
+
+    streamAbortRef.current?.();
+    let cancelled = false;
+    let settled = false;
+    const runId = runCounterRef.current + 1;
+    runCounterRef.current = runId;
+
+    setFailedAsk(null);
+    setPendingAsk({ text: trimmed, reply: clarification?.reply, streamedText: '' });
+    if (!clarification) setDraft('');
+
+    const requestId = makeRequestId();
+    const activeConv = conversationId;
+    let sub: { unsubscribe: () => void } | null = null;
+
+    const cleanup = () => {
+      if (streamAbortRef.current === cancel) {
+        streamAbortRef.current = null;
+      }
+    };
+
+    const finish = (markReadyIfOffPage: boolean) => {
+      cleanup();
+      setPendingAsk(null);
+      if (markReadyIfOffPage && !onAssistantPageRef.current) {
+        setSettledOffPageRunId(runId);
+      }
+    };
+
+    async function settleRefresh(allQueries: boolean, markReadyIfOffPage: boolean) {
+      try {
+        await (allQueries
+          ? queryClient.invalidateQueries()
+          : queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() }));
+      } finally {
+        finish(markReadyIfOffPage);
+      }
+    }
+
+    const cancel = () => {
+      if (cancelled || settled) return;
+      cancelled = true;
+      cleanup();
+      sub?.unsubscribe();
+      void settleRefresh(false, false);
+    };
+
+    streamAbortRef.current = cancel;
+
+    sub = client.assistant.askStream.subscribe(
+      {
+        requestId,
+        text: trimmed,
+        ...(activeConv ? { conversationId: activeConv } : {}),
+        ...(clarification ? { clarification } : {}),
+      },
+      {
+        onStarted() {
+          if (cancelled || settled) return;
+          setPendingAsk((prev) => (prev ? { ...prev, streamedText: '' } : null));
+        },
+        onData(event) {
+          if (cancelled) return;
+          if (event.type === 'chunk') {
+            setPendingAsk((prev) => (prev ? { ...prev, streamedText: prev.streamedText + event.text } : null));
+            return;
+          }
+          settled = true;
+          const result: AssistantAnswer = event.answer;
+          const historyId = result.historyId ?? null;
+          setPendingAsk((prev) => (prev ? { ...prev, completedTurnId: historyId } : null));
+          if (historyId !== null) {
+            setExtrasByTurnId((prev) => ({
+              ...prev,
+              [historyId]: {
+                steps: result.steps,
+                options: result.options,
+                clarification: result.clarification,
+                cloud: result.cloud,
+              },
+            }));
+            const idsToMap: Record<string, number> = {};
+            for (const step of result.steps) {
+              if (step.confirmationId) idsToMap[step.confirmationId] = historyId;
+            }
+            if (Object.keys(idsToMap).length > 0) {
+              setConfirmationTurnMap((prev) => ({ ...prev, ...idsToMap }));
+            }
+          }
+          void settleRefresh(true, true);
+        },
+        onError(error) {
+          if (cancelled || settled) return;
+          settled = true;
+          setFailedAsk({ text: trimmed, error, clarification });
+          void settleRefresh(false, true);
+        },
+        onComplete() {
+          if (cancelled || settled) return;
+          settled = true;
+          void settleRefresh(false, true);
+        },
+      },
+    );
+  }
+
+  function handleComposerSubmit(value: string) {
+    if (activeClarificationTurn?.question) {
+      setDraft('');
+      submitAsk(activeClarificationTurn.request ?? value, {
+        question: activeClarificationTurn.question,
+        reply: value,
+        historyId: activeClarificationTurn.id,
+      });
+      return;
+    }
+    submitAsk(value);
+  }
+
+  function handleClarifyReply(turn: ConversationTurn, question: string, reply: string) {
+    submitAsk(turn.request ?? reply, {
+      question,
+      reply,
+      historyId: turn.id,
+    });
+  }
+
+  function handleStop() {
+    streamAbortRef.current?.();
+  }
+
+  function handleNewConversation() {
+    streamAbortRef.current?.();
+    streamAbortRef.current = null;
+    newConvMutation.mutate();
+  }
+
+  // `edited` is a proposal's input after the owner's edit: the collapsed row shows what was really saved.
+  function markApproval(item: TrackedApproval['item'], status: ApprovalStatus, edited?: Record<string, unknown>) {
+    setResolvedApprovals((prev) => ({
+      ...prev,
+      [item.id]: {
+        item: edited ? { ...item, input: edited } : item,
+        status,
+        turnId: confirmationTurnMap[item.id] ?? awaitingTurn?.id ?? null,
+      },
+    }));
+  }
+
+  async function handleApprove(item: TrackedApproval['item'], edited?: Record<string, unknown>) {
+    try {
+      await confirmMutation.mutateAsync({ id: item.id, confirmed: true, ...(edited ? { input: edited } : {}) });
+      markApproval(item, 'approved', edited);
+      await queryClient.invalidateQueries();
+    } catch (error) {
+      if (isPeerOfflineError(error)) throw error;
+      // A proposal the server refused (BAD_REQUEST) stays pending so the owner can fix it; anything else is gone.
+      if (item.proposal && error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST') throw error;
+      markApproval(item, 'expired');
+    }
+  }
+
+  function handleDeny(item: TrackedApproval['item']) {
+    void denyMutation
+      .mutateAsync({ id: item.id })
+      .then(() => {
+        markApproval(item, 'denied');
+      })
+      .catch(() => {
+        markApproval(item, 'expired');
+      });
+  }
+
+  function handleExpire(item: TrackedApproval['item']) {
+    markApproval(item, 'expired');
+  }
+
+  const showPendingAsk =
+    pendingAsk !== null &&
+    (pendingAsk.completedTurnId === undefined ||
+      (pendingAsk.completedTurnId !== null && !turns.some((turn) => turn.id === pendingAsk.completedTurnId)));
+
+  const backgroundStatus: AssistantBackgroundStatus =
+    !onAssistantPage && busy
+      ? 'streaming'
+      : !onAssistantPage && settledOffPageRunId > acknowledgedRunId
+        ? 'ready'
+        : 'idle';
+
+  return {
+    draft,
+    setDraft,
+    pendingAsk,
+    failedAsk,
+    extrasByTurnId,
+    turns,
+    conversationLoading: conversationQuery.isPending,
+    conversationError: conversationQuery.isError ? conversationQuery.error : null,
+    refetchConversation: () => conversationQuery.refetch(),
+    registryByPath,
+    approvalsByTurnId,
+    orphanApprovals,
+    livePendingCount: livePending.length,
+    showPendingAsk,
+    pcOff,
+    pcOffline,
+    assistantDisabled,
+    busy,
+    composerDisabled,
+    newConversationPending: newConvMutation.isPending,
+    backgroundStatus,
+    submitAsk,
+    handleComposerSubmit,
+    handleClarifyReply,
+    handleStop,
+    handleNewConversation,
+    handleApprove,
+    handleDeny,
+    handleExpire,
+  };
+}
+
+/** Provides Desk-wide Assistant streaming state so a running turn survives route switches (decision 11). */
+export function AssistantStateProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const value = useAssistantController({ onAssistantPage: pathname === '/desk/assistant' });
+  return <AssistantStateContext.Provider value={value}>{children}</AssistantStateContext.Provider>;
+}
+
+/** Reads the Desk Assistant state inside DeskShell, or falls back to a standalone controller. */
+export function useAssistantState(standaloneOnPage = true): AssistantStateValue {
+  const ctx = useContext(AssistantStateContext);
+  if (!ctx) {
+    throw new Error('useAssistantState must be rendered inside AssistantStateProvider');
+  }
+  void standaloneOnPage;
+  return ctx;
+}
+
+export function useOptionalAssistantState(): AssistantStateValue | null {
+  return useContext(AssistantStateContext);
+}
+
+export { useAssistantController };

@@ -99,11 +99,11 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
   await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
 
   try {
-    // 1. Standalone chat manifest is served with start_url "/chat".
-    const manifestRes = await page.request.get('/chat.webmanifest');
+    // 1. Standalone Desk manifest is served with start_url "/desk".
+    const manifestRes = await page.request.get('/desk.webmanifest');
     expect(manifestRes.ok()).toBe(true);
     const manifest: unknown = await manifestRes.json();
-    expect(isRecord(manifest) && manifest.start_url === '/chat').toBe(true);
+    expect(isRecord(manifest) && manifest.start_url === '/desk').toBe(true);
 
     // 2. Pair phone browser on /chat as owner-desk.
     const codeRes = await pc.post('/trpc/pairing.createCode', {

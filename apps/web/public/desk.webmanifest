@@ -1,8 +1,8 @@
 {
-  "name": "Hub Chat",
-  "short_name": "Hub Chat",
-  "start_url": "/chat",
-  "scope": "/chat",
+  "name": "Hub",
+  "short_name": "Hub",
+  "start_url": "/desk",
+  "scope": "/desk",
   "display": "standalone",
   "background_color": "#070707",
   "theme_color": "#070707",

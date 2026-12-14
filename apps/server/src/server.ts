@@ -905,10 +905,10 @@ export function buildServer({
       if (config.server.primary && (path === '/desk' || path.startsWith('/desk/')) && primaryLinkUp()) {
         return reply.redirect(new URL(req.url, config.server.primary.url).href, 302);
       }
-      if (path === '/chat' || path.startsWith('/chat/')) {
+      if (path === '/desk' || path.startsWith('/desk/') || path === '/chat' || path.startsWith('/chat/')) {
         const html = readFileSync(join(webRoot, 'index.html'), 'utf8').replace(
           '/manifest.webmanifest',
-          '/chat.webmanifest',
+          '/desk.webmanifest',
         );
         return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
       }

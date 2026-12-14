@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { SurfaceContext } from './surface-context.ts';
 import { IslandContext } from './island-context.ts';
+import { useNarrow } from '../lib/use-narrow.ts';
 import { createPortal } from 'react-dom';
 
 export const SurfaceScroller = createContext<React.RefObject<HTMLDivElement | null> | null>(null);
@@ -37,6 +38,7 @@ export function PageSurface({
 } & ComponentProps<'div'>) {
   const frame = useContext(IslandContext);
   const setHasIsland = frame?.setHasIsland;
+  const narrow = useNarrow();
   const scrolls = !fill && !float;
   const surface = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
@@ -47,9 +49,9 @@ export function PageSurface({
   const hasIsland = Boolean(island) && !islandEmpty;
   const hasBand = Boolean(bar) && barVisible;
   useLayoutEffect(() => {
-    setHasIsland?.(hasIsland);
+    setHasIsland?.(!narrow && hasIsland);
     return () => setHasIsland?.(false);
-  }, [setHasIsland, hasIsland]);
+  }, [setHasIsland, hasIsland, narrow]);
   useLayoutEffect(() => {
     const element = surface.current;
     const header = band.current;
@@ -80,7 +82,7 @@ export function PageSurface({
             !hasBand
               ? 'contents'
               : scrolls
-                ? `sticky top-0 z-20 shrink-0 bg-surface pb-lg ${hasIsland ? 'pt-frame-clear' : 'pt-lg'}`
+                ? `sticky top-0 z-20 shrink-0 ${narrow ? 'bg-background py-sm' : `bg-surface pb-lg ${hasIsland ? 'pt-frame-clear' : 'pt-lg'}`}`
                 : 'shrink-0'
           }
         >
@@ -94,6 +96,42 @@ export function PageSurface({
       <div className={`${scrolls ? 'shrink-0' : 'min-h-0'} flex flex-1 flex-col ${className}`} {...rest} />
     </>
   );
+  if (narrow) {
+    return (
+      <SurfaceContext value>
+        <SurfaceScroller value={surface}>
+          <div className="relative flex min-h-0 flex-1 flex-col pt-safe-top">
+            {island && (
+              <div
+                hidden={islandEmpty}
+                className="flex shrink-0 flex-wrap items-center gap-xs px-md pt-xs pb-xs empty:hidden"
+              >
+                {island}
+              </div>
+            )}
+            <div
+              ref={scrolls ? undefined : surface}
+              data-page-surface
+              className={`relative flex min-h-0 flex-1 flex-col ${float ? '' : 'overflow-hidden'} ${scrolls ? '' : fill ? 'px-md' : 'gap-md px-md'}`}
+            >
+              {scrolls ? (
+                <div
+                  ref={surface}
+                  data-page-scroller
+                  onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+                  className={`flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-md pb-phone-clear ${hasBand ? 'gap-0 pt-0' : 'gap-md pt-xs'}`}
+                >
+                  {content}
+                </div>
+              ) : (
+                content
+              )}
+            </div>
+          </div>
+        </SurfaceScroller>
+      </SurfaceContext>
+    );
+  }
   return (
     <SurfaceContext value>
       <SurfaceScroller value={surface}>

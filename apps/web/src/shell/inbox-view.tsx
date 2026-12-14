@@ -95,9 +95,10 @@ export type InboxViewProps = {
   items: readonly InboxItem[];
   isLoading?: boolean;
   onNavigate?: () => void;
+  insetBottom?: boolean;
 };
 
-export function InboxView({ items, isLoading = false, onNavigate }: InboxViewProps) {
+export function InboxView({ items, isLoading = false, onNavigate, insetBottom = false }: InboxViewProps) {
   const trpc = useTRPC();
   const router = useRouter();
   const markReadMutation = useMutation(trpc.inbox.markRead.mutationOptions());
@@ -137,7 +138,9 @@ export function InboxView({ items, isLoading = false, onNavigate }: InboxViewPro
     const createdAt = new Date(selectedItem.createdAt);
     const safeLink = safeInboxLink(selectedItem.link);
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md py-xs">
+      <div
+        className={`flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md pt-xs ${insetBottom ? 'pb-phone-clear' : 'pb-xs'}`}
+      >
         <button
           type="button"
           onClick={() => setSelectedId(null)}
@@ -175,7 +178,9 @@ export function InboxView({ items, isLoading = false, onNavigate }: InboxViewPro
 
   if (items.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-md py-xs">
+      <div
+        className={`flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-md pt-xs ${insetBottom ? 'pb-phone-clear' : 'pb-xs'}`}
+      >
         <EmptyState scene="inbox" title={m.inbox_empty_title()} description={m.inbox_empty_description()} />
       </div>
     );
@@ -184,7 +189,9 @@ export function InboxView({ items, isLoading = false, onNavigate }: InboxViewPro
   const groups = groupByDay(items, now);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md py-xs">
+    <div
+      className={`flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md pt-xs ${insetBottom ? 'pb-phone-clear' : 'pb-xs'}`}
+    >
       {groups.map((group, groupIndex) => (
         <section key={group.key} aria-label={group.label}>
           <p className={`text-caption text-muted-foreground ${groupIndex === 0 ? 'mt-3xs' : 'mt-xs'}`}>{group.label}</p>
