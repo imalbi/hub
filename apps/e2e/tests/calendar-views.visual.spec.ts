@@ -10,6 +10,8 @@ const suffix = process.env.HUB_EXAMPLE_MODULES === '1' ? '-example' : '';
 test.beforeEach(async ({ page, pc }) => {
   await page.clock.setFixedTime(NOW);
   await answerQueries(page, { health: { ok: true, uptime: 42 } });
+  // An earlier test on the shard can leave a post-it (the assistant specs add one), and it would show in "Poi:".
+  await clean(pc);
   await seed(pc);
   await seedShifts(pc);
   // Two dated things after the week, for the "Poi:" line.

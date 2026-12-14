@@ -27,7 +27,7 @@
 
 - `PageSurface` accepts `dayLine`. `DayLine` on Studio Oggi and Panoramica reads calendar events and enabled modules' `calendarItems`, as well as completed focus; the Panoramica heading also calls each `daySummary` once. Widget context gives `Panel` titles and actions the mono label role; figures use `Readout` and discrete counts use `Ticks`.
 
-- Desk surfaces have no status line (step 91). `day-line-math.ts` packs measured captions in two rows, including adesso; shortened captions retain their full title.
+- Desk surfaces have no status line (step 91). `day-line-math.ts` (`packPills`) packs measured event pills in time order into up to 3 tracks inside the band (6px gap at 16px root, compact time-only width for past entries, "+N" popover overflow after track 3, accent now pill above the band).
 - NumberRoll stacks every digit 0 to 9 in an absolutely placed strip (about 5000 px at hero size): its container must clip (`.instrument-dial` has `overflow: clip`) or a page scroller grows to the strip's height.
 
 - Positioned module deck tiles use indices in the built-in page, before any module insertion. `useDeckPages` inserts higher indices first so an earlier accessory cannot move a later tile ahead of Posta; covered by the private Notizie deck regression. Indices beyond the base page length append (native splice); reducing built-in tiles can therefore change the order of modules sharing an out-of-range index.

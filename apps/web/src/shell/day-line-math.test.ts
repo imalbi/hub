@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { dayPosition, packCaptions } from './day-line-math.ts';
+import { dayPosition, packPills } from './day-line-math.ts';
 
 void test('day line clamps before six and positions the current local time', () => {
   assert.equal(dayPosition(new Date(2026, 10, 17, 5).getTime()), 0);
@@ -14,17 +14,37 @@ void test('day line clamps before six and positions the current local time', () 
   );
 });
 
-void test('captions pack into two rows, shorten when crowded and stay inside the ruler', () => {
-  const packed = packCaptions(500, [
-    { x: 100, width: 100, shortWidth: 30 },
-    { x: 130, width: 100, shortWidth: 30 },
-    { x: 160, width: 100, shortWidth: 30 },
-    { x: 400, width: 120, shortWidth: 30 },
+void test('packPills packs in time order with a 6px gap, up to 3 tracks, and returns overflow as hidden', () => {
+  const packed = packPills(500, [
+    // Out of order: x = 150 packs after x = 100 and overlaps 100..200.
+    { x: 150, width: 100 },
+    { x: 100, width: 100 },
+    // Exactly 5px gap after 100..200 (ends at 200, 205 < 206) -> moves to track 2.
+    { x: 205, width: 80 },
+    // Overlaps track 0 (until 200), track 1 (until 250), and track 2 (until 285) -> hidden.
+    { x: 205, width: 90 },
+    // At x = 206 (exactly 6px after 100..200) -> reuses track 0.
+    { x: 206, width: 70 },
+    // Clamped to right edge of 500px band.
+    { x: 460, width: 80 },
   ]);
   assert.deepEqual(packed, [
-    { x: 100, row: 0, short: false },
-    { x: 130, row: 1, short: false },
-    { x: 200, row: 0, short: true },
-    { x: 380, row: 0, short: false },
+    { hidden: false, track: 1, x: 150, width: 100 },
+    { hidden: false, track: 0, x: 100, width: 100 },
+    { hidden: false, track: 2, x: 205, width: 80 },
+    { hidden: true },
+    { hidden: false, track: 0, x: 206, width: 70 },
+    { hidden: false, track: 0, x: 420, width: 80 },
+  ]);
+});
+
+void test('packPills uses compactWidth for past entries so they free room for later pills', () => {
+  const packed = packPills(500, [
+    { x: 50, width: 150, compactWidth: 50, past: true },
+    { x: 120, width: 100 },
+  ]);
+  assert.deepEqual(packed, [
+    { hidden: false, track: 0, x: 50, width: 50 },
+    { hidden: false, track: 0, x: 120, width: 100 },
   ]);
 });
