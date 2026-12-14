@@ -2,6 +2,9 @@
 export const claimBlockedText = "Non l'ho fatto. Vuoi che lo faccia?";
 export const notCheckedText = 'Non ho controllato: chiedimelo di nuovo.';
 export const questionBlockedText = 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.';
+export const pcOffCloudText = 'PC spento e modello cloud non raggiungibile.';
+export const cloudLimitText = 'Limite del modello cloud raggiunto per oggi.';
+export const cloudFailedText = 'Il modello cloud non ha risposto.';
 
 const changeStems = 'aggiunt|creat|segnat|salvat|rimoss|cancellat|spostat|modificat|impostat|collegat';
 const claimRe = new RegExp(

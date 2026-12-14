@@ -3,6 +3,7 @@ import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import type { Db } from '../../db/index.ts';
 import { calendarEvents, calendarPeople, calendarSeries, calendarSeriesSkips } from '../../db/schema.ts';
+import type { CalendarCapability, LinkedChange } from '../../core/capabilities.ts';
 import { expandSeries, keyDay, type Series } from './series.ts';
 import { isDay } from '../notes/notes.ts';
 
@@ -63,7 +64,24 @@ export const fitsKind = (row: {
 export type SeriesFields = Omit<Series, 'id' | 'source'>;
 export const MAX_CYCLE_DAYS = 28;
 
-export function createCalendar(db: Db, now: () => Date = () => new Date()) {
+export function createCalendar(
+  db: Db,
+  now: () => Date = () => new Date(),
+  /** Told after `update` and `setRemoved` touched an event that carries a `source_ref`. */
+  changed?: (change: LinkedChange) => void,
+) {
+  function announce(id: string) {
+    const row = changed ? existing(id) : undefined;
+    if (row?.sourceRef)
+      changed?.({
+        ref: row.sourceRef,
+        title: row.title,
+        day: row.day,
+        start: row.start,
+        end: row.end,
+        removed: row.removedAt !== null,
+      });
+  }
   function existing(id: string) {
     const row = db.select().from(calendarEvents).where(eq(calendarEvents.id, id)).get();
     if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Unknown event' });
@@ -293,6 +311,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
         })
         .where(eq(calendarEvents.id, id))
         .run();
+      announce(id);
     },
     setRemoved(id: string, removed: boolean) {
       existing(id);
@@ -300,6 +319,7 @@ export function createCalendar(db: Db, now: () => Date = () => new Date()) {
         .set({ removedAt: removed ? now() : null })
         .where(eq(calendarEvents.id, id))
         .run();
+      announce(id);
     },
   };
 }
@@ -366,4 +386,73 @@ export function validateSeries(series: SeriesFields) {
         message: 'Time pairs on the same day must have times and not overlap',
       });
   }
+}
+
+/** One calendar store whose linked-event changes reach the listeners of its capability. */
+export function createLinkedCalendar(db: Db, now: () => Date = () => new Date()) {
+  const listeners = new Set<{ prefix: string; listener: (change: LinkedChange) => void }>();
+  const calendar = createCalendar(db, now, (change) => {
+    for (const entry of listeners) if (change.ref.startsWith(entry.prefix)) entry.listener(change);
+  });
+  return { calendar, capability: createCalendarCapability(db, calendar, listeners, now) };
+}
+
+export function createCalendarCapability(
+  db: Db,
+  calendar: CalendarStore,
+  listeners: Set<{ prefix: string; listener: (change: LinkedChange) => void }> = new Set(),
+  now: () => Date = () => new Date(),
+): CalendarCapability {
+  const linkedRow = (ref: string) => db.select().from(calendarEvents).where(eq(calendarEvents.sourceRef, ref)).get();
+  return {
+    onLinkedChange(prefix, listener) {
+      const entry = { prefix, listener };
+      listeners.add(entry);
+      return () => listeners.delete(entry);
+    },
+    upsertLinked(ref, fields) {
+      const row = linkedRow(ref);
+      if (!row) {
+        const { id } = calendar.add(fields, ref.split(':')[0] ?? ref);
+        db.update(calendarEvents).set({ sourceRef: ref }).where(eq(calendarEvents.id, id)).run();
+        return;
+      }
+      const same =
+        row.removedAt === null &&
+        row.title === fields.title &&
+        row.day === fields.day &&
+        row.start === fields.start &&
+        row.end === fields.end;
+      if (same) return;
+      db.update(calendarEvents)
+        .set({ ...fields, removedAt: null, updatedAt: now() })
+        .where(eq(calendarEvents.id, row.id))
+        .run();
+    },
+    ensureLinked(ref, fields, adoptTitleIncludes) {
+      if (linkedRow(ref)) return;
+      const needle = adoptTitleIncludes?.trim().toLowerCase();
+      const hand = needle
+        ? db
+            .select()
+            .from(calendarEvents)
+            .where(
+              and(
+                eq(calendarEvents.day, fields.day),
+                eq(calendarEvents.kind, 'event'),
+                isNull(calendarEvents.personId),
+                isNull(calendarEvents.removedAt),
+                isNull(calendarEvents.sourceRef),
+              ),
+            )
+            .all()
+            .find((row) => row.start === fields.start && row.title.toLowerCase().includes(needle))
+        : undefined;
+      if (hand) db.update(calendarEvents).set({ sourceRef: ref }).where(eq(calendarEvents.id, hand.id)).run();
+      else this.upsertLinked(ref, fields);
+    },
+    removeLinked(ref) {
+      db.delete(calendarEvents).where(eq(calendarEvents.sourceRef, ref)).run();
+    },
+  };
 }

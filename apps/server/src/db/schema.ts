@@ -192,6 +192,8 @@ export const calendarEvents = sqliteTable('calendar_events', {
   seriesId: text('series_id'),
   seriesDay: text('series_day'),
   source: text('source').notNull(),
+  // `<module>:<kind>:<id>` of the record a module keeps this event in step with (the `calendar` capability), else null.
+  sourceRef: text('source_ref'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   removedAt: integer('removed_at', { mode: 'timestamp_ms' }),

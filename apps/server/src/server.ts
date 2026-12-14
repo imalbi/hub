@@ -31,6 +31,7 @@ import {
   createDeviceSockets,
   createNodeSockets,
   extractToken,
+  isHostTokenPeer,
   isLoopbackPeer,
   isSocket,
   resolveClient,
@@ -821,11 +822,12 @@ export function buildServer({
             trpcOptions: {
               router: appRouter,
               createContext: async ({ req, res, info }: CreateFastifyContextOptions) => {
+                const token = extractToken(req.headers.authorization, info.connectionParams);
                 const client = await resolveClient(
                   db,
                   effectiveIsLoopback,
                   req,
-                  extractToken(req.headers.authorization, info.connectionParams),
+                  token,
                   config.server.deviceTokenTtlDays,
                   hostToken,
                 );
@@ -838,6 +840,7 @@ export function buildServer({
                   config,
                   files,
                   client,
+                  viaHostToken: isHostTokenPeer(req, token, hostToken),
                   remoteAddress: req.socket.remoteAddress ?? '',
                   sockets,
                   nodeSockets,

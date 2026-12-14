@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { callTRPCProcedure } from '@trpc/server';
 import { z } from 'zod';
@@ -1284,4 +1287,87 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
 
   // 5. Missing requestId is rejected by input validation.
   await assert.rejects(() => subscribeRaw(loopbackCtx, { text: 'senza id' }), { code: 'BAD_REQUEST' });
+});
+
+void test('B1: a follow-up with no module inherits the modules of the last 2 requests, and drops them after that', async () => {
+  const toolSets: string[][] = [];
+  const toolsSchema = z.object({ tools: z.array(z.object({ function: z.object({ name: z.string() }) })) });
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_input, init) => {
+        const body = toolsSchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        toolSets.push(body.tools.map((tool) => tool.function.name));
+        return Response.json({ prompt_eval_count: 100, message: { content: 'Ok.', tool_calls: [] } });
+      },
+    },
+  });
+  try {
+    // "schermo" names the system module; the other three requests name nothing.
+    for (const text of ['spegni lo schermo', 'ancora una volta', 'grazie', 'va bene']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/trpc/assistant.ask',
+        payload: { text, conversationId: 'conv-follow-up' },
+      });
+      assert.equal(res.statusCode, 200, text);
+    }
+    const offersSystem = toolSets.map((names) => names.some((name) => name.startsWith('system_')));
+    assert.deepEqual(offersSystem, [true, true, true, false]);
+  } finally {
+    await app.close();
+  }
+});
+
+void test('B2: an ask with the host token and its own conversationId leaves the desk conversation alone, also after a restart', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-conversation-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const hostToken = 'test-host-token';
+  const seen: string[] = [];
+  const build = () =>
+    buildServer({
+      dbPath: join(dir, 'hub.db'),
+      hostToken,
+      config: configSchema.parse({ assistant: { enabled: true } }),
+      deps: {
+        run: createFakeDesktop(),
+        fetch: async (_input, init) => {
+          seen.push(typeof init?.body === 'string' ? init.body : '');
+          return Response.json({ prompt_eval_count: 100, message: { content: 'Ok.', tool_calls: [] } });
+        },
+      },
+    });
+  let app = build();
+  t.after(() => app.close());
+  const conversation = async () =>
+    trpcResult(await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' }), conversationPayloadSchema);
+  const desk = (await conversation()).conversationId;
+  await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'ciao dal desk', conversationId: desk },
+  });
+  const script = (text: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      headers: { authorization: `Bearer ${hostToken}` },
+      payload: { text, conversationId: 'script-1' },
+    });
+  await script('prima domanda dello script');
+  await script('seconda domanda dello script');
+  // The script keeps its own context: its second request sees its first one, and nothing of the desk's.
+  assert.ok(seen[2]?.includes('prima domanda dello script'));
+  assert.equal(seen[2]?.includes('ciao dal desk'), false);
+  assert.equal((await conversation()).conversationId, desk);
+  assert.deepEqual(
+    (await conversation()).turns.map((turn) => turn.request),
+    ['ciao dal desk'],
+  );
+
+  await app.close();
+  app = build();
+  assert.equal((await conversation()).conversationId, desk);
 });

@@ -74,10 +74,30 @@ export interface PomodoroDurationsCapability {
   subscribe(listener: () => void): () => void;
 }
 
+export type LinkedEventFields = { title: string; day: string; start: string | null; end: string | null };
+/**
+ * Owner events a module keeps in step with its own records. `ref` is `<module>:<kind>:<id>` and its first part is the
+ * event's `source`. `upsertLinked` creates, updates and restores; `removeLinked` deletes for good; `ensureLinked` is the
+ * backfill: it does nothing when a linked event exists (even soft-deleted in Calendario), else adopts an unlinked owner
+ * event of the same day and start whose title contains `adoptTitleIncludes`, else creates one.
+ */
+export type LinkedChange = LinkedEventFields & { ref: string; removed: boolean };
+export interface CalendarCapability {
+  /**
+   * `listener` runs after an edit, removal or restore of an event whose `ref` starts with `prefix`, whoever made it
+   * (desk, deck, assistant, MCP). The capability's own writes never emit, so a listener's write cannot loop back.
+   */
+  onLinkedChange(prefix: string, listener: (change: LinkedChange) => void): () => void;
+  upsertLinked(ref: string, fields: LinkedEventFields): void;
+  ensureLinked(ref: string, fields: LinkedEventFields, adoptTitleIncludes?: string): void;
+  removeLinked(ref: string): void;
+}
+
 /** Extend this interface with the shared contracts that modules actually consume. */
 export interface CapabilityMap {
   [name: string]: unknown;
   mail: MailCapability;
+  calendar: CalendarCapability;
   extractionNotes: ExtractionNotesCapability;
   extractionJobs: ExtractionJobsCapability;
   'pomodoro-durations': PomodoroDurationsCapability;
