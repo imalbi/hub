@@ -259,7 +259,7 @@ void test('with trustLoopback: false, paired owner-desk reaches owner procedures
         payload: JSON.stringify({ scope: 'owner-desk' }),
       })
     ).statusCode,
-    403,
+    200,
   );
 
   // deck device token reaches protected queries but is refused on owner procedures.

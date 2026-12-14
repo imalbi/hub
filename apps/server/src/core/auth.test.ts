@@ -361,8 +361,8 @@ void test('owner-desk scope grants owner procedures while blocking host-local on
   );
   assert.equal((await ownCall('GET', 'backup.state', { remoteAddress: LAN, token: ownerToken })).status, 200);
 
-  // An owner-desk token cannot mint an owner-desk code or call host-local procedures (catalog changes, voice);
-  // it reads the catalog, told it cannot manage it.
+  // An owner-desk token mints an owner-desk code (owner, 2026-12-14) but cannot call host-local procedures
+  // (catalog changes, voice); it reads the catalog, told it cannot manage it.
   assert.equal(
     (
       await ownCall('POST', 'pairing.createCode', {
@@ -370,8 +370,8 @@ void test('owner-desk scope grants owner procedures while blocking host-local on
         token: ownerToken,
         input: { scope: 'owner-desk' },
       })
-    ).code,
-    'FORBIDDEN',
+    ).status,
+    200,
   );
   const ownerCatalog = await ownCall('GET', 'catalog.state', { remoteAddress: LAN, token: ownerToken });
   assert.equal(ownerCatalog.status, 200);

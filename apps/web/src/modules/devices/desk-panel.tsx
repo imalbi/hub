@@ -83,7 +83,8 @@ function ConnectPanel({ pairing: { createCode, remaining } }: { pairing: Pairing
               action={() => createCode.mutateAsync({ scope: 'deck' })}
               disabled={createCode.isPending}
             />
-            {session.data?.kind === 'loopback' && (
+            {(session.data?.kind === 'loopback' ||
+              (session.data?.kind === 'device' && session.data.scope === 'owner-desk')) && (
               <RegistryButton
                 secondary
                 label={m.devices_connect_computer()}

@@ -10,9 +10,11 @@ import { getToken } from './lib/auth.ts';
 import { routeTree } from './routeTree.gen.ts';
 import { TRPCProvider, authLink, wsClient } from './lib/trpc.ts';
 import './index.css';
+import { trackKeyboardInset } from './lib/keyboard-inset.ts';
 import { trackStandaloneGap } from './lib/standalone-gap.ts';
 
 trackStandaloneGap();
+trackKeyboardInset();
 const queryClient = new QueryClient();
 const authHeaders = () => {
   const token = getToken();
