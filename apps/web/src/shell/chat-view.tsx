@@ -185,7 +185,7 @@ function ChatViewContent({
       {tabsSlot ? <div className={`shrink-0 ${horizontalPad} pb-xs`}>{tabsSlot}</div> : null}
 
       {contentSlot ? (
-        contentSlot
+        <div className={`flex min-h-0 flex-1 flex-col ${horizontalPad}`}>{contentSlot}</div>
       ) : (
         <>
           <div

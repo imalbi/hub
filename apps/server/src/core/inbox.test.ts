@@ -9,6 +9,8 @@ import { streamSpawn } from './exec.ts';
 import { createDeviceSockets } from './auth.ts';
 import { emptyConfig } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import type { AnyRouter } from '@trpc/server';
+import { ownerProcedure, router } from './trpc.ts';
 import {
   INBOX_SUMMARY_MAX,
   INBOX_TITLE_MAX,
@@ -341,4 +343,161 @@ void test('scopeInboxWriter fixes writer to the module name even when untyped pa
   });
   assert.equal(duplicate, null);
   assert.equal(inbox.list().length, 1);
+});
+
+void test('replies validation enforces max 3, writer prefix on actions, and safe reply links', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  let clock = Date.UTC(2026, 11, 15, 8, 4, 0);
+  const inbox = createInbox({ db, now: () => clock });
+  const scoped = scopeInboxWriter(inbox.writer, 'lavoro');
+
+  const valid = scoped.write({
+    title: 'Proposta',
+    summary: 'Messaggio LinkedIn',
+    source: 'Mail di LinkedIn · 7:42',
+    dedupeKey: 'ask:1',
+    replies: [
+      { label: 'Apri LinkedIn', link: 'https://www.linkedin.com/messaging/', primary: true },
+      { label: 'Già risposto', action: 'lavoro.markAnswered', input: { id: 1 }, outcome: 'Segnata risposta' },
+      { label: 'Non mi interessa', action: 'lavoro.dismiss', input: { id: 1 } },
+    ],
+  });
+  assert.ok(valid);
+  assert.equal(valid.source, 'Mail di LinkedIn · 7:42');
+  assert.equal(valid.replies?.length, 3);
+  assert.equal(valid.replies?.[0]?.link, 'https://www.linkedin.com/messaging/');
+
+  // More than 3 replies is rejected.
+  assert.throws(() =>
+    scoped.write({
+      title: 'Troppe',
+      summary: 'Quattro',
+      replies: [
+        { label: '1', action: 'lavoro.a' },
+        { label: '2', action: 'lavoro.b' },
+        { label: '3', action: 'lavoro.c' },
+        { label: '4', action: 'lavoro.d' },
+      ],
+    }),
+  );
+
+  // Action outside writer module prefix is rejected.
+  assert.throws(() =>
+    scoped.write({
+      title: 'Altro modulo',
+      summary: 'Bad action',
+      replies: [{ label: 'Spegni', action: 'system.powerOff' }],
+    }),
+  );
+
+  // Undo action outside writer module prefix is rejected.
+  assert.throws(() =>
+    scoped.write({
+      title: 'Bad undo',
+      summary: 'Cross module undo',
+      replies: [{ label: 'Ok', action: 'lavoro.ok', undoAction: 'notes.remove' }],
+    }),
+  );
+
+  // Unsafe link scheme in reply is rejected.
+  assert.throws(() =>
+    scoped.write({
+      title: 'Bad link',
+      summary: 'JS url',
+      replies: [{ label: 'Apri', link: 'javascript:alert(1)' }],
+    }),
+  );
+
+  // markWriterRead marks only matching writer items as read.
+  inbox.write({ writer: 'brief', title: 'Morning', summary: 'Summary' });
+  clock += 60_000;
+  const markedCount = inbox.markWriterRead('lavoro');
+  assert.equal(markedCount, 1);
+  const items = inbox.list();
+  assert.ok(items.find((row) => row.writer === 'lavoro')?.readAt);
+  assert.equal(items.find((row) => row.writer === 'brief')?.readAt, null);
+
+  // resolveByDedupeKey + reopenByDedupeKey update outcome and undo cleanly.
+  const resolved = scoped.resolveByDedupeKey('ask:1', 'Segnata risposta alle 8:05', {
+    action: 'lavoro.reopen',
+    input: { id: 1 },
+  });
+  assert.equal(resolved?.outcome, 'Segnata risposta alle 8:05');
+  assert.equal(resolved?.undo?.action, 'lavoro.reopen');
+  const reopened = scoped.reopenByDedupeKey('ask:1');
+  assert.equal(reopened?.outcome, null);
+  assert.equal(reopened?.undo, null);
+});
+
+void test('inbox.reply and inbox.undo execute module procedures through router and track outcome', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  let clock = new Date(2026, 11, 15, 8, 4, 0).getTime();
+  const inbox = createInbox({ db, now: () => clock });
+  inbox.setSpecialists([{ name: 'notes', description: 'Appunti rapidi' }]);
+
+  let finalApp: AnyRouter | undefined;
+  const app = router({
+    notes: router({
+      archive: ownerProcedure
+        .meta({ label: 'Archivia nota', description: 'Archive note' })
+        .input(z.object({ key: z.string() }))
+        .mutation(({ input }) => ({ archived: input.key })),
+      restore: ownerProcedure
+        .meta({ label: 'Ripristina nota', description: 'Restore note' })
+        .input(z.object({ key: z.string() }))
+        .mutation(({ input }) => ({ restored: input.key })),
+    }),
+    inbox: createInboxRouter(inbox, () => finalApp),
+  });
+  finalApp = app;
+
+  const seeded = inbox.write({
+    writer: 'notes',
+    title: 'Nota vecchia',
+    summary: 'Archivio?',
+    replies: [
+      {
+        label: 'Archivia',
+        action: 'notes.archive',
+        input: { key: 'n1' },
+        primary: true,
+        outcome: 'Archiviata',
+        undoAction: 'notes.restore',
+        undoInput: { key: 'n1' },
+      },
+    ],
+  });
+  assert.ok(seeded);
+
+  const caller = app.createCaller({
+    db,
+    files,
+    jobs,
+    config: emptyConfig,
+    run: createFakeDesktop(),
+    remoteAddress: '127.0.0.1',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+    client: { kind: 'loopback' },
+  });
+
+  const stateBefore = await caller.inbox.state();
+  assert.deepEqual(stateBefore.specialists, [{ name: 'notes', description: 'Appunti rapidi' }]);
+
+  const afterReply = await caller.inbox.reply({ id: seeded.id, replyIndex: 0 });
+  assert.equal(afterReply.outcome, 'Archiviata alle 8:04');
+  assert.deepEqual(afterReply.undo, { action: 'notes.restore', input: { key: 'n1' } });
+  assert.ok(afterReply.readAt);
+
+  const afterUndo = await caller.inbox.undo({ id: seeded.id });
+  assert.equal(afterUndo.outcome, null);
+  assert.equal(afterUndo.undo, null);
 });

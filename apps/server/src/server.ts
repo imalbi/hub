@@ -1,6 +1,13 @@
 import { createLlmGate } from './core/llm-gate.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
-import { runsOnNode, noopInbox, type ModuleDefinition, type ModuleInstance, type ModuleRunsOn } from './core/module.ts';
+import {
+  runsOnNode,
+  noopInbox,
+  type ModuleDefinition,
+  type ModuleInstance,
+  type ModuleRunsOn,
+  type RegisteredSpecialist,
+} from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { createFiles } from './core/files.ts';
@@ -148,6 +155,7 @@ export function buildServer({
     spawn?: StreamSpawn;
     onJobs?: (jobs: ReturnType<typeof createJobRunner>) => void;
     onInbox?: (inbox: Inbox) => void;
+    onSpecialists?: (specialists: Map<string, RegisteredSpecialist>) => void;
     onPush?: (push: PushService) => void;
     onConfirmations?: (confirmations: ReturnType<typeof createConfirmations>) => void;
     schedulerNow?: () => number;
@@ -405,6 +413,7 @@ export function buildServer({
     let nodeLink: NodeLink | undefined;
     const inbox = createInbox({
       db,
+      now: deps.schedulerNow,
       onInsert: (item) => push.notify({ title: item.title, url: item.link ?? '/chat' }),
     });
     const discoveredDeps = {
@@ -416,6 +425,7 @@ export function buildServer({
       capabilities: createCapabilityRegistry(),
       trackJob: jobs.track,
       seedSchedule: scheduler.seed,
+      briefHours: config.brief,
       invokeAction,
       ...(config.server.role === 'primary'
         ? { onCapability: nodeHub.onCapability, desktopNotify: nodeHub.notifyDesktop }
@@ -478,6 +488,8 @@ export function buildServer({
       );
     };
     const discoveredRunsOn = new Map<string, ModuleRunsOn>();
+    const specialists = new Map<string, RegisteredSpecialist>();
+    deps.onSpecialists?.(specialists);
     const extra = await discoverModules({
       roots: moduleRoots,
       examples: exampleModules,
@@ -497,6 +509,7 @@ export function buildServer({
       onRoutes: registerModuleRoutes,
       onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
       inbox: inbox.writer,
+      onSpecialist: (specialist) => specialists.set(specialist.name, specialist),
       ...(config.server.role === 'primary' && db.select({ id: peers.id }).from(peers).limit(1).all().length > 0
         ? { remoteNodes: nodeHub }
         : {}),
@@ -583,6 +596,7 @@ export function buildServer({
         inbox,
         onInbox: deps.onInbox,
         push,
+        specialists,
       },
     );
     scheduledRouter = appRouter;

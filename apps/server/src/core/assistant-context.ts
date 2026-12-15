@@ -31,7 +31,7 @@ const mailTodosSchema = z.array(
   }),
 );
 
-function capLines(lines: readonly string[], maxChars: number): string {
+export function capLines(lines: readonly string[], maxChars: number): string {
   const kept: string[] = [];
   let length = 0;
   for (const line of lines) {

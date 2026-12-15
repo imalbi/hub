@@ -44,6 +44,7 @@ import {
   type ModuleDefinition,
   type ModuleDeps,
   type ModuleInstance,
+  type RegisteredSpecialist,
 } from './core/module.ts';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
@@ -98,6 +99,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     inbox,
     onInbox,
     push,
+    specialists,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -123,6 +125,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     inbox?: Inbox;
     onInbox?: (inbox: Inbox) => void;
     push?: PushService;
+    specialists?: Map<string, RegisteredSpecialist>;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -154,6 +157,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       onInsert: (item) => effectivePush.notify({ title: item.title, url: item.link ?? '/chat' }),
     });
   onInbox?.(effectiveInbox);
+  const effectiveSpecialists = specialists ?? new Map<string, RegisteredSpecialist>();
+  const moduleBaseDeps = { ...deps, briefHours: parsedCore.brief };
   const entries = modules.map((definition) => {
     const info = {
       name: definition.name,
@@ -219,14 +224,24 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       backup.add(definition.name, ownDb.$client);
       onClose(() => ownDb.$client.close());
     }
-    const instance = definition.create({
-      ...deps,
+    const createdModuleDeps = {
+      ...moduleBaseDeps,
       ...(invokeAction ? { invokeAction } : {}),
       inbox: scopeInboxWriter(effectiveInbox.writer, definition.name),
       wakeTargets: parsedCore.server.wakeTargets,
       ...(ownDb && { db: ownDb }),
       config: config[definition.name],
-    });
+    };
+    const instance = definition.create(createdModuleDeps);
+    if (definition.specialist) {
+      const specContext = definition.specialist.context;
+      effectiveSpecialists.set(definition.name, {
+        name: definition.name,
+        description: definition.specialist.description,
+        prompt: definition.specialist.prompt,
+        ...(specContext ? { context: () => specContext(createdModuleDeps) } : {}),
+      });
+    }
     if (instance.close) onClose(instance.close);
     if (instance.routes) onRoutes?.(definition.name, instance.routes);
     states.set({ ...info, status: 'on' });
@@ -356,6 +371,11 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     gate,
     history,
     hiddenRemote,
+    undefined,
+    effectiveSpecialists,
+  );
+  effectiveInbox.setSpecialists(
+    [...effectiveSpecialists.values()].map(({ name, description }) => ({ name, description })),
   );
   const voice = createVoice(
     parsedCore,
@@ -397,7 +417,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const appRouter = router({
     ...app._def.record,
     assistant,
-    inbox: createInboxRouter(effectiveInbox),
+    inbox: createInboxRouter(effectiveInbox, () => finalRouter),
     push: createPushRouter(effectivePush),
     voice: forwardOnPrimary(
       createVoiceRouter(voice, assistant, remoteAssistant, { nodeHub: effectiveNodeHub, role }),

@@ -1,238 +1,169 @@
-import { useEffect, useState, type MouseEvent } from 'react';
-import { ArrowLeftIcon } from '@phosphor-icons/react';
+import { CalendarBlankIcon, SparkleIcon, SunIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
-import type { inferRouterOutputs } from '@trpc/server';
+import { useState } from 'react';
 import type { AppRouter } from '@hub/server';
+import type { inferRouterOutputs } from '@trpc/server';
 import { EmptyState } from '../components/ui/empty-state.tsx';
+import { moduleUIs } from '../lib/modules.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
+import { moduleLabel } from '../settings/module-label.ts';
 
 export type InboxItem = inferRouterOutputs<AppRouter>['inbox']['list'][number];
+export type InboxSpecialistInfo = inferRouterOutputs<AppRouter>['inbox']['state']['specialists'][number];
 
-const timeFormatter = new Intl.DateTimeFormat('it-IT', { hour: 'numeric', minute: '2-digit' });
-const weekdayFormatter = new Intl.DateTimeFormat('it-IT', { weekday: 'short' });
-const dateFormatter = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
-const dayHeaderFormatter = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
+const timeFormatter = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
+const dateFormatter = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit' });
 
-function localDayKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function formatWriter(writer: string): string {
-  if (writer === 'brief') return m.inbox_writer_brief();
-  if (writer === 'calendar') return m.inbox_writer_calendar();
-  if (!writer) return '';
-  return `${writer.charAt(0).toUpperCase()}${writer.slice(1)}`;
-}
-
-function safeInboxLink(link: string | null): string | null {
-  if (!link || !link.startsWith('/') || link.startsWith('//')) return null;
-  return link;
-}
-
-function formatInboxLinkLabel(writer: string, link: string): string {
-  if (writer === 'brief' && link === '/desk') return m.inbox_open_brief();
-  if (writer === 'calendar' && link === '/desk/calendar') return m.inbox_open_calendar();
-  return m.inbox_open_link();
-}
-
-function dayRelation(date: Date, now: Date): 'today' | 'yesterday' | 'older' {
-  const targetKey = localDayKey(date);
-  if (targetKey === localDayKey(now)) return 'today';
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (targetKey === localDayKey(yesterday)) return 'yesterday';
-  return 'older';
-}
-
-function formatGroupLabel(date: Date, now: Date): string {
-  const relation = dayRelation(date, now);
-  if (relation === 'today') return m.inbox_today();
-  if (relation === 'yesterday') return m.inbox_yesterday();
-  return dayHeaderFormatter.format(date);
+function isSameLocalDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
 function formatRowTime(date: Date, now: Date): string {
-  const relation = dayRelation(date, now);
-  if (relation === 'older') return weekdayFormatter.format(date);
-  return timeFormatter.format(date);
+  if (isSameLocalDay(date, now)) return timeFormatter.format(date);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (isSameLocalDay(date, yesterday)) return m.inbox_yesterday();
+  return dateFormatter.format(date);
 }
 
-function formatDetailMeta(writer: string, date: Date, now: Date): string {
-  const label = formatWriter(writer);
-  const time = timeFormatter.format(date);
-  const relation = dayRelation(date, now);
-  if (relation === 'today') return m.inbox_meta_today({ writer: label, time });
-  if (relation === 'yesterday') return m.inbox_meta_yesterday({ writer: label, time });
-  return m.inbox_meta_date({ writer: label, date: dateFormatter.format(date), time });
+/** Maps an inbox writer slug to its Italian display name. */
+export function writerDisplayName(writer: string): string {
+  if (writer === 'brief') return m.inbox_writer_brief();
+  if (writer === 'calendar') return m.inbox_writer_calendar();
+  const widgetLabel = moduleUIs
+    .find((u) => u.name === writer)
+    ?.widgets?.find((w) => w.id === writer)
+    ?.label();
+  if (widgetLabel) return widgetLabel;
+  return moduleLabel(writer);
 }
 
-type DayGroup = {
-  key: string;
-  label: string;
-  items: InboxItem[];
+/** Circular icon avatar shown beside each inbox thread and thread header. */
+export function WriterAvatar({ writer, size = 18 }: { writer: string; size?: number }) {
+  // A module writer shows its own rail icon, so the shell names no module.
+  const ZoneIcon = moduleUIs.find((u) => u.name === writer)?.zone?.icon;
+  if (ZoneIcon) return <ZoneIcon size={size} weight="duotone" aria-hidden="true" />;
+  if (writer === 'brief') return <SunIcon size={size} weight="duotone" aria-hidden="true" />;
+  if (writer === 'calendar') return <CalendarBlankIcon size={size} weight="duotone" aria-hidden="true" />;
+  return <SparkleIcon size={size} weight="duotone" aria-hidden="true" />;
+}
+
+export type WriterThreadGroup = {
+  writer: string;
+  latest: InboxItem;
+  latestMs: number;
+  unread: number;
 };
 
-function groupByDay(items: readonly InboxItem[], now: Date): DayGroup[] {
-  const groups: DayGroup[] = [];
+/** Groups flat inbox items into one thread summary per writer sorted newest item first. */
+export function groupInboxByWriter(items: readonly InboxItem[]): WriterThreadGroup[] {
+  const byWriter = new Map<string, { latest: InboxItem; latestMs: number; unread: number }>();
   for (const item of items) {
-    const createdAt = new Date(item.createdAt);
-    const key = localDayKey(createdAt);
-    const current = groups[groups.length - 1];
-    if (current && current.key === key) {
-      current.items.push(item);
-    } else {
-      groups.push({ key, label: formatGroupLabel(createdAt, now), items: [item] });
+    const ms = new Date(item.createdAt).getTime();
+    const existing = byWriter.get(item.writer);
+    const isUnread = item.readAt === null;
+    if (!existing) {
+      byWriter.set(item.writer, { latest: item, latestMs: ms, unread: isUnread ? 1 : 0 });
+      continue;
+    }
+    if (isUnread) existing.unread += 1;
+    if (ms > existing.latestMs || (ms === existing.latestMs && item.id > existing.latest.id)) {
+      existing.latest = item;
+      existing.latestMs = ms;
     }
   }
-  return groups;
+  return [...byWriter.entries()]
+    .map(([writer, entry]) => ({ writer, ...entry }))
+    .toSorted((a, b) => b.latestMs - a.latestMs || b.latest.id - a.latest.id);
 }
 
 export type InboxViewProps = {
   items: readonly InboxItem[];
   isLoading?: boolean;
-  onNavigate?: () => void;
+  onSelectWriter: (writer: string) => void;
   insetBottom?: boolean;
 };
 
-export function InboxView({ items, isLoading = false, onNavigate, insetBottom = false }: InboxViewProps) {
+/** Renders one row per inbox writer ordered newest-first, with unread badge and latest snippet. */
+export function InboxView({ items, isLoading = false, onSelectWriter, insetBottom = false }: InboxViewProps) {
   const trpc = useTRPC();
-  const router = useRouter();
-  const markReadMutation = useMutation(trpc.inbox.markRead.mutationOptions());
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const selectedItem = selectedId === null ? null : (items.find((entry) => entry.id === selectedId) ?? null);
-
-  function openItem(item: InboxItem) {
-    setSelectedId(item.id);
-    if (item.readAt === null) {
-      markReadMutation.mutate({ id: item.id });
-    }
-  }
-
-  function handleLinkClick(event: MouseEvent<HTMLAnchorElement>, href: string) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
-    onNavigate?.();
-    router.history.push(href);
-  }
+  const [now] = useState(() => new Date());
+  const markWriterRead = useMutation(trpc.inbox.markWriterRead.mutationOptions());
 
   if (isLoading && items.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center px-md py-sm">
-        <p className="text-caption text-muted-foreground">{m.chat_loading()}</p>
-      </div>
-    );
-  }
-
-  if (selectedItem) {
-    const createdAt = new Date(selectedItem.createdAt);
-    const safeLink = safeInboxLink(selectedItem.link);
-    return (
-      <div
-        className={`flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md pt-xs ${insetBottom ? 'pb-phone-clear' : 'pb-xs'}`}
-      >
-        <button
-          type="button"
-          onClick={() => setSelectedId(null)}
-          className="inline-flex min-h-touch cursor-pointer items-center gap-xs self-start rounded-full pr-sm text-label font-medium text-foreground transition-colors hover:text-muted-foreground focus-visible:outline focus-visible:outline-accent"
-        >
-          <ArrowLeftIcon aria-hidden="true" className="size-icon-sm" />
-          <span>{m.inbox_back()}</span>
-        </button>
-
-        <div>
-          <p className="text-caption text-muted-foreground">{formatDetailMeta(selectedItem.writer, createdAt, now)}</p>
-          <h2 className="mt-2xs text-heading text-foreground">{selectedItem.title}</h2>
-        </div>
-
-        <p className="text-body whitespace-pre-wrap text-foreground">{selectedItem.summary}</p>
-
-        {safeLink ? (
-          <div className="flex flex-wrap gap-xs">
-            <a
-              href={safeLink}
-              onClick={(event) => handleLinkClick(event, safeLink)}
-              className="inline-flex min-h-touch items-center rounded-full border border-border px-md py-xs text-label text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent"
-            >
-              {formatInboxLinkLabel(selectedItem.writer, safeLink)}
-            </a>
-          </div>
-        ) : null}
-
-        <p className="text-caption text-muted-foreground">
-          {safeLink ? m.inbox_read_only_note() : m.inbox_read_only_note_no_link()}
-        </p>
+      <div className="flex flex-1 flex-col gap-md pt-md" aria-busy="true" aria-label={m.inbox_loading()}>
+        <div className="h-14 animate-pulse rounded-md bg-muted" />
+        <div className="h-14 animate-pulse rounded-md bg-muted" />
       </div>
     );
   }
 
   if (items.length === 0) {
     return (
-      <div
-        className={`flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-md pt-xs ${insetBottom ? 'pb-phone-clear' : 'pb-xs'}`}
-      >
+      <div className="flex flex-1 items-center justify-center py-lg">
         <EmptyState scene="inbox" title={m.inbox_empty_title()} description={m.inbox_empty_description()} />
       </div>
     );
   }
 
-  const groups = groupByDay(items, now);
+  const groups = groupInboxByWriter(items);
+
+  function openWriter(group: WriterThreadGroup) {
+    if (group.unread > 0) markWriterRead.mutate({ writer: group.writer });
+    onSelectWriter(group.writer);
+  }
 
   return (
     <div
-      className={`flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md pt-xs ${insetBottom ? 'pb-phone-clear' : 'pb-xs'}`}
+      className={
+        insetBottom
+          ? 'flex min-h-0 flex-1 flex-col overflow-y-auto pb-phone-clear'
+          : 'flex min-h-0 flex-1 flex-col overflow-y-auto'
+      }
     >
-      {groups.map((group, groupIndex) => (
-        <section key={group.key} aria-label={group.label}>
-          <p className={`text-caption text-muted-foreground ${groupIndex === 0 ? 'mt-3xs' : 'mt-xs'}`}>{group.label}</p>
-          <div>
-            {group.items.map((item) => {
-              const unread = item.readAt === null;
-              const createdAt = new Date(item.createdAt);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-label={`${formatWriter(item.writer)}, ${item.title}`}
-                  onClick={() => openItem(item)}
-                  className="flex w-full cursor-pointer items-start gap-sm border-b border-border px-2xs py-sm text-left transition-colors hover:bg-muted/40 focus-visible:outline focus-visible:outline-accent"
-                >
+      {groups.map((group) => {
+        const label = writerDisplayName(group.writer);
+        const timeLabel = formatRowTime(new Date(group.latest.createdAt), now);
+        const snippet = group.latest.summary || group.latest.title;
+        return (
+          <button
+            key={group.writer}
+            type="button"
+            className="inbox-th"
+            aria-label={`${label}, ${snippet}`}
+            onClick={() => openWriter(group)}
+          >
+            <div className="inbox-av" aria-hidden="true">
+              <WriterAvatar writer={group.writer} size={18} />
+            </div>
+            <div className="inbox-bd">
+              <div className="inbox-top">
+                <span className="inbox-nm">{label}</span>
+                <time className="inbox-tm" dateTime={group.latest.createdAt}>
+                  {timeLabel}
+                </time>
+              </div>
+              <div className="inbox-ls">
+                <span className="inbox-tx" data-unread={group.unread > 0 ? 'true' : undefined}>
+                  {snippet}
+                </span>
+                {group.unread > 0 ? (
                   <span
-                    aria-hidden="true"
-                    className={`mt-xs size-xs shrink-0 rounded-full ${unread ? 'bg-primary' : 'bg-transparent'}`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-xs">
-                      <span className="text-caption text-muted-foreground">{formatWriter(item.writer)}</span>
-                      <span className="text-caption text-muted-foreground tabular-nums">
-                        {formatRowTime(createdAt, now)}
-                      </span>
-                    </span>
-                    <span
-                      className={`mt-3xs block text-body ${
-                        unread ? 'font-medium text-foreground' : 'font-normal text-muted-foreground'
-                      }`}
-                    >
-                      {item.title}
-                    </span>
-                    <span className="mt-3xs block truncate text-caption text-muted-foreground">{item.summary}</span>
+                    className="inbox-ct"
+                    aria-label={
+                      group.unread === 1 ? m.inbox_unread_one() : m.inbox_unread_many({ count: String(group.unread) })
+                    }
+                  >
+                    {group.unread}
                   </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+                ) : null}
+              </div>
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }

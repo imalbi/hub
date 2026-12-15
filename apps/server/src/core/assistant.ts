@@ -18,8 +18,9 @@ import {
   questionBlockedText,
   requestedModules,
 } from './assistant-guard.ts';
-import { assistantPrompt } from './assistant-prompt.ts';
-import { buildAssistantContextSummary } from './assistant-context.ts';
+import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
+import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
+import type { RegisteredSpecialist } from './module.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -123,12 +124,14 @@ export const askInputSchema = z.strictObject({
   text: z.string().trim().min(1).max(300),
   conversationId: z.string().trim().min(1).max(64).optional(),
   clarification: assistantClarificationInputSchema.optional(),
+  specialist: z.string().trim().min(1).max(40).optional(),
 });
 
 export const askStreamInputSchema = z.strictObject({
   text: z.string().trim().min(1).max(300),
   conversationId: z.string().trim().min(1).max(64).optional(),
   clarification: assistantClarificationInputSchema.optional(),
+  specialist: z.string().trim().min(1).max(40).optional(),
   requestId: z.string().uuid(),
 });
 
@@ -240,6 +243,7 @@ export function createAssistantRouter(
   history: ReturnType<typeof createAssistantHistory>,
   hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
   streamOptions?: AssistantStreamOptions,
+  specialists?: ReadonlyMap<string, RegisteredSpecialist>,
 ) {
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
@@ -286,10 +290,17 @@ export function createAssistantRouter(
   ): Promise<AssistantAnswer> {
     const config = ctx.config.assistant;
     if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+    const activeSpecialist = input.specialist ? specialists?.get(input.specialist) : undefined;
+    if (input.specialist && !activeSpecialist) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: `Unknown specialist: ${input.specialist}` });
+    }
     // Only the desk and deck chat own the active conversation: a script's ids stay apart (see `conversationKey`).
     const external = ctx.viaHostToken === true || ctx.client.kind === 'agent';
+    const rawConversationId =
+      input.conversationId ??
+      (activeSpecialist ? history.currentThreadConversationId(activeSpecialist.name) : undefined);
     const conversationId =
-      input.conversationId === undefined ? undefined : history.conversationKey(input.conversationId, external);
+      rawConversationId === undefined ? undefined : history.conversationKey(rawConversationId, external);
     const turn =
       ctx.assistantTurn ??
       (input.clarification && input.clarification.historyId !== undefined
@@ -347,14 +358,16 @@ export function createAssistantRouter(
       const named = namedIn(request);
       // A follow-up ("nel modulo non ci sono?") keeps the modules of the last 2 requests of its conversation.
       for (const earlier of recentTurns.slice(-2)) for (const module of namedIn(earlier.request)) named.add(module);
-      // A question keeps every read (about 1k tokens): "quando lavora Elsa" names Lavoro but needs the calendar.
-      const actions = questionTurn
-        ? questionActions
-        : questionActions.filter((action) =>
-            named.size > 0
-              ? offersPath(named, action.path)
-              : action.kind === 'query' || defaultActions.has(action.path),
-          );
+      // Specialists see only their own module actions; the general chat keeps its existing filter.
+      const actions = activeSpecialist
+        ? questionActions.filter((action) => action.path.startsWith(`${activeSpecialist.name}.`))
+        : questionTurn
+          ? questionActions
+          : questionActions.filter((action) =>
+              named.size > 0
+                ? offersPath(named, action.path)
+                : action.kind === 'query' || defaultActions.has(action.path),
+            );
       const isMutationCall = (name: string) =>
         allActions.some((action) => action.kind === 'mutation' && action.path.replaceAll('.', '_') === name);
       const tools = actions.map((action) => ({
@@ -392,15 +405,23 @@ export function createAssistantRouter(
             : { clarification: question, ...(options?.length ? { options } : {}) }),
         });
       const now = new Date();
-      const contextSummary = await buildAssistantContextSummary({
-        db: ctx.db,
-        router: app(),
-        ctx,
-        availablePaths: new Set(allActions.map((action) => action.path)),
-        now,
-        signal: requestSignal,
-      });
-      const systemPrompt = assistantPrompt(now, contextSummary);
+      let contextSummary: string;
+      let systemPrompt: string;
+      if (activeSpecialist) {
+        const rawContext = activeSpecialist.context ? await activeSpecialist.context() : '';
+        contextSummary = rawContext ? capLines(rawContext.split('\n'), MAX_CONTEXT_SUMMARY_CHARS) : '';
+        systemPrompt = specialistAssistantPrompt(now, activeSpecialist.prompt, contextSummary);
+      } else {
+        contextSummary = await buildAssistantContextSummary({
+          db: ctx.db,
+          router: app(),
+          ctx,
+          availablePaths: new Set(allActions.map((action) => action.path)),
+          now,
+          signal: requestSignal,
+        });
+        systemPrompt = assistantPrompt(now, contextSummary);
+      }
       const basePromptTokens =
         estimateTokens(systemPrompt) +
         estimateTokens(JSON.stringify(tools)) +
@@ -895,6 +916,18 @@ export function createAssistantRouter(
     newConversation: local
       .meta({ label: 'Nuova conversazione', description: 'Start a new assistant conversation', pageOnly: true })
       .mutation(() => history.newConversation()),
+    thread: local
+      .meta({ pageOnly: true })
+      .input(z.object({ writer: z.string().trim().min(1).max(40) }))
+      .query(({ input }) => history.readThreadHistory(input.writer)),
+    newThread: local
+      .meta({
+        label: 'Nuova conversazione specialista',
+        description: 'Start a new conversation in a specialist thread',
+        pageOnly: true,
+      })
+      .input(z.object({ writer: z.string().trim().min(1).max(40) }))
+      .mutation(({ input }) => history.newThreadConversation(input.writer)),
     removeHistory: local
       .meta({
         label: 'Elimina richiesta',
@@ -981,6 +1014,7 @@ export function createAssistantRouter(
           const askInput: z.infer<typeof askInputSchema> = {
             text: input.text,
             ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+            ...(input.specialist ? { specialist: input.specialist } : {}),
             ...(input.clarification ? { clarification: input.clarification } : {}),
           };
 

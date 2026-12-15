@@ -23,6 +23,7 @@ import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createLlmGate } from './llm-gate.ts';
+import { defineModule } from './module.ts';
 import { listActions } from './registry.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
@@ -1390,4 +1391,129 @@ void test('B2: an ask with the host token and its own conversationId leaves the 
   await app.close();
   app = build();
   assert.equal((await conversation()).conversationId, desk);
+});
+
+void test('Acceptance 02: specialist ask offers only that module tools and uses its prompt and context while general chat stays unchanged', async (t) => {
+  const calls: Array<{
+    system: string;
+    toolNames: string[];
+  }> = [];
+
+  const specialistModule = defineModule({
+    name: 'workspec',
+    specialist: {
+      description: 'Annunci e candidature',
+      prompt: 'Sei lo specialista Lavoro di test.',
+      context: () => 'Candidature aperte: AVL Italia (inviata)',
+    },
+    create() {
+      return {
+        router: router({
+          listJobs: protectedProcedure
+            .meta({ label: 'Elenca offerte', description: 'Read job postings', assistantRead: true })
+            .query(() => ({ jobs: ['AVL Italia'] })),
+          markRejected: protectedProcedure
+            .meta({ label: 'Segna scartata', description: 'Mark application rejected' })
+            .mutation(() => ({ ok: true })),
+        }),
+      };
+    },
+  });
+
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testModules: [specialistModule],
+      fetch: async (_input, init) => {
+        const body = z
+          .object({
+            messages: z.array(z.object({ role: z.string(), content: z.string() })),
+            tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+          })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        calls.push({
+          system: body.messages[0]?.content ?? '',
+          toolNames: (body.tools ?? []).map((tool) => tool.function.name),
+        });
+        return Response.json({
+          prompt_eval_count: 100,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
+          },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const specRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'quali annunci ci sono?', specialist: 'workspec' },
+  });
+  assert.equal(specRes.statusCode, 200, specRes.body);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]?.system.includes('Sei lo specialista Lavoro di test.'));
+  assert.ok(calls[0]?.system.includes('Candidature aperte: AVL Italia (inviata)'));
+  assert.equal(calls[0]?.system.includes('Dati attuali di Hub:'), false);
+  // Question in specialist mode offers only workspec read tools (+ hub helpers), never notes/calendar/audio.
+  assert.ok(calls[0]?.toolNames.includes('workspec_listJobs'));
+  assert.equal(calls[0]?.toolNames.includes('workspec_markRejected'), false);
+  assert.equal(calls[0]?.toolNames.includes('notes_open'), false);
+  assert.equal(calls[0]?.toolNames.includes('calendar_range'), false);
+
+  // Thread history stores specialist turn under thread:workspec:1 and keeps general chat empty.
+  const thread = trpcResult(
+    await app.inject({ method: 'GET', url: '/trpc/assistant.thread?input=%7B%22writer%22%3A%22workspec%22%7D' }),
+    z.object({
+      writer: z.string(),
+      conversationId: z.string(),
+      currentTurns: z.array(z.object({ request: z.string().nullable() })),
+      previousGroups: z.array(z.unknown()),
+    }),
+  );
+  assert.equal(thread.conversationId, 'thread:workspec:1');
+  assert.deepEqual(
+    thread.currentTurns.map((turn) => turn.request),
+    ['quali annunci ci sono?'],
+  );
+
+  // Pencil (newThread) starts thread:workspec:2 and folds thread:workspec:1 into previousGroups.
+  const bumped = trpcResult(
+    await app.inject({ method: 'POST', url: '/trpc/assistant.newThread', payload: { writer: 'workspec' } }),
+    z.object({ conversationId: z.string(), index: z.number() }),
+  );
+  assert.equal(bumped.conversationId, 'thread:workspec:2');
+  const afterNew = trpcResult(
+    await app.inject({ method: 'GET', url: '/trpc/assistant.thread?input=%7B%22writer%22%3A%22workspec%22%7D' }),
+    z.object({
+      conversationId: z.string(),
+      dividerAt: z.string().nullable(),
+      currentTurns: z.array(z.unknown()),
+      previousGroups: z.array(z.object({ conversationId: z.string(), turns: z.array(z.unknown()) })),
+    }),
+  );
+  assert.equal(afterNew.conversationId, 'thread:workspec:2');
+  assert.ok(afterNew.dividerAt);
+  assert.equal(afterNew.currentTurns.length, 0);
+  assert.equal(afterNew.previousGroups.length, 1);
+  assert.equal(afterNew.previousGroups[0]?.conversationId, 'thread:workspec:1');
+
+  // General chat stays unchanged (general prompt + all read tools, zero thread turns leaked).
+  const generalConv = trpcResult(
+    await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' }),
+    conversationPayloadSchema,
+  );
+  assert.equal(generalConv.turns.length, 0);
+  const genRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'leggi le note' },
+  });
+  assert.equal(genRes.statusCode, 200, genRes.body);
+  assert.ok(calls[1]?.system.includes("Sei l'assistente di Hub"));
+  assert.ok(calls[1]?.toolNames.includes('notes_open'));
 });

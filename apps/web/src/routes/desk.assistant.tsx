@@ -7,11 +7,13 @@ import { z } from '../lib/zod-csp.ts';
 import { m } from '../paraglide/messages.js';
 import { ChatHubMenu } from '../shell/chat-push-control.tsx';
 import { ChatView } from '../shell/chat-view.tsx';
+import { InboxThread } from '../shell/inbox-thread.tsx';
 import { InboxView } from '../shell/inbox-view.tsx';
 import { PageSurface } from '../shell/page-surface.tsx';
 
 const assistantSearch = z.object({
   tab: z.enum(['chat', 'inbox']).optional().catch(undefined),
+  writer: z.string().trim().min(1).optional().catch(undefined),
 });
 
 export const Route = createFileRoute('/desk/assistant')({
@@ -20,14 +22,35 @@ export const Route = createFileRoute('/desk/assistant')({
 });
 
 function DeskAssistantPage() {
-  const { tab: rawTab } = Route.useSearch();
+  const { tab: rawTab, writer: rawWriter } = Route.useSearch();
   const tab = rawTab === 'inbox' ? 'inbox' : 'chat';
+  const selectedWriter = tab === 'inbox' ? (rawWriter ?? null) : null;
   const navigate = useNavigate();
   const narrow = useNarrow();
   const trpc = useTRPC();
   const inboxState = useSubscription(trpc.inbox.onState.subscriptionOptions());
   const unreadCount = inboxState.data?.unreadCount ?? 0;
   const items = inboxState.data?.items ?? [];
+  const specialists = inboxState.data?.specialists ?? [];
+
+  if (selectedWriter !== null) {
+    return (
+      <PageSurface fill>
+        <InboxThread
+          writer={selectedWriter}
+          items={items}
+          specialists={specialists}
+          mode={narrow ? 'phone' : 'desk-page'}
+          onBack={() =>
+            void navigate({
+              to: '/desk/assistant',
+              search: { tab: 'inbox' },
+            })
+          }
+        />
+      </PageSurface>
+    );
+  }
 
   return (
     <PageSurface fill>
@@ -56,7 +79,17 @@ function DeskAssistantPage() {
         hideNewConversation={tab === 'inbox'}
         contentSlot={
           tab === 'inbox' ? (
-            <InboxView items={items} isLoading={inboxState.data === undefined} insetBottom={narrow} />
+            <InboxView
+              items={items}
+              isLoading={inboxState.data === undefined}
+              onSelectWriter={(writer) =>
+                void navigate({
+                  to: '/desk/assistant',
+                  search: { tab: 'inbox', writer },
+                })
+              }
+              insetBottom={narrow}
+            />
           ) : undefined
         }
       />

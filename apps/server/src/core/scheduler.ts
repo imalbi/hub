@@ -526,19 +526,29 @@ export async function invokeScheduledAction(
   if (states?.get(moduleName)?.status === 'off') {
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Module is off' });
   }
+  return callActionAt(
+    router,
+    { ...baseContext, client: { kind: 'loopback' }, remoteAddress: '127.0.0.1' },
+    action,
+    input,
+  );
+}
+
+/** Calls a registry procedure by path through its middleware chain with the given context. */
+export async function callActionAt(router: AnyRouter, ctx: Context, action: string, input?: unknown): Promise<unknown> {
   const procedure: unknown = router._def.procedures[action];
   if (!isProcedure(procedure)) {
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Action unavailable' });
   }
   const kind = procedure._def.type;
   if (kind !== 'mutation' && kind !== 'query') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Scheduled action must be a query or mutation' });
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Action must be a query or mutation' });
   }
   return callTRPCProcedure({
     router,
     path: action,
     type: kind,
-    ctx: { ...baseContext, client: { kind: 'loopback' }, remoteAddress: '127.0.0.1' },
+    ctx,
     getRawInput: async () => input,
     signal: undefined,
     batchIndex: 0,

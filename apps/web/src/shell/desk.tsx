@@ -7,6 +7,7 @@ import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
 import { DeskAssistantPanel } from './assistant-panel.tsx';
 import { AssistantStateProvider } from './assistant-state.tsx';
+import { SpecialistThreadProvider } from './specialist-thread-state.tsx';
 import { DeskRail } from './rail.tsx';
 import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
@@ -45,6 +46,7 @@ export function DeskShell() {
   const inboxState = useSubscription(trpc.inbox.onState.subscriptionOptions());
   const inboxUnreadCount = inboxState.data?.unreadCount ?? 0;
   const inboxItems = inboxState.data?.items ?? [];
+  const inboxSpecialists = inboxState.data?.specialists ?? [];
   const briefRecord = useBriefRecordSource();
   const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
 
@@ -91,75 +93,78 @@ export function DeskShell() {
       <ThemeProvider remote>
         <MediaProvider>
           <AssistantStateProvider assistantOpen={assistantOpen}>
-            <MediaDockSlot value={mediaSlot}>
-              <RestartScreen />
-              {!assistantOpen && !onAssistantPage && <AgentConfirmation />}
-              {notesOn && <NoteCapture />}
-              <Toaster
-                position="bottom-center"
-                label={m.toast_region()}
-                dismissLabel={m.toast_dismiss()}
-                bottomOffset={narrow ? 98 : dockClearance}
-                className={
-                  narrow
-                    ? 'desk-dock-anchor inset-x-md justify-center'
-                    : `desk-dock-anchor left-desk-inset justify-center ${
-                        assistantOpen ? 'right-dock-assistant-right' : 'right-xl'
-                      }`
-                }
-              />
-              <DeskBackdrop media={location.pathname === '/desk/media'} />
-              {!narrow && <DeskRail pathname={location.pathname} />}
-              {!narrow && (
-                <DeskDock
-                  mediaSlot={mediaSlot}
-                  onMediaSlot={setMediaSlot}
-                  onClearance={setDockClearance}
-                  assistantOpen={assistantOpen}
-                  assistantUnreadCount={inboxUnreadCount}
-                  onToggleAssistant={toggleAssistant}
-                  onOpenAssistant={openAssistant}
-                  assistantChipRef={assistantChipRef}
+            <SpecialistThreadProvider>
+              <MediaDockSlot value={mediaSlot}>
+                <RestartScreen />
+                {!assistantOpen && !onAssistantPage && <AgentConfirmation />}
+                {notesOn && <NoteCapture />}
+                <Toaster
+                  position="bottom-center"
+                  label={m.toast_region()}
+                  dismissLabel={m.toast_dismiss()}
+                  bottomOffset={narrow ? 98 : dockClearance}
+                  className={
+                    narrow
+                      ? 'desk-dock-anchor inset-x-md justify-center'
+                      : `desk-dock-anchor left-desk-inset justify-center ${
+                          assistantOpen ? 'right-dock-assistant-right' : 'right-xl'
+                        }`
+                  }
                 />
-              )}
-              {!narrow && assistantOpen && (
-                <DeskAssistantPanel
-                  onClose={closeAssistant}
-                  inboxItems={inboxItems}
-                  inboxUnreadCount={inboxUnreadCount}
-                  inboxLoading={inboxState.data === undefined}
-                />
-              )}
-              {narrow && <PhonePill inboxUnreadCount={inboxUnreadCount} />}
-              <main
-                className={
-                  narrow
-                    ? 'desk-main flex h-dvh flex-col overflow-hidden'
-                    : 'desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset'
-                }
-              >
-                {!narrow && <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>}
-                <FallbackBanner />
-                {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
-                <div className={`relative min-h-0 flex-1 overflow-hidden ${narrow ? '' : 'pr-xl'}`}>
-                  <div className="desk-main-grid relative grid h-full grid-cols-12 items-start gap-lg">
-                    <div
-                      hidden={!hasIsland || narrow}
-                      className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center"
-                    >
+                <DeskBackdrop media={location.pathname === '/desk/media'} />
+                {!narrow && <DeskRail pathname={location.pathname} />}
+                {!narrow && (
+                  <DeskDock
+                    mediaSlot={mediaSlot}
+                    onMediaSlot={setMediaSlot}
+                    onClearance={setDockClearance}
+                    assistantOpen={assistantOpen}
+                    assistantUnreadCount={inboxUnreadCount}
+                    onToggleAssistant={toggleAssistant}
+                    onOpenAssistant={openAssistant}
+                    assistantChipRef={assistantChipRef}
+                  />
+                )}
+                {!narrow && assistantOpen && (
+                  <DeskAssistantPanel
+                    onClose={closeAssistant}
+                    inboxItems={inboxItems}
+                    inboxUnreadCount={inboxUnreadCount}
+                    inboxLoading={inboxState.data === undefined}
+                    inboxSpecialists={inboxSpecialists}
+                  />
+                )}
+                {narrow && <PhonePill inboxUnreadCount={inboxUnreadCount} inboxSpecialists={inboxSpecialists} />}
+                <main
+                  className={
+                    narrow
+                      ? 'desk-main flex h-dvh flex-col overflow-hidden'
+                      : 'desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset'
+                  }
+                >
+                  {!narrow && <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>}
+                  <FallbackBanner />
+                  {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
+                  <div className={`relative min-h-0 flex-1 overflow-hidden ${narrow ? '' : 'pr-xl'}`}>
+                    <div className="desk-main-grid relative grid h-full grid-cols-12 items-start gap-lg">
                       <div
-                        ref={setIsland}
-                        data-page-island
-                        className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
-                      />
+                        hidden={!hasIsland || narrow}
+                        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center"
+                      >
+                        <div
+                          ref={setIsland}
+                          data-page-island
+                          className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
+                        />
+                      </div>
+                      <IslandContext value={{ island, setHasIsland }}>
+                        <Outlet />
+                      </IslandContext>
                     </div>
-                    <IslandContext value={{ island, setHasIsland }}>
-                      <Outlet />
-                    </IslandContext>
                   </div>
-                </div>
-              </main>
-            </MediaDockSlot>
+                </main>
+              </MediaDockSlot>
+            </SpecialistThreadProvider>
           </AssistantStateProvider>
         </MediaProvider>
       </ThemeProvider>

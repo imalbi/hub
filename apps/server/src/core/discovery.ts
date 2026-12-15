@@ -13,6 +13,8 @@ import {
   noopTrackJob,
   runsOnNode,
   type ModuleRunsOn,
+  type ModuleSpecialistSpec,
+  type RegisteredSpecialist,
   type SeedScheduleFn,
 } from './module.ts';
 import { scopeInboxWriter, type InboxWriter } from './inbox.ts';
@@ -55,6 +57,15 @@ const definitionSchema = z.object({
     ])
     .optional() satisfies z.ZodType<ModuleRunsOn | undefined>,
   setupNote: z.custom<NonNullable<ModuleInfo['setupNote']>>((value) => typeof value === 'function').optional(),
+  specialist: z
+    .object({
+      description: z.string().trim().min(1).max(160),
+      prompt: z.string().trim().min(1).max(4000),
+      context: z
+        .custom<NonNullable<ModuleSpecialistSpec['context']>>((value) => typeof value === 'function')
+        .optional(),
+    })
+    .optional(),
   // A relative path would resolve against the server's working directory.
   migrations: z.string().refine(isAbsolute).optional(),
   // Public modules only: a discovered module asking for the core database is refused, not served.
@@ -88,6 +99,7 @@ export async function discoverModules({
   remoteNodes,
   onRunsOn,
   inbox,
+  onSpecialist,
 }: {
   roots?: readonly string[];
   examples?: boolean;
@@ -115,6 +127,7 @@ export async function discoverModules({
   /** Gets each parsed module's placement, so a secondary knows which discovered modules the primary may call. */
   onRunsOn?: (name: string, runsOn: ModuleRunsOn) => void;
   inbox?: InboxWriter;
+  onSpecialist?: (specialist: RegisteredSpecialist) => void;
 }) {
   const routers: Record<string, ModuleInstance['router']> = {};
   const names = new Set(reserved);
@@ -257,23 +270,22 @@ export async function discoverModules({
       if (!trimmedOnly && definition.zones?.some((zone) => deps.zones.has(zone)))
         throw new Error('Duplicate desk zone');
       if (definition.migrations) db = openDatabase(moduleDbPath(dbPath, definition.name), definition.migrations);
-      const instance = definition.create(
-        trimmedOnly
-          ? {
-              ...inertSecondaryDeps(deps),
-              ...(db && { db }),
-              config: definition.config?.parse(config[definition.name]),
-            }
-          : {
-              ...deps,
-              capabilities,
-              trackJob: deps.trackJob ?? noopTrackJob,
-              seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
-              inbox: inbox ? scopeInboxWriter(inbox, definition.name) : noopInbox,
-              ...(db && { db }),
-              config: definition.config?.parse(config[definition.name]),
-            },
-      );
+      const moduleDeps = trimmedOnly
+        ? {
+            ...inertSecondaryDeps(deps),
+            ...(db && { db }),
+            config: definition.config?.parse(config[definition.name]),
+          }
+        : {
+            ...deps,
+            capabilities,
+            trackJob: deps.trackJob ?? noopTrackJob,
+            seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
+            inbox: inbox ? scopeInboxWriter(inbox, definition.name) : noopInbox,
+            ...(db && { db }),
+            config: definition.config?.parse(config[definition.name]),
+          };
+      const instance = definition.create(moduleDeps);
       close = typeof instance.close === 'function' ? instance.close : undefined;
       const parsed = instanceSchema.parse(instance);
       if (trimmedOnly) {
@@ -300,6 +312,15 @@ export async function discoverModules({
         if (!deps.capabilities.has(name)) deps.capabilities.register(name, capabilities.get(name));
       if (parsed.routes) onRoutes?.(definition.name, parsed.routes);
       routers[definition.name] = parsed.router;
+      if (definition.specialist) {
+        const specContext = definition.specialist.context;
+        onSpecialist?.({
+          name: definition.name,
+          description: definition.specialist.description,
+          prompt: definition.specialist.prompt,
+          ...(specContext ? { context: () => specContext(moduleDeps) } : {}),
+        });
+      }
       live.add(definition.name);
       states?.set({ ...info, status: 'on' });
       for (const zone of definition.zones ?? []) deps.zones.add(zone);
