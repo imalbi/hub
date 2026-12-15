@@ -16,19 +16,19 @@ function webRootFixture(t: { after: (fn: () => void) => void }) {
   return webRoot;
 }
 
-void test('D1: a linked secondary sends /desk and /desk/* to the same path on the primary, query kept', async (t) => {
+void test('D1: a linked secondary serves no UI: every page path goes to the same path on the primary, query kept', async (t) => {
   const fx = await startNodePairFixture(t, { secondaryWebRoot: webRootFixture(t) });
-  for (const path of ['/desk', '/desk/media', '/desk/lavoro?tab=jobs&q=a%20b']) {
+  for (const path of ['/', '/desk', '/desk/media', '/desk/lavoro?tab=jobs&q=a%20b', '/deck', '/deck/media', '/chat']) {
     const res = await fx.secondary.inject({ method: 'GET', url: path });
     assert.equal(res.statusCode, 302, path);
     assert.equal(res.headers.location, `${fx.primaryUrl}${path}`, path);
   }
-  // Only the Desk moves: the deck and the chat of the PC, and its assets, stay local.
-  assert.equal((await fx.secondary.inject({ method: 'GET', url: '/deck' })).statusCode, 200);
-  assert.equal((await fx.secondary.inject({ method: 'GET', url: '/deskette' })).statusCode, 200);
+  // Files keep being served or refused locally; only page routes move.
+  assert.equal((await fx.secondary.inject({ method: 'GET', url: '/index.html' })).statusCode, 200);
+  assert.equal((await fx.secondary.inject({ method: 'GET', url: '/missing.js' })).statusCode, 404);
 });
 
-void test('D1: a standalone node and an unlinked secondary serve their own Desk', async (t) => {
+void test('D1: a standalone node and an unlinked secondary serve their own UI', async (t) => {
   const webRoot = webRootFixture(t);
   const standalone = buildServer({ dbPath: ':memory:', webRoot, config: emptyConfig });
   t.after(() => standalone.close());
@@ -44,7 +44,7 @@ void test('D1: a standalone node and an unlinked secondary serve their own Desk'
   const unlinked = buildServer({ dbPath: ':memory:', webRoot, config: unlinkedConfig });
   t.after(() => unlinked.close());
   for (const app of [standalone, unlinked]) {
-    for (const path of ['/desk', '/desk/media?x=1']) {
+    for (const path of ['/', '/desk', '/desk/media?x=1', '/deck', '/chat']) {
       const res = await app.inject({ method: 'GET', url: path });
       assert.equal(res.statusCode, 200, path);
       assert.match(res.body, /Local desk/);
