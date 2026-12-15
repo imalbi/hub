@@ -161,11 +161,11 @@ void test('paired devices and agent tokens cannot ask the assistant', async () =
       payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
     });
     assert.equal(tools.statusCode, 200);
-    assert.equal(tools.body.includes('assistant.history'), false);
-    assert.equal(tools.body.includes('assistant.conversation'), false);
-    assert.equal(tools.body.includes('assistant.newConversation'), false);
-    assert.equal(tools.body.includes('assistant.removeHistory'), false);
-    assert.equal(tools.body.includes('assistant.clearHistory'), false);
+    assert.equal(tools.body.includes('assistant_history'), false);
+    assert.equal(tools.body.includes('assistant_conversation'), false);
+    assert.equal(tools.body.includes('assistant_newConversation'), false);
+    assert.equal(tools.body.includes('assistant_removeHistory'), false);
+    assert.equal(tools.body.includes('assistant_clearHistory'), false);
     assert.equal(requests, 0);
   } finally {
     await app.close();

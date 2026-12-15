@@ -64,7 +64,7 @@ export function PhoneCalendar({
   const list = agendaDays(shown, selected, AGENDA_LOOKAHEAD_DAYS);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-md">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">
       {sources}
       <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
         <div className="min-w-0">
@@ -147,7 +147,8 @@ export function PhoneCalendar({
       ) : list.length === 0 ? (
         <EmptyState scene="calendar" title={m.calendar_empty()} />
       ) : (
-        <div className="flex flex-col gap-md">
+        // The page is a `fill` surface: the agenda is its own scroller, and pb-phone-clear keeps the last day above the pill.
+        <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pb-phone-clear">
           {list.map(({ day, entries }) => (
             <section key={day} className="flex flex-col gap-xs">
               <h2 className="px-2xs text-caption font-semibold tracking-wider text-muted-foreground uppercase">

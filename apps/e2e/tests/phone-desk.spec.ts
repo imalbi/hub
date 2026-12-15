@@ -125,3 +125,25 @@ test('Decisions 9-10: /chat redirects to /desk/assistant and typing in Inbox pil
   await expect(page.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
   await expect(pillComposer).toHaveValue('Ciao dal telefono');
 });
+
+test('a long phone Calendario agenda scrolls and its last day clears the bottom pill', async ({ page, pc }) => {
+  const days = Array.from({ length: 15 }, (_, index) => `2026-11-${String(15 + index).padStart(2, '0')}`);
+  for (const [index, day] of days.entries()) {
+    await pc.post('/trpc/calendar.add', {
+      data: { title: `Lungo ${index}`, day, start: '10:00' },
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  await page.goto('/desk/calendar?day=2026-11-15');
+  const last = page.getByText('Lungo 14', { exact: true });
+  await expect(last).toBeAttached();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  const box = await last.boundingBox();
+  if (!box) throw new Error('last agenda row has no box');
+  const covered = await page.evaluate(
+    ({ x, y }) => !document.elementFromPoint(x, y)?.textContent?.includes('Lungo 14'),
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+  );
+  expect(covered).toBe(false);
+});
