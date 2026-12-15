@@ -28,7 +28,7 @@ import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import fastify from 'fastify';
+import fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import {
   fastifyTRPCPlugin,
   type CreateFastifyContextOptions,
@@ -898,7 +898,7 @@ export function buildServer({
       },
     });
     // /deck, /desk and /chat are client-side routes with no file behind them; a missing file with an extension stays a 404.
-    app.setNotFoundHandler((req, reply) => {
+    const servePage = (req: FastifyRequest, reply: FastifyReply) => {
       const path = req.url.split('?')[0] ?? '';
       if (
         req.method !== 'GET' ||
@@ -914,9 +914,9 @@ export function buildServer({
       ) {
         return reply.code(404).send({ error: 'Not found' });
       }
-      // On a linked secondary the PC's Desk is the server's: same path and query on the primary. Unlinked (or in
-      // fallback, which runs as standalone) the local Desk below answers.
-      if (config.server.primary && (path === '/desk' || path.startsWith('/desk/')) && primaryLinkUp()) {
+      // A linked secondary serves no UI of its own: every page is the primary's, same path and query. Unlinked (or in
+      // fallback, which runs as standalone) the local UI below answers.
+      if (config.server.primary && primaryLinkUp()) {
         return reply.redirect(new URL(req.url, config.server.primary.url).href, 302);
       }
       if (path === '/desk' || path.startsWith('/desk/') || path === '/chat' || path.startsWith('/chat/')) {
@@ -927,7 +927,10 @@ export function buildServer({
         return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
       }
       return reply.sendFile('index.html');
-    });
+    };
+    // `/` would get index.html from the static plugin; this route makes it a page route like the others.
+    app.get('/', servePage);
+    app.setNotFoundHandler(servePage);
   }
   return app;
 }
