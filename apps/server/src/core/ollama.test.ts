@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  localModelName,
   ollamaChat,
   ollamaChatStream,
   ollamaSystemOne,
@@ -428,4 +429,29 @@ void test('strata: sends tool_choice required when requested', async () => {
     'required',
   );
   assert.equal(answer.calls[0]?.function.name, 'hub_answer');
+});
+
+void test('local: and strata: both reach the loopback engine; reasoning is none unless the caller asks (plan 216)', async () => {
+  const seen: Array<{ url: string; model?: string; reasoning_effort?: string; stream?: boolean }> = [];
+  const fetcher: typeof fetch = async (url, init) => {
+    seen.push({
+      url: typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
+      ...JSON.parse(typeof init?.body === 'string' ? init.body : '{}'),
+    });
+    if (seen.at(-1)?.stream) return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
+    return Response.json({ choices: [{ message: { content: 'ok' } }] });
+  };
+  const messages = [{ role: 'user' as const, content: 'ciao' }];
+  await ollamaChat(fetcher, { model: 'local:qwen4', messages, numCtx: 16384 });
+  await ollamaChat(fetcher, { model: 'strata:qwen4', messages, numCtx: 16384, reasoningEffort: 'high' });
+  await ollamaChatStream(fetcher, { model: 'local:qwen4', messages, numCtx: 16384, reasoningEffort: 'low' });
+  assert.deepEqual(
+    seen.map(({ url, model, reasoning_effort }) => [url, model, reasoning_effort]),
+    [
+      [strataUrl, 'qwen4', 'none'],
+      [strataUrl, 'qwen4', 'high'],
+      [strataUrl, 'qwen4', 'low'],
+    ],
+  );
+  assert.equal(localModelName('gemma4:12b'), undefined);
 });

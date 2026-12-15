@@ -90,7 +90,14 @@ export async function ollamaSystemOne(
   }
 }
 
-const strataPrefix = 'strata:';
+// The OpenAI-compatible engine on loopback 8080 (llama.cpp since plan 216, Strata before); `strata:` stays valid for old configs.
+const localPrefixes = ['local:', 'strata:'] as const;
+
+/** The model name for the local OpenAI-compatible engine, or undefined when the id is not one of its prefixes. */
+export function localModelName(model: string): string | undefined {
+  const prefix = localPrefixes.find((p) => model.startsWith(p));
+  return prefix === undefined ? undefined : model.slice(prefix.length);
+}
 
 type Tool = { type: string; function: { name: string; description: string; parameters: object } };
 type ToolCall = { function: { name: string; arguments: Record<string, unknown> } };
@@ -180,6 +187,8 @@ type ChatInput = {
   format?: object;
   temperature?: number;
   keepAlive?: string;
+  /** Local engine only: how much the model reasons before answering; unset is `none` (plan 216 decision 5). */
+  reasoningEffort?: 'none' | 'low' | 'high';
 };
 
 type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: string };
@@ -234,7 +243,7 @@ async function strataChat(fetcher: typeof fetch, input: ChatInput) {
       throw new OllamaError();
     }
   }
-  return openAiChat(fetcher, input, { url: strataUrl, reasoningEffort: 'none' });
+  return openAiChat(fetcher, input, { url: strataUrl, reasoningEffort: input.reasoningEffort ?? 'none' });
 }
 
 /** One chat call to the cloud provider's base URL (OpenAI-compatible); Groq's gpt-oss refuses `none`, so it reasons at `low`. */
@@ -247,9 +256,8 @@ export function cloudChat(fetcher: typeof fetch, input: ChatInput, cloud: { url:
 }
 
 export async function ollamaChat(fetcher: typeof fetch, input: ChatInput) {
-  if (input.model.startsWith(strataPrefix)) {
-    return strataChat(fetcher, { ...input, model: input.model.slice(strataPrefix.length) });
-  }
+  const local = localModelName(input.model);
+  if (local !== undefined) return strataChat(fetcher, { ...input, model: local });
   try {
     const response = await fetcher(ollamaUrl, {
       method: 'POST',
@@ -368,7 +376,7 @@ async function strataChatStream(fetcher: typeof fetch, input: ChatStreamInput): 
         stream: true,
         stream_options: { include_usage: true },
         temperature: input.temperature ?? 0,
-        reasoning_effort: 'none',
+        reasoning_effort: input.reasoningEffort ?? 'none',
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
         }),
@@ -405,9 +413,8 @@ async function strataChatStream(fetcher: typeof fetch, input: ChatStreamInput): 
 
 /** Streams text chunks from Ollama NDJSON or Strata SSE while preserving error masking. */
 export async function ollamaChatStream(fetcher: typeof fetch, input: ChatStreamInput): Promise<ChatResult> {
-  if (input.model.startsWith(strataPrefix)) {
-    return strataChatStream(fetcher, { ...input, model: input.model.slice(strataPrefix.length) });
-  }
+  const local = localModelName(input.model);
+  if (local !== undefined) return strataChatStream(fetcher, { ...input, model: local });
   try {
     const response = await fetcher(ollamaUrl, {
       method: 'POST',

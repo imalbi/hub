@@ -4,6 +4,18 @@ const SEGUITO_LINE_RE = /^[ \t]*SEGUITO\s*:/i;
 const SEGUITO_PREFIX_RE = /^seguito[ \t]*$/i;
 const MARKUP_RE = /[<>`*_#[\]]/u;
 const URL_RE = /https?:\/\//i;
+// Qwen on llama.cpp writes its own tool-call markup as text when the request offers no tools (the answer after a read,
+// plan 216): one tag per line, and these lines never reach the owner.
+const TOOL_MARKUP_LINE_RE = /^[ \t]*<\/?(?:tool_call|function(?:=[\w.-]+)?|parameter(?:=[\w.-]+)?)>[ \t]*$/;
+const TOOL_MARKUP_PREFIX_RE = /^<\/?[\w=.-]*>?$/;
+
+/** Removes whole lines of tool-call markup (`<tool_call>`, `<function=hub_answer>`, `<parameter=text>` and closers). */
+export function stripToolMarkup(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .filter((line) => !TOOL_MARKUP_LINE_RE.test(line))
+    .join('\n');
+}
 
 function hasControlChar(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
@@ -24,7 +36,8 @@ function isValidFollowUp(candidate: string): boolean {
  * Extracts and validates an optional trailing `SEGUITO: ...` ready reply from a model answer.
  * Strips the `SEGUITO:` line (and anything after it) from `text`; invalid or overlong replies are dropped silently.
  */
-export function extractFollowUp(raw: string): { text: string; followUp?: string } {
+export function extractFollowUp(answer: string): { text: string; followUp?: string } {
+  const raw = stripToolMarkup(answer);
   const lines = raw.trimEnd().split(/\r?\n/);
   const idx = lines.findLastIndex((line) => SEGUITO_LINE_RE.test(line));
   if (idx === -1) return { text: raw };
@@ -89,9 +102,15 @@ export function createFollowUpStreamFilter(onChunk?: (chunk: string) => void) {
         break;
       }
 
+      if (lineEnd !== -1 && TOOL_MARKUP_LINE_RE.test(currentLine.replace(/\r$/, ''))) {
+        pending = rest.slice(lineEnd + 1);
+        continue;
+      }
+
       if (lineEnd === -1) {
         const lower = trimmed.toLowerCase();
-        if ('seguito'.startsWith(lower) || SEGUITO_PREFIX_RE.test(trimmed)) break;
+        if ('seguito'.startsWith(lower) || SEGUITO_PREFIX_RE.test(trimmed) || TOOL_MARKUP_PREFIX_RE.test(trimmed))
+          break;
         emit(wsPrefix + currentLine);
         pending = '';
         atLineStart = false;
@@ -110,7 +129,7 @@ export function createFollowUpStreamFilter(onChunk?: (chunk: string) => void) {
     }
     const wsMatch = /^(?:[ \t]*\r?\n)*/.exec(pending);
     const rest = pending.slice(wsMatch?.[0]?.length ?? 0);
-    if (rest.trim().length > 0 && !SEGUITO_LINE_RE.test(rest)) {
+    if (rest.trim().length > 0 && !SEGUITO_LINE_RE.test(rest) && !TOOL_MARKUP_LINE_RE.test(rest.trimEnd())) {
       emit(pending);
     }
     pending = '';

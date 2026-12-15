@@ -58,3 +58,31 @@ void test('stream filter emits normal chunks immediately and suppresses split SE
   lineFilter.flush();
   assert.equal(emittedLines.join(''), 'Prima\nSEconda');
 });
+
+// Plan 216: Qwen on llama.cpp answered a read turn with its tool-call markup as text (no tools offered).
+const markupAnswer =
+  '<tool_call>\n<function=hub_answer>\n<parameter=text>\nLunedì 21 dicembre non hai nessun impegno in agenda.\nVuoi che aggiunga qualcosa?\nSEGUITO: Sì, aggiungi\n</parameter>\n</function>\n</tool_call>';
+
+void test('extractFollowUp drops tool-call markup lines and still reads the SEGUITO line inside them', () => {
+  assert.deepEqual(extractFollowUp(markupAnswer), {
+    text: 'Lunedì 21 dicembre non hai nessun impegno in agenda.\nVuoi che aggiunga qualcosa?',
+    followUp: 'Sì, aggiungi',
+  });
+});
+
+void test('stream filter never emits tool-call markup, whole or split across chunks', () => {
+  const emitted: string[] = [];
+  const filter = createFollowUpStreamFilter((chunk) => emitted.push(chunk));
+  for (const chunk of [
+    '<tool',
+    '_call>\n<function=hub_',
+    'answer>\n<parameter=text>\nLunedì 21 dicembre ',
+    'non hai impegni.',
+    '\n</parameter>\n</function>\n</tool_call>',
+  ]) {
+    filter.push(chunk);
+  }
+  filter.flush();
+  assert.equal(emitted.join('').trim(), 'Lunedì 21 dicembre non hai impegni.');
+  assert.doesNotMatch(emitted.join(''), /[<>]/);
+});

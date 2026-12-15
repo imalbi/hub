@@ -40,7 +40,7 @@ import type { NodeRole } from './config-schema.ts';
 import type { DesktopNotification } from './node-protocol.ts';
 import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
 import type { ThemeValues } from '../modules/theme/values.ts';
-export { ollamaChat, ollamaUrl, ollamaSystemOne, ollamaSystemOneUrl, OllamaError } from './ollama.ts';
+export { localModelName, ollamaChat, ollamaUrl, ollamaSystemOne, ollamaSystemOneUrl, OllamaError } from './ollama.ts';
 
 export type DesktopNotify = (notification: DesktopNotification) => boolean;
 export type RemoteCaelestia = {
