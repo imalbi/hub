@@ -65,12 +65,9 @@ With the PC paired, its audio, media and system controls appear on the primary's
 
 Read [Writing a module](modules.md) before changing a module. Optional trusted Git catalogs install into `modules.installed/`, with repository clones in `modules.repos/`. No catalog is registered by default. Personal modules belong in the gitignored `modules.local/`. <!-- guard-private: allow Repository-local module directory -->
 
-The owner's additional repositories are **private** and require explicit access:
+The owner's private module repository, `hub-local`, is optionally cloned into `modules.local/` and requires explicit access. The owner's plans (vision, approved plans and handoffs) live in a local-only `plans/` folder that is not published. <!-- guard-private: allow Repository-local module directory -->
 
-- `hub-local`, optionally cloned into `modules.local/`, holds private modules. <!-- guard-private: allow Repository-local module directory -->
-- `hub-plans`, optionally cloned into `plans/`, holds the project vision, approved plans and handoffs.
-
-Neither is required for public development. Collaborators using that private planning workflow must keep the exact folder names and follow the claim/review process in `AGENTS.md` and `plans/README.md`.
+Neither is required for public development.
 
 ## 4. Change and verify
 

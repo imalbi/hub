@@ -1095,11 +1095,17 @@ html {
   }
   .desk-main-grid {
     grid-template-columns: minmax(0, 1fr);
+    /* An auto row grows to the page's content, so a page's own scroller never had room to scroll (chat, 2026-12-15). */
+    grid-template-rows: minmax(0, 1fr);
   }
   .desk-main-grid > *,
   .page-grid > * {
     grid-column: 1 / -1;
     min-width: 0;
+  }
+  .desk-main-grid > * {
+    align-self: stretch;
+    min-height: 0;
   }
   .desk-main-grid .grid-cols-12 {
     grid-template-columns: minmax(0, 1fr);

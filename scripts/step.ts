@@ -30,6 +30,16 @@ function git(repo: Repo, args: string[]) {
   return execFileSync('git', ['-C', repo.path, ...args], { encoding: 'utf8' });
 }
 
+// A repository without an upstream (plans/ is local-only since 2026-12-15) is neither pulled nor pushed.
+function hasUpstream(repo: Repo) {
+  try {
+    git(repo, ['rev-parse', '--abbrev-ref', '@{upstream}']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function repoStatus(repo: Repo) {
   const entries = git(repo, ['status', '--porcelain=v1', '-b', '-z']).split('\0');
   const header = entries.shift() ?? '';
@@ -123,7 +133,7 @@ export function runStep(args: string[], options: Roots = {}) {
   const dirty = repos.map(repoStatus).filter((status) => !status.clean);
   if (dirty.length)
     throw new Error(`Dirty repositories; nothing pulled or claimed:\n${dirty.map(statusLine).join('\n')}`);
-  for (const repo of repos) git(repo, ['pull', '--rebase']);
+  for (const repo of repos) if (hasUpstream(repo)) git(repo, ['pull', '--rebase']);
   const plans = repos.find((repo) => repo.name === 'hub-plans');
   if (!plans) throw new Error('Plans repository not found');
   const readmePath = join(plans.path, 'README.md');
@@ -136,7 +146,7 @@ export function runStep(args: string[], options: Roots = {}) {
     git(plans, ['add', 'README.md']);
     git(plans, ['commit', '-m', `chore(plans): claim step ${stepId} for ${claimer.trim()}`]);
     try {
-      git(plans, ['push']);
+      if (hasUpstream(plans)) git(plans, ['push']);
     } catch (error) {
       throw new Error('Claim committed locally; push failed. Run git -C plans push before starting work.', {
         cause: error,
