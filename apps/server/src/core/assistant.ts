@@ -25,7 +25,7 @@ import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followu
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { createLlmGate, llmGate, LlmGateError } from './llm-gate.ts';
-import { cloudChat, OllamaError, ollamaChat, ollamaChatStream, ollamaSystemOne } from './ollama.ts';
+import { cloudChat, localModelName, OllamaError, ollamaChat, ollamaChatStream, ollamaSystemOne } from './ollama.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 
@@ -443,7 +443,7 @@ export function createAssistantRouter(
           { role: 'user', content: input.clarification.reply },
         );
       }
-      const chatTimeoutMs = config.model.startsWith('strata:') ? 120_000 : 30_000;
+      const chatTimeoutMs = localModelName(config.model) !== undefined ? 120_000 : 30_000;
       const cloud = config.cloud;
       const cloudSource = cloud.url && cloud.apiKey && cloud.model ? buildCloudSource() : undefined;
       type Source = { cloud: boolean; tools: typeof tools; messages: typeof messages; offered: typeof actions };
