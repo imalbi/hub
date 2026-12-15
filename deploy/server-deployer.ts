@@ -465,7 +465,17 @@ export async function runServerDeploy({
 
   const sshTransport = sshTransportFor(target);
   const sshArgs = (command: string): string[] => sshArgsFor(target, command);
-  const rootFiles = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.base.json'];
+  // Every workspace member's package.json travels with the lockfile, or the remote frozen install
+  // fails on a stale member (apps/web, modules.example/hello: 2026-12-15).
+  const memberManifests = ['apps', 'modules.example'].flatMap((parent) =>
+    existsSync(join(repo, parent))
+      ? readdirSync(join(repo, parent))
+          .toSorted()
+          .map((name) => `${parent}/${name}/package.json`)
+          .filter((file) => existsSync(join(repo, file)))
+      : [],
+  );
+  const rootFiles = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.base.json', ...memberManifests];
   const moduleSummary = modules.length > 0 ? modules.map((mod) => mod.name).join(', ') : 'none';
   const installCmd = `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`;
   const restartCmd = buildRemoteRestartCommand(remoteDir);
@@ -547,10 +557,12 @@ export async function runServerDeploy({
       'rsync',
       [
         '-az',
+        '--relative',
         '-e',
         sshTransport,
-        ...rootFiles.map((file) => join(repo, file)),
-        buildIdPath,
+        // `/./` marks where --relative starts the remote path.
+        ...rootFiles.map((file) => `${repo}/./${file}`),
+        `${buildStageDir}/./build-id`,
         `${target.destination}:${remoteDir}/`,
       ],
       'rsync root files',
