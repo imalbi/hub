@@ -92,11 +92,6 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   let toolCalls: unknown[] = [];
   let promptTokens: number | undefined = 400;
   let badGateways = 0;
-  let answers: unknown = {
-    calendar: { type: 'noul', noul: 0.96 },
-    job: { type: 'noul', noul: 0.97 },
-    note: { type: 'noul', noul: 0.81 },
-  };
   const requests: { url: string; body: Record<string, unknown> }[] = [];
   let reads = 0;
   let app: AnyRouter = router({
@@ -151,27 +146,17 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
     const body: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
     requests.push({ url: address, body: z.record(z.string(), z.unknown()).parse(body) });
-    if (!address.endsWith('/v1/systemone') && badGateways > 0) {
+    if (badGateways > 0) {
       badGateways--;
       return new Response('structured_output_failed', { status: 502 });
     }
-    return address.endsWith('/v1/systemone')
-      ? Response.json({ model: 'fixture', answers, usage: { input_tokens: 50, output_tokens: 3 } })
-      : Response.json({
-          message: { content: JSON.stringify(output), tool_calls: toolCalls },
-          prompt_eval_count: promptTokens,
-        });
+    return Response.json({
+      message: { content: JSON.stringify(output), tool_calls: toolCalls },
+      prompt_eval_count: promptTokens,
+    });
   };
   const make = (numCtx = 8192, log?: { warn: (obj: Record<string, unknown>, msg: string) => void }) =>
-    createExtraction(
-      () => app,
-      confirmations,
-      adapter,
-      fetcher,
-      { model: 'fixture', decisionModel: 'fixture', numCtx },
-      createLlmGate(),
-      log,
-    );
+    createExtraction(() => app, confirmations, adapter, fetcher, { model: 'fixture', numCtx }, createLlmGate(), log);
   const service = make();
   async function preview() {
     return service.preview(ctx, selection);
@@ -210,9 +195,6 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     setOutput: (value: unknown) => {
       output = value;
     },
-    setAnswers: (value: unknown) => {
-      answers = value;
-    },
     setTools: () => {
       toolCalls = [{ function: { name: 'deleteEverything', arguments: { confirmed: true } } }];
     },
@@ -237,27 +219,17 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   };
 }
 
-void test('one systemone call preserves independent scores; strict structured preview never writes', async (t) => {
+void test('strict structured preview never writes', async (t) => {
   const f = await fixture(t);
   const result = await f.preview();
-  assert.deepEqual(result.classification, {
-    calendar: { type: 'noul', noul: 0.96 },
-    job: { type: 'noul', noul: 0.97 },
-    note: { type: 'noul', noul: 0.81 },
-  });
   assert.equal(result.reviews.length, 3);
   assert.deepEqual(
     result.reviews.map((r) => r.blocked),
     [null, null, null],
   );
-  assert.equal(f.requests.filter((r) => r.url.endsWith('/v1/systemone')).length, 1);
-  assert.deepEqual(Object.keys(z.record(z.string(), z.unknown()).parse(f.requests[0]?.body.questions)), [
-    'calendar',
-    'job',
-    'note',
-  ]);
-  assert.equal(f.requests[1]?.body.tools, undefined);
-  assert.deepEqual(f.requests[1]?.body.options, { num_ctx: 8192, temperature: 0 });
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0]?.body.tools, undefined);
+  assert.deepEqual(f.requests[0]?.body.options, { num_ctx: 8192, temperature: 0 });
   assert.equal(result.reviews[2]?.source.revision, 'source-r1');
   assert.deepEqual(f.count(), { events: 0, notes: 0, jobs: 0 });
 });
@@ -267,9 +239,8 @@ void test('a 502 from the model is resampled once at temperature 0.3, a second 5
   f.badGateway(1);
   const result = await f.preview();
   assert.equal(result.reviews.length, 3);
-  const chats = f.requests.filter((r) => !r.url.endsWith('/v1/systemone'));
   assert.deepEqual(
-    chats.map((r) => r.body.options),
+    f.requests.map((r) => r.body.options),
     [
       { num_ctx: 8192, temperature: 0 },
       { num_ctx: 8192, temperature: 0.3 },
@@ -277,29 +248,7 @@ void test('a 502 from the model is resampled once at temperature 0.3, a second 5
   );
   f.badGateway(2);
   await assert.rejects(f.preview());
-  assert.equal(f.requests.filter((r) => !r.url.endsWith('/v1/systemone')).length, 4);
-});
-
-void test('classification rejects invalid probabilities, ids, counts and types before extraction', async (t) => {
-  for (const answers of [
-    { calendar: { type: 'noul', noul: 1.01 }, job: { type: 'noul', noul: 0.5 }, note: { type: 'noul', noul: 0.5 } },
-    { calendar: { type: 'noul', noul: -0.01 }, job: { type: 'noul', noul: 0.5 }, note: { type: 'noul', noul: 0.5 } },
-    { calendar: { type: 'noul', noul: true }, job: { type: 'noul', noul: 0.5 }, note: { type: 'noul', noul: 0.5 } },
-    { calendar: { type: 'noul', noul: 0.5 } },
-    { calendar: { type: 'noul', noul: 0.5 }, job: { type: 'noul', noul: 0.5 }, wrong: { type: 'noul', noul: 0.5 } },
-    {
-      calendar: { type: 'score', score: 1, legend: {}, probabilities: {}, confidence: 1 },
-      job: { type: 'noul', noul: 0.5 },
-      note: { type: 'noul', noul: 0.5 },
-    },
-  ])
-    await t.test(JSON.stringify(answers), async (t) => {
-      const f = await fixture(t);
-      f.setAnswers(answers);
-      await assert.rejects(f.preview());
-      assert.equal(f.requests.length, 1);
-      assert.deepEqual(f.count(), { events: 0, notes: 0, jobs: 0 });
-    });
+  assert.equal(f.requests.length, 4);
 });
 
 void test('source and context bounds, mismatched source and unexpected tools fail closed', async (t) => {

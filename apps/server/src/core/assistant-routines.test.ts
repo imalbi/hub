@@ -67,7 +67,7 @@ void test('invalid, unknown, forbidden and invented arguments cancel the whole p
       const desktop = createFakeDesktop();
       const app = buildServer({
         dbPath: ':memory:',
-        config: configSchema.parse({ assistant: { enabled: true, decisionModel: 'unused' } }),
+        config: configSchema.parse({ assistant: { enabled: true } }),
         deps: {
           run: async (bin, args, options) => {
             if (args[0]?.startsWith('set-')) effects++;

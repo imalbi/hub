@@ -218,7 +218,7 @@ void test('MCP discovers settings and edits only permitted core and module field
   const initial = {
     server: { host: '127.0.0.1', allowedOrigins: ['https://example.test'], deviceTokenTtlDays: 30 },
     backup: { dir: '/tmp/hub-backups' },
-    assistant: { model: 'chat-test', decisionModel: 'decision-test' },
+    assistant: { model: 'chat-test' },
     modulesOff: ['vault'],
     modules: { vault: { label: 'Before', secret: 'fixture-private-value', command: '/usr/bin/fixture' } },
   };
@@ -283,7 +283,7 @@ void test('MCP discovers settings and edits only permitted core and module field
     .parse(core.value);
   assert.equal('server' in coreResult.schema.properties, false);
   assert.equal('server' in coreResult.value, false);
-  assert.equal(coreConfigSchema.parse(coreResult.value).assistant.decisionModel, 'decision-test');
+  assert.equal(coreConfigSchema.parse(coreResult.value).assistant.model, 'chat-test');
   const moduleConfig = await call('settings.config', { module: 'vault' });
   assert.equal(moduleConfig.isError, false);
   assert.ok(!JSON.stringify(moduleConfig.value).includes(initial.modules.vault.secret));

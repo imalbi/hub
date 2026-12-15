@@ -96,7 +96,6 @@ const editableSchema = z.object({
   assistant: z.object({
     enabled: z.boolean(),
     model: z.string(),
-    decisionModel: z.string(),
     numCtx: z.number(),
     cloud: z.object({
       url: z.string(),

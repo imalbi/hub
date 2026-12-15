@@ -40,16 +40,6 @@ export function createFakeExtraction() {
       version = value.version ?? version;
     },
     fetch(url: string, init?: RequestInit): Response | undefined {
-      if (url.endsWith('/v1/systemone'))
-        return Response.json({
-          model: 'fixture',
-          answers: {
-            calendar: { type: 'noul', noul: 0.95 },
-            job: { type: 'noul', noul: 0.1 },
-            note: { type: 'noul', noul: 0.9 },
-          },
-          usage: { input_tokens: 100, output_tokens: 10 },
-        });
       if (!url.endsWith('/api/chat')) return;
       const body = z
         .object({ messages: z.array(z.object({ content: z.string() })) })
