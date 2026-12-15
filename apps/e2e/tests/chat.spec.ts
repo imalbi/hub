@@ -874,3 +874,32 @@ test('A1/A2 (213): thinking trace shows running state, folds to module names on 
     await context.close();
   }
 });
+
+test('a long conversation scrolls on /desk/assistant at 390x844', async ({ browser, pc }) => {
+  const deviceName = `iPhone Scroll ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    const composer = page.getByPlaceholder('Chiedi a Hub');
+    for (let turn = 0; turn < 4; turn += 1) {
+      await composer.fill('mostra un elenco formattato');
+      await page.getByRole('button', { name: 'Invia' }).click();
+      await expect(page.locator('strong', { hasText: 'Riepilogo rapido' })).toHaveCount(turn + 1);
+    }
+    const scroller = page.locator('main div.overflow-y-auto').first();
+    const before = await scroller.evaluate((node) => ({
+      top: node.scrollTop,
+      room: node.scrollHeight - node.clientHeight,
+    }));
+    expect(before.room).toBeGreaterThan(0);
+    await scroller.hover();
+    await page.mouse.wheel(0, -2000);
+    await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeLessThan(before.top);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});

@@ -220,6 +220,15 @@ void test('step start without a claimer syncs and prints the plan without claimi
   assert.equal(readFileSync(join(f.plans.path, 'README.md'), 'utf8'), readme);
 });
 
+void test('step start claims locally in a plans repository without a remote', (t) => {
+  const f = fixture(t);
+  f.git(f.plans.path, 'remote', 'remove', 'origin');
+  const result = f.run('start', '117', 'Codex');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(f.git(f.plans.path, 'log', '-1', '--format=%B'), 'chore(plans): claim step 117 for Codex');
+  assert.ok(result.stdout.includes('hub-plans main'));
+});
+
 void test('step start stops on pull failure and does not claim', (t) => {
   const f = fixture(t);
   f.git(f.options.root, 'remote', 'set-url', 'origin', join(f.base, 'unreachable.git'));

@@ -1,6 +1,6 @@
 # Hub
 
-A desktop control center with two views: a dashboard for the PC and a Stream Deck style panel for an old iPhone. Keep everyday controls, notes, timers and the day's events in one place, with actions shared across both screens.
+A personal control center: a dashboard for the PC that also works on a phone, a Stream Deck style panel for an old iPhone, and an assistant that answers from Hub's own data. Keep everyday controls, notes, timers and the day's events in one place, with actions shared across every screen.
 
 Hub grew out of a collection of small tools I had built with AI agents for things like job searching, study, music, budgeting and AirPlay. They were scattered across my system, often hard to find or start without an agent, and sometimes duplicated the same context or functionality. I built Hub to bring them together in one place, where modules can share what they need and benefit from each other. It reflects how I use my desktop: a personal project shared as a showcase, not a general-purpose solution.
 
@@ -8,11 +8,11 @@ My main uses today are study and job searching. Studio replaces parts of a workf
 
 Built for Linux, Hyprland and Caelestia. The interface is in Italian.
 
-![Desk overview with notes, timer, audio and media controls](docs/images/desk.png)
+![Desk overview with the day line, today's events and Post-its, media, timer and audio](docs/images/desk.png)
 
-<img src="docs/images/deck.png" alt="Phone deck with audio, media and desktop controls" width="375" />
+<img src="docs/images/phone.png" alt="The dashboard on a phone: today's events and the next days" width="375" />
 
-Both screenshots use the isolated fake server, with generic fixtures and no personal modules.
+Both screenshots use the demo (`pnpm demo`) with a few made-up notes and events and no personal modules.
 
 ## Try the demo
 
@@ -48,6 +48,14 @@ There are three module tiers:
 The core works without a catalog or private repository. There is no default catalog URL. See [Writing a module](docs/modules.md) for discovery, storage, capabilities and tests.
 
 The optional [Hub Shared Modules](https://github.com/imalbi/hub-shared) catalog contains Lavoro, Mail, Sites, Weather, Studio and Music. Studio's [plan writing guide](https://github.com/imalbi/hub-shared/blob/main/study/README.md) explains how agents create and revise plans while preserving progress. These modules are separate from the core demo shown above.
+
+## Assistant and Inbox
+
+A chat on the desk and on the phone answers from Hub's data (calendar, notes, job search, mail) through the same registered actions, with a local model on the PC or, when the PC is off, a cloud model. Every change it suggests comes back as a proposal you accept with a tap; nothing is saved on its own. An Inbox beside the chat collects what Hub prepares for you: the morning Brief, written ahead of time, reminders before events and results from module agents, with optional Web Push to paired phones.
+
+## An always-on server
+
+Hub can run as two nodes: an always-on server (in my case a spare Android phone under Termux) holds the data and the modules, and the PC joins it for the desktop actions and the local model. The PC keeps a verified hourly copy of the server databases and takes over when the server is down. `pnpm server:deploy` and `pnpm server:migrate` preview by default and only act with `--apply`. A single PC on its own (`standalone`) remains the default.
 
 ## Run on your desktop
 
