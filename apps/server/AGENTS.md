@@ -131,6 +131,7 @@ In `docs/agents/server-jobs.md`: read it before touching jobs.
 In `docs/agents/server-mcp-agents.md`: read it before touching MCP, agents, agent calls or the assistant.
 
 - `/mcp` (`core/mcp.ts`) exposes tool names with `.` replaced by `_` so clients enforcing `^[a-zA-Z0-9_-]{1,64}$` under prefixes (e.g. `mcp_hub_`) accept them; `tools/call` resolves both `_` and legacy `.` names back to canonical `action.path` for confirmation dialogs and `agent_audit`.
+- Plan 215 specialists & Inbox (`core/module.ts`, `core/assistant.ts`, `core/assistant-history.ts`, `core/inbox.ts`, `db/schema.ts`): `defineModule` accepts optional `specialist: { description, prompt, context? }`; `assistant.ask`/`askStream` accept `specialist` to scope tools to `${specialist}.*`, inject `specialistAssistantPrompt`, and isolate thread turns under `thread:<writer>:<n>` (`assistant.newThread`). `agent_results` stores optional `source`, `replies` (max 3, actions scoped to writer module), `outcome`, and `undo`; `scopeInboxWriter` adds `resolveByDedupeKey`.
 
 ## Node link
 

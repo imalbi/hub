@@ -308,6 +308,22 @@ export const jobSchedules = sqliteTable('job_schedules', {
   lastMessage: text('last_message'),
 });
 
+export interface InboxReplyRow {
+  label: string;
+  action?: string;
+  input?: unknown;
+  link?: string;
+  primary?: boolean;
+  outcome?: string;
+  undoAction?: string;
+  undoInput?: unknown;
+}
+
+export interface InboxUndoRow {
+  action: string;
+  input?: unknown;
+}
+
 export const agentResults = sqliteTable(
   'agent_results',
   {
@@ -319,6 +335,10 @@ export const agentResults = sqliteTable(
     summary: text('summary').notNull(),
     link: text('link'),
     dedupeKey: text('dedupe_key'),
+    source: text('source'),
+    replies: text('replies', { mode: 'json' }).$type<InboxReplyRow[]>(),
+    outcome: text('outcome'),
+    undo: text('undo', { mode: 'json' }).$type<InboxUndoRow>(),
   },
   (table) => [
     uniqueIndex('agent_results_writer_dedupe_idx').on(table.writer, table.dedupeKey),

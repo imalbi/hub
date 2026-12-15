@@ -404,25 +404,27 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     });
     expect(widths.control).toBe(widths.painted);
     await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
-    await expect(page.getByText('Oggi', { exact: true })).toBeVisible();
+    await expect(page.getByText('Oggi', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Ieri', { exact: true })).toBeVisible();
-    await expect(page.getByText('Brief del mattino')).toBeVisible();
-    await expect(page.getByText('Nuove offerte trovate')).toBeVisible();
-
-    await page.getByRole('button', { name: /Brief del mattino/ }).click();
-    await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Brief del mattino' })).toBeVisible();
-    await expect(page.getByText('Tre riunioni oggi e una risposta attesa su Lavoro.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Apri Brief del mattino' })).toBeVisible();
     await expect(
-      page.getByText(
-        'Aprire un elemento lo segna come letto. I pulsanti portano solo alla pagina, non eseguono azioni.',
-      ),
+      page.getByRole('button', { name: 'Brief, Tre riunioni oggi e una risposta attesa su Lavoro.' }),
     ).toBeVisible();
-    await expect(inboxTab).toContainText('1');
+    await expect(
+      page.getByRole('button', { name: 'Lavoro, Due annunci compatibili salvati in Ricerca.' }),
+    ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Inbox', exact: true }).click();
-    await expect(page.getByText('Nuove offerte trovate')).toBeVisible();
+    await page.getByRole('button', { name: 'Brief, Tre riunioni oggi e una risposta attesa su Lavoro.' }).click();
+    await expect(page.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
+    await expect(page.locator('nav[aria-label="Zone"]').getByPlaceholder(/^Chiedi a /)).toHaveCount(0);
+    await expect(page.getByText('Tre riunioni oggi e una risposta attesa su Lavoro.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Apri pagina' })).toBeVisible();
+
+    await page.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
+    await expect(inboxTab).toContainText('1');
+    await expect(
+      page.getByRole('button', { name: 'Lavoro, Due annunci compatibili salvati in Ricerca.' }),
+    ).toBeVisible();
 
     const clearRes = await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
     expect(clearRes.ok()).toBe(true);

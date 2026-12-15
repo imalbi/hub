@@ -96,6 +96,7 @@ void test('a discovered module without migrations gets no database', async (t) =
   t.after(() => app.close());
   assert.equal(data(await get(app, 'plain.hasDb')), false);
   assert.deepEqual(data(await get(app, 'plain.hasCoreDeps')), [
+    'briefHours',
     'capabilities',
     'config',
     'fetch',

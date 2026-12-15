@@ -29,9 +29,13 @@ export type { SeedScheduleSpec } from './scheduler.ts';
 export type SeedScheduleFn = (action: string, spec: SeedScheduleSpec) => void;
 export const noopSeedSchedule: SeedScheduleFn = () => {};
 import type { FocusHistory } from './focus-history.ts';
-import type { InboxItem, ModuleInboxWriteInput, ModuleInboxWriter } from './inbox.ts';
-export type { InboxItem, ModuleInboxWriteInput, ModuleInboxWriter };
-export const noopInbox: ModuleInboxWriter = { write: () => null };
+import type { InboxItem, InboxUndo, ModuleInboxWriteInput, ModuleInboxWriter } from './inbox.ts';
+export type { InboxItem, InboxUndo, ModuleInboxWriteInput, ModuleInboxWriter };
+export const noopInbox: ModuleInboxWriter = {
+  write: () => null,
+  resolveByDedupeKey: () => null,
+  reopenByDedupeKey: () => null,
+};
 import type { NodeRole } from './config-schema.ts';
 import type { DesktopNotification } from './node-protocol.ts';
 import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
@@ -72,6 +76,38 @@ export function inertSecondaryDeps<
   };
 }
 
+export type BriefHours = {
+  sunday: number;
+  monday: number;
+  tuesday: number;
+  wednesday: number;
+  thursday: number;
+  friday: number;
+  saturday: number;
+};
+
+export type ModuleCreateDeps = Omit<DiscoveredDeps, 'capabilities' | 'trackJob' | 'seedSchedule' | 'inbox'> & {
+  capabilities?: CapabilityRegistry;
+  trackJob?: TrackJobFn;
+  seedSchedule?: SeedScheduleFn;
+  inbox?: ModuleInboxWriter;
+  db?: Db;
+  config: unknown;
+};
+
+export type ModuleSpecialistSpec<D = ModuleCreateDeps> = {
+  description: string;
+  prompt: string;
+  context?: (deps: D) => string | Promise<string>;
+};
+
+export type RegisteredSpecialist = {
+  name: string;
+  description: string;
+  prompt: string;
+  context?: () => string | Promise<string>;
+};
+
 /** What a discovered (private or example) module gets: never the core database. */
 export type DiscoveredDeps = {
   run: Run;
@@ -84,6 +120,7 @@ export type DiscoveredDeps = {
   trackJob: TrackJobFn;
   seedSchedule: SeedScheduleFn;
   inbox: ModuleInboxWriter;
+  briefHours?: BriefHours;
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
   desktopNotify?: DesktopNotify;
@@ -109,6 +146,7 @@ export type ModuleDefinition = {
   optional?: Record<string, string>;
   runsOn?: ModuleRunsOn;
   setupNote?: (config: unknown) => string | undefined;
+  specialist?: ModuleSpecialistSpec;
   migrations?: string;
   create: (deps: ModuleDeps & { config: unknown }) => ModuleInstance;
 };
@@ -139,6 +177,12 @@ export function defineModule<
   runsOn?: ModuleRunsOn;
   /** Impostazioni shows this note in the module's row while it is on and still unusable (Italian text, like a schema `title`). */
   setupNote?: (config: unknown) => string | undefined;
+  specialist?: ModuleSpecialistSpec<
+    DiscoveredDeps &
+      (NoInfer<M> extends string ? { db: Db } : NoInfer<C> extends true ? { db: Db } : unknown) & {
+        config: z.output<NoInfer<S>>;
+      }
+  >;
   migrations?: M;
   coreDb?: C;
   create: (
@@ -148,18 +192,35 @@ export function defineModule<
       },
   ) => R;
 }) {
+  const specialistDef = definition.specialist;
+  const specialistContext = specialistDef?.context;
+  const specialist: ModuleSpecialistSpec | undefined = specialistDef
+    ? {
+        description: specialistDef.description,
+        prompt: specialistDef.prompt,
+        ...(specialistContext
+          ? {
+              context(deps: ModuleCreateDeps) {
+                const config = (definition.config ?? z.undefined()).parse(deps.config);
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Conditional deps and parsed config are promised by the signature.
+                return specialistContext({
+                  ...deps,
+                  config,
+                  capabilities: deps.capabilities ?? createCapabilityRegistry(),
+                  trackJob: deps.trackJob ?? noopTrackJob,
+                  seedSchedule: deps.seedSchedule ?? noopSeedSchedule,
+                  inbox: deps.inbox ?? noopInbox,
+                } as Parameters<typeof definition.create>[0]);
+              },
+            }
+          : {}),
+      }
+    : undefined;
+
   return {
     ...definition,
-    create(
-      deps: Omit<DiscoveredDeps, 'capabilities' | 'trackJob' | 'seedSchedule' | 'inbox'> & {
-        capabilities?: CapabilityRegistry;
-        trackJob?: TrackJobFn;
-        seedSchedule?: SeedScheduleFn;
-        inbox?: ModuleInboxWriter;
-        db?: Db;
-        config: unknown;
-      },
-    ): R {
+    specialist,
+    create(deps: ModuleCreateDeps): R {
       const config = (definition.config ?? z.undefined()).parse(deps.config);
       // The factory's parameter is conditional on `migrations`/`coreDb`, and its config type is the schema's output:
       // the schema just parsed it, and the caller passes `db` exactly when the definition declared one of the two.

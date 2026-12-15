@@ -1,18 +1,44 @@
-import { TRPCError } from '@trpc/server';
+import { TRPCError, type AnyRouter } from '@trpc/server';
 import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { agentResults } from '../db/schema.ts';
 import { createLiveHub } from './live.ts';
+import { callActionAt } from './scheduler.ts';
 import { ownerProcedure, router } from './trpc.ts';
 
 export const INBOX_TITLE_MAX = 120;
 export const INBOX_SUMMARY_MAX = 600;
 export const INBOX_WRITER_MAX = 40;
 export const INBOX_LINK_MAX = 512;
+export const INBOX_SOURCE_MAX = 120;
+export const INBOX_REPLY_LABEL_MAX = 60;
+export const INBOX_REPLY_OUTCOME_MAX = 160;
+export const INBOX_MAX_REPLIES = 3;
 export const INBOX_MAX_ROWS = 500;
 export const INBOX_RETENTION_DAYS = 30;
 export const INBOX_DEFAULT_LIMIT = 100;
+
+export type InboxReply = {
+  label: string;
+  action?: string;
+  input?: unknown;
+  link?: string;
+  primary?: boolean;
+  outcome?: string;
+  undoAction?: string;
+  undoInput?: unknown;
+};
+
+export type InboxUndo = {
+  action: string;
+  input?: unknown;
+};
+
+export type InboxSpecialistInfo = {
+  name: string;
+  description: string;
+};
 
 export type InboxItem = {
   id: number;
@@ -22,11 +48,16 @@ export type InboxItem = {
   title: string;
   summary: string;
   link: string | null;
+  source: string | null;
+  replies: InboxReply[] | null;
+  outcome: string | null;
+  undo: InboxUndo | null;
 };
 
 export type InboxState = {
   unreadCount: number;
   items: InboxItem[];
+  specialists: InboxSpecialistInfo[];
 };
 
 export type InboxWriteInput = {
@@ -37,11 +68,17 @@ export type InboxWriteInput = {
   dedupeKey?: string | null;
   createdAt?: Date;
   readAt?: Date | null;
+  source?: string | null;
+  replies?: InboxReply[] | null;
+  outcome?: string | null;
+  undo?: InboxUndo | null;
 };
 
 /** Narrow write capability passed to core producers without exposing database access. */
 export type InboxWriter = {
   write: (input: InboxWriteInput) => InboxItem | null;
+  resolveByDedupeKey: (writer: string, dedupeKey: string, outcome: string, undo?: InboxUndo | null) => InboxItem | null;
+  reopenByDedupeKey: (writer: string, dedupeKey: string) => InboxItem | null;
 };
 
 export type ModuleInboxWriteInput = Omit<InboxWriteInput, 'writer'>;
@@ -49,13 +86,25 @@ export type ModuleInboxWriteInput = Omit<InboxWriteInput, 'writer'>;
 /** Narrow write capability passed to modules with the writer name fixed to the module's own name. */
 export type ModuleInboxWriter = {
   write: (input: ModuleInboxWriteInput) => InboxItem | null;
+  resolveByDedupeKey: (dedupeKey: string, outcome: string, undo?: InboxUndo | null) => InboxItem | null;
+  reopenByDedupeKey: (dedupeKey: string) => InboxItem | null;
 };
 
 /** Fixes `writer` after spreading so a module cannot write as another writer. */
 export function scopeInboxWriter(writer: InboxWriter, name: string): ModuleInboxWriter {
   return {
     write: (input) => writer.write({ ...input, writer: name }),
+    resolveByDedupeKey: (dedupeKey, outcome, undo) => writer.resolveByDedupeKey(name, dedupeKey, outcome, undo),
+    reopenByDedupeKey: (dedupeKey) => writer.reopenByDedupeKey(name, dedupeKey),
   };
+}
+
+export function formatInboxTime(date: Date): string {
+  return `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+export function formatInboxOutcome(prefix: string, date: Date): string {
+  return truncateText(`${prefix.trim()} alle ${formatInboxTime(date)}`, INBOX_REPLY_OUTCOME_MAX);
 }
 
 type AgentResultRow = typeof agentResults.$inferSelect;
@@ -69,6 +118,10 @@ function toInboxItem(row: AgentResultRow): InboxItem {
     title: row.title,
     summary: row.summary,
     link: row.link,
+    source: row.source ?? null,
+    replies: row.replies ?? null,
+    outcome: row.outcome ?? null,
+    undo: row.undo ?? null,
   };
 }
 
@@ -94,6 +147,75 @@ export function normalizeInboxLink(link: string | null | undefined): string | nu
   return trimmed;
 }
 
+function normalizeReplyLink(link: string | undefined): string | undefined {
+  if (link === undefined) return undefined;
+  const trimmed = link.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > INBOX_LINK_MAX || /[\0\r\n\\]/.test(trimmed)) {
+    throw new Error('Inbox reply link is invalid');
+  }
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//')) throw new Error('Inbox reply link is invalid');
+    return trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Inbox reply link must be a relative path or http(s) URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Inbox reply link must use http(s) or a relative path');
+  }
+  return trimmed;
+}
+
+const rawReplySchema = z.strictObject({
+  label: z.string().trim().min(1).max(INBOX_REPLY_LABEL_MAX),
+  action: z.string().trim().min(1).max(100).optional(),
+  input: z.unknown().optional(),
+  link: z.string().trim().min(1).max(INBOX_LINK_MAX).optional(),
+  primary: z.boolean().optional(),
+  outcome: z.string().trim().min(1).max(INBOX_REPLY_OUTCOME_MAX).optional(),
+  undoAction: z.string().trim().min(1).max(100).optional(),
+  undoInput: z.unknown().optional(),
+});
+
+function validateModuleActionPath(action: string, writer: string, field: string): string {
+  if (!action.startsWith(`${writer}.`) || /\s/.test(action)) {
+    throw new Error(`Inbox reply ${field} must belong to writer "${writer}"`);
+  }
+  return action;
+}
+
+function normalizeInboxReplies(replies: InboxReply[] | null | undefined, writer: string): InboxReply[] | null {
+  if (!replies || replies.length === 0) return null;
+  if (replies.length > INBOX_MAX_REPLIES) {
+    throw new Error(`Inbox item accepts at most ${INBOX_MAX_REPLIES} replies`);
+  }
+  return replies.map((raw) => {
+    const parsed = rawReplySchema.parse(raw);
+    const link = normalizeReplyLink(parsed.link);
+    const action = parsed.action ? validateModuleActionPath(parsed.action, writer, 'action') : undefined;
+    const undoAction = parsed.undoAction
+      ? validateModuleActionPath(parsed.undoAction, writer, 'undoAction')
+      : undefined;
+    if (!action && !link) {
+      throw new Error('Inbox reply must define either action or link');
+    }
+    return {
+      label: parsed.label,
+      ...(action !== undefined ? { action } : {}),
+      ...(parsed.input !== undefined ? { input: parsed.input } : {}),
+      ...(link !== undefined ? { link } : {}),
+      ...(parsed.primary ? { primary: true } : {}),
+      ...(parsed.outcome !== undefined ? { outcome: parsed.outcome } : {}),
+      ...(undoAction !== undefined ? { undoAction } : {}),
+      ...(parsed.undoInput !== undefined ? { undoInput: parsed.undoInput } : {}),
+    };
+  });
+}
+
 function normalizeWriter(writer: string): string {
   const trimmed = writer.trim();
   if (!trimmed || trimmed.length > INBOX_WRITER_MAX) {
@@ -111,6 +233,8 @@ export function createInbox({
   now?: () => number;
   onInsert?: (item: InboxItem) => void;
 }) {
+  let specialists: InboxSpecialistInfo[] = [];
+
   function list(limit = INBOX_DEFAULT_LIMIT): InboxItem[] {
     const bounded = Math.max(1, Math.min(limit, INBOX_MAX_ROWS));
     return db
@@ -120,6 +244,11 @@ export function createInbox({
       .limit(bounded)
       .all()
       .map(toInboxItem);
+  }
+
+  function getById(id: number): InboxItem | null {
+    const row = db.select().from(agentResults).where(eq(agentResults.id, id)).get();
+    return row ? toInboxItem(row) : null;
   }
 
   function unreadCount(): number {
@@ -132,10 +261,15 @@ export function createInbox({
   }
 
   function state(): InboxState {
-    return { unreadCount: unreadCount(), items: list(INBOX_DEFAULT_LIMIT) };
+    return { unreadCount: unreadCount(), items: list(INBOX_DEFAULT_LIMIT), specialists };
   }
 
   const live = createLiveHub<InboxState>(() => Promise.resolve(state()), null);
+
+  function setSpecialists(next: InboxSpecialistInfo[]): void {
+    specialists = next.map((item) => ({ name: item.name, description: item.description }));
+    void live.notify();
+  }
 
   function prune(): void {
     const cutoff = new Date(now() - INBOX_RETENTION_DAYS * 86_400_000);
@@ -152,6 +286,13 @@ export function createInbox({
     if (!title) throw new Error('Inbox title is required');
     const link = normalizeInboxLink(input.link);
     const dedupeKey = input.dedupeKey?.trim() || null;
+    const source = input.source?.trim() ? truncateText(input.source, INBOX_SOURCE_MAX) : null;
+    const replies = normalizeInboxReplies(input.replies, writer);
+    const outcome = input.outcome?.trim() ? truncateText(input.outcome, INBOX_REPLY_OUTCOME_MAX) : null;
+    const undo =
+      input.undo && validateModuleActionPath(input.undo.action, writer, 'undo.action')
+        ? { action: input.undo.action, ...(input.undo.input !== undefined ? { input: input.undo.input } : {}) }
+        : null;
     const createdAt = input.createdAt ?? new Date(now());
     const readAt = input.readAt ?? null;
 
@@ -165,6 +306,10 @@ export function createInbox({
         summary,
         link,
         dedupeKey,
+        source,
+        replies,
+        outcome,
+        undo,
       })
       .onConflictDoNothing({ target: [agentResults.writer, agentResults.dedupeKey] })
       .returning()
@@ -199,18 +344,106 @@ export function createInbox({
     return existing ? toInboxItem(existing) : null;
   }
 
+  function markWriterRead(writer: string): number {
+    const normalized = normalizeWriter(writer);
+    const res = db
+      .update(agentResults)
+      .set({ readAt: new Date(now()) })
+      .where(and(eq(agentResults.writer, normalized), isNull(agentResults.readAt)))
+      .run();
+    const changed = Number(res.changes);
+    if (changed > 0) void live.notify();
+    return changed;
+  }
+
+  function resolveById(id: number, outcome: string, undo?: InboxUndo | null): InboxItem | null {
+    const existing = db.select().from(agentResults).where(eq(agentResults.id, id)).get();
+    if (!existing) return null;
+    const normalizedOutcome = truncateText(outcome, INBOX_REPLY_OUTCOME_MAX);
+    const normalizedUndo =
+      undo && validateModuleActionPath(undo.action, existing.writer, 'undo.action')
+        ? { action: undo.action, ...(undo.input !== undefined ? { input: undo.input } : {}) }
+        : null;
+    const updated = db
+      .update(agentResults)
+      .set({
+        outcome: normalizedOutcome,
+        undo: normalizedUndo,
+        readAt: existing.readAt ?? new Date(now()),
+      })
+      .where(eq(agentResults.id, id))
+      .returning()
+      .get();
+    if (!updated) return null;
+    void live.notify();
+    return toInboxItem(updated);
+  }
+
+  function resolveByDedupeKey(
+    writer: string,
+    dedupeKey: string,
+    outcome: string,
+    undo?: InboxUndo | null,
+  ): InboxItem | null {
+    const normalizedWriter = normalizeWriter(writer);
+    const normalizedKey = dedupeKey.trim();
+    if (!normalizedKey) return null;
+    const existing = db
+      .select()
+      .from(agentResults)
+      .where(and(eq(agentResults.writer, normalizedWriter), eq(agentResults.dedupeKey, normalizedKey)))
+      .get();
+    if (!existing) return null;
+    return resolveById(existing.id, outcome, undo);
+  }
+
+  function reopenById(id: number): InboxItem | null {
+    const updated = db
+      .update(agentResults)
+      .set({ outcome: null, undo: null })
+      .where(eq(agentResults.id, id))
+      .returning()
+      .get();
+    if (!updated) return null;
+    void live.notify();
+    return toInboxItem(updated);
+  }
+
+  function reopenByDedupeKey(writer: string, dedupeKey: string): InboxItem | null {
+    const normalizedWriter = normalizeWriter(writer);
+    const normalizedKey = dedupeKey.trim();
+    if (!normalizedKey) return null;
+    const updated = db
+      .update(agentResults)
+      .set({ outcome: null, undo: null })
+      .where(and(eq(agentResults.writer, normalizedWriter), eq(agentResults.dedupeKey, normalizedKey)))
+      .returning()
+      .get();
+    if (!updated) return null;
+    void live.notify();
+    return toInboxItem(updated);
+  }
+
   function clear(): void {
     db.delete(agentResults).run();
     void live.notify();
   }
 
   return {
-    writer: { write } satisfies InboxWriter,
+    writer: { write, resolveByDedupeKey, reopenByDedupeKey } satisfies InboxWriter,
     write,
     list,
+    getById,
     state,
     unreadCount,
     markRead,
+    markWriterRead,
+    resolveById,
+    resolveByDedupeKey,
+    reopenById,
+    reopenByDedupeKey,
+    setSpecialists,
+    now,
     prune,
     clear,
     subscribe: (signal?: AbortSignal) => live.subscribe(signal),
@@ -219,7 +452,7 @@ export function createInbox({
 
 export type Inbox = ReturnType<typeof createInbox>;
 
-export function createInboxRouter(inbox: Inbox) {
+export function createInboxRouter(inbox: Inbox, getRouter?: () => AnyRouter | undefined) {
   const inboxProcedure = ownerProcedure.use(({ ctx, next }) => {
     if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN', message: 'An agent cannot access the inbox' });
     return next();
@@ -230,6 +463,7 @@ export function createInboxRouter(inbox: Inbox) {
       .meta({ pageOnly: true })
       .input(z.object({ limit: z.number().int().min(1).max(INBOX_MAX_ROWS).optional() }).optional())
       .query(({ input }) => inbox.list(input?.limit)),
+    state: inboxProcedure.meta({ pageOnly: true }).query(() => inbox.state()),
     markRead: inboxProcedure
       .meta({
         label: 'Segna elemento inbox come letto',
@@ -241,6 +475,78 @@ export function createInboxRouter(inbox: Inbox) {
         const item = inbox.markRead(input.id);
         if (!item) throw new TRPCError({ code: 'NOT_FOUND', message: 'Inbox item not found' });
         return item;
+      }),
+    markWriterRead: inboxProcedure
+      .meta({
+        label: 'Segna thread inbox come letto',
+        description: 'Mark every unread inbox item for a writer as read',
+        pageOnly: true,
+      })
+      .input(z.object({ writer: z.string().trim().min(1).max(INBOX_WRITER_MAX) }))
+      .mutation(({ input }) => ({ count: inbox.markWriterRead(input.writer) })),
+    reply: inboxProcedure
+      .meta({
+        label: 'Rispondi a proposta inbox',
+        description: 'Run the action attached to an inbox reply button and record its outcome',
+        pageOnly: true,
+      })
+      .input(
+        z.object({
+          id: z.number().int().positive(),
+          replyIndex: z
+            .number()
+            .int()
+            .min(0)
+            .max(INBOX_MAX_REPLIES - 1),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const item = inbox.getById(input.id);
+        if (!item) throw new TRPCError({ code: 'NOT_FOUND', message: 'Inbox item not found' });
+        const reply = item.replies?.[input.replyIndex];
+        if (!reply?.action) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Reply does not invoke an action' });
+        }
+        validateModuleActionPath(reply.action, item.writer, 'action');
+        const appRouter = getRouter?.();
+        if (!appRouter) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Router unavailable for inbox reply' });
+        }
+        await callActionAt(appRouter, ctx, reply.action, reply.input);
+        const latest = inbox.getById(item.id);
+        if (!latest) throw new TRPCError({ code: 'NOT_FOUND', message: 'Inbox item not found' });
+        if (latest.outcome !== null) return latest;
+        const undo = reply.undoAction
+          ? {
+              action: reply.undoAction,
+              ...(reply.undoInput !== undefined ? { input: reply.undoInput } : {}),
+            }
+          : null;
+        return (
+          inbox.resolveById(item.id, formatInboxOutcome(reply.outcome ?? reply.label, new Date(inbox.now())), undo) ??
+          latest
+        );
+      }),
+    undo: inboxProcedure
+      .meta({
+        label: 'Annulla azione inbox',
+        description: 'Run the inverse action recorded on a resolved inbox item',
+        pageOnly: true,
+      })
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const item = inbox.getById(input.id);
+        if (!item) throw new TRPCError({ code: 'NOT_FOUND', message: 'Inbox item not found' });
+        if (!item.undo) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Inbox item cannot be undone' });
+        }
+        validateModuleActionPath(item.undo.action, item.writer, 'undo.action');
+        const appRouter = getRouter?.();
+        if (!appRouter) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Router unavailable for inbox undo' });
+        }
+        await callActionAt(appRouter, ctx, item.undo.action, item.undo.input);
+        return inbox.reopenById(item.id) ?? item;
       }),
     onState: inboxProcedure.meta({ pageOnly: true }).subscription(({ signal }) => inbox.subscribe(signal)),
   });

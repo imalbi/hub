@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, isNotNull, isNull, lt, ne, notInArray, notLike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, like, lt, ne, notInArray, notLike, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { scanContent } from '../../../../scripts/private-scanner.ts';
 import type { Db } from '../db/index.ts';
@@ -76,10 +76,115 @@ const NON_CONTEXT_STATUSES = [
 // shortcut: a legacy `probe-` match by prefix, drop once no such row is left in the 30-day history.
 const EXTERNAL_PREFIX = 'ext:';
 const LEGACY_PROBE_PREFIX = 'probe-';
-const isDeskConversation = (id: string) => !id.startsWith(EXTERNAL_PREFIX) && !id.startsWith(LEGACY_PROBE_PREFIX);
+export const THREAD_PREFIX = 'thread:';
+const isDeskConversation = (id: string) =>
+  !id.startsWith(EXTERNAL_PREFIX) && !id.startsWith(LEGACY_PROBE_PREFIX) && !id.startsWith(THREAD_PREFIX);
+
+export function threadConversationId(writer: string, index: number): string {
+  return `${THREAD_PREFIX}${writer}:${index}`;
+}
 
 export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'warn'>, now = Date.now) {
   let activeConversationId: string | null = null;
+  const activeThreads = new Map<string, { index: number; dividerAt: string | null }>();
+
+  function highestThreadIndex(writer: string): number {
+    const prefix = `${THREAD_PREFIX}${writer}:`;
+    const rows = db
+      .select({ conversationId: assistantTurns.conversationId })
+      .from(assistantTurns)
+      .where(like(assistantTurns.conversationId, `${prefix}%`))
+      .all();
+    let maxIdx = 0;
+    for (const row of rows) {
+      if (!row.conversationId?.startsWith(prefix)) continue;
+      const num = Number(row.conversationId.slice(prefix.length));
+      if (Number.isInteger(num) && num > maxIdx) maxIdx = num;
+    }
+    return maxIdx;
+  }
+
+  function currentThreadConversationId(writer: string): string {
+    const cached = activeThreads.get(writer);
+    if (cached) return threadConversationId(writer, cached.index);
+    const highest = highestThreadIndex(writer);
+    return threadConversationId(writer, highest > 0 ? highest : 1);
+  }
+
+  function newThreadConversation(writer: string) {
+    const cached = activeThreads.get(writer);
+    const highest = highestThreadIndex(writer);
+    const currentIndex = cached?.index ?? (highest > 0 ? highest : 1);
+    const currentId = threadConversationId(writer, currentIndex);
+    const currentCount =
+      db
+        .select({ count: sql<number>`count(*)` })
+        .from(assistantTurns)
+        .where(eq(assistantTurns.conversationId, currentId))
+        .get()?.count ?? 0;
+    const nextIndex = currentCount > 0 ? Math.max(highest, currentIndex) + 1 : currentIndex;
+    const dividerAt = new Date(now()).toISOString();
+    activeThreads.set(writer, { index: nextIndex, dividerAt });
+    return {
+      writer,
+      index: nextIndex,
+      conversationId: threadConversationId(writer, nextIndex),
+      dividerAt,
+    };
+  }
+
+  function readThreadHistory(writer: string) {
+    prune();
+    const prefix = `${THREAD_PREFIX}${writer}:`;
+    const allRows = db
+      .select()
+      .from(assistantTurns)
+      .where(like(assistantTurns.conversationId, `${prefix}%`))
+      .orderBy(asc(assistantTurns.startedAt), asc(assistantTurns.id))
+      .all();
+
+    const grouped = new Map<number, typeof allRows>();
+    let highest = 0;
+    for (const row of allRows) {
+      if (!row.conversationId?.startsWith(prefix)) continue;
+      const index = Number(row.conversationId.slice(prefix.length));
+      if (!Number.isInteger(index) || index <= 0) continue;
+      if (index > highest) highest = index;
+      const bucket = grouped.get(index);
+      if (bucket) bucket.push(row);
+      else grouped.set(index, [row]);
+    }
+
+    const cached = activeThreads.get(writer);
+    const currentIndex = cached?.index ?? (highest > 0 ? highest : 1);
+    const dividerAt =
+      cached?.dividerAt ?? (highest > 1 ? (grouped.get(currentIndex)?.[0]?.startedAt.toISOString() ?? null) : null);
+
+    const mapTurns = (rows: typeof allRows) =>
+      rows.map((row) => ({
+        ...row,
+        startedAt: row.startedAt.toISOString(),
+        endedAt: row.endedAt?.toISOString() ?? null,
+      }));
+
+    const previousGroups = [...grouped.entries()]
+      .filter(([index, rows]) => index < currentIndex && rows.length > 0)
+      .toSorted(([a], [b]) => a - b)
+      .map(([index, rows]) => ({
+        index,
+        conversationId: threadConversationId(writer, index),
+        turns: mapTurns(rows),
+      }));
+
+    return {
+      writer,
+      currentIndex,
+      conversationId: threadConversationId(writer, currentIndex),
+      dividerAt,
+      currentTurns: mapTurns(grouped.get(currentIndex) ?? []),
+      previousGroups,
+    };
+  }
   function warn() {
     log.warn({ event: 'assistant.history.failed' }, 'Assistant history could not be saved or read');
   }
@@ -160,6 +265,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
             isNotNull(assistantTurns.conversationId),
             notLike(assistantTurns.conversationId, `${EXTERNAL_PREFIX}%`),
             notLike(assistantTurns.conversationId, `${LEGACY_PROBE_PREFIX}%`),
+            notLike(assistantTurns.conversationId, `${THREAD_PREFIX}%`),
           ),
         )
         .orderBy(desc(assistantTurns.startedAt), desc(assistantTurns.id))
@@ -208,6 +314,9 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
     currentConversationId,
     conversationKey,
     newConversation,
+    currentThreadConversationId,
+    newThreadConversation,
+    readThreadHistory,
     resume(id: number | null, request: string, question: string, reply: string) {
       try {
         const row =
@@ -300,6 +409,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
     clear() {
       db.delete(assistantTurns).run();
       activeConversationId = randomUUID();
+      activeThreads.clear();
     },
   };
 }

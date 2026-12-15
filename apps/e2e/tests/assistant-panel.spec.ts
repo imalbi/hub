@@ -211,15 +211,19 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
 
     await inboxTab.click();
     await expect(panel.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
-    await expect(panel.getByText('Brief del mattino')).toBeVisible();
-    await expect(panel.getByText('Aggiornamento letto')).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Brief, Controllo scadenze e lavori in coda.' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Lavoro, Nessuna novità urgente.' })).toBeVisible();
 
-    await panel.getByRole('button', { name: /Brief del mattino/ }).click();
-    await expect(panel.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Brief, Controllo scadenze e lavori in coda.' }).click();
+    await expect(panel.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
+    await expect(panel.getByPlaceholder(/^Chiedi a /)).toHaveCount(0);
     await expect(panel.getByText('Controllo scadenze e lavori in coda.')).toBeVisible();
 
     await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
     await expect(inboxTab).not.toContainText('1');
+    await panel.getByRole('button', { name: 'Brief, Controllo scadenze e lavori in coda.' }).click();
 
     await panel.getByRole('link', { name: 'Apri pagina' }).click();
     await expect(panel).toHaveCount(0);

@@ -15,7 +15,9 @@ import { Sheet } from '../components/ui/sheet.tsx';
 import { useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { m } from '../paraglide/messages.js';
 import { useAssistantState } from './assistant-state.tsx';
+import { writerDisplayName, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { PhoneVoiceButton } from './phone-voice.tsx';
+import { useSpecialistThread } from './specialist-thread-state.tsx';
 import { useZones, zoneAt } from './zones.ts';
 
 interface PrimaryNavItem {
@@ -32,18 +34,40 @@ const PILL_CLASS =
   'fixed right-md bottom-phone-pill-bottom left-md z-40 desk-glass flex min-h-ball items-end gap-xs rounded-full border border-glass-border p-xs shadow-lg';
 
 /** Bottom glass pill on phone (<48rem): page sheet trigger + Assistente status chip or live prompt input (decisions 6, 10, 11, 12). */
-export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
+export function PhonePill({
+  inboxUnreadCount,
+  inboxSpecialists = [],
+}: {
+  inboxUnreadCount: number;
+  inboxSpecialists?: readonly InboxSpecialistInfo[];
+}) {
   const location = useRouterState({ select: (state) => state.location });
   const navigate = useNavigate();
   const zones = useZones();
   const assistant = useAssistantState();
+  const specialistThread = useSpecialistThread();
   const reduced = useInteractionReducedMotion();
   const [navOpen, setNavOpen] = useState(false);
+  const [specialistDraft, setSpecialistDraft] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const pathname = location.pathname.replace(/\/$/, '') || '/desk';
   const onAssistantPage = pathname === '/desk/assistant';
-  const activeTab = new URLSearchParams(location.searchStr).get('tab') === 'inbox' ? 'inbox' : 'chat';
+  const searchParams = new URLSearchParams(location.searchStr);
+  const activeTab = searchParams.get('tab') === 'inbox' ? 'inbox' : 'chat';
+  const rawWriter = activeTab === 'inbox' ? searchParams.get('writer') : null;
+  const activeWriter = rawWriter && rawWriter.trim().length > 0 ? rawWriter.trim() : null;
+  const activeSpecialist =
+    activeWriter && inboxSpecialists.some((specialist) => specialist.name === activeWriter) ? activeWriter : null;
+  const readOnlyThread = activeWriter !== null && activeSpecialist === null;
+  const showComposer = onAssistantPage && !readOnlyThread;
+  const specialistPending = activeSpecialist ? specialistThread.getState(activeSpecialist) : null;
+  const activeDraft = activeSpecialist ? specialistDraft : assistant.draft;
+  const activeBusy = activeSpecialist ? (specialistPending?.busy ?? false) : assistant.busy;
+  const activeDisabled = activeSpecialist ? false : assistant.composerDisabled;
+  const activePlaceholder = activeSpecialist
+    ? m.inbox_ask_writer({ writer: writerDisplayName(activeSpecialist) })
+    : m.chat_placeholder();
 
   const calendarZone = zones.find((zone) => zone.id === 'calendar');
   const messagesZone = zones.find((zone) => zone.id === 'messages');
@@ -118,18 +142,22 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
   // Auto-grow the pill input upward up to 4 lines, then scroll inside the field.
   useLayoutEffect(() => {
     const field = textareaRef.current;
-    if (!field || !onAssistantPage) return;
+    if (!field || !showComposer) return;
     field.style.height = 'auto';
-    if (assistant.draft) {
+    if (activeDraft) {
       field.style.height = `${Math.min(field.scrollHeight, 96)}px`;
     }
-  }, [assistant.draft, onAssistantPage]);
+  }, [activeDraft, showComposer]);
 
   function openPageSheet() {
     setNavOpen(true);
   }
 
   function handleDraftChange(next: string) {
+    if (activeSpecialist) {
+      setSpecialistDraft(next);
+      return;
+    }
     assistant.setDraft(next);
     if (onAssistantPage && activeTab === 'inbox' && next.length > 0) {
       void navigate({ to: '/desk/assistant', search: { tab: 'chat' }, replace: true });
@@ -137,16 +165,21 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
   }
 
   function handleVoiceTranscript(text: string) {
-    const existing = assistant.draft.trimEnd();
+    const existing = activeDraft.trimEnd();
     const combined = existing ? `${existing} ${text}` : text;
     handleDraftChange(combined.slice(0, 300));
     textareaRef.current?.focus();
   }
 
   function submitFromPill() {
-    if (assistant.busy || assistant.composerDisabled) return;
-    const trimmed = assistant.draft.trim();
+    if (activeBusy || activeDisabled) return;
+    const trimmed = activeDraft.trim();
     if (!trimmed) return;
+    if (activeSpecialist) {
+      setSpecialistDraft('');
+      specialistThread.ask(activeSpecialist, trimmed);
+      return;
+    }
     if (activeTab === 'inbox') {
       void navigate({ to: '/desk/assistant', search: { tab: 'chat' }, replace: true });
     }
@@ -161,7 +194,7 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
   return (
     <>
       <nav aria-label={m.desk_zones()} className={PILL_CLASS}>
-        {onAssistantPage ? (
+        {showComposer ? (
           <>
             <button
               type="button"
@@ -182,11 +215,11 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
               <textarea
                 ref={textareaRef}
                 rows={1}
-                value={assistant.draft}
-                disabled={assistant.composerDisabled}
+                value={activeDraft}
+                disabled={activeDisabled}
                 maxLength={300}
-                placeholder={m.chat_placeholder()}
-                aria-label={m.chat_placeholder()}
+                placeholder={activePlaceholder}
+                aria-label={activePlaceholder}
                 onChange={(event) => handleDraftChange(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
@@ -199,13 +232,13 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
               />
               <PhoneVoiceButton
                 pcOffline={assistant.pcOffline}
-                disabled={assistant.composerDisabled || assistant.busy}
+                disabled={activeDisabled || activeBusy}
                 onTranscript={handleVoiceTranscript}
               />
-              {assistant.busy ? (
+              {activeBusy ? (
                 <button
                   type="button"
-                  onClick={assistant.handleStop}
+                  onClick={activeSpecialist ? () => specialistThread.stop(activeSpecialist) : assistant.handleStop}
                   aria-label={m.chat_stop()}
                   className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-accent"
                 >
@@ -214,7 +247,7 @@ export function PhonePill({ inboxUnreadCount }: { inboxUnreadCount: number }) {
               ) : (
                 <button
                   type="submit"
-                  disabled={assistant.composerDisabled || !assistant.draft.trim()}
+                  disabled={activeDisabled || !activeDraft.trim()}
                   aria-label={m.chat_send()}
                   className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40"
                 >

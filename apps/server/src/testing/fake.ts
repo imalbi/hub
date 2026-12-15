@@ -19,6 +19,7 @@ import { jobSchedules } from '../db/schema.ts';
 import { createFakeDesktop, fakeMonitors, fakeStreamSpawn } from './fake-desktop.ts';
 import type { createJobRunner } from '../core/jobs.ts';
 import type { Inbox } from '../core/inbox.ts';
+import type { RegisteredSpecialist } from '../core/module.ts';
 import { buildServer } from '../server.ts';
 import type { Run } from '../core/exec.ts';
 import { createFakeExtraction } from './fake-extraction.ts';
@@ -113,6 +114,7 @@ const dbPath = join(storageDir, 'hub-e2e.db');
 const restartDelayMs = Number(process.env.HUB_E2E_RESTART_MS ?? 1500);
 let jobs: ReturnType<typeof createJobRunner> | undefined;
 let inbox: Inbox | undefined;
+let activeSpecialists: Map<string, RegisteredSpecialist> | undefined;
 let schedulerCtx: { scheduler: ReturnType<typeof createScheduler>; db: Db } | undefined;
 let activeNodeHub: NodeHub | null = null;
 let fakeAutoBackup = false;
@@ -432,6 +434,9 @@ function build() {
       onInbox: (instance) => {
         inbox = instance;
       },
+      onSpecialists: (specialists) => {
+        activeSpecialists = specialists;
+      },
       schedulerNow: () => fakeSchedulerNow ?? Date.now(),
       hasAutoBackup: () => fakeAutoBackup,
       briefDelivery: false,
@@ -631,9 +636,30 @@ function hooks(server: typeof app) {
       targetInbox.clear();
       return { cleared: true };
     }
+    const replySchema = z.strictObject({
+      label: z.string().trim().min(1).max(60),
+      action: z.string().trim().min(1).max(100).optional(),
+      input: z.unknown().optional(),
+      link: z.string().trim().min(1).max(512).optional(),
+      primary: z.boolean().optional(),
+      outcome: z.string().trim().min(1).max(160).optional(),
+      undoAction: z.string().trim().min(1).max(100).optional(),
+      undoInput: z.unknown().optional(),
+    });
     const seedBody = z
       .object({
         mode: z.literal('seed'),
+        specialists: z
+          .array(
+            z.strictObject({
+              name: z.string().trim().min(1).max(40),
+              description: z.string().trim().min(1).max(160),
+              prompt: z.string().trim().min(1).max(4000).optional(),
+              context: z.string().optional(),
+            }),
+          )
+          .max(10)
+          .optional(),
         items: z
           .array(
             z.strictObject({
@@ -641,6 +667,16 @@ function hooks(server: typeof app) {
               title: z.string().min(1),
               summary: z.string().min(1),
               link: z.string().nullable().optional(),
+              source: z.string().nullable().optional(),
+              replies: z.array(replySchema).max(3).nullable().optional(),
+              outcome: z.string().nullable().optional(),
+              undo: z
+                .strictObject({
+                  action: z.string().trim().min(1).max(100),
+                  input: z.unknown().optional(),
+                })
+                .nullable()
+                .optional(),
               dedupeKey: z.string().nullable().optional(),
               createdAtMs: z.number().optional(),
               readAtMs: z.number().nullable().optional(),
@@ -650,12 +686,29 @@ function hooks(server: typeof app) {
       })
       .safeParse(request.body);
     if (!seedBody.success) return reply.code(400).send();
+    if (seedBody.data.specialists && activeSpecialists) {
+      for (const spec of seedBody.data.specialists) {
+        activeSpecialists.set(spec.name, {
+          name: spec.name,
+          description: spec.description,
+          prompt: spec.prompt ?? `Sei lo specialista ${spec.name} di Hub.`,
+          ...(spec.context ? { context: () => spec.context ?? '' } : {}),
+        });
+      }
+      targetInbox.setSpecialists(
+        [...activeSpecialists.values()].map(({ name, description }) => ({ name, description })),
+      );
+    }
     const items = seedBody.data.items.map((item) =>
       targetInbox.write({
         writer: item.writer,
         title: item.title,
         summary: item.summary,
         link: item.link ?? null,
+        source: item.source ?? null,
+        replies: item.replies ?? null,
+        outcome: item.outcome ?? null,
+        undo: item.undo ?? null,
         dedupeKey: item.dedupeKey ?? null,
         ...(item.createdAtMs !== undefined ? { createdAt: new Date(item.createdAtMs) } : {}),
         ...(item.readAtMs !== undefined ? { readAt: item.readAtMs === null ? null : new Date(item.readAtMs) } : {}),
