@@ -10,7 +10,7 @@ import type { createConfirmations } from './core/confirmations.ts';
 import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
 import { defineModule } from './core/module.ts';
 import { parseSecondaryFrame } from './core/node-protocol.ts';
-import { ollamaSystemOneUrl, ollamaUrl } from './core/ollama.ts';
+import { ollamaUrl } from './core/ollama.ts';
 import { ownerProcedure, router } from './core/trpc.ts';
 import type { VoiceDeps } from './core/voice.ts';
 import { buildServer } from './server.ts';
@@ -35,7 +35,7 @@ function requestUrl(input: string | URL | Request): string {
   return input.url;
 }
 
-void test('A3: assistant on primary plans notes.add through secondary Ollama + Sentinel and redacts secret in primary history', async (t) => {
+void test('A3: assistant on primary plans notes.add through secondary Ollama and redacts secret in primary history', async (t) => {
   const primarySeenUrls: string[] = [];
   const secondarySeenUrls: string[] = [];
 
@@ -48,7 +48,6 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: 'sentinel-model',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     primaryFetch: async (input) => {
@@ -68,20 +67,6 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
             content: '',
             tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Comprare latte' } } }],
           },
-        });
-      }
-      if (url === ollamaSystemOneUrl) {
-        return Response.json({
-          model: 'sentinel-model',
-          answers: {
-            risk: {
-              type: 'choice',
-              choice: 'low',
-              probabilities: { low: 0.9, medium: 0.1, high: 0 },
-              confidence: 0.9,
-            },
-          },
-          usage: { input_tokens: 10, output_tokens: 2 },
         });
       }
       return new Response('', { status: 404 });
@@ -105,9 +90,7 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama + S
   await confirmations.confirm(pending[0]?.id ?? '', { kind: 'loopback' });
 
   assert.equal(primarySeenUrls.includes(ollamaUrl), false);
-  assert.equal(primarySeenUrls.includes(ollamaSystemOneUrl), false);
   assert.equal(secondarySeenUrls.includes(ollamaUrl), true);
-  assert.equal(secondarySeenUrls.includes(ollamaSystemOneUrl), true);
 
   const notesRes = await fx.primaryCall('GET', 'notes.open');
   assert.equal(notesRes.ok, true);
@@ -139,7 +122,6 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryFetch: async (input, init) => {
@@ -200,7 +182,6 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
   });
@@ -238,7 +219,6 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
         enabled: true,
         model: 'test-model',
         numCtx: 4096,
-        decisionModel: '',
         cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
       },
     },
@@ -283,7 +263,6 @@ void test('A3: dangerous planned tool waits in primary confirmations, rejects de
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryFetch: async (input) => {
@@ -425,14 +404,12 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryAssistant: {
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
@@ -534,14 +511,12 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryAssistant: {
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
@@ -605,14 +580,12 @@ void test('B3: link down on secondary falls back to local assistant and records 
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryAssistant: {
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
@@ -664,7 +637,6 @@ void test('B3: assistant-ask is unreachable from /trpc, MCP, and device tokens, 
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     primaryMcp: { ...emptyConfig.mcp, enabled: true },

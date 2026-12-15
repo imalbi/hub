@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import type { NodeHub, NodeHubLog } from './node-hub.ts';
-import { ollamaSystemOneUrl, ollamaUrl, strataModelsUrl, strataUrl } from './ollama.ts';
+import { ollamaUrl, strataModelsUrl, strataUrl } from './ollama.ts';
 
 export const MAX_LLM_BODY_BYTES = 1 << 20;
 export const LLM_PROBE_TIMEOUT_MS = 2_000;
@@ -9,7 +9,6 @@ export const OLLAMA_TAGS_URL = 'http://127.0.0.1:11434/api/tags';
 /** Exact loopback LLM endpoints permitted over `/node/ws`, mapped to their safe log label. */
 export const LLM_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   [ollamaUrl, 'ollamaUrl'],
-  [ollamaSystemOneUrl, 'ollamaSystemOneUrl'],
   [strataUrl, 'strataUrl'],
   [strataModelsUrl, 'strataModelsUrl'],
 ]);

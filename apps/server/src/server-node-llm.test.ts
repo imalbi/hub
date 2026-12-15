@@ -39,7 +39,6 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
       enabled: true,
       model: 'test-model',
       numCtx: 2048,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     primaryFetch: async (input) => {
@@ -185,7 +184,6 @@ void test('D1: primary without peer lists fixture mail while brief.refresh and e
       enabled: true,
       model: 'test-model',
       numCtx: 2048,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
   });

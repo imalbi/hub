@@ -170,7 +170,7 @@ void test('all extraction router procedures reject device, agent and loopback ag
     async () => {
       throw new Error('No model access');
     },
-    { model: 'fixture', decisionModel: 'fixture', numCtx: 8192 },
+    { model: 'fixture', numCtx: 8192 },
   );
   const routes = createExtractionRouter(service, caps, adapter);
   const ctx: Context = {
@@ -242,7 +242,7 @@ void test('extraction.pending lists ready reviews and startAutoMailExtraction pr
       const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
       return fixture.fetch(address, init) ?? Response.error();
     },
-    { model: 'fixture', decisionModel: 'fixture', numCtx: 8192 },
+    { model: 'fixture', numCtx: 8192 },
   );
   const routes = createExtractionRouter(service, caps, adapter);
   const ctx: Context = {

@@ -103,36 +103,6 @@ test('a module without custom settings controls keeps the schema draft and cance
 });
 
 if (!example) {
-  test('the decision model survives saving and reopening core settings', async ({ page, pc }) => {
-    await page.setViewportSize({ width: 3840, height: 2160 });
-    const core = data(await (await pc.get('/trpc/settings.core')).json());
-    if (!isRecord(core) || !isRecord(core.value)) throw new Error('Missing core config');
-    const original = core.value;
-    try {
-      await page.goto('/desk/settings/core');
-      const model = page.getByRole('textbox', { name: 'Modello decisionale', exact: true });
-      await expect(model).toHaveValue('');
-      await expect(model).toHaveAccessibleDescription(/vuoto = disattivato/);
-      await model.fill('decision-test');
-      await page.getByRole('button', { name: 'Salva e riavvia' }).click();
-      await expect(page.getByText('Impostazioni salvate, Hub è di nuovo attivo')).toBeVisible(RESTARTED);
-      await page.reload();
-      await expect(model).toHaveValue('decision-test');
-    } finally {
-      await pc.post('/trpc/settings.saveCore', { data: original });
-      await expect
-        .poll(
-          async () =>
-            (await pc.get('/trpc/settings.core'))
-              .json()
-              .then(data)
-              .catch(() => null),
-          RESTARTED,
-        )
-        .toMatchObject({ value: original });
-    }
-  });
-
   test('the calendar secretary section renders, saves and restores defaults at 4K', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     const core = data(await (await pc.get('/trpc/settings.core')).json());

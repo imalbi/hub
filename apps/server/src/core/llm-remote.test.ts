@@ -15,7 +15,7 @@ import {
 } from './llm-remote.ts';
 import { createNodeHub, type NodeSocket } from './node-hub.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
-import { ollamaSystemOneUrl, ollamaUrl, strataModelsUrl, strataUrl } from './ollama.ts';
+import { ollamaUrl, strataModelsUrl, strataUrl } from './ollama.ts';
 
 class FakeNodeSocket extends EventEmitter implements NodeSocket {
   readyState = 1;
@@ -70,8 +70,8 @@ function setupHubWithPeer(t: test.TestContext, capabilities: string[]) {
   return { hub, sock };
 }
 
-void test('validateLlmFetchRequest accepts the 4 exact URLs and refuses non-allowlisted URLs, methods, and >1 MiB bodies', () => {
-  for (const url of [ollamaUrl, ollamaSystemOneUrl, strataUrl, strataModelsUrl]) {
+void test('validateLlmFetchRequest accepts the 3 exact URLs and refuses non-allowlisted URLs, methods, and >1 MiB bodies', () => {
+  for (const url of [ollamaUrl, strataUrl, strataModelsUrl]) {
     assert.equal(validateLlmFetchRequest({ url, method: 'POST', body: '{}' }).ok, true);
     assert.equal(validateLlmFetchRequest({ url, method: 'GET' }).ok, true);
   }

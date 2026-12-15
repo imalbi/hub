@@ -142,7 +142,7 @@ void test('the brief reads only the owner calendar, not a relative shift or even
   for (const title of ['Turno', 'Cena da Anna', 'Elsa']) assert.equal(request.includes(title), false);
 });
 
-void test('background triage and chat yield to interactive calls and never consume the daily cap', async (t) => {
+void test('background chat yields to interactive calls and never consumes the daily cap', async (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
   await createNotes(db, () => at).add({ text: 'Post-it', forDay: '2026-01-05' }, 'desk');
@@ -159,19 +159,10 @@ void test('background triage and chat yield to interactive calls and never consu
   const brief = createBrief({
     db,
     gate,
-    config: { ...config.assistant, decisionModel: 'decision' },
+    config: config.assistant,
     now: () => at,
     log: quiet,
-    fetcher: async (url) => {
-      const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
-      if (href.endsWith('/systemone')) {
-        order.push('triage');
-        return Response.json({
-          model: 'decision',
-          answers: { item0: { type: 'noul', noul: 0.8 } },
-          usage: { input_tokens: 1, output_tokens: 1 },
-        });
-      }
+    fetcher: async () => {
       order.push('chat');
       return response();
     },
@@ -186,7 +177,7 @@ void test('background triage and chat yield to interactive calls and never consu
   );
   release?.();
   await Promise.all([active, background, interactive]);
-  assert.deepEqual(order, ['assistant', 'triage', 'chat']);
+  assert.deepEqual(order, ['assistant', 'chat']);
   assert.equal(gate.used(), 2);
 });
 

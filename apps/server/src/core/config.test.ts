@@ -20,7 +20,6 @@ void test('a missing config file is an empty config', () => {
       enabled: false,
       model: 'gemma4:12b-it-qat',
       numCtx: 16384,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     },
     audio: { outputs: [] },
@@ -193,6 +192,11 @@ void test('legacy backup.keep is ignored and dropped when parsing config', () =>
   const parsed = loadConfig(configFile(JSON.stringify({ backup: { enabled: true, keep: 14 } })));
   assert.deepEqual(parsed.backup, { enabled: true });
   assert.equal('keep' in parsed.backup, false);
+});
+
+void test('legacy assistant.decisionModel is ignored and dropped when parsing config', () => {
+  const parsed = loadConfig(configFile(JSON.stringify({ assistant: { decisionModel: 'tev1:4b' } })));
+  assert.equal('decisionModel' in parsed.assistant, false);
 });
 
 void test('secretary defaults and enforces bounded integer leadMinutes', () => {

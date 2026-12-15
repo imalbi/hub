@@ -13,11 +13,9 @@ export async function callAgentAction(
   name: string,
   args: Record<string, unknown> = {},
   {
-    forceConfirm = false,
     propose = false,
     confirmedExecution,
   }: {
-    forceConfirm?: boolean;
     /** The assistant's changes to the owner's data: wait for a human tap, which may edit the input. */
     propose?: boolean;
     confirmedExecution?: { deviceForbidden: boolean; run: (invoke: () => Promise<unknown>) => Promise<unknown> };
@@ -44,7 +42,7 @@ export async function callAgentAction(
         signal: undefined,
         batchIndex: 0,
       });
-    if (action.danger || forceConfirm || propose || confirmedExecution) {
+    if (action.danger || propose || confirmedExecution) {
       const id = confirmations.request({
         agentId: client.agentId,
         name: client.name,
@@ -67,8 +65,7 @@ export async function callAgentAction(
         },
       });
       // Owner, 2026-12-11: a spoken reminder with no screen to confirm on still saves the Post-it, as before 195.
-      const unattendedNote =
-        propose && !action.danger && !forceConfirm && !confirmedExecution && action.path === 'notes.add';
+      const unattendedNote = propose && !action.danger && !confirmedExecution && action.path === 'notes.add';
       if (id) result = { status: 'awaiting confirmation', id };
       else if (unattendedNote) result = await invoke(ctx, input);
       else throw new Error('No desk or deck client connected');

@@ -98,7 +98,7 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
   const initial = {
     server: { host: '127.0.0.1', allowedOrigins: ['https://example.test'], deviceTokenTtlDays: 30 },
     backup: { enabled: false, dir: '/tmp/hub-backups' },
-    assistant: { enabled: true, model: 'chat-test', decisionModel: 'decision-test', numCtx: 8192 },
+    assistant: { enabled: true, model: 'chat-test', numCtx: 8192 },
     mcp: { enabled: true, client: 'codex' },
     modulesOff: ['example'],
     extra: { untouched: true },
@@ -162,8 +162,6 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
     mcp: { ...saved.mcp, enabled: false },
     backup: { ...saved.backup, dir: '/tmp/manual-backups' },
   });
-  assert.equal((await human.saveCore({ assistant: { decisionModel: '  new-decision  ' } })).ok, true);
-  assert.equal(JSON.parse(await readFile(path, 'utf8')).assistant.decisionModel, 'new-decision');
   assert.equal((await human.saveCore({ secretary: { enabled: false, leadMinutes: 45 } })).ok, true);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 45 });
   assert.equal((await human.saveCore({ secretary: { leadMinutes: 15 } })).ok, true);

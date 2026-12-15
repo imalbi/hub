@@ -6,7 +6,6 @@ import { buildServer } from '../server.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { configSchema } from './config.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { ollamaSystemOneUrl } from './ollama.ts';
 import { protectedProcedure, router } from './trpc.ts';
 import type { VoiceDeps } from './voice.ts';
 
@@ -79,9 +78,8 @@ void test('voice routes refuse devices, reject supplied paths and never register
     await app.close();
   }
 });
-for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
+for (const scenario of ['no subscriber', 'confirmation']) {
   const listening = scenario !== 'no subscriber';
-  const sentinel = scenario === 'sentinel';
   void test(`voice preserves ${scenario}, bounded model calls and no jobs`, async () => {
     let confirmations: ReturnType<typeof createConfirmations> | undefined;
     const commands: string[][] = [];
@@ -106,7 +104,7 @@ for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
     const app = buildServer({
       dbPath: ':memory:',
       config: configSchema.parse({
-        assistant: { enabled: true, decisionModel: sentinel ? 'decision-test' : '' },
+        assistant: { enabled: true },
         voice: { enabled: true, input: 'fixture', modelDir: '/tmp/voice-fixture' },
       }),
       deps: {
@@ -118,21 +116,8 @@ for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
           return desktop(bin, args, options);
         },
         voice,
-        fetch: async (url) => {
+        fetch: async () => {
           calls++;
-          if (url === ollamaSystemOneUrl)
-            return Response.json({
-              model: 'decision-test',
-              answers: {
-                risk: {
-                  type: 'choice',
-                  choice: 'high',
-                  probabilities: { low: 0.1, medium: 0.1, high: 0.8 },
-                  confidence: 0.5,
-                },
-              },
-              usage: { input_tokens: 30, output_tokens: 1 },
-            });
           return Response.json({
             prompt_eval_count: 100,
             message: {
@@ -140,7 +125,7 @@ for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
               tool_calls: [
                 {
                   function: {
-                    name: sentinel ? 'audio_toggleMicMute' : 'system_powerOff',
+                    name: 'system_powerOff',
                     arguments: { confirmed: true },
                   },
                 },
@@ -161,7 +146,7 @@ for (const scenario of ['no subscriber', 'confirmation', 'sentinel']) {
         state = (await app.inject({ method: 'GET', url: '/trpc/voice.state' })).json().result.data;
         if (state.phase === 'idle' || state.phase === 'error') break;
       }
-      assert.equal(calls, sentinel ? 2 : 1);
+      assert.equal(calls, 1);
       assert.equal(state.answer.steps[0].status, listening ? 'awaiting confirmation' : 'failed');
       assert.match(spoken, listening ? /richiede conferma/ : /non riuscito/);
       assert.equal(

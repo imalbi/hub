@@ -42,10 +42,6 @@ export const coreConfigSchema = z.object({
         .min(1024)
         .default(16384)
         .meta({ title: 'Contesto', description: 'Numero massimo di token nel contesto del modello.' }),
-      decisionModel: z.string().trim().default('').meta({
-        title: 'Modello decisionale',
-        description: 'Modello /v1/systemone per valutare il rischio delle azioni (vuoto = disattivato).',
-      }),
       cloud: z
         .object({
           url: z.string().trim().default('').meta({
@@ -87,7 +83,6 @@ export const coreConfigSchema = z.object({
       enabled: false,
       model: 'gemma4:12b-it-qat',
       numCtx: 16384,
-      decisionModel: '',
       cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
     })
     .meta({ title: 'Assistente', description: 'Modello locale per le azioni richieste nella ricerca.' }),

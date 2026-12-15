@@ -9,7 +9,7 @@ import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { createFakeVoice } from '../testing/fake-voice.ts';
 import { assistantActions } from './assistant.ts';
 import { configSchema } from './config.ts';
-import { ollamaSystemOneUrl, ollamaUrl } from './ollama.ts';
+import { ollamaUrl } from './ollama.ts';
 import { loopbackProcedure, protectedProcedure, router } from './trpc.ts';
 
 process.env.NODE_ENV = 'test';
@@ -25,13 +25,12 @@ function parseBody(init: RequestInit | undefined): ChatBody {
   return JSON.parse(init.body);
 }
 
-void test('calendar shift question answers from calendar fixture without running mutations or Sentinel', async (t) => {
+void test('calendar shift question answers from calendar fixture without running mutations', async (t) => {
   let lavoroCalls = 0;
-  let sentinelCalls = 0;
   const bodies: ChatBody[] = [];
   const app = buildServer({
     dbPath: ':memory:',
-    config: configSchema.parse({ assistant: { enabled: true, decisionModel: 'decision-test' } }),
+    config: configSchema.parse({ assistant: { enabled: true } }),
     deps: {
       run: createFakeDesktop(),
       testRouters: {
@@ -45,10 +44,6 @@ void test('calendar shift question answers from calendar fixture without running
         }),
       },
       fetch: async (url, init) => {
-        if (url === ollamaSystemOneUrl) {
-          sentinelCalls++;
-          throw new Error('Sentinel must not run for read-only turns');
-        }
         assert.equal(url, ollamaUrl);
         const body = parseBody(init);
         bodies.push(body);
@@ -104,7 +99,6 @@ void test('calendar shift question answers from calendar fixture without running
     [{ path: 'calendar.range', status: 'done' }],
   );
   assert.equal(lavoroCalls, 0);
-  assert.equal(sentinelCalls, 0);
   assert.equal(bodies.length, 2);
   assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === 'calendar_range'));
   assert.equal(bodies[1]?.tools, undefined);
@@ -801,9 +795,6 @@ void test('followUp is stripped, validated, stored, and returned across local, r
     deps: {
       run: createFakeDesktop(),
       fetch: async (url) => {
-        if (url === ollamaSystemOneUrl) {
-          throw new Error('Sentinel must not run for plain text replies');
-        }
         assert.equal(url, ollamaUrl);
         return Response.json({
           prompt_eval_count: 100,
@@ -895,9 +886,6 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
     deps: {
       run: createFakeDesktop(),
       fetch: async (url) => {
-        if (url === ollamaSystemOneUrl) {
-          throw new Error('Sentinel must not run for read-only turns');
-        }
         assert.equal(url, ollamaUrl);
         localCalls++;
         if (localCalls === 1) {
