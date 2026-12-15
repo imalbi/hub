@@ -504,7 +504,7 @@ void test('the people are for the owner: a paired phone is refused and an agent 
     payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
   });
   assert.equal(listed.statusCode, 200);
-  assert.equal(listed.body.includes('calendar.add'), true);
-  assert.equal(listed.body.includes('calendar.people'), false);
-  assert.equal(listed.body.includes('calendar.updatePerson'), false);
+  assert.equal(listed.body.includes('calendar_add'), true);
+  assert.equal(listed.body.includes('calendar_people'), false);
+  assert.equal(listed.body.includes('calendar_updatePerson'), false);
 });

@@ -111,12 +111,12 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
       online.registryPaths.some((p) => p.startsWith(prefix)),
       `expected online registry.list to include ${prefix}`,
     );
+  }
+  for (const prefix of ['audio_', 'media_', 'system_', 'notes_', 'wake_']) {
     assert.ok(
       online.mcpPaths.some((p) => p.startsWith(prefix)),
       `expected online MCP tools/list to include ${prefix}`,
     );
-  }
-  for (const prefix of ['audio_', 'media_', 'system_', 'notes_', 'wake_']) {
     assert.ok(
       online.assistantToolNames.some((n) => n.startsWith(prefix)),
       `expected online assistant tools to include ${prefix}`,
@@ -137,6 +137,8 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
       false,
       `expected offline registry.list to hide ${prefix}`,
     );
+  }
+  for (const prefix of ['audio_', 'media_', 'system_']) {
     assert.equal(
       offline.mcpPaths.some((p) => p.startsWith(prefix)),
       false,
@@ -148,6 +150,8 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
       offline.registryPaths.some((p) => p.startsWith(prefix)),
       `expected offline registry to keep ${prefix}`,
     );
+  }
+  for (const prefix of ['notes_', 'wake_']) {
     assert.ok(
       offline.mcpPaths.some((p) => p.startsWith(prefix)),
       `expected offline MCP to keep ${prefix}`,
@@ -160,6 +164,6 @@ void test('B11: peer offline hides audio/media/system from registry.list, MCP to
 
   const reconnected = await snapshotVisibleTools(true);
   assert.ok(reconnected.registryPaths.some((p) => p.startsWith('audio.')));
-  assert.ok(reconnected.mcpPaths.some((p) => p.startsWith('media.')));
+  assert.ok(reconnected.mcpPaths.some((p) => p.startsWith('media_')));
   assert.ok(reconnected.assistantToolNames.some((n) => n.startsWith('system_')));
 });

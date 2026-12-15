@@ -87,7 +87,7 @@ void test('A3: an assistant false action is no assistant tool but stays in regis
       headers: { accept: 'application/json, text/event-stream' },
       payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
     });
-    assert.ok(mcp.body.includes('theme.save'));
+    assert.ok(mcp.body.includes('theme_save'));
   } finally {
     await app.close();
   }

@@ -91,16 +91,18 @@ void test('SDK client sees the registry tools and can call a safe action', async
   t.after(() => client.close());
   const registry = (await app.inject('/trpc/registry.list')).json().result.data;
   const { tools } = await client.listTools();
-  assert.ok(tools.some((tool) => tool.name === 'demo.echo'));
+  assert.ok(tools.some((tool) => tool.name === 'demo_echo'));
+  for (const tool of tools) assert.match(tool.name, /^[a-zA-Z0-9_-]{1,56}$/);
+  assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length);
   assert.deepEqual(
     tools.map((tool) => tool.name).toSorted(),
     registry
       .filter((action: { ownerOnly: boolean }) => !action.ownerOnly)
-      .map((action: { path: string }) => action.path)
+      .map((action: { path: string }) => action.path.replaceAll('.', '_'))
       .toSorted(),
   );
   for (const tool of tools) {
-    const action = registry.find((item: { path: string }) => item.path === tool.name);
+    const action = registry.find((item: { path: string }) => item.path.replaceAll('.', '_') === tool.name);
     assert.deepEqual(tool.inputSchema, action.schema ?? { type: 'object' });
   }
   const resources = await client.listResources();
@@ -129,11 +131,16 @@ void test('SDK client sees the registry tools and can call a safe action', async
   const invalid = await client.callTool({ name: 'demo.echo', arguments: { value: 'wrong' } });
   assert.equal(invalid.isError, true);
   assert.equal(called, 0);
-  const valid = await client.callTool({ name: 'demo.echo', arguments: { value: 5 } });
+  const valid = await client.callTool({ name: 'demo_echo', arguments: { value: 5 } });
   assert.deepEqual(JSON.parse(z.array(z.object({ text: z.string() })).parse(valid.content)[0]?.text ?? 'null'), {
     value: 5,
   });
   assert.equal(called, 1);
+  const legacyValid = await client.callTool({ name: 'demo.echo', arguments: { value: 6 } });
+  assert.deepEqual(JSON.parse(z.array(z.object({ text: z.string() })).parse(legacyValid.content)[0]?.text ?? 'null'), {
+    value: 6,
+  });
+  assert.equal(called, 2);
   const job = await client.callTool({ name: 'demo.job' });
   const { jobId } = z
     .object({ jobId: z.string() })
@@ -253,7 +260,7 @@ void test('MCP discovers settings and edits only permitted core and module field
     return { isError: result.isError === true, value };
   };
   const { tools } = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(await request('tools/list'));
-  for (const name of ['settings.modules', 'settings.core', 'settings.saveCore', 'settings.save'])
+  for (const name of ['settings_modules', 'settings_core', 'settings_saveCore', 'settings_save'])
     assert.ok(
       tools.some((tool) => tool.name === name),
       name,
@@ -364,10 +371,10 @@ void test('an agent reaches the PC launchers only with its pc_access switch, and
       .parse(await rpc('tools/call', { name, arguments: {} }));
   // A1: switch off.
   const off = await toolNames();
-  assert.equal(off.includes('demo.open'), false);
-  assert.equal(off.includes('demo.lock'), false);
-  assert.equal(off.includes('agents.create'), false);
-  assert.ok(off.includes('media.playPause'));
+  assert.equal(off.includes('demo_open'), false);
+  assert.equal(off.includes('demo_lock'), false);
+  assert.equal(off.includes('agents_create'), false);
+  assert.ok(off.includes('media_playPause'));
   const refused = await call('demo.open');
   assert.equal(refused.isError, true);
   assert.match(refused.content[0]?.text ?? '', /Only the PC/);
@@ -376,9 +383,9 @@ void test('an agent reaches the PC launchers only with its pc_access switch, and
   const set = await app.inject({ method: 'POST', url: '/trpc/agents.setPcAccess', payload: { id, pcAccess: true } });
   assert.equal(set.statusCode, 200);
   const on = await toolNames();
-  assert.ok(on.includes('demo.open'));
-  assert.equal(on.includes('demo.lock'), false);
-  assert.equal(on.includes('agents.create'), false);
+  assert.ok(on.includes('demo_open'));
+  assert.equal(on.includes('demo_lock'), false);
+  assert.equal(on.includes('agents_create'), false);
   assert.equal((await call('demo.open')).isError, undefined);
   assert.equal(opened, 1);
   for (const name of ['demo.lock', 'agents.create']) {

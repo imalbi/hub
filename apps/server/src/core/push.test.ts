@@ -409,7 +409,7 @@ void test('C1: subscribe/unsubscribe/status scope to calling owner-desk device, 
     payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
   });
   assert.equal(mcpTools.statusCode, 200);
-  assert.equal(mcpTools.body.includes('push.'), false);
+  assert.equal(mcpTools.body.includes('push_'), false);
 });
 
 void test('C1: direct agent caller and agentRequest context are forbidden on push procedures', async (t) => {

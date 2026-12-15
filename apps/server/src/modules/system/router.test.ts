@@ -191,7 +191,7 @@ for (const configuration of ['missing', 'empty', 'configured']) {
         path,
       );
       assert.equal(
-        listed.result.tools.some((entry: { name: string }) => entry.name === path),
+        listed.result.tools.some((entry: { name: string }) => entry.name === path.replaceAll('.', '_')),
         available,
         path,
       );
@@ -262,7 +262,7 @@ void test('configured orientation is discoverable and executable through agent t
   );
   const listed = await tool(app, 'tools/list');
   assert.equal(
-    listed.result.tools.some((entry: { name: string }) => entry.name === 'system.monitor.setOrientation'),
+    listed.result.tools.some((entry: { name: string }) => entry.name === 'system_monitor_setOrientation'),
     true,
   );
   const result = await tool(app, 'tools/call', {

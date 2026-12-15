@@ -176,7 +176,7 @@ void test('catalog endpoints reject anonymous, paired devices, and agents, and s
 
   const { tools } = await client.listTools();
   assert.equal(
-    tools.some((tool) => tool.name.startsWith('catalog.')),
+    tools.some((tool) => tool.name.startsWith('catalog_')),
     false,
   );
   const { resources } = await client.listResources();

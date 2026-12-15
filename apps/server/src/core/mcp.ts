@@ -18,6 +18,10 @@ import { callAgentAction } from './agent-action.ts';
 import type { Context } from './trpc.ts';
 import type { createConfirmations } from './confirmations.ts';
 
+function mcpToolName(path: string): string {
+  return path.replaceAll('.', '_');
+}
+
 export function registerMcp(
   app: FastifyInstance,
   origins: readonly string[],
@@ -91,7 +95,7 @@ export function registerMcp(
           .filter((action) => !action.pageOnly && (!action.ownerOnly || (action.desktopLauncher && launchers)))
           .map((action) =>
             ToolSchema.parse({
-              name: action.path,
+              name: mcpToolName(action.path),
               description: action.description,
               inputSchema: action.schema ?? { type: 'object' },
             }),
@@ -99,12 +103,17 @@ export function registerMcp(
       };
     });
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+      const actionPath =
+        listActions(router)
+          .filter((action) => !action.pageOnly)
+          .find((action) => action.path === params.name || mcpToolName(action.path) === params.name)?.path ??
+        params.name;
       const { result, isError } = await callAgentAction(
         router,
         confirmations,
         { ...baseContext, client, remoteAddress: req.socket.remoteAddress ?? '' },
         client,
-        params.name,
+        actionPath,
         params.arguments,
       );
       return { content: [{ type: 'text', text: JSON.stringify(result) ?? 'null' }], ...(isError && { isError: true }) };

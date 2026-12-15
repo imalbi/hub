@@ -130,6 +130,8 @@ In `docs/agents/server-jobs.md`: read it before touching jobs.
 
 In `docs/agents/server-mcp-agents.md`: read it before touching MCP, agents, agent calls or the assistant.
 
+- `/mcp` (`core/mcp.ts`) exposes tool names with `.` replaced by `_` so clients enforcing `^[a-zA-Z0-9_-]{1,64}$` under prefixes (e.g. `mcp_hub_`) accept them; `tools/call` resolves both `_` and legacy `.` names back to canonical `action.path` for confirmation dialogs and `agent_audit`.
+
 ## Node link
 
 In `docs/agents/server-node-link.md`: read it before touching `/node/ws`, node pairing, `peers`, `node-hub`, `node-link` or `node-token-file`.
