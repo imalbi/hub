@@ -313,15 +313,18 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
   assert.equal(changed.getBuildIdContent(), 'cafe1234beef\n');
   assert.deepEqual(changed.calls[4]?.args, [
     '-az',
+    '--relative',
     '-e',
     sshTransport,
-    join(repo, 'package.json'),
-    join(repo, 'pnpm-workspace.yaml'),
-    join(repo, 'pnpm-lock.yaml'),
-    join(repo, 'tsconfig.base.json'),
+    `${repo}/./package.json`,
+    `${repo}/./pnpm-workspace.yaml`,
+    `${repo}/./pnpm-lock.yaml`,
+    `${repo}/./tsconfig.base.json`,
+    `${repo}/./apps/web/package.json`,
     changed.getBuildIdArg(),
     'hub@192.0.2.10:hub/',
   ]);
+  assert.match(changed.getBuildIdArg(), /\/\.\/build-id$/);
   assert.deepEqual(changed.calls[5]?.args, [
     '-az',
     '--delete',
