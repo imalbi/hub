@@ -46,6 +46,7 @@ const TARGET_PROFILES = {
   termux: {
     defaultPort: 8022,
     bootScriptRemotePath: '.termux/boot/start.sh',
+    supervisorRemotePath: '.local/state/hub/hub-run.sh',
   },
 } as const;
 
@@ -297,10 +298,19 @@ export function buildRemoteRestartCommand(remoteDir: string): string {
     '    fi',
     '  fi',
     'fi',
-    'if command -v setsid >/dev/null 2>&1; then',
-    `  setsid sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    'SUPERVISOR="$STATE_DIR/hub-run.sh"',
+    'if [ -f "$SUPERVISOR" ]; then',
+    '  if command -v setsid >/dev/null 2>&1; then',
+    `    setsid sh "$SUPERVISOR" "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    '  else',
+    `    nohup sh "$SUPERVISOR" "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    '  fi',
     'else',
-    `  nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    '  if command -v setsid >/dev/null 2>&1; then',
+    `    setsid sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    '  else',
+    `    nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
+    '  fi',
     'fi',
   ].join('\n');
 }
@@ -434,6 +444,7 @@ export async function runServerDeploy({
   repo,
   moduleRoots,
   bootTemplate,
+  supervisorScript = readFileSync(new URL('./phone/hub-run.sh', import.meta.url), 'utf8'),
   deployConfig,
   envTarget,
   apply,
@@ -445,6 +456,7 @@ export async function runServerDeploy({
   repo: string;
   moduleRoots: readonly string[];
   bootTemplate: string;
+  supervisorScript?: string;
   deployConfig: DeployConfig | null;
   envTarget?: string;
   apply: boolean;
@@ -489,12 +501,12 @@ export async function runServerDeploy({
 
   const commandSteps = [
     'Check remote pnpm-lock.yaml sha256 and ensure target directories exist',
-    'Sync server sources, root workspace files, web dist, scripts, module folders, and boot script via rsync',
+    'Sync server sources, root workspace files, web dist, scripts, module folders, boot script, and supervisor script via rsync',
     `If pnpm-lock.yaml changed: ${installCmd}`,
     ...moduleInstallCommands.map(
       ({ mod, cmd }) => `If ${mod.name}/pnpm-lock.yaml changed (or node_modules missing): ${cmd}`,
     ),
-    'Restart Hub via $HOME/.local/state/hub/hub.pid (detached setsid/nohup)',
+    'Restart Hub via $HOME/.local/state/hub/hub.pid (detached setsid/nohup, supervised by hub-run.sh)',
     `Poll ${healthCmd}`,
     ...(modules.length > 0 ? [`Check deployed module states via ${moduleStatesCmd}`] : []),
   ];
@@ -512,6 +524,7 @@ export async function runServerDeploy({
       (mod) => `  - ${mod.rootName}/${mod.name}/ -> ${target.destination}:${remoteDir}/${mod.rootName}/${mod.name}/`,
     ),
     `  - boot script -> ${target.destination}:${profile.bootScriptRemotePath}`,
+    `  - supervisor script -> ${target.destination}:${profile.supervisorRemotePath}`,
     'Commands:',
     ...commandSteps.map((step, index) => `  ${index + 1}. ${step}`),
   ];
@@ -636,13 +649,33 @@ export async function runServerDeploy({
   const stageDir = mkdtempSync(join(tmpdir(), 'hub-deploy-'));
   try {
     const bootPath = join(stageDir, 'boot-start.sh');
+    const supervisorPath = join(stageDir, 'hub-run.sh');
     writeFileSync(bootPath, renderBootScript(bootTemplate, remoteDir), { mode: 0o755 });
-    await execOrThrow(run, 'ssh', sshArgs('mkdir -p "$HOME/.termux/boot"'), 'ssh mkdir .termux/boot');
+    writeFileSync(supervisorPath, supervisorScript, { mode: 0o755 });
+    await execOrThrow(
+      run,
+      'ssh',
+      sshArgs('mkdir -p "$HOME/.termux/boot" "$HOME/.local/state/hub"'),
+      'ssh mkdir .termux/boot',
+    );
     await execOrThrow(
       run,
       'rsync',
       ['-az', '--chmod=Fu+rwx', '-e', sshTransport, bootPath, `${target.destination}:${profile.bootScriptRemotePath}`],
       'rsync boot script',
+    );
+    await execOrThrow(
+      run,
+      'rsync',
+      [
+        '-az',
+        '--chmod=Fu+rwx',
+        '-e',
+        sshTransport,
+        supervisorPath,
+        `${target.destination}:${profile.supervisorRemotePath}`,
+      ],
+      'rsync supervisor script',
     );
   } finally {
     rmSync(stageDir, { recursive: true, force: true });
