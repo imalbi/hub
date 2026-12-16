@@ -204,3 +204,71 @@ void test('a call refused because the LLM peer is offline gives its daily slot b
     assert.equal(gate.used(), 1);
   }
 });
+
+void test('rolling window allows calls under cap, rejects crossing cap immediately, and allows again after windowMs', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const gate = createLlmGate(undefined, { windowMs: 60_000 });
+  let calls = 0;
+  let releaseFirst: (() => void) | undefined;
+
+  const first = gate(1, () => {
+    calls += 1;
+    return new Promise<string>((resolve) => {
+      releaseFirst = () => resolve('first');
+    });
+  });
+
+  // Crossing the cap while an earlier call is still in flight rejects immediately without queuing.
+  await assert.rejects(
+    gate(1, () => {
+      calls += 1;
+      return Promise.resolve('blocked');
+    }),
+    { reason: 'cap' },
+  );
+  assert.equal(calls, 1);
+  assert.equal(gate.used(), 1);
+
+  releaseFirst?.();
+  assert.equal(await first, 'first');
+
+  assert.equal(
+    await gate(2, () => {
+      calls += 1;
+      return Promise.resolve('second');
+    }),
+    'second',
+  );
+  assert.equal(calls, 2);
+  assert.equal(gate.used(), 2);
+
+  await assert.rejects(
+    gate(2, () => {
+      calls += 1;
+      return Promise.resolve('still-blocked');
+    }),
+    { reason: 'cap' },
+  );
+  assert.equal(calls, 2);
+
+  t.mock.timers.tick(59_999);
+  await assert.rejects(
+    gate(2, () => {
+      calls += 1;
+      return Promise.resolve('still-inside-window');
+    }),
+    { reason: 'cap' },
+  );
+  assert.equal(calls, 2);
+
+  t.mock.timers.tick(1);
+  assert.equal(gate.used(), 0);
+  assert.equal(
+    await gate(2, () => {
+      calls += 1;
+      return Promise.resolve('after-window');
+    }),
+    'after-window',
+  );
+  assert.equal(calls, 3);
+});

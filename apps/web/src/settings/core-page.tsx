@@ -106,7 +106,7 @@ const editableSchema = z.object({
         .transform((key) => (typeof key === 'string' ? key : undefined)),
       model: z.string(),
       mode: z.enum(['fallback', 'preferred']),
-      dailyCap: z.number(),
+      perMinute: z.number(),
     }),
   }),
   mcp: z.object({ enabled: z.boolean(), client: z.enum(['claude', 'codex']) }),

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { localModelName, ollamaChat, ollamaChatStream, OllamaError, strataModelsUrl, strataUrl } from './ollama.ts';
+import {
+  cloudChat,
+  localModelName,
+  ollamaChat,
+  ollamaChatStream,
+  OllamaError,
+  strataModelsUrl,
+  strataUrl,
+} from './ollama.ts';
 
 void test('sends the context and tools and reads a non-streaming answer', async () => {
   let body: unknown;
@@ -321,4 +329,26 @@ void test('local: and strata: both reach the loopback engine; reasoning is none 
     ],
   );
   assert.equal(localModelName('gemma4:12b'), undefined);
+});
+
+void test('cloudChat captures up to 200 chars of error detail, scrubs apiKey, and keeps error.message generic', async () => {
+  const apiKey = 'nvapi-secret-key-123';
+  const longMessage = `Rate limit for ${apiKey}: ${'x'.repeat(260)}`;
+  await assert.rejects(
+    cloudChat(
+      async () => new Response(JSON.stringify({ error: { message: longMessage } }), { status: 429 }),
+      { model: 'qwen', messages: [{ role: 'user', content: 'ciao' }], numCtx: 4096 },
+      { url: 'https://cloud.test/v1', apiKey },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof OllamaError);
+      assert.equal(error.status, 429);
+      assert.equal(error.message, 'Ollama request failed');
+      assert.ok(error.detail !== undefined);
+      assert.equal(error.detail.length, 200);
+      assert.equal(error.detail.includes(apiKey), false);
+      assert.equal(error.detail.startsWith('Rate limit for [redacted]: '), true);
+      return true;
+    },
+  );
 });

@@ -9,6 +9,7 @@ const isObject = (value: unknown): value is Json =>
 
 /** What a client sends back for a secret it left alone. */
 const isKept = (value: unknown) => isObject(value) && Object.keys(value).length === 1 && value.set === true;
+const isSetSecret = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
 
 /** The module's JSON Schema as the form reads it: input side, with anything zod cannot draw left open. */
 export const formSchema = (schema: z.ZodType) => z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
@@ -48,7 +49,7 @@ function mapSecrets(node: unknown, value: unknown, stored: unknown, restoring: b
   if (!isObject(node)) return value;
   if (node.secret === true) {
     if (restoring) return isKept(value) ? stored : value;
-    return value === undefined ? undefined : { set: true };
+    return isSetSecret(value) ? { set: true } : undefined;
   }
   let result = value;
   for (const branches of [node.anyOf, node.oneOf, node.allOf])
@@ -56,7 +57,11 @@ function mapSecrets(node: unknown, value: unknown, stored: unknown, restoring: b
   if (isObject(node.properties) && isObject(result)) {
     const copy = { ...result };
     for (const [key, child] of Object.entries(node.properties)) {
-      if (key in copy) copy[key] = mapSecrets(child, copy[key], isObject(stored) ? stored[key] : undefined, restoring);
+      if (key in copy) {
+        const mapped = mapSecrets(child, copy[key], isObject(stored) ? stored[key] : undefined, restoring);
+        if (mapped === undefined) delete copy[key];
+        else copy[key] = mapped;
+      }
     }
     result = copy;
   }
@@ -64,13 +69,16 @@ function mapSecrets(node: unknown, value: unknown, stored: unknown, restoring: b
     const copy = { ...result };
     const properties = isObject(node.properties) ? node.properties : {};
     for (const key of Object.keys(copy))
-      if (!(key in properties))
-        copy[key] = mapSecrets(
+      if (!(key in properties)) {
+        const mapped = mapSecrets(
           node.additionalProperties,
           copy[key],
           isObject(stored) ? stored[key] : undefined,
           restoring,
         );
+        if (mapped === undefined) delete copy[key];
+        else copy[key] = mapped;
+      }
     result = copy;
   }
   if (node.items && Array.isArray(result)) {
@@ -125,11 +133,15 @@ export function setAt(root: Json, path: readonly string[], value: unknown): Json
   return next;
 }
 
-/** `{ set: true }` in place of every secret that holds a value; a secret that is absent stays absent. */
+/** `{ set: true }` in place of every secret that holds a value; an absent or empty secret stays absent. */
 export function redact(value: unknown, paths: readonly (readonly string[])[]): unknown {
   let result = value;
-  for (const path of paths)
-    if (isObject(result) && getAt(result, path) !== undefined) result = setAt(result, path, { set: true });
+  for (const path of paths) {
+    if (!isObject(result)) continue;
+    const current = getAt(result, path);
+    if (isSetSecret(current)) result = setAt(result, path, { set: true });
+    else if (current !== undefined) result = setAt(result, path, undefined);
+  }
   return result;
 }
 

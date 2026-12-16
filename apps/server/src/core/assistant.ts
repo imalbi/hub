@@ -25,6 +25,7 @@ import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followu
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { createLlmGate, llmGate, LlmGateError } from './llm-gate.ts';
+import { initialCloudPause, isCloudPaused, nextCloudPause } from './cloud-pause.ts';
 import { cloudChat, localModelName, OllamaError, ollamaChat, ollamaChatStream } from './ollama.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
@@ -46,8 +47,8 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
 
 // Ollama unloads after 5 minutes by default; the palette is opened less often than that.
 const keepAlive = '30m';
-// Groq's free tier allows 8,000 tokens a minute; leave room for the answer.
-const cloudPromptTokens = 6000;
+// Safe context budget for the cloud model (Qwen4); requests above it go to the local path.
+const cloudPromptTokens = 24_000;
 const clarifyName = 'hub_askClarification';
 const answerName = 'hub_answer';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
@@ -149,11 +150,38 @@ function isPeerOfflineError(error: unknown): error is TRPCError {
   return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
 }
 
-// A 429 or the daily cap: the cloud is there but refuses, which the owner can only wait out.
+class CloudPausedError extends Error {}
+
+// A 429, pause, or per-minute cap: the cloud is there but refuses, which the owner can only wait out.
 function isCloudLimit(error: unknown) {
   return (
-    (error instanceof OllamaError && error.status === 429) || (error instanceof LlmGateError && error.reason === 'cap')
+    error instanceof CloudPausedError ||
+    (error instanceof OllamaError && error.status === 429) ||
+    (error instanceof LlmGateError && error.reason === 'cap')
   );
+}
+
+type CloudFailure = {
+  kind: 'timeout' | 'limit' | 'paused' | 'network' | 'http';
+  status?: number;
+  detail?: string;
+};
+
+function classifyCloudFailure(error: unknown): CloudFailure {
+  if (error instanceof CloudPausedError) return { kind: 'paused' };
+  if (error instanceof LlmGateError) {
+    return { kind: error.reason === 'timeout' ? 'timeout' : 'limit' };
+  }
+  if (error instanceof OllamaError) {
+    if (error.status === 429) {
+      return { kind: 'limit', status: 429, ...(error.detail !== undefined ? { detail: error.detail } : {}) };
+    }
+    if (error.status !== undefined) {
+      return { kind: 'http', status: error.status, ...(error.detail !== undefined ? { detail: error.detail } : {}) };
+    }
+    return { kind: 'network' };
+  }
+  return { kind: 'network' };
 }
 
 function boundedResult(value: unknown) {
@@ -249,8 +277,49 @@ export function createAssistantRouter(
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
   const maxRuns = streamOptions?.maxRuns ?? STREAM_RUN_MAX_ENTRIES;
   const streamRuns = new Map<string, StreamRun>();
-  // Its own daily counter, in memory: a restart resets it and the provider's own limit is the backstop.
-  const cloudGate = createLlmGate();
+  // Rolling 60 s window and in-memory 429 pause; a restart clears both.
+  const cloudGate = createLlmGate(undefined, { windowMs: 60_000 });
+  let cloudPause = initialCloudPause;
+
+  async function runCloud<T>(perMinute: number, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const logFailure = (failure: CloudFailure) => {
+      log.warn(
+        {
+          event: 'assistant.cloud.failed',
+          kind: failure.kind,
+          ...(failure.status !== undefined ? { status: failure.status } : {}),
+          ...(failure.detail !== undefined ? { detail: failure.detail } : {}),
+        },
+        'Assistant cloud model unavailable; using the local path',
+      );
+    };
+    if (isCloudPaused(cloudPause, Date.now())) {
+      logFailure({ kind: 'paused' });
+      throw new CloudPausedError();
+    }
+    try {
+      return await cloudGate(
+        perMinute,
+        async (signal) => {
+          if (isCloudPaused(cloudPause, Date.now())) throw new CloudPausedError();
+          try {
+            const result = await call(signal);
+            cloudPause = nextCloudPause(cloudPause, Date.now(), 'ok');
+            return result;
+          } catch (error) {
+            if (error instanceof OllamaError && error.status === 429) {
+              cloudPause = nextCloudPause(cloudPause, Date.now(), '429');
+            }
+            throw error;
+          }
+        },
+        { front: true },
+      );
+    } catch (error) {
+      logFailure(classifyCloudFailure(error));
+      throw error;
+    }
+  }
 
   function sweepExpiredRuns(now: number) {
     for (const [key, run] of streamRuns) {
@@ -506,12 +575,12 @@ export function createAssistantRouter(
           return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
         };
         return source.cloud
-          ? cloudGate(cloud.dailyCap, work, { front: true })
+          ? runCloud(cloud.perMinute, work)
           : gate(0, work, { counted: false, front: true, timeoutMs: chatTimeoutMs });
       }
       let cloudTried = false;
       let cloudLimited = false;
-      // A cap, a 429 or any provider error leaves today's behaviour (local model, or the PC-off reply).
+      // A cap, a 429 or any provider error falls back to the local model, or the PC-off reply.
       async function tryCloud() {
         if (!cloudSource) return undefined;
         cloudTried = true;
@@ -521,12 +590,11 @@ export function createAssistantRouter(
           return result;
         } catch (error) {
           cloudLimited = isCloudLimit(error);
-          log.warn({ event: 'assistant.cloud.failed' }, 'Assistant cloud model unavailable; using the local path');
           return undefined;
         }
       }
-      // With the PC on, the cloud goes first only for a request that names a module.
-      let answer = cloud.mode === 'preferred' && named.size > 0 ? await tryCloud() : undefined;
+      // In preferred mode, every turn tries the cloud first; fallback tries it only when the PC is offline.
+      let answer = cloud.mode === 'preferred' ? await tryCloud() : undefined;
       if (!answer) {
         try {
           answer = await plan(localSource);
@@ -720,22 +788,19 @@ export function createAssistantRouter(
             })),
           ];
           if (viaCloud) {
-            reply = await cloudGate(
-              cloud.dailyCap,
-              (signal) =>
-                cloudChat(
-                  fetcher,
-                  {
-                    model: cloud.model,
-                    numCtx: config.numCtx,
-                    signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
-                    messages: readMessages,
-                    tools: cloudSource?.tools,
-                    toolChoice: 'none',
-                  },
-                  { url: cloud.url, apiKey: cloud.apiKey ?? '' },
-                ),
-              { front: true },
+            reply = await runCloud(cloud.perMinute, (signal) =>
+              cloudChat(
+                fetcher,
+                {
+                  model: cloud.model,
+                  numCtx: config.numCtx,
+                  signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+                  messages: readMessages,
+                  tools: cloudSource?.tools,
+                  toolChoice: 'none',
+                },
+                { url: cloud.url, apiKey: cloud.apiKey ?? '' },
+              ),
             );
           } else {
             const filter = onChunk ? createFollowUpStreamFilter(onChunk) : undefined;

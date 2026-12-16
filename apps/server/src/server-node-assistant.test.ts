@@ -48,7 +48,7 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama and
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     primaryFetch: async (input) => {
       primarySeenUrls.push(requestUrl(input));
@@ -122,7 +122,7 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
@@ -182,7 +182,7 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
   });
 
@@ -219,7 +219,7 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
         enabled: true,
         model: 'test-model',
         numCtx: 4096,
-        cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+        cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
       },
     },
   });
@@ -263,7 +263,7 @@ void test('A3: dangerous planned tool waits in primary confirmations, rejects de
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
@@ -404,13 +404,13 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryAssistant: {
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('cosa ho oggi in calendario', spoken),
@@ -511,13 +511,13 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryAssistant: {
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('annulla questa richiesta'),
@@ -580,13 +580,13 @@ void test('B3: link down on secondary falls back to local assistant and records 
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryAssistant: {
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     secondaryVoice: { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' },
     secondaryVoiceDeps: createFakeVoiceDeps('imposta volume al quaranta'),
@@ -637,7 +637,7 @@ void test('B3: assistant-ask is unreachable from /trpc, MCP, and device tokens, 
       enabled: true,
       model: 'test-model',
       numCtx: 4096,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     primaryMcp: { ...emptyConfig.mcp, enabled: true },
   });

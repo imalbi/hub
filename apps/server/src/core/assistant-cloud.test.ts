@@ -35,12 +35,20 @@ const askSchema = z.object({
   }),
 });
 
-type Cloud = 'plan' | 'read' | 'text' | 'error' | 429;
+type CloudHandler = (call: number, init?: RequestInit) => Response | Promise<Response>;
+type Cloud = 'plan' | 'read' | 'text' | 'error' | 429 | CloudHandler;
 
-function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc: 'offline' | 'plan'; cloud?: Cloud }) {
+function setup(options: {
+  mode?: 'fallback' | 'preferred';
+  perMinute?: number;
+  apiKey?: string;
+  pc: 'offline' | 'plan';
+  cloud?: Cloud;
+}) {
   const calls = { pc: 0, cloud: 0 };
   const cloudBodies: unknown[] = [];
   const cloudHeaders: Array<Record<string, string>> = [];
+  const warnings: Array<Record<string, unknown>> = [];
   let confirmations: ReturnType<typeof createConfirmations> | undefined;
   let pending: unknown[] = [];
   const app = buildServer({
@@ -50,10 +58,10 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
         enabled: true,
         cloud: {
           url: cloudUrl,
-          apiKey: secretKey,
+          apiKey: options.apiKey ?? secretKey,
           model: 'cloud-model',
           mode: options.mode ?? 'fallback',
-          dailyCap: options.dailyCap ?? 200,
+          perMinute: options.perMinute ?? 30,
         },
       },
     }),
@@ -68,6 +76,7 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
           calls.cloud += 1;
           cloudBodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
           cloudHeaders.push(z.record(z.string(), z.string()).parse(init?.headers));
+          if (typeof options.cloud === 'function') return options.cloud(calls.cloud, init);
           if (options.cloud === 429) return new Response('{}', { status: 429 });
           if (options.cloud === 'error') return new Response('{}', { status: 500 });
           if (options.cloud === 'text')
@@ -132,6 +141,11 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
       },
     },
   });
+  const warnSchema = z.record(z.string(), z.unknown());
+  app.log.warn = (first: unknown) => {
+    const parsed = warnSchema.safeParse(first);
+    if (parsed.success) warnings.push(parsed.data);
+  };
   const unsubscribe = confirmations?.subscribe((items) => {
     pending = items;
   });
@@ -140,12 +154,20 @@ function setup(options: { mode?: 'fallback' | 'preferred'; dailyCap?: number; pc
     const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text } });
     return { status: res.statusCode, body: res.body, json: res.json() };
   };
+  const state = async () => {
+    const res = await app.inject({ method: 'GET', url: '/trpc/assistant.state' });
+    return z
+      .object({ result: z.object({ data: z.object({ enabled: z.boolean(), cloud: z.boolean() }) }) })
+      .parse(res.json()).result.data;
+  };
   return {
     calls,
     cloudBodies,
     cloudHeaders,
+    warnings,
     toolNames,
     ask,
+    state,
     statuses: async () => {
       const res = await app.inject({ method: 'GET', url: '/trpc/assistant.history' });
       return z
@@ -212,13 +234,13 @@ void test('B2: fallback never calls the cloud with the PC on; preferred goes fir
   assert.equal(second.steps[0]?.status, 'awaiting confirmation');
 });
 
-void test('B3: a 429 and the daily cap with the PC off end in the fixed limit copy, with no retry', async (t) => {
+void test('B3: a 429 and the per-minute cap with the PC off end in the fixed limit copy, with no retry', async (t) => {
   const limited = setup({ pc: 'offline', cloud: 429 });
   t.after(limited.close);
   assert.equal(askSchema.parse((await limited.ask()).json).result.data.text, limitCopy);
   assert.equal(limited.calls.cloud, 1);
 
-  const capped = setup({ pc: 'offline', dailyCap: 1 });
+  const capped = setup({ pc: 'offline', perMinute: 1 });
   t.after(capped.close);
   assert.equal((await capped.ask()).status, 200);
   assert.equal(askSchema.parse((await capped.ask()).json).result.data.text, limitCopy);
@@ -267,17 +289,124 @@ void test('A2: PC off: a cloud error says the PC is off, a limit says the limit,
   assert.deepEqual(await limited.statuses(), ['model_unavailable']);
 });
 
-void test('A3: PC online and no module named: no cloud call, in fallback and in preferred mode', async (t) => {
+void test('221: unnamed turn reaches cloud first in preferred mode, and stays local in fallback', async (t) => {
   const fallback = setup({ pc: 'plan' });
   t.after(fallback.close);
-  await fallback.ask('ciao come stai');
+  const localReply = askSchema.parse((await fallback.ask('accendi la luce')).json).result.data;
   assert.equal(fallback.calls.cloud, 0);
+  assert.equal(fallback.calls.pc, 1);
+  assert.equal(localReply.cloud, undefined);
 
   const preferred = setup({ mode: 'preferred', pc: 'plan' });
   t.after(preferred.close);
-  await preferred.ask('ciao come stai');
-  assert.equal(preferred.calls.cloud, 0);
-  assert.equal(preferred.calls.pc, 1);
+  const cloudReply = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.equal(preferred.calls.cloud, 1);
+  assert.equal(preferred.calls.pc, 0);
+  assert.equal(cloudReply.cloud, true);
+});
+
+void test('221: cloud 429 falls back to local, logs cause without key, pauses 60s, doubles on probe 429, and resets on success', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const providerDetail = `Too many requests for ${secretKey}: ${'x'.repeat(240)}`;
+  const responses: Array<'429' | 'ok'> = ['429', '429', 'ok'];
+  const preferred = setup({
+    mode: 'preferred',
+    pc: 'plan',
+    cloud: () => {
+      const next = responses.shift() ?? 'ok';
+      if (next === '429') return new Response(JSON.stringify({ error: { message: providerDetail } }), { status: 429 });
+      return Response.json({
+        usage: { prompt_tokens: 100 },
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [{ function: { name: 'calendar_add', arguments: JSON.stringify(plan) } }],
+            },
+          },
+        ],
+      });
+    },
+  });
+  t.after(preferred.close);
+
+  const first = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, first.cloud], [1, 1, undefined]);
+  assert.equal(preferred.warnings.length, 1);
+  assert.equal(preferred.warnings[0]?.event, 'assistant.cloud.failed');
+  assert.equal(preferred.warnings[0]?.kind, 'limit');
+  assert.equal(preferred.warnings[0]?.status, 429);
+  assert.equal(typeof preferred.warnings[0]?.detail, 'string');
+  assert.equal(String(preferred.warnings[0]?.detail).length <= 200, true);
+  assert.equal(JSON.stringify(preferred.warnings[0]).includes(secretKey), false);
+
+  // Within 60 s pause: goes straight to local without calling cloud.
+  t.mock.timers.tick(59_000);
+  const paused = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, paused.cloud], [1, 2, undefined]);
+  assert.equal(preferred.warnings[1]?.event, 'assistant.cloud.failed');
+  assert.equal(preferred.warnings[1]?.kind, 'paused');
+
+  // After 60 s: one probe hits cloud, gets 429, and doubles pause to 120 s.
+  t.mock.timers.tick(1_000);
+  const probeFail = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, probeFail.cloud], [2, 3, undefined]);
+
+  t.mock.timers.tick(119_000);
+  await preferred.ask('accendi la luce');
+  assert.equal(preferred.calls.cloud, 2);
+
+  // After 120 s: probe succeeds and resets pause.
+  t.mock.timers.tick(1_000);
+  const recovered = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, recovered.cloud], [3, 4, true]);
+});
+
+void test('221: over perMinute cap in preferred mode falls back to local without calling cloud', async (t) => {
+  const preferred = setup({ mode: 'preferred', perMinute: 1, pc: 'plan' });
+  t.after(preferred.close);
+
+  const first = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, first.cloud], [1, 0, true]);
+
+  const second = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, second.cloud], [1, 1, undefined]);
+  assert.equal(preferred.warnings[0]?.event, 'assistant.cloud.failed');
+  assert.equal(preferred.warnings[0]?.kind, 'limit');
+});
+
+void test('221: cloud timeout falls back to local and logs kind timeout without secretKey', async (t) => {
+  const preferred = setup({
+    mode: 'preferred',
+    pc: 'plan',
+    cloud: (_call, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }),
+  });
+  t.after(preferred.close);
+  await preferred.state();
+
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const pendingAsk = preferred.ask('accendi la luce');
+  while (preferred.calls.cloud < 1) await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(30_000);
+  const res = askSchema.parse((await pendingAsk).json).result.data;
+
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, res.cloud], [1, 1, undefined]);
+  assert.equal(preferred.warnings[0]?.event, 'assistant.cloud.failed');
+  assert.equal(preferred.warnings[0]?.kind, 'timeout');
+  assert.equal(JSON.stringify(preferred.warnings[0]).includes(secretKey), false);
+});
+
+void test('221: boot with cloud.url set and empty apiKey logs assistant.cloud.no_key once and reports cloud false', async (t) => {
+  const noKey = setup({ pc: 'plan', apiKey: '' });
+  t.after(noKey.close);
+
+  const state = await noKey.state();
+  assert.equal(state.cloud, false);
+  const noKeyWarnings = noKey.warnings.filter((entry) => entry.event === 'assistant.cloud.no_key');
+  assert.equal(noKeyWarnings.length, 1);
 });
 
 void test('B3: the module match names calendar, notes and nothing for small talk', () => {

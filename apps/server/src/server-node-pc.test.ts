@@ -17,7 +17,7 @@ const AI = {
   enabled: true,
   model: 'test-model',
   numCtx: 4096,
-  cloud: { url: '', model: '', mode: 'fallback' as const, dailyCap: 200 },
+  cloud: { url: '', model: '', mode: 'fallback' as const, perMinute: 30 },
 };
 const VOICE = { enabled: true, modelDir: '/tmp/voice-fixture', input: 'fixture-source' };
 

@@ -150,6 +150,7 @@ export default defineConfig({
               'security.spec.ts',
               'owner-desk.spec.ts',
               'chat.spec.ts',
+              'chat-cloud.spec.ts',
               'phone-desk.spec.ts',
               'proposal.spec.ts',
               'loading.spec.ts',
