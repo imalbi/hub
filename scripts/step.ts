@@ -27,7 +27,7 @@ export function discoverRepos(options: Roots = {}): Repo[] {
 }
 
 function git(repo: Repo, args: string[]) {
-  return execFileSync('git', ['-C', repo.path, ...args], { encoding: 'utf8' });
+  return execFileSync('git', ['-C', repo.path, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 // A repository without an upstream (plans/ is local-only since 2026-12-15) is neither pulled nor pushed.
@@ -70,16 +70,24 @@ export function repoStatus(repo: Repo) {
   };
 }
 
+// The README orders steps in "## Queue" as a numbered list (since 2026-12-02); "## Active flow" tables are the older form.
+const queueItem = /^\d+[a-z]?\.\s+(?:~~)?\*\*(\d+)\b/;
+
 export function parsePlanRow(readme: string, stepId: string) {
-  let active = false;
+  let section = '';
   let columns: string[] = [];
   const lines = readme.split('\n');
   for (const [lineIndex, line] of lines.entries()) {
     if (line.startsWith('## ')) {
-      active = /^## Active flow\b/.test(line);
+      section = /^## Active flow\b/.test(line) ? 'table' : /^## Queue\b/.test(line) ? 'queue' : '';
       columns = [];
     }
-    if (!active || !line.startsWith('|')) continue;
+    if (section === 'queue' && queueItem.exec(line)?.[1] === stepId) {
+      const file = /\]\(([a-z\d][a-z\d._-]*\.md)\)/i.exec(line)?.[1];
+      if (!file) throw new Error(`Invalid plan row for step ${stepId}`);
+      return { file, status: line, lineIndex, statusIndex: -1, cells: [] as string[] };
+    }
+    if (section !== 'table' || !line.startsWith('|')) continue;
     const cells = line.split(/(?<!\\)\|/);
     const values = cells.map((cell) => cell.trim());
     if (values.includes('Step') && values.includes('Status')) {
@@ -94,7 +102,7 @@ export function parsePlanRow(readme: string, stepId: string) {
     }
     return { file, status: values[statusIndex], lineIndex, statusIndex, cells };
   }
-  throw new Error(`Step ${stepId} not found in Active flow`);
+  throw new Error(`Step ${stepId} not found in Queue or Active flow`);
 }
 
 export function claimPlanRow(readme: string, stepId: string, claimer: string, date: string) {
@@ -104,6 +112,10 @@ export function claimPlanRow(readme: string, stepId: string, claimer: string, da
   const row = parsePlanRow(readme, stepId);
   if (/taken by/i.test(row.status)) throw new Error(`Step ${stepId} already claimed: ${row.status}`);
   const lines = readme.split('\n');
+  if (row.statusIndex < 0) {
+    lines[row.lineIndex] = `${lines[row.lineIndex]?.trimEnd()} Taken by ${claimer.trim()}, ${date}.`;
+    return lines.join('\n');
+  }
   const cell = row.cells[row.statusIndex];
   row.cells[row.statusIndex] = cell.trim()
     ? cell.replace(/\S(?:.*\S)?/, () => `taken by ${claimer.trim()}, ${date}`)
