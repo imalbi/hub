@@ -19,10 +19,12 @@ if (args.includes('--help')) {
     const rawConfig: unknown = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {};
     const deployConfig = parseDeployConfig(rawConfig);
     const bootTemplate = readFileSync(new URL('./phone/boot-start.sh', import.meta.url), 'utf8');
+    const supervisorScript = readFileSync(new URL('./phone/hub-run.sh', import.meta.url), 'utf8');
     const output = await runServerDeploy({
       repo,
       moduleRoots: defaultModuleRoots,
       bootTemplate,
+      supervisorScript,
       deployConfig,
       envTarget: process.env.HUB_SERVER,
       apply: args.includes('--apply'),

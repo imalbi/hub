@@ -39,10 +39,19 @@ if [ -f "$PID_FILE" ]; then
   fi
 fi
 
-if command -v setsid >/dev/null 2>&1; then
-  setsid sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
+SUPERVISOR="$STATE_DIR/hub-run.sh"
+if [ -f "$SUPERVISOR" ]; then
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh "$SUPERVISOR" "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
+  else
+    nohup sh "$SUPERVISOR" "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
+  fi
 else
-  nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
+  else
+    nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/@REMOTE_DIR@/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &
+  fi
 fi
 
 # Optional local battery guard: started only when the owner placed it on the server.

@@ -49,12 +49,12 @@ const app = buildServer({
     llmGate,
     exit: (code) => shutdown(code),
   },
-  // Under systemd (`INVOCATION_ID`) a save exits and `hub.service` (`Restart=on-failure`) starts it again, any non-zero
-  // code does. From a terminal (`pnpm dev`, `pnpm serve`) nobody would start it again: it only writes the file.
+  // Under systemd (`INVOCATION_ID`) or the server supervisor (`HUB_SUPERVISED` from `deploy/phone/hub-run.sh`),
+  // a save exits 75 and the supervisor starts it again. From a terminal (`pnpm dev`, `pnpm serve`) it only writes the file.
   settings: {
     configPath: configFilePath(),
     // Closing first runs every module's cleanup: a running Lavoro collection is cancelled and recorded, not killed.
-    onRestart: process.env.INVOCATION_ID ? () => shutdown(RESTART_EXIT_CODE) : undefined,
+    onRestart: process.env.INVOCATION_ID || process.env.HUB_SUPERVISED ? () => shutdown(RESTART_EXIT_CODE) : undefined,
   },
 });
 const shutdown = createShutdown(

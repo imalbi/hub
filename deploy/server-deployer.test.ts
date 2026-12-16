@@ -194,6 +194,8 @@ void test('preview lists exact files, modules and commands without remote calls;
   assert.match(output, /apps\/server\//);
   assert.match(output, /apps\/web\/dist\//);
   assert.match(output, /\.termux\/boot\/start\.sh/);
+  assert.match(output, /\.local\/state\/hub\/hub-run\.sh/);
+  assert.match(output, /hub-run\.sh/);
   assert.match(output, /--config\.confirmModulesPurge=false/);
 });
 
@@ -206,6 +208,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
   function makeHarness(opts: { remoteLockHash: string; failHealth?: boolean; headSha?: string }) {
     const calls: Array<{ bin: string; args: string[]; cwd?: string }> = [];
     let bootContent = '';
+    let supervisorContent = '';
     let buildIdContent = '';
     let buildIdArg = '';
     const run: DeployRun = async (bin, args, options): Promise<DeployRunResult> => {
@@ -216,6 +219,8 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       if (bin === 'rsync') {
         const src = args.find((arg) => arg.endsWith('boot-start.sh'));
         if (src) bootContent = readFileSync(src, 'utf8');
+        const supervisorSrc = args.find((arg) => arg.endsWith('hub-run.sh'));
+        if (supervisorSrc) supervisorContent = readFileSync(supervisorSrc, 'utf8');
         const buildIdSrc = args.find((arg) => arg.endsWith('/build-id'));
         if (buildIdSrc) {
           buildIdArg = buildIdSrc;
@@ -248,6 +253,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     return {
       calls,
       getBootContent: () => bootContent,
+      getSupervisorContent: () => supervisorContent,
       getBuildIdContent: () => buildIdContent,
       getBuildIdArg: () => buildIdArg,
       run,
@@ -288,6 +294,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       ['ssh', '-p'],
       ['rsync', '-az'],
       ['ssh', '-p'],
+      ['rsync', '-az'],
       ['rsync', '-az'],
       ['ssh', '-p'],
       ['ssh', '-p'],
@@ -356,28 +363,38 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${join(moduleRoots[0], 'alpha')}/`,
     'hub@192.0.2.10:hub/extra-one/alpha/',
   ]);
-  assert.match(changed.calls[9]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot"/);
+  assert.match(changed.calls[9]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot" "\$HOME\/\.local\/state\/hub"/);
   assert.equal(changed.calls[10]?.args.includes('--chmod=Fu+rwx'), true);
   assert.match(changed.getBootContent(), /setsid/);
+  assert.match(changed.getBootContent(), /hub-run\.sh/);
+  assert.match(changed.getBootContent(), /exec "\$@"/);
   assert.match(changed.getBootContent(), /\$HOME\/hub\/apps\/server\/src\/index\.ts/);
 
-  const installCmd = changed.calls[11]?.args.at(-1) ?? '';
+  assert.equal(changed.calls[11]?.args.includes('--chmod=Fu+rwx'), true);
+  assert.equal(changed.calls[11]?.args.at(-1), 'hub@192.0.2.10:.local/state/hub/hub-run.sh');
+  assert.match(changed.getSupervisorContent(), /HUB_SUPERVISED=1/);
+
+  const installCmd = changed.calls[12]?.args.at(-1) ?? '';
   assert.match(
     installCmd,
     /pnpm install --prod --frozen-lockfile --ignore-scripts --config\.confirmModulesPurge=false/,
   );
 
-  const restartCmd = changed.calls[12]?.args.at(-1) ?? '';
+  const restartIdx = 13;
+  const restartCmd = changed.calls[restartIdx]?.args.at(-1) ?? '';
+  assert.ok(11 < restartIdx);
   assert.match(restartCmd, /hub\.pid/);
   assert.match(restartCmd, /setsid/);
+  assert.match(restartCmd, /hub-run\.sh/);
+  assert.match(restartCmd, /exec "\$@"/);
   assert.match(restartCmd, /< \/dev\/null/);
   assert.equal(restartCmd.includes('pkill') || restartCmd.includes('killall'), false);
 
-  const healthCmd = changed.calls[13]?.args.at(-1) ?? '';
+  const healthCmd = changed.calls[14]?.args.at(-1) ?? '';
   assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
   assert.match(healthCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
-  const moduleStatesCmd = changed.calls[14]?.args.at(-1) ?? '';
+  const moduleStatesCmd = changed.calls[15]?.args.at(-1) ?? '';
   assert.match(moduleStatesCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/settings\.modules/);
   assert.match(moduleStatesCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 

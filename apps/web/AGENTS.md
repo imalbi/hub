@@ -2,6 +2,8 @@
 
 React 19 SPA built with Vite. In dev, `/trpc` is proxied to the server (`vite.config.ts`). Two layouts: `/desk` (4K dashboard) and `/deck` (iPhone X PWA, 375x812, no scroll, dark).
 
+Browser floor: Safari 16.4. The Deck iPhone X stops at iOS 16 (16.7), which is also Tailwind v4's floor. This project's Baseline target is Baseline 2022. One bundle serves every page, so a newer feature (popover, View Transitions, anchor positioning, `field-sizing`, `light-dark()`, `@starting-style`) ships only with a fallback that still works on the Deck.
+
 - `vite.config.ts`: HTML hooks injecting inline module imports run with `order: 'pre'`, so Vite rewrites bare imports before the browser sees them. The example settings post-it regression rejects unresolved imports via its console/page-error assertions.
 
 Notes about one module live in `AGENTS.md` inside that module's folder (`src/modules/<name>/` and the folders named below). Read the one for every module you touch.
