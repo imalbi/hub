@@ -3,10 +3,43 @@ import { z } from 'zod';
 
 export class OllamaError extends Error {
   readonly status: number | undefined;
-  constructor(status?: number) {
+  readonly detail: string | undefined;
+  constructor(status?: number, detail?: string) {
     super('Ollama request failed');
     this.status = status;
+    this.detail = detail;
   }
+}
+
+const errorBodySchema = z.union([
+  z.object({ error: z.object({ message: z.string() }) }),
+  z.object({ error: z.string() }),
+  z.object({ message: z.string() }),
+  z.object({ detail: z.string() }),
+]);
+
+async function readErrorDetail(response: Response, apiKey?: string): Promise<string | undefined> {
+  const raw = await response.text().catch(() => '');
+  if (!raw) return undefined;
+  let text = raw;
+  try {
+    const parsed = errorBodySchema.safeParse(JSON.parse(raw));
+    if (parsed.success) {
+      if ('error' in parsed.data) {
+        text = typeof parsed.data.error === 'string' ? parsed.data.error : parsed.data.error.message;
+      } else if ('message' in parsed.data) {
+        text = parsed.data.message;
+      } else {
+        text = parsed.data.detail;
+      }
+    }
+  } catch {
+    // Non-JSON error bodies fall back to raw text.
+  }
+  let normalized = text.replace(/\s+/g, ' ').trim();
+  if (apiKey) normalized = normalized.replaceAll(apiKey, '[redacted]');
+  const clipped = normalized.slice(0, 200).trim();
+  return clipped || undefined;
 }
 
 export const ollamaUrl = 'http://127.0.0.1:11434/api/chat';
@@ -114,7 +147,7 @@ type ChatInput = {
   reasoningEffort?: 'none' | 'low' | 'high';
 };
 
-type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: string };
+type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: string; captureErrorDetail?: boolean };
 
 /** The OpenAI-compatible chat call, shared by Strata (loopback) and the cloud provider. */
 async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: OpenAiEndpoint) {
@@ -139,7 +172,10 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
         }),
       }),
     });
-    if (!response.ok) throw new OllamaError(response.status);
+    if (!response.ok) {
+      const detail = endpoint.captureErrorDetail ? await readErrorDetail(response, endpoint.apiKey) : undefined;
+      throw new OllamaError(response.status, detail);
+    }
     const parsed = strataResponseSchema.parse(await response.json());
     const choice = parsed.choices[0];
     return {
@@ -175,6 +211,7 @@ export function cloudChat(fetcher: typeof fetch, input: ChatInput, cloud: { url:
     url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
     apiKey: cloud.apiKey,
     reasoningEffort: 'low',
+    captureErrorDetail: true,
   });
 }
 

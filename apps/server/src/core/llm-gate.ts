@@ -20,14 +20,29 @@ export class LlmGateError extends Error {
   }
 }
 
-export function createLlmGate(store?: LlmUsageStore) {
+export function createLlmGate(store?: LlmUsageStore, options?: { windowMs?: number }) {
+  const windowMs = options?.windowMs;
   let active = false;
   let lastStart = Number.NEGATIVE_INFINITY;
   let day = '';
   let count = 0;
+  const starts: number[] = [];
   const queue: (() => void)[] = [];
 
+  function prune(now: number) {
+    if (windowMs === undefined) return;
+    while (starts.length > 0) {
+      const oldest = starts[0];
+      if (oldest === undefined || now - oldest < windowMs) break;
+      starts.shift();
+    }
+  }
+
   function used() {
+    if (windowMs !== undefined) {
+      prune(Date.now());
+      return starts.length;
+    }
     const today = localDay(new Date());
     if (store) return store.read(today);
     if (day !== today) {
@@ -48,6 +63,10 @@ export function createLlmGate(store?: LlmUsageStore) {
     { minIntervalMs = 0, counted = true, front = false, timeoutMs = 30_000 } = {},
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
+      if (windowMs !== undefined && counted && used() >= cap) {
+        reject(new LlmGateError('cap'));
+        return;
+      }
       function start() {
         active = true;
         const delay = lastStart + minIntervalMs - Date.now();
@@ -57,11 +76,18 @@ export function createLlmGate(store?: LlmUsageStore) {
         }
         let countedDay: string | undefined;
         try {
-          if (counted && used() >= cap) throw new LlmGateError('cap');
           if (counted) {
-            countedDay = localDay(new Date());
-            if (store) store.increment(countedDay);
-            else count++;
+            if (windowMs !== undefined) {
+              const now = Date.now();
+              prune(now);
+              if (starts.length >= cap) throw new LlmGateError('cap');
+              starts.push(now);
+            } else {
+              if (used() >= cap) throw new LlmGateError('cap');
+              countedDay = localDay(new Date());
+              if (store) store.increment(countedDay);
+              else count++;
+            }
           }
         } catch (error) {
           reject(error);

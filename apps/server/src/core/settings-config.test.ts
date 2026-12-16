@@ -34,3 +34,31 @@ void test('secret record values are redacted, restored and cannot be changed by 
   assert.deepEqual(restoreSchemaSecrets(schema, redacted, stored), stored);
   assert.equal(hasManualChanges(schema, stored, { keys: { first: 'changed' } }), true);
 });
+
+void test('empty or whitespace secrets are treated as unset by redactSchema and redact', async () => {
+  const { redact, redactSchema } = await import('./settings-config.ts');
+  const schema = z.object({
+    cloud: z.object({
+      apiKey: z.string().optional().meta({ secret: true }),
+      url: z.string(),
+    }),
+  });
+  assert.deepEqual(redactSchema(schema, { cloud: { apiKey: '', url: 'https://x' } }), {
+    cloud: { url: 'https://x' },
+  });
+  assert.deepEqual(redactSchema(schema, { cloud: { apiKey: '   ', url: 'https://x' } }), {
+    cloud: { url: 'https://x' },
+  });
+  assert.deepEqual(redactSchema(schema, { cloud: { apiKey: 'sk-123', url: 'https://x' } }), {
+    cloud: { apiKey: { set: true }, url: 'https://x' },
+  });
+  assert.deepEqual(redact({ cloud: { apiKey: '', url: 'https://x' } }, [['cloud', 'apiKey']]), {
+    cloud: { url: 'https://x' },
+  });
+  assert.deepEqual(redact({ cloud: { apiKey: '   ', url: 'https://x' } }, [['cloud', 'apiKey']]), {
+    cloud: { url: 'https://x' },
+  });
+  assert.deepEqual(redact({ cloud: { apiKey: 'sk-123', url: 'https://x' } }, [['cloud', 'apiKey']]), {
+    cloud: { apiKey: { set: true }, url: 'https://x' },
+  });
+});

@@ -314,6 +314,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   });
   const extractionAdapter = createExtractionAdapter(deps.capabilities);
   const assistantConfig = parsedCore.assistant;
+  if (assistantConfig.cloud.url && !assistantConfig.cloud.apiKey) {
+    deps.log.warn(
+      { event: 'assistant.cloud.no_key' },
+      'Assistant cloud URL is configured without an API key; cloud model disabled',
+    );
+  }
   const extractionService = createExtraction(
     () => registered,
     confirmations,

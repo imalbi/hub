@@ -928,7 +928,7 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
           apiKey: 'sk-test-never-logged',
           model: 'cloud-model',
           mode: 'preferred',
-          dailyCap: 200,
+          perMinute: 30,
         },
       },
     }),

@@ -20,7 +20,7 @@ void test('a missing config file is an empty config', () => {
       enabled: false,
       model: 'gemma4:12b-it-qat',
       numCtx: 16384,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     audio: { outputs: [] },
     backup: { enabled: true },
@@ -209,4 +209,16 @@ void test('secretary defaults and enforces bounded integer leadMinutes', () => {
   for (const leadMinutes of [4, 181, 0, -5, 15.5]) {
     assert.throws(() => loadConfig(configFile(JSON.stringify({ secretary: { leadMinutes } }))), /leadMinutes/);
   }
+});
+
+void test('assistant.cloud.perMinute defaults to 30, accepts 1..40, rejects out of bounds, and drops legacy dailyCap', () => {
+  assert.equal(loadConfig(configFile('{}')).assistant.cloud.perMinute, 30);
+  assert.equal(loadConfig(configFile('{"assistant":{"cloud":{"perMinute":1}}}')).assistant.cloud.perMinute, 1);
+  assert.equal(loadConfig(configFile('{"assistant":{"cloud":{"perMinute":40}}}')).assistant.cloud.perMinute, 40);
+  for (const perMinute of [0, -1, 41, 1.5]) {
+    assert.throws(() => loadConfig(configFile(JSON.stringify({ assistant: { cloud: { perMinute } } }))), /perMinute/);
+  }
+  const legacy = loadConfig(configFile('{"assistant":{"cloud":{"dailyCap":200}}}'));
+  assert.equal(legacy.assistant.cloud.perMinute, 30);
+  assert.equal('dailyCap' in legacy.assistant.cloud, false);
 });

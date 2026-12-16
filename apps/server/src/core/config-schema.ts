@@ -68,12 +68,12 @@ export const coreConfigSchema = z.object({
               description: 'Solo a PC spento, oppure prima del modello locale (il locale resta il ripiego).',
               optionLabels: { fallback: 'Solo a PC spento', preferred: 'Prima del locale' },
             }),
-          dailyCap: z.number().int().min(1).default(200).meta({
-            title: 'Richieste al giorno',
-            description: 'Oltre questo numero il modello cloud non viene più chiamato fino a domani.',
+          perMinute: z.number().int().min(1).max(40).default(30).meta({
+            title: 'Richieste al minuto',
+            description: 'Oltre questo numero la richiesta passa subito al modello locale.',
           }),
         })
-        .default({ url: '', model: '', mode: 'fallback', dailyCap: 200 })
+        .default({ url: '', model: '', mode: 'fallback', perMinute: 30 })
         .meta({
           title: 'Modello cloud',
           description: 'Risponde quando il PC è spento, oppure prima del modello locale se scegli così.',
@@ -83,7 +83,7 @@ export const coreConfigSchema = z.object({
       enabled: false,
       model: 'gemma4:12b-it-qat',
       numCtx: 16384,
-      cloud: { url: '', model: '', mode: 'fallback', dailyCap: 200 },
+      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     })
     .meta({ title: 'Assistente', description: 'Modello locale per le azioni richieste nella ricerca.' }),
   mcp: z
