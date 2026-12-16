@@ -131,3 +131,27 @@ void test('ownerAllDayEvents returns owner all-day events and excludes timed eve
   calendar.add({ title: 'Evento familiare', day: '2026-12-16', person: 'Persona A' }, 'desk');
   assert.deepEqual(linked.ownerAllDayEvents('2026-12-14', '2026-12-17'), [{ day: '2026-12-15', title: 'Gita' }]);
 });
+
+void test('ownerTimedEvents returns owner timed events, excludes shifts, relatives, all-day and out-of-range days', (t) => {
+  const { db, calendar, linked } = open();
+  t.after(() => db.$client.close());
+  calendar.add({ title: 'Prima', day: '2026-12-13', start: '09:00', end: '10:00' }, 'desk');
+  calendar.add({ title: 'Inizio', day: '2026-12-14', start: '08:30', end: '09:30' }, 'desk');
+  calendar.add({ title: 'Gita', day: '2026-12-15' }, 'desk');
+  calendar.add({ title: 'Dentista', day: '2026-12-15', start: '10:00' }, 'desk');
+  calendar.add(
+    { title: 'Turno', kind: 'shift', person: 'Persona A', day: '2026-12-15', start: '06:00', end: '14:00' },
+    'desk',
+  );
+  calendar.add(
+    { title: 'Visita familiare', day: '2026-12-16', start: '15:00', end: '16:00', person: 'Persona A' },
+    'desk',
+  );
+  calendar.add({ title: 'Fine', day: '2026-12-17', start: '18:00', end: '19:00' }, 'desk');
+  calendar.add({ title: 'Dopo', day: '2026-12-18', start: '09:00', end: '10:00' }, 'desk');
+  assert.deepEqual(linked.ownerTimedEvents('2026-12-14', '2026-12-17'), [
+    { day: '2026-12-14', start: '08:30', end: '09:30', title: 'Inizio' },
+    { day: '2026-12-15', start: '10:00', end: null, title: 'Dentista' },
+    { day: '2026-12-17', start: '18:00', end: '19:00', title: 'Fine' },
+  ]);
+});
