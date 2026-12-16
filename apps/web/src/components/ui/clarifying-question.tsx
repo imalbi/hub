@@ -191,7 +191,7 @@ export function ClarifyingQuestion({
 
   function submit(picks: string[], other?: string) {
     const order = (x: string) => options.findIndex((o) => o.id === x);
-    const ids = [...picks].sort((a, b) => order(a) - order(b));
+    const ids = picks.toSorted((a, b) => order(a) - order(b));
     const next: QuestionAnswer = {
       ids,
       labels: ids.map((i) => options.find((o) => o.id === i)?.label ?? i),

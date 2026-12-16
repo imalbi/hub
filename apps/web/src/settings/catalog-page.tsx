@@ -92,7 +92,7 @@ export function CatalogPage() {
 
   return (
     <div className="flex flex-col gap-lg">
-      <div className="sticky top-0 z-10 -my-xs flex flex-wrap items-center gap-lg bg-surface py-xs">
+      <div className="sticky top-0 z-10 -mb-xs flex flex-wrap items-center gap-lg bg-surface pt-lg pb-xs">
         <h2 className="text-heading">{m.catalog_title()}</h2>
       </div>
       {readOnly && (

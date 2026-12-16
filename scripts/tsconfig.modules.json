@@ -3,7 +3,7 @@
   "files": ["../apps/web/node_modules/vite/client.d.ts"],
   "compilerOptions": {
     "jsx": "react-jsx",
-    "lib": ["es2023", "dom", "dom.iterable"],
+    "lib": ["es2024", "dom", "dom.iterable"],
     "types": ["node", "react", "react-dom"],
     "typeRoots": ["../apps/server/node_modules/@types", "../apps/web/node_modules/@types"],
     "paths": {

@@ -242,7 +242,7 @@ export function PromptComposer({
             if (takeFiles(e.clipboardData.files) && !e.clipboardData.getData('text')) e.preventDefault();
           }}
           onScroll={() => paint(true)}
-          className={`leading-6 block max-h-[12.5rem] w-full resize-none [scrollbar-width:none] bg-transparent px-sm pt-sm pb-2xs text-body text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:px-md sm:text-label [&::-webkit-scrollbar]:hidden ${
+          className={`block max-h-[12.5rem] w-full resize-none [scrollbar-width:none] bg-transparent px-sm pt-sm pb-xs text-body text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:px-md sm:text-label [&::-webkit-scrollbar]:hidden ${
             overflows ? 'pr-lg' : ''
           }`}
         />

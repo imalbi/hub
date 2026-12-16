@@ -700,7 +700,8 @@ for (const viewport of [
         clip: style.clipPath,
         radius: style.borderTopRightRadius,
         framePaddingBottom: parseFloat(style.paddingBottom),
-        paddingTop: parseFloat(content.paddingTop),
+        sectionPaddingTop: parseFloat(content.paddingTop),
+        paddingTop: section.firstElementChild ? parseFloat(getComputedStyle(section.firstElementChild).paddingTop) : 0,
         paddingBottom: parseFloat(content.paddingBottom),
         paddingRight: parseFloat(content.paddingRight),
       };
@@ -711,6 +712,7 @@ for (const viewport of [
     expect.soft(geometry.framePaddingBottom).toBeGreaterThan(0);
     expect.soft(geometry.clip).toBe('none');
     const rem = deskRem(viewport.width);
+    expect.soft(geometry.sectionPaddingTop).toBe(0);
     expect.soft(geometry.paddingTop).toBe(1.5 * rem);
     expect.soft(geometry.paddingBottom).toBe(1.5 * rem);
     expect.soft(geometry.paddingRight).toBeGreaterThanOrEqual(0.5 * rem);
@@ -856,3 +858,40 @@ test('C6: remote module audio row shows Gira sul PC and renders no configuration
       .toContain(`"role":"${expectedRole}"`);
   }
 });
+
+for (const viewport of [
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`decision 7: sticky header covers scrollport top with opaque surface at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/desk/settings/audio');
+    const add = page.getByRole('button', { name: 'Aggiungi: Uscite audio' });
+    await expect(add).toBeVisible();
+    for (let row = 0; row < 28; row++) await add.click();
+
+    const section = page.locator('main section.overflow-y-auto');
+    await section.evaluate((node) => {
+      node.scrollTop = 240;
+    });
+    await expect.poll(() => section.evaluate((node) => node.scrollTop)).toBeGreaterThanOrEqual(200);
+
+    const metrics = await page.evaluate(() => {
+      const pane = document.querySelector('main section.overflow-y-auto');
+      const sticky = pane?.querySelector('header');
+      if (!pane || !sticky) throw new Error('Missing settings pane or sticky header');
+      const bg = getComputedStyle(sticky).backgroundColor;
+      const rgbaMatch = bg.match(/rgba?\(\s*[\d.]+\s*[,\s]\s*[\d.]+\s*[,\s]\s*[\d.]+(?:\s*[,/]\s*([\d.]+))?\s*\)/);
+      const alpha = rgbaMatch?.[1] === undefined ? (bg === 'transparent' ? 0 : 1) : Number.parseFloat(rgbaMatch[1]);
+      return {
+        gap: Math.abs(sticky.getBoundingClientRect().top - pane.getBoundingClientRect().top),
+        alpha,
+        bg,
+      };
+    });
+    expect(metrics.gap).toBeLessThanOrEqual(1);
+    expect(metrics.alpha).toBe(1);
+  });
+}

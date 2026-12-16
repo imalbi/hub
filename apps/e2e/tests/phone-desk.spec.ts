@@ -147,3 +147,30 @@ test('a long phone Calendario agenda scrolls and its last day clears the bottom 
   );
   expect(covered).toBe(false);
 });
+
+test('phone Oggi lists each today Post-it once, keeps empty-state false, and keeps upcoming Post-its', async ({
+  page,
+  pc,
+}) => {
+  await clean(pc);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const now = new Date();
+  const localIso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = localIso(now);
+  const tomorrowDate = new Date(now);
+  tomorrowDate.setDate(now.getDate() + 1);
+  const tomorrow = localIso(tomorrowDate);
+
+  const json = { 'content-type': 'application/json' };
+  await pc.post('/trpc/notes.add', { data: { text: 'Solo oggi telefono', forDay: today }, headers: json });
+  await pc.post('/trpc/notes.add', { data: { text: 'Nota domani telefono', forDay: tomorrow }, headers: json });
+
+  await page.goto('/desk');
+  const todaySection = page.locator('section', { has: page.getByRole('heading', { name: 'In programma' }) });
+  await expect(todaySection.getByText('Solo oggi telefono')).toHaveCount(1);
+  await expect(todaySection.getByText('Niente in programma per oggi.')).toHaveCount(0);
+
+  const upcomingSection = page.locator('section', { has: page.getByRole('heading', { name: 'Prossimi giorni' }) });
+  await expect(upcomingSection.getByText('Nota domani telefono')).toHaveCount(1);
+});

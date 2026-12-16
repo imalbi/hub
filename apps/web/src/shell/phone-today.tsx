@@ -34,7 +34,8 @@ export function PhoneToday() {
   const [draft, setDraft] = useState<EventDraft>(null);
 
   const byDay = entriesByDay(eventsQuery.data ?? [], contributions.items);
-  const todayEntries = byDay.get(today) ?? [];
+  // Today's post-its are rendered via `dueNotes` below (which also includes older undone notes).
+  const todayEntries = (byDay.get(today) ?? []).filter((entry) => entry.kind !== 'note');
   const dueNotes = notesOn ? splitNotes(notesQuery.data ?? [], today).due : [];
   const upcomingDays = agendaDays(byDay, addDays(today, 1), UPCOMING_DAYS);
   const upcomingRows = upcomingDays.flatMap(({ day, entries }) => entries.map((entry) => ({ day, entry })));

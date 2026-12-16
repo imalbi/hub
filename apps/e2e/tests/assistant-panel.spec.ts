@@ -434,3 +434,29 @@ test('A1/A2 (213): thinking trace folds to module names, opens steps & output, a
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('decision 6: Assistente composer textarea does not clip its placeholder on desk at 4K', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    const composer = panel.getByPlaceholder('Chiedi a Hub');
+    await expect(composer).toBeVisible();
+    const metrics = await composer.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        lineHeight: Number.parseFloat(style.lineHeight),
+        fontSize: Number.parseFloat(style.fontSize),
+        scrollHeight: node.scrollHeight,
+        clientHeight: node.clientHeight,
+      };
+    });
+    expect(metrics.lineHeight).toBeGreaterThanOrEqual(metrics.fontSize);
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
