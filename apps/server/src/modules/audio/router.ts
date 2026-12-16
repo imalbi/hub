@@ -22,7 +22,8 @@ export function createAudioRouter(audio: AudioLive, config: z.output<typeof conf
     cycleOutput: protectedProcedure
       .meta({
         label: 'Cambia uscita audio',
-        description: 'Switch the default audio output to the next configured device',
+        description:
+          'Switch the default audio output to the next configured device. Usa quando non viene indicato il dispositivo ("cambia uscita", "prossima uscita").',
       })
       .mutation(async ({ ctx }) => {
         const { sinks, defaultName } = await readSnapshot(ctx.run);
@@ -37,7 +38,8 @@ export function createAudioRouter(audio: AudioLive, config: z.output<typeof conf
     setOutput: protectedProcedure
       .meta({
         label: 'Seleziona uscita audio',
-        description: 'Switch the default audio output to the configured device with this label',
+        description:
+          'Switch the default audio output to the configured device with this label. Usa quando viene indicato un dispositivo ("cuffie", "casse", "altoparlanti") passando quel label.',
       })
       // The label is one of the owner's configured outputs (`audio.state` lists them), never a raw sink id or name.
       .input(z.object({ label: z.string().min(1) }))

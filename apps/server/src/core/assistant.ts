@@ -19,6 +19,7 @@ import {
   requestedModules,
 } from './assistant-guard.ts';
 import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
+import { assistantTools } from './assistant-tools.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
 import type { RegisteredSpecialist } from './module.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
@@ -439,14 +440,7 @@ export function createAssistantRouter(
             );
       const isMutationCall = (name: string) =>
         allActions.some((action) => action.kind === 'mutation' && action.path.replaceAll('.', '_') === name);
-      const tools = actions.map((action) => ({
-        type: 'function',
-        function: {
-          name: action.path.replaceAll('.', '_'),
-          description: `${action.label}. ${action.description}`,
-          parameters: action.schema ?? { type: 'object' },
-        },
-      }));
+      const tools = assistantTools(actions);
       tools.push(
         {
           type: 'function',
