@@ -134,6 +134,8 @@ In `docs/agents/server-mcp-agents.md`: read it before touching MCP, agents, agen
 - Plan 215 specialists & Inbox (`core/module.ts`, `core/assistant.ts`, `core/assistant-history.ts`, `core/inbox.ts`, `db/schema.ts`): `defineModule` accepts optional `specialist: { description, prompt, context? }`; `assistant.ask`/`askStream` accept `specialist` to scope tools to `${specialist}.*`, inject `specialistAssistantPrompt`, and isolate thread turns under `thread:<writer>:<n>` (`assistant.newThread`). `agent_results` stores optional `source`, `replies` (max 3, actions scoped to writer module), `outcome`, and `undo`; `scopeInboxWriter` adds `resolveByDedupeKey`.
 - Plan 221 cloud routing (`core/assistant.ts`, `core/cloud-pause.ts`): `preferred` tries the cloud first for every turn (`fallback` only when the PC is offline), gated by a rolling 60 s per-minute cap (`cloud.perMinute`, default 30, max 40, no wait) and an in-memory 429 pause (60 s doubling to 8 min, one probe, reset on success).
 - Step 222 tool building (`core/assistant-tools.ts`, `core/assistant.ts`, `assistant-eval.ts`): live turns and the eval share `assistantTools`, and danger tools never expose `confirmed` in their parameters.
+- Instant commands (`core/assistant-instant.ts`): `matchInstant` matches whole normalized Italian sentences for volume, media, lock and light (when available) to registry mutations without a model call; never includes `danger` actions.
+- Instant hook in `runAsk` (`core/assistant.ts`): runs right after `assistantActions(app(), await hidden())` when neither `input.clarification` nor `activeSpecialist` is set, executing via `callAgentAction` with no `llmGate` or cloud slot and returning `'success'` or `'action_failed'` without falling back to the model.
 
 ## Node link
 

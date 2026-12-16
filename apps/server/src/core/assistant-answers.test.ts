@@ -327,6 +327,7 @@ void test('only queries marked assistantRead are offered, and denied prefixes st
 void test('typed and voice turns follow the same path and return the same answer', async (t) => {
   const fake = createFakeVoice();
   fake.control.delay = 0;
+  fake.control.text = 'che note ho?';
   let calls = 0;
   const app = buildServer({
     dbPath: ':memory:',

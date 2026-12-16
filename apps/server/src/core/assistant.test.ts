@@ -1517,3 +1517,154 @@ void test('Acceptance 02: specialist ask offers only that module tools and uses 
   assert.ok(calls[1]?.system.includes("Sei l'assistente di Hub"));
   assert.ok(calls[1]?.toolNames.includes('notes_open'));
 });
+
+void test('step 226 instant commands execute matched actions without model or cloud calls and fall back otherwise', async (t) => {
+  let fetchCalls = 0;
+  let failSetVolume = false;
+  const runCalls: Array<{ bin: string; args: readonly string[] }> = [];
+  const baseRun = createFakeDesktop();
+  const specialistModule = defineModule({
+    name: 'workspec',
+    specialist: {
+      description: 'Specialista test',
+      prompt: 'Sei uno specialista di test.',
+    },
+    create() {
+      return {
+        router: router({
+          ping: protectedProcedure
+            .meta({ label: 'Ping', description: 'Read ping', assistantRead: true })
+            .query(() => ({ ok: true })),
+        }),
+      };
+    },
+  });
+
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({
+      assistant: {
+        enabled: true,
+        cloud: { mode: 'preferred', url: 'https://cloud.example/v1', apiKey: 'test-key', model: 'qwen' },
+      },
+    }),
+    deps: {
+      testModules: [specialistModule],
+      run: async (bin, args) => {
+        runCalls.push({ bin, args });
+        if (failSetVolume && bin === 'wpctl' && args[0] === 'set-volume') {
+          return { stdout: '', stderr: 'sink unavailable', code: 1 };
+        }
+        return baseRun(bin, args);
+      },
+      fetch: async () => {
+        fetchCalls += 1;
+        return Response.json({
+          choices: [{ message: { content: '', tool_calls: [] } }],
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  // 1. Matched sentence executes via fake ctx.run with zero model/cloud calls and records done step + history.
+  const matchedRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'volume al 30' },
+  });
+  assert.equal(matchedRes.statusCode, 200, matchedRes.body);
+  const matchedData = trpcResult(
+    matchedRes,
+    z.object({
+      text: z.string().optional(),
+      steps: z.array(z.object({ path: z.string(), status: z.string() })),
+      historyId: z.number().nullable(),
+    }),
+  );
+  assert.equal(fetchCalls, 0);
+  assert.equal(matchedData.text, 'Volume al 30%.');
+  assert.equal(matchedData.steps.length, 1);
+  assert.equal(matchedData.steps[0]?.path, 'audio.setVolume');
+  assert.equal(matchedData.steps[0]?.status, 'done');
+  assert.ok(runCalls.some((call) => call.bin === 'wpctl' && call.args[0] === 'set-volume' && call.args[2] === '0.3'));
+
+  const historyAfterSuccess = trpcResult(
+    await app.inject({ method: 'GET', url: '/trpc/assistant.history' }),
+    z.array(z.object({ id: z.number(), status: z.string(), outcome: z.string().nullable() })),
+  );
+  const successTurn = historyAfterSuccess.find((entry) => entry.id === matchedData.historyId);
+  assert.equal(successTurn?.status, 'success');
+  assert.equal(successTurn?.outcome, 'Volume al 30%.');
+
+  // 2. Unmatched sentence falls through to the model/cloud fetcher.
+  const unmatchedRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'metti le cuffie' },
+  });
+  assert.equal(unmatchedRes.statusCode, 200, unmatchedRes.body);
+  assert.equal(fetchCalls, 1);
+
+  // 3. Matched path absent from available actions (hue is not loaded) falls through to the fetcher.
+  const missingActionRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'spegni la luce' },
+  });
+  assert.equal(missingActionRes.statusCode, 200, missingActionRes.body);
+  assert.equal(fetchCalls, 2);
+
+  // 4. Failing action returns failure text and action_failed turn status with zero model/cloud calls.
+  failSetVolume = true;
+  const failedRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'volume al 30' },
+  });
+  assert.equal(failedRes.statusCode, 200, failedRes.body);
+  const failedData = trpcResult(
+    failedRes,
+    z.object({
+      text: z.string().optional(),
+      steps: z.array(z.object({ path: z.string(), status: z.string() })),
+      historyId: z.number().nullable(),
+    }),
+  );
+  assert.equal(fetchCalls, 2);
+  assert.ok(failedData.text?.startsWith('Non ci sono riuscito:'));
+  assert.equal(failedData.steps.length, 1);
+  assert.equal(failedData.steps[0]?.path, 'audio.setVolume');
+  assert.equal(failedData.steps[0]?.status, 'failed');
+
+  const historyAfterFail = trpcResult(
+    await app.inject({ method: 'GET', url: '/trpc/assistant.history' }),
+    z.array(z.object({ id: z.number(), status: z.string() })),
+  );
+  const failedTurn = historyAfterFail.find((entry) => entry.id === failedData.historyId);
+  assert.equal(failedTurn?.status, 'action_failed');
+  failSetVolume = false;
+
+  // 5. With clarification or specialist set, matching sentences skip instant execution and reach the fetcher.
+  const clarifiedRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: {
+      text: 'pausa',
+      clarification: { question: 'Quale azione?', reply: 'pausa' },
+    },
+  });
+  assert.equal(clarifiedRes.statusCode, 200, clarifiedRes.body);
+  assert.equal(fetchCalls, 3);
+
+  const specialistRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: {
+      text: 'alza il volume',
+      specialist: 'workspec',
+    },
+  });
+  assert.equal(specialistRes.statusCode, 200, specialistRes.body);
+  assert.equal(fetchCalls, 4);
+});
