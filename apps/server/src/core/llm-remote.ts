@@ -1,14 +1,12 @@
 import { TRPCError } from '@trpc/server';
 import type { NodeHub, NodeHubLog } from './node-hub.ts';
-import { ollamaUrl, strataModelsUrl, strataUrl } from './ollama.ts';
+import { strataModelsUrl, strataUrl } from './llm-http.ts';
 
 export const MAX_LLM_BODY_BYTES = 1 << 20;
 export const LLM_PROBE_TIMEOUT_MS = 2_000;
-export const OLLAMA_TAGS_URL = 'http://127.0.0.1:11434/api/tags';
 
 /** Exact loopback LLM endpoints permitted over `/node/ws`, mapped to their safe log label. */
 export const LLM_ALLOWLIST: ReadonlyMap<string, string> = new Map([
-  [ollamaUrl, 'ollamaUrl'],
   [strataUrl, 'strataUrl'],
   [strataModelsUrl, 'strataModelsUrl'],
 ]);
@@ -43,7 +41,7 @@ export function validateLlmFetchRequest(req: { url: string; method: string; body
   return { ok: true, urlName, method: req.method };
 }
 
-/** Probes Strata or Ollama at secondary link start with a bounded timeout; never rejects. */
+/** Probes the local LLM engine at secondary link start with a bounded timeout; never rejects. */
 export async function probeLocalLlm(fetcher: typeof fetch = fetch, timeoutMs = LLM_PROBE_TIMEOUT_MS): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -51,13 +49,8 @@ export async function probeLocalLlm(fetcher: typeof fetch = fetch, timeoutMs = L
   }, timeoutMs).unref();
 
   try {
-    return await Promise.any(
-      [strataModelsUrl, OLLAMA_TAGS_URL].map(async (url) => {
-        const res = await fetcher(url, { method: 'GET', signal: controller.signal });
-        if (!res.ok) throw new Error(`Probe HTTP ${res.status}`);
-        return true;
-      }),
-    );
+    const res = await fetcher(strataModelsUrl, { method: 'GET', signal: controller.signal });
+    return res.ok;
   } catch {
     return false;
   } finally {

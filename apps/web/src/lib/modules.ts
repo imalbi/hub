@@ -12,6 +12,9 @@ const CalendarZone = lazy(() => import('../modules/calendar/page.tsx').then((mod
 const PeoplePanel = lazy(() =>
   import('../modules/calendar/people-panel.tsx').then((mod) => ({ default: mod.PeoplePanel })),
 );
+const IaSettingsPanel = lazy(() =>
+  import('../modules/ia/settings-panel.tsx').then((mod) => ({ default: mod.IaSettingsPanel })),
+);
 
 // The only web import points for private/installed module source; Vite resolves disposable roots during tests.
 const local = import.meta.glob<{ default: ModuleUI }>('@hub-private-modules/*/ui.tsx', { eager: true });
@@ -45,6 +48,11 @@ export const moduleUIs: ModuleUI[] = [
     widgets: [
       { id: 'calendar', label: m.calendar_title, sizes: ['small', 'medium', 'large'], component: CalendarWidgetSlot },
     ],
+  },
+  {
+    name: 'ia',
+    copy: {},
+    settingsPanel: IaSettingsPanel,
   },
   ...localModules,
   ...installedModules,

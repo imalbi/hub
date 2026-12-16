@@ -6,7 +6,7 @@ import { assistantPrompt } from './core/assistant-prompt.ts';
 import { assistantTools } from './core/assistant-tools.ts';
 import { deniedPrefixes } from './core/assistant.ts';
 import { configFilePath, loadConfig } from './core/config.ts';
-import { OllamaError, cloudChat, ollamaChat } from './core/ollama.ts';
+import { LlmHttpError, cloudChat, localChat } from './core/llm-http.ts';
 import { assistantCases, type AssistantCase } from './assistant-cases.ts';
 
 const action = z.object({
@@ -213,7 +213,7 @@ async function main() {
                 { model: cloudModel, numCtx, messages, tools, signal: AbortSignal.timeout(30_000) },
                 { url: cloudUrl, apiKey: cloudApiKey },
               )
-            : ollamaChat(fetch, { model: localModel, numCtx, messages, tools, signal: AbortSignal.timeout(60_000) });
+            : localChat(fetch, { model: localModel, numCtx, messages, tools, signal: AbortSignal.timeout(60_000) });
         // One transient provider failure must not end a long run: retry once, then count the case as failed.
         const result = await ask()
           .catch(() => ask())
@@ -266,7 +266,7 @@ if (import.meta.url === new URL(process.argv[1] ?? '', 'file://').href)
   main().catch((error: unknown) => {
     const base = error instanceof Error ? error.message : 'Assistant evaluation failed';
     const message =
-      error instanceof OllamaError
+      error instanceof LlmHttpError
         ? `${base} (status ${error.status ?? 'none'}${error.detail ? `: ${error.detail}` : ''})`
         : base;
     console.error(`Assistant evaluation failed: ${message}`);

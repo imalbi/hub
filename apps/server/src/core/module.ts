@@ -2,12 +2,21 @@ import type { AnyProcedure, AnyRouter } from '@trpc/server';
 import { createCapabilityRegistry, type CapabilityRegistry } from './capabilities.ts';
 export {
   createCapabilityRegistry,
+  LlmUnavailableError,
   type CapabilityMap,
   type CapabilityRegistry,
   type CalendarCapability,
   type LinkedEventFields,
   type LinkedChange,
   type OwnerTimedEvent,
+  type LlmCapability,
+  type LlmChatInput,
+  type LlmChatResult,
+  type LlmChatStreamInput,
+  type LlmLane,
+  type LlmLanes,
+  type LlmOptions,
+  type LlmResolvedLane,
   type NewMailEvent,
   type MailAccount,
   type MailAddress,
@@ -38,11 +47,20 @@ export const noopInbox: ModuleInboxWriter = {
   resolveByDedupeKey: () => null,
   reopenByDedupeKey: () => null,
 };
-import type { NodeRole } from './config-schema.ts';
+import type { CoreConfig, NodeRole } from './config-schema.ts';
+import type { LlmGate } from './llm-gate.ts';
 import type { DesktopNotification } from './node-protocol.ts';
 import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
 import type { ThemeValues } from '../modules/theme/values.ts';
-export { localModelName, ollamaChat, ollamaUrl, OllamaError } from './ollama.ts';
+export { CloudLimiterError } from './cloud-limiter.ts';
+export {
+  LlmHttpError,
+  type LlmMessage,
+  type LlmTool,
+  type LlmToolCall,
+  type ReasoningEffort,
+  type ReasoningEffort as LlmReasoningEffort,
+} from './llm-http.ts';
 
 export type DesktopNotify = (notification: DesktopNotification) => boolean;
 export type RemoteCaelestia = {
@@ -123,6 +141,9 @@ export type DiscoveredDeps = {
   seedSchedule: SeedScheduleFn;
   inbox: ModuleInboxWriter;
   briefHours?: BriefHours;
+  llmConfig?: CoreConfig['assistant'] | (() => CoreConfig['assistant']);
+  llmGate?: LlmGate;
+  nodeRole?: NodeRole;
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
   desktopNotify?: DesktopNotify;

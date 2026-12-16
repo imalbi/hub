@@ -6,7 +6,7 @@ import { formatPeerError, isPeerOfflineError, PEER_OFFLINE_MESSAGE } from './pee
 void test('isPeerOfflineError and formatPeerError map Peer node offline to pcOffLabel and hide other raw messages', () => {
   assert.equal(isPeerOfflineError(new Error(PEER_OFFLINE_MESSAGE)), true);
   assert.equal(isPeerOfflineError(new TRPCClientError(PEER_OFFLINE_MESSAGE)), true);
-  assert.equal(isPeerOfflineError(new Error('Ollama failed')), false);
+  assert.equal(isPeerOfflineError(new Error('LLM failed')), false);
   assert.equal(isPeerOfflineError(PEER_OFFLINE_MESSAGE), false);
   assert.equal(isPeerOfflineError(null), false);
 

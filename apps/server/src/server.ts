@@ -1,6 +1,6 @@
 import { createLlmGate, llmGate } from './core/llm-gate.ts';
 import { createLocalEngineMemoryGuard, type LocalEngineMemoryReader } from './core/local-engine-memory.ts';
-import { ollamaUrl, strataUrl } from './core/ollama.ts';
+import { strataUrl } from './core/llm-http.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
 import {
   runsOnNode,
@@ -239,7 +239,7 @@ export function buildServer({
     ? async (input, init) => {
         const res = await rawFetch(input, init);
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (res.ok && (url === strataUrl || url === ollamaUrl)) {
+        if (res.ok && url === strataUrl) {
           void localEngineGuard.noteUsed();
         }
         return res;
@@ -528,7 +528,7 @@ export function buildServer({
       onDb: backup.add,
       available: publicModules
         .filter((module) => !config.modulesOff.includes(module.name) && runsOnNode(module.runsOn, config.server.role))
-        .map((module) => module.name),
+        .flatMap((module) => [module.name, ...(module.provides ?? [])]),
       onRoutes: registerModuleRoutes,
       onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
       inbox: inbox.writer,

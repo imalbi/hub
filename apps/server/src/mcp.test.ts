@@ -283,14 +283,17 @@ void test('MCP discovers settings and edits only permitted core and module field
     .parse(core.value);
   assert.equal('server' in coreResult.schema.properties, false);
   assert.equal('server' in coreResult.value, false);
-  assert.equal(coreConfigSchema.parse(coreResult.value).assistant.model, 'chat-test');
+  assert.equal(coreConfigSchema.parse(coreResult.value).assistant.enabled, false);
+  const iaConfig = await call('settings.config', { module: 'ia' });
+  assert.equal(iaConfig.isError, false);
+  assert.equal(z.object({ value: z.object({ model: z.string() }) }).parse(iaConfig.value).value.model, 'chat-test');
   const moduleConfig = await call('settings.config', { module: 'vault' });
   assert.equal(moduleConfig.isError, false);
   assert.ok(!JSON.stringify(moduleConfig.value).includes(initial.modules.vault.secret));
   const savedCore = await call('settings.saveCore', {
     jobs: { maxConcurrent: 4 },
     backup: { enabled: false },
-    assistant: { model: 'new-chat' },
+    assistant: { enabled: true },
     server: { host: '0.0.0.0' },
     modulesOff: [],
   });
@@ -300,7 +303,7 @@ void test('MCP discovers settings and edits only permitted core and module field
     ...initial,
     jobs: { maxConcurrent: 4 },
     backup: { ...initial.backup, enabled: false },
-    assistant: { ...initial.assistant, model: 'new-chat' },
+    assistant: { ...initial.assistant, enabled: true },
   });
   const kept = { ...initial.modules.vault, label: 'After', secret: { set: true } };
   assert.equal((await call('settings.save', { module: 'vault', value: kept })).isError, false);

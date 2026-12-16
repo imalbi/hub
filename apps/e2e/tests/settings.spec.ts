@@ -18,6 +18,7 @@ const EXPECTED_MODULES = [
   'Calendario',
   'Dispositivi',
   'Disposizione',
+  'IA',
   'Media',
   'Pomodoro',
   'Post-it',
@@ -895,3 +896,22 @@ for (const viewport of [
     expect(metrics.alpha).toBe(1);
   });
 }
+
+test('IA settings page holds model and cloud fields with status and privacy line, removed from core', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto('/desk/settings/ia');
+  await expect(page.getByRole('heading', { level: 2, name: 'IA', exact: true })).toBeVisible();
+  await expect(page.getByText('Stato dei modelli', { exact: true })).toBeVisible();
+  await expect(page.getByText(/posta inclusa/i)).toBeVisible();
+  await expect(page.getByText('Motore locale', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Modello cloud', exact: true })).toBeVisible();
+  await expect(page.getByText('Richieste in parallelo', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('ia-settings-4k.png'), animations: 'disabled' });
+
+  await page.goto('/desk/settings/core');
+  await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Modello cloud', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Richieste in parallelo', { exact: true })).toHaveCount(0);
+});

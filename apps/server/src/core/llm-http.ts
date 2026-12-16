@@ -1,11 +1,12 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-export class OllamaError extends Error {
+export class LlmHttpError extends Error {
   readonly status: number | undefined;
   readonly detail: string | undefined;
   constructor(status?: number, detail?: string) {
-    super('Ollama request failed');
+    super('LLM request failed');
+    this.name = 'LlmHttpError';
     this.status = status;
     this.detail = detail;
   }
@@ -42,37 +43,29 @@ async function readErrorDetail(response: Response, apiKey?: string): Promise<str
   return clipped || undefined;
 }
 
-export const ollamaUrl = 'http://127.0.0.1:11434/api/chat';
 export const strataUrl = 'http://127.0.0.1:8080/v1/chat/completions';
 export const strataModelsUrl = 'http://127.0.0.1:8080/v1/models';
 
-// The OpenAI-compatible engine on loopback 8080 (llama.cpp since plan 216, Strata before); `strata:` stays valid for old configs.
+// The OpenAI-compatible engine on loopback 8080 (llama.cpp since plan 216, Strata before); `local:` and `strata:` prefixes stay valid.
 const localPrefixes = ['local:', 'strata:'] as const;
 
-/** The model name for the local OpenAI-compatible engine, or undefined when the id is not one of its prefixes. */
-export function localModelName(model: string): string | undefined {
+/** Strips `local:`/`strata:` when present and keeps a bare model id unchanged so old configs keep loading. */
+export function localModelName(model: string): string {
   const prefix = localPrefixes.find((p) => model.startsWith(p));
-  return prefix === undefined ? undefined : model.slice(prefix.length);
+  return prefix === undefined ? model : model.slice(prefix.length);
 }
 
-type Tool = { type: string; function: { name: string; description: string; parameters: object } };
-type ToolCall = { function: { name: string; arguments: Record<string, unknown> } };
-type Message =
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
+
+export type LlmTool = { type: string; function: { name: string; description: string; parameters: object } };
+export type LlmToolCall = { function: { name: string; arguments: Record<string, unknown> } };
+export type LlmMessage =
   | { role: 'system' | 'user'; content: string }
-  | { role: 'assistant'; content: string; tool_calls?: ToolCall[] }
+  | { role: 'assistant'; content: string; tool_calls?: LlmToolCall[] }
   | { role: 'tool'; tool_name?: string; content: string };
-const responseSchema = z.object({
-  message: z.object({
-    content: z.string().default(''),
-    tool_calls: z
-      .array(z.object({ function: z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()) }) }))
-      .default([]),
-  }),
-  prompt_eval_count: z.number().optional(),
-});
 
 const toolArgsRecordSchema = z.record(z.string(), z.unknown());
-const strataResponseSchema = z.object({
+const openAiResponseSchema = z.object({
   choices: z
     .array(
       z.object({
@@ -94,6 +87,7 @@ const strataResponseSchema = z.object({
     )
     .min(1),
   usage: z.object({ prompt_tokens: z.number().optional() }).optional(),
+  timings: z.object({ prompt_n: z.number().optional() }).optional(),
 });
 
 function parseToolArgs(raw: string | Record<string, unknown>): Record<string, unknown> {
@@ -102,7 +96,7 @@ function parseToolArgs(raw: string | Record<string, unknown>): Record<string, un
   return toolArgsRecordSchema.parse(JSON.parse(raw));
 }
 
-function toOpenAiMessages(messages: Message[]) {
+function toOpenAiMessages(messages: LlmMessage[]) {
   const pendingCallIds = new Map<string, string[]>();
   let callSeq = 0;
   return messages.map((msg) => {
@@ -132,25 +126,24 @@ function toOpenAiMessages(messages: Message[]) {
   });
 }
 
-type ChatInput = {
+export type ChatInput = {
   model: string;
-  messages: Message[];
-  tools?: Tool[];
+  messages: LlmMessage[];
+  tools?: LlmTool[];
   /** `none` lets a provider see past tool calls without calling again (Groq refuses tool history with no tools listed); `required` forces a tool call. */
   toolChoice?: 'none' | 'required';
   numCtx: number;
   signal?: AbortSignal;
   format?: object;
   temperature?: number;
-  keepAlive?: string;
-  /** Local engine only: how much the model reasons before answering; unset is `none` (plan 216 decision 5). */
-  reasoningEffort?: 'none' | 'low' | 'high';
+  /** How much the model reasons before answering; local defaults to `none`, cloud defaults to `low`. */
+  reasoningEffort?: ReasoningEffort;
 };
 
-type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: string; captureErrorDetail?: boolean };
+type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: ReasoningEffort; captureErrorDetail?: boolean };
 
-/** The OpenAI-compatible chat call, shared by Strata (loopback) and the cloud provider. */
-async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: OpenAiEndpoint) {
+/** OpenAI-compatible chat call shared by the loopback engine and the cloud provider. */
+async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: OpenAiEndpoint): Promise<ChatResult> {
   try {
     const response = await fetcher(endpoint.url, {
       method: 'POST',
@@ -174,9 +167,9 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
     });
     if (!response.ok) {
       const detail = endpoint.captureErrorDetail ? await readErrorDetail(response, endpoint.apiKey) : undefined;
-      throw new OllamaError(response.status, detail);
+      throw new LlmHttpError(response.status, detail);
     }
-    const parsed = strataResponseSchema.parse(await response.json());
+    const parsed = openAiResponseSchema.parse(await response.json());
     const choice = parsed.choices[0];
     return {
       text: choice?.message.content ?? '',
@@ -186,88 +179,55 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
       promptEvalCount: parsed.usage?.prompt_tokens,
     };
   } catch (error) {
-    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
-    throw new OllamaError();
+    if (error instanceof LlmHttpError || error instanceof TRPCError) throw error;
+    throw new LlmHttpError();
   }
 }
 
-async function strataChat(fetcher: typeof fetch, input: ChatInput) {
+/** One chat call to the local OpenAI-compatible engine on loopback 8080. */
+export async function localChat(fetcher: typeof fetch, input: ChatInput): Promise<ChatResult> {
   if (input.messages.length === 0) {
     try {
       const response = await fetcher(strataModelsUrl, { signal: input.signal });
-      if (!response.ok) throw new OllamaError(response.status);
+      if (!response.ok) throw new LlmHttpError(response.status);
       return { text: '', calls: [], promptEvalCount: 0 };
     } catch (error) {
-      if (error instanceof OllamaError || error instanceof TRPCError) throw error;
-      throw new OllamaError();
+      if (error instanceof LlmHttpError || error instanceof TRPCError) throw error;
+      throw new LlmHttpError();
     }
   }
-  return openAiChat(fetcher, input, { url: strataUrl, reasoningEffort: input.reasoningEffort ?? 'none' });
+  return openAiChat(
+    fetcher,
+    { ...input, model: localModelName(input.model) },
+    { url: strataUrl, reasoningEffort: input.reasoningEffort ?? 'none' },
+  );
 }
 
-/** One chat call to the cloud provider's base URL (OpenAI-compatible); Groq's gpt-oss refuses `none`, so it reasons at `low`. */
-export function cloudChat(fetcher: typeof fetch, input: ChatInput, cloud: { url: string; apiKey: string }) {
+/** One chat call to the cloud provider's base URL (OpenAI-compatible); defaults reasoning_effort to `low`. */
+export function cloudChat(
+  fetcher: typeof fetch,
+  input: ChatInput,
+  cloud: { url: string; apiKey: string },
+): Promise<ChatResult> {
   return openAiChat(fetcher, input, {
     url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
     apiKey: cloud.apiKey,
-    reasoningEffort: 'low',
+    reasoningEffort: input.reasoningEffort ?? 'low',
     captureErrorDetail: true,
   });
 }
 
-export async function ollamaChat(fetcher: typeof fetch, input: ChatInput) {
-  const local = localModelName(input.model);
-  if (local !== undefined) return strataChat(fetcher, { ...input, model: local });
-  try {
-    const response = await fetcher(ollamaUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal: input.signal,
-      body: JSON.stringify({
-        model: input.model,
-        messages: input.messages,
-        ...(input.tools && { tools: input.tools }),
-        stream: false,
-        think: false,
-        ...(input.keepAlive && { keep_alive: input.keepAlive }),
-        ...(input.format && { format: input.format }),
-        options: { num_ctx: input.numCtx, temperature: input.temperature ?? 0 },
-      }),
-    });
-    if (!response.ok) throw new OllamaError(response.status);
-    const parsed = responseSchema.parse(await response.json());
-    return {
-      text: parsed.message.content,
-      calls: parsed.message.tool_calls,
-      promptEvalCount: parsed.prompt_eval_count,
-    };
-  } catch (error) {
-    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
-    throw new OllamaError();
-  }
-}
-
-type ChatStreamInput = ChatInput & {
+export type ChatStreamInput = ChatInput & {
   onChunk?: (chunk: string) => void;
 };
 
-type ChatResult = {
+export type ChatResult = {
   text: string;
   calls: Array<{ function: { name: string; arguments: Record<string, unknown> } }>;
   promptEvalCount?: number;
 };
 
-const ollamaStreamChunkSchema = z.object({
-  message: z
-    .object({
-      content: z.string().default(''),
-    })
-    .optional(),
-  done: z.boolean().optional(),
-  prompt_eval_count: z.number().optional(),
-});
-
-const strataStreamChunkSchema = z.object({
+const openAiStreamChunkSchema = z.object({
   choices: z
     .array(
       z.object({
@@ -320,97 +280,121 @@ async function readTextLines(body: ReadableStream<Uint8Array>, onLine: (line: st
   }
 }
 
-async function strataChatStream(fetcher: typeof fetch, input: ChatStreamInput): Promise<ChatResult> {
-  if (input.messages.length === 0) {
-    return strataChat(fetcher, input);
-  }
+async function openAiChatStream(
+  fetcher: typeof fetch,
+  input: ChatStreamInput,
+  endpoint: OpenAiEndpoint,
+): Promise<ChatResult> {
   try {
-    const response = await fetcher(strataUrl, {
+    const response = await fetcher(endpoint.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(endpoint.apiKey && { authorization: `Bearer ${endpoint.apiKey}` }),
+      },
       signal: input.signal,
       body: JSON.stringify({
         model: input.model,
         messages: toOpenAiMessages(input.messages),
         ...(input.tools && { tools: input.tools }),
+        ...(input.toolChoice && { tool_choice: input.toolChoice }),
         stream: true,
         stream_options: { include_usage: true },
         temperature: input.temperature ?? 0,
-        reasoning_effort: input.reasoningEffort ?? 'none',
+        reasoning_effort: endpoint.reasoningEffort,
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
         }),
       }),
     });
-    if (!response.ok) throw new OllamaError(response.status);
-    if (!response.body) throw new OllamaError(response.status);
+    if (!response.ok) {
+      const detail = endpoint.captureErrorDetail ? await readErrorDetail(response, endpoint.apiKey) : undefined;
+      throw new LlmHttpError(response.status, detail);
+    }
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      const parsed = openAiResponseSchema.parse(await response.json());
+      const message = parsed.choices[0]?.message;
+      const text = message?.content ?? '';
+      if (text.length > 0) input.onChunk?.(text);
+      return {
+        text,
+        calls: (message?.tool_calls ?? []).map((call) => ({
+          function: { name: call.function.name, arguments: parseToolArgs(call.function.arguments) },
+        })),
+        promptEvalCount: parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n,
+      };
+    }
+    if (!response.body) throw new LlmHttpError(response.status);
     let text = '';
+    let calls: ChatResult['calls'] = [];
     let promptEvalCount: number | undefined;
     let streamDone = false;
+    let sawSse = false;
     await readTextLines(response.body, (line) => {
       if (streamDone) return;
-      if (line.length === 0 || line.startsWith(':') || !line.startsWith('data:')) return;
-      const payload = line.slice('data:'.length).trimStart();
-      if (payload === '[DONE]') {
-        streamDone = true;
+      if (line.length === 0 || line.startsWith(':')) return;
+      if (line.startsWith('data:')) {
+        sawSse = true;
+        const payload = line.slice('data:'.length).trimStart();
+        if (payload === '[DONE]') {
+          streamDone = true;
+          return;
+        }
+        const parsed = openAiStreamChunkSchema.parse(JSON.parse(payload));
+        const piece = parsed.choices[0]?.delta?.content ?? '';
+        if (piece.length > 0) {
+          text += piece;
+          input.onChunk?.(piece);
+        }
+        const count = parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n;
+        if (count !== undefined) promptEvalCount = count;
         return;
       }
-      const parsed = strataStreamChunkSchema.parse(JSON.parse(payload));
-      const piece = parsed.choices[0]?.delta?.content ?? '';
-      if (piece.length > 0) {
-        text += piece;
-        input.onChunk?.(piece);
+      // Remote WebSocket proxy strips content-type: allow a single non-SSE OpenAI JSON response.
+      if (!sawSse && line.trimStart().startsWith('{')) {
+        const parsed = openAiResponseSchema.parse(JSON.parse(line));
+        const message = parsed.choices[0]?.message;
+        const piece = message?.content ?? '';
+        if (piece.length > 0) {
+          text += piece;
+          input.onChunk?.(piece);
+        }
+        calls = (message?.tool_calls ?? []).map((call) => ({
+          function: { name: call.function.name, arguments: parseToolArgs(call.function.arguments) },
+        }));
+        const count = parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n;
+        if (count !== undefined) promptEvalCount = count;
       }
-      const count = parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n;
-      if (count !== undefined) promptEvalCount = count;
     });
-    return { text, calls: [], promptEvalCount };
+    return { text, calls, promptEvalCount };
   } catch (error) {
-    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
-    throw new OllamaError();
+    if (error instanceof LlmHttpError || error instanceof TRPCError) throw error;
+    throw new LlmHttpError();
   }
 }
 
-/** Streams text chunks from Ollama NDJSON or Strata SSE while preserving error masking. */
-export async function ollamaChatStream(fetcher: typeof fetch, input: ChatStreamInput): Promise<ChatResult> {
-  const local = localModelName(input.model);
-  if (local !== undefined) return strataChatStream(fetcher, { ...input, model: local });
-  try {
-    const response = await fetcher(ollamaUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal: input.signal,
-      body: JSON.stringify({
-        model: input.model,
-        messages: input.messages,
-        ...(input.tools && { tools: input.tools }),
-        stream: true,
-        think: false,
-        ...(input.keepAlive && { keep_alive: input.keepAlive }),
-        ...(input.format && { format: input.format }),
-        options: { num_ctx: input.numCtx, temperature: input.temperature ?? 0 },
-      }),
-    });
-    if (!response.ok) throw new OllamaError(response.status);
-    if (!response.body) throw new OllamaError(response.status);
-    let text = '';
-    let promptEvalCount: number | undefined;
-    await readTextLines(response.body, (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      const parsed = ollamaStreamChunkSchema.parse(JSON.parse(trimmed));
-      const piece = parsed.message?.content ?? '';
-      if (piece.length > 0) {
-        text += piece;
-        input.onChunk?.(piece);
-      }
-      if (parsed.prompt_eval_count !== undefined) {
-        promptEvalCount = parsed.prompt_eval_count;
-      }
-    });
-    return { text, calls: [], promptEvalCount };
-  } catch (error) {
-    if (error instanceof OllamaError || error instanceof TRPCError) throw error;
-    throw new OllamaError();
+/** Streams SSE text chunks from the local OpenAI-compatible engine while preserving error masking. */
+export function localChatStream(fetcher: typeof fetch, input: ChatStreamInput): Promise<ChatResult> {
+  if (input.messages.length === 0) {
+    return localChat(fetcher, input);
   }
+  return openAiChatStream(
+    fetcher,
+    { ...input, model: localModelName(input.model) },
+    { url: strataUrl, reasoningEffort: input.reasoningEffort ?? 'none' },
+  );
+}
+
+/** Streams SSE text chunks from the cloud OpenAI-compatible provider while preserving error masking. */
+export function cloudChatStream(
+  fetcher: typeof fetch,
+  input: ChatStreamInput,
+  cloud: { url: string; apiKey: string },
+): Promise<ChatResult> {
+  return openAiChatStream(fetcher, input, {
+    url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
+    apiKey: cloud.apiKey,
+    reasoningEffort: input.reasoningEffort ?? 'low',
+    captureErrorDetail: true,
+  });
 }

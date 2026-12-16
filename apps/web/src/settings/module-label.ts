@@ -17,6 +17,7 @@ const publicNames: Record<string, () => string> = {
   backup: m.module_backup,
   news: m.module_news,
   brief: m.module_brief,
+  ia: m.module_ia,
 };
 
 /** What the list calls a module: Italian copy for the public ones, the zone's label or its own copy title for a private one, else its name. */

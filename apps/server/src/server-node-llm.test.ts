@@ -4,9 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { emptyConfig } from './core/config.ts';
 import { localDay } from './core/day.ts';
-import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
 import { defineModule } from './core/module.ts';
-import { ollamaUrl } from './core/ollama.ts';
+import { strataModelsUrl, strataUrl } from './core/llm-http.ts';
 import { protectedProcedure, router } from './core/trpc.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
@@ -49,39 +48,39 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
       if (url === 'https://external.example.test/data') {
         return new Response('local-ok', { status: 200 });
       }
-      return Response.json({ message: { content: '{"bullets":["Local"]}' } });
+      return Response.json({ choices: [{ message: { content: '{"bullets":["Local"]}' } }] });
     },
     secondaryFetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       secondarySeenUrls.push(url);
-      if (url === OLLAMA_TAGS_URL) {
-        return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === strataModelsUrl) {
+        return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === ollamaUrl) {
+      if (url === strataUrl) {
         return Response.json({
-          message: { content: JSON.stringify({ bullets: ['Mattina libera'] }) },
-          prompt_eval_count: 10,
+          choices: [{ message: { content: JSON.stringify({ bullets: ['Mattina libera'] }) } }],
+          usage: { prompt_tokens: 10 },
         });
       }
       return new Response('', { status: 404 });
     },
   });
 
-  // Secondary probed OLLAMA_TAGS_URL and advertised local-llm.
-  assert.equal(secondarySeenUrls.includes(OLLAMA_TAGS_URL), true);
+  // Secondary probed strataModelsUrl and advertised local-llm.
+  assert.equal(secondarySeenUrls.includes(strataModelsUrl), true);
 
   // Seed one note for today so brief.refresh calls the LLM on secondary instead of taking the empty-day shortcut.
   const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
   assert.equal(noteRes.ok, true);
 
-  // brief.refresh on primary is answered by the fake Ollama on secondary.
+  // brief.refresh on primary is answered by the fake engine on secondary.
   const briefRes = await fx.primaryCall('POST', 'brief.refresh');
   assert.equal(briefRes.ok, true);
   const brief = briefResultSchema.parse(briefRes.data);
   assert.equal(brief.status, 'ready');
   assert.deepEqual(brief.bullets, ['Mattina libera']);
-  assert.equal(primarySeenUrls.includes(ollamaUrl), false);
-  assert.equal(secondarySeenUrls.includes(ollamaUrl), true);
+  assert.equal(primarySeenUrls.includes(strataUrl), false);
+  assert.equal(secondarySeenUrls.includes(strataUrl), true);
 
   // Non-LLM URL through ModuleDeps.fetch stays local on primary.
   const externalRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: 'https://external.example.test/data' });
@@ -97,15 +96,15 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   for (let i = 0; i < 40 && secondarySeenUrls.length === secondaryCountBeforeWarm; i += 1) {
     await sleep(10);
   }
-  assert.equal(primarySeenUrls.includes(ollamaUrl), false);
+  assert.equal(primarySeenUrls.includes(strataModelsUrl), false);
   assert.ok(secondarySeenUrls.length > secondaryCountBeforeWarm);
-  assert.equal(secondarySeenUrls.includes(ollamaUrl), true);
+  assert.equal(secondarySeenUrls.at(-1), strataModelsUrl);
 
   // When secondary goes offline, primary ModuleDeps.fetch for an LLM URL throws Peer node offline.
   await fx.stopSecondary();
   await fx.waitForPeerOnline(false);
 
-  const offlineRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: ollamaUrl });
+  const offlineRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: strataUrl });
   assert.equal(offlineRes.ok, false);
   if (!offlineRes.ok) {
     assert.equal(offlineRes.code, 'PRECONDITION_FAILED');
@@ -113,7 +112,7 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   }
 });
 
-void test('A2: standalone keeps baseFetch unwrapped for Ollama URLs', async (t) => {
+void test('A2: standalone keeps baseFetch unwrapped for local engine URLs', async (t) => {
   const seenUrls: string[] = [];
   const app = buildServer({
     dbPath: ':memory:',
@@ -134,14 +133,14 @@ void test('A2: standalone keeps baseFetch unwrapped for Ollama URLs', async (t) 
     method: 'POST',
     url: '/trpc/llmprobe.callUrl',
     headers: { 'content-type': 'application/json' },
-    payload: JSON.stringify({ url: ollamaUrl }),
+    payload: JSON.stringify({ url: strataUrl }),
   });
   assert.equal(res.statusCode, 200);
   const parsed = z
     .object({ result: z.object({ data: z.object({ status: z.number(), body: z.string() }) }) })
     .parse(res.json());
   assert.deepEqual(parsed.result.data, { status: 200, body: 'standalone-ok' });
-  assert.deepEqual(seenUrls, [ollamaUrl]);
+  assert.deepEqual(seenUrls, [strataUrl]);
 });
 
 void test('D1: primary without peer lists fixture mail while brief.refresh and extraction.preview return Peer node offline', async (t) => {

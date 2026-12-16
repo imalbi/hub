@@ -8,14 +8,14 @@ import { openDb } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
 import {
   createRemoteLlmFetch,
+  LLM_ALLOWLIST,
   MAX_LLM_BODY_BYTES,
-  OLLAMA_TAGS_URL,
   probeLocalLlm,
   validateLlmFetchRequest,
 } from './llm-remote.ts';
 import { createNodeHub, type NodeSocket } from './node-hub.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
-import { ollamaUrl, strataModelsUrl, strataUrl } from './ollama.ts';
+import { strataModelsUrl, strataUrl } from './llm-http.ts';
 
 class FakeNodeSocket extends EventEmitter implements NodeSocket {
   readyState = 1;
@@ -70,38 +70,39 @@ function setupHubWithPeer(t: test.TestContext, capabilities: string[]) {
   return { hub, sock };
 }
 
-void test('validateLlmFetchRequest accepts the 3 exact URLs and refuses non-allowlisted URLs, methods, and >1 MiB bodies', () => {
-  for (const url of [ollamaUrl, strataUrl, strataModelsUrl]) {
+void test('validateLlmFetchRequest accepts only the 2 engine URLs and refuses non-allowlisted URLs, methods, and >1 MiB bodies', () => {
+  assert.deepEqual([...LLM_ALLOWLIST.keys()], [strataUrl, strataModelsUrl]);
+  for (const url of [strataUrl, strataModelsUrl]) {
     assert.equal(validateLlmFetchRequest({ url, method: 'POST', body: '{}' }).ok, true);
     assert.equal(validateLlmFetchRequest({ url, method: 'GET' }).ok, true);
   }
 
-  assert.deepEqual(validateLlmFetchRequest({ url: OLLAMA_TAGS_URL, method: 'GET' }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: 'http://127.0.0.1:11434/api/chat', method: 'POST' }), {
     ok: false,
     code: 'FORBIDDEN',
     message: 'LLM URL not allowed',
   });
-  assert.deepEqual(validateLlmFetchRequest({ url: `${ollamaUrl}?extra=1`, method: 'POST' }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: `${strataUrl}?extra=1`, method: 'POST' }), {
     ok: false,
     code: 'FORBIDDEN',
     message: 'LLM URL not allowed',
   });
-  assert.deepEqual(validateLlmFetchRequest({ url: 'http://localhost:11434/api/chat', method: 'POST' }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: 'http://localhost:8080/v1/chat/completions', method: 'POST' }), {
     ok: false,
     code: 'FORBIDDEN',
     message: 'LLM URL not allowed',
   });
-  assert.deepEqual(validateLlmFetchRequest({ url: ollamaUrl, method: 'DELETE' }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: strataUrl, method: 'DELETE' }), {
     ok: false,
     code: 'BAD_REQUEST',
     message: 'LLM method not allowed',
   });
 
   const exactMax = 'a'.repeat(MAX_LLM_BODY_BYTES);
-  assert.equal(validateLlmFetchRequest({ url: ollamaUrl, method: 'POST', body: exactMax }).ok, true);
+  assert.equal(validateLlmFetchRequest({ url: strataUrl, method: 'POST', body: exactMax }).ok, true);
 
   const overBytesUtf8 = 'é'.repeat(MAX_LLM_BODY_BYTES / 2 + 1);
-  assert.deepEqual(validateLlmFetchRequest({ url: ollamaUrl, method: 'POST', body: overBytesUtf8 }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: strataUrl, method: 'POST', body: overBytesUtf8 }), {
     ok: false,
     code: 'PAYLOAD_TOO_LARGE',
     message: 'LLM request body too large',
@@ -139,7 +140,7 @@ void test('createRemoteLlmFetch throws Peer node offline when no peer advertises
   });
 
   await assert.rejects(
-    () => remoteFetch(ollamaUrl, { method: 'POST', body: '{}' }),
+    () => remoteFetch(strataUrl, { method: 'POST', body: '{}' }),
     (err: unknown) =>
       err instanceof TRPCError && err.code === 'PRECONDITION_FAILED' && err.message === 'Peer node offline',
   );
@@ -163,7 +164,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
   const secretPrompt = 'CONFIDENTIAL_MAIL_TEXT';
   const secretReply = 'CONFIDENTIAL_LLM_REPLY';
 
-  const pendingRes = remoteFetch(ollamaUrl, {
+  const pendingRes = remoteFetch(strataUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -176,7 +177,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
 
   const sentFrame = z.record(z.string(), z.unknown()).parse(JSON.parse(sock.sent[0] ?? '{}'));
   assert.equal(sentFrame.t, 'llm-fetch');
-  assert.equal(sentFrame.url, ollamaUrl);
+  assert.equal(sentFrame.url, strataUrl);
   assert.equal(sentFrame.method, 'POST');
   assert.equal(sentFrame.contentType, 'application/json');
   assert.equal(Object.hasOwn(sentFrame, 'headers'), false);
@@ -197,7 +198,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
   assert.deepEqual(await response.json(), { reply: secretReply });
 
   assert.equal(logs.length, 1);
-  assert.equal(logs[0]?.obj.urlName, 'ollamaUrl');
+  assert.equal(logs[0]?.obj.urlName, 'strataUrl');
   assert.equal(logs[0]?.obj.status, 200);
   assert.equal(typeof logs[0]?.obj.durationMs, 'number');
   const serializedLogs = JSON.stringify(logs);
@@ -214,7 +215,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
   assert.deepEqual(JSON.parse(sock.sent[2] ?? '{}'), { t: 'cancel', reqId: abortFrame.reqId });
 });
 
-void test('probeLocalLlm detects Strata or Ollama and returns false on error or timeout', async () => {
+void test('probeLocalLlm probes only /v1/models and returns false when only /api/tags answers, on error, or on timeout', async () => {
   assert.equal(
     await probeLocalLlm(async (url) => {
       if (url === strataModelsUrl) return new Response('{}', { status: 200 });
@@ -223,13 +224,17 @@ void test('probeLocalLlm detects Strata or Ollama and returns false on error or 
     true,
   );
 
+  const probed: string[] = [];
   assert.equal(
     await probeLocalLlm(async (url) => {
-      if (url === OLLAMA_TAGS_URL) return new Response('{}', { status: 200 });
+      const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+      probed.push(target);
+      if (target.endsWith('/api/tags')) return new Response('{}', { status: 200 });
       throw new Error('ECONNREFUSED');
     }),
-    true,
+    false,
   );
+  assert.deepEqual(probed, [strataModelsUrl]);
 
   assert.equal(await probeLocalLlm(async () => new Response('', { status: 503 })), false);
 

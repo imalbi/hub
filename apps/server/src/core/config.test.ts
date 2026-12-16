@@ -18,7 +18,7 @@ void test('a missing config file is an empty config', () => {
   assert.deepEqual(loadConfig(join(dir, 'missing.json')), {
     assistant: {
       enabled: false,
-      model: 'gemma4:12b-it-qat',
+      model: 'local:qwen4-35b-a3b-compact',
       numCtx: 16384,
       parallel: 1,
       cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
@@ -46,6 +46,12 @@ void test('a missing config file is an empty config', () => {
     theme: {},
     system: { monitors: [] },
   });
+});
+
+void test('a pre-step-228 config with a bare local model id loads unchanged', () => {
+  const loaded = loadConfig(configFile('{"assistant":{"enabled":true,"model":"gemma4:12b-it-qat"}}'));
+  assert.equal(loaded.assistant.enabled, true);
+  assert.equal(loaded.assistant.model, 'gemma4:12b-it-qat');
 });
 
 void test('Pomodoro durations accept fractions for fixtures and reject non-positive values', () => {

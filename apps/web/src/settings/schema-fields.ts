@@ -162,6 +162,7 @@ export function buildForm(schema: unknown): Form {
   const walk = (raw: unknown, path: Path, required: boolean) => {
     if (!isSchema(raw)) return;
     const node = unwrap(raw);
+    if (raw.hidden === true || node.hidden === true) return;
     const field = leaf(node, common(node, path, required, raw));
     if (field) form.fields.push(field);
     // A plain object recurses; an open object, a union or a list of non-flat objects is a block.

@@ -95,20 +95,6 @@ export function CoreSettings() {
 const editableSchema = z.object({
   assistant: z.object({
     enabled: z.boolean(),
-    model: z.string(),
-    numCtx: z.number(),
-    parallel: z.number(),
-    cloud: z.object({
-      url: z.string(),
-      // A kept secret arrives as `{ set: true }`: leave it out so the server keeps the stored key.
-      apiKey: z
-        .union([z.string(), z.object({ set: z.literal(true) })])
-        .optional()
-        .transform((key) => (typeof key === 'string' ? key : undefined)),
-      model: z.string(),
-      mode: z.enum(['fallback', 'preferred']),
-      perMinute: z.number(),
-    }),
   }),
   mcp: z.object({ enabled: z.boolean(), client: z.enum(['claude', 'codex']) }),
   jobs: z.object({ maxConcurrent: z.number() }),

@@ -11,6 +11,7 @@ import { themeModule } from './modules/theme/module.ts';
 import { notesModule } from './modules/notes/module.ts';
 import { calendarModule } from './modules/calendar/module.ts';
 import { wakeModule } from './modules/wake/module.ts';
+import { iaModule } from './modules/ia/module.ts';
 
 export const publicModules = [
   healthModule,
@@ -25,4 +26,5 @@ export const publicModules = [
   notesModule,
   calendarModule,
   wakeModule,
+  iaModule,
 ] as const;

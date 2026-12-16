@@ -24,7 +24,7 @@ import { createLlmUsageStore } from '../db/llm-usage.ts';
 
 process.env.NODE_ENV = 'test';
 const bullets = ['Un appuntamento in calendario.', 'Un post-it per oggi.', 'Il resto della giornata è libero.'];
-const response = () => Response.json({ message: { content: JSON.stringify({ bullets }) } });
+const response = () => Response.json({ choices: [{ message: { content: JSON.stringify({ bullets }) } }] });
 const config = configSchema.parse({ assistant: { enabled: true } });
 const quiet = { warn() {} };
 const at = new Date(2026, 0, 5, 8);
@@ -210,7 +210,7 @@ for (const failure of ['disabled', 'network', '500', 'invalid', 'timeout']) {
         if (failure === 'network') throw new Error('private provider payload');
         if (failure === '500') return new Response('private provider payload', { status: 500 });
         if (failure === 'timeout') return new Promise<Response>(() => {});
-        return Response.json({ message: { content: 'invalid' } });
+        return Response.json({ choices: [{ message: { content: 'invalid' } }] });
       },
     };
     let brief = createBrief(args);
@@ -356,11 +356,15 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
     inbox: inbox.writer,
     fetcher: async () =>
       Response.json({
-        message: {
-          content: JSON.stringify({
-            bullets: ['A'.repeat(280), 'B'.repeat(280), 'C'.repeat(280)],
-          }),
-        },
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                bullets: ['A'.repeat(280), 'B'.repeat(280), 'C'.repeat(280)],
+              }),
+            },
+          },
+        ],
       }),
   });
 
@@ -406,7 +410,9 @@ function prepared() {
     fetcher: async () => {
       if (!online) throw new Error('offline');
       calls++;
-      return Response.json({ message: { content: JSON.stringify({ bullets: [`Preparato ${calls}`] }) } });
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ bullets: [`Preparato ${calls}`] }) } }],
+      });
     },
   });
   brief.start();
@@ -618,5 +624,43 @@ void test('empty day writes one-line Brief and makes zero model calls across ens
     inbox.list().map((row) => row.summary),
     ['Oggi niente in calendario e nessun Post-it.'],
   );
+  await brief.close();
+});
+
+void test('Brief answers through cloud lane when local engine is down', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const day = '2026-01-05';
+  const now = new Date(2026, 0, 5, 9);
+  await createNotes(db, () => now).add({ text: 'Comprare pane', forDay: day }, 'desk');
+  const cloudUrl = 'https://cloud.test/v1';
+  let localAttempts = 0;
+  let cloudAttempts = 0;
+  const brief = createBrief({
+    db,
+    config: {
+      ...config.assistant,
+      cloud: { url: cloudUrl, apiKey: 'sk-test', model: 'cloud-model', mode: 'fallback', perMinute: 30 },
+    },
+    now: () => new Date(2026, 0, 5, 9),
+    log: quiet,
+    fetcher: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith(cloudUrl)) {
+        cloudAttempts += 1;
+        return Response.json({
+          usage: { prompt_tokens: 40 },
+          choices: [{ message: { content: JSON.stringify({ bullets: ['Comprare pane.'] }) } }],
+        });
+      }
+      localAttempts += 1;
+      throw new Error('connect ECONNREFUSED');
+    },
+  });
+
+  const result = await brief.ensureToday();
+  assert.equal(result.status, 'ready');
+  assert.deepEqual(result.bullets, ['Comprare pane.']);
+  assert.deepEqual({ localAttempts, cloudAttempts }, { localAttempts: 1, cloudAttempts: 1 });
   await brief.close();
 });

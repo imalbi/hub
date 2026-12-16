@@ -795,5 +795,14 @@
   "phone_calendar_all_day": "tutto",
   "phone_calendar_all_day_detail": "tutto il giorno",
   "system_local_engine": "Motore locale",
-  "system_local_engine_spilled": "Il motore locale usa la RAM: più lento"
+  "system_local_engine_spilled": "Il motore locale usa la RAM: più lento",
+  "module_ia": "IA",
+  "ia_status_title": "Stato dei modelli",
+  "ia_status_local": "Motore locale",
+  "ia_status_cloud": "Modello cloud",
+  "ia_status_on": "Disponibile",
+  "ia_status_off": "Non impostato",
+  "ia_status_window": "{used} / {limit} al minuto",
+  "ia_status_paused": "In pausa per limite richieste",
+  "ia_privacy_note": "Con il modello cloud impostato, il testo inviato da qualsiasi funzione (posta inclusa) può raggiungere il provider cloud."
 }

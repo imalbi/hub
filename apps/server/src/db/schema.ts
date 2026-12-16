@@ -268,6 +268,15 @@ export const llmUsage = sqliteTable('llm_usage', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
+// Single row (id = 1) keeping the cloud limiter's rolling 60 s call timestamps and 429 pause across restarts.
+export const cloudLimiter = sqliteTable('cloud_limiter', {
+  id: integer('id').primaryKey(),
+  callsJson: text('calls_json', { mode: 'json' }).$type<number[]>().notNull(),
+  pausedUntil: integer('paused_until').notNull(),
+  nextPauseMs: integer('next_pause_ms').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
 export const briefState = sqliteTable('brief_state', {
   id: integer('id').primaryKey(),
   day: text('day').notNull(),

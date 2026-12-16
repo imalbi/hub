@@ -1,3 +1,5 @@
+import type { ChatInput, ChatResult, ChatStreamInput, ReasoningEffort } from './llm-http.ts';
+
 export type MailAccount = { label: string; account: string };
 
 export type MailAddress = { name: string | null; email: string | null };
@@ -96,9 +98,48 @@ export interface CalendarCapability {
   ownerTimedEvents(from: string, to: string): OwnerTimedEvent[];
 }
 
+export type LlmLane = 'cloud-first' | 'local-first' | 'cloud' | 'local';
+export type LlmResolvedLane = 'local' | 'cloud';
+export type LlmLanes = { local: boolean; cloud: boolean };
+export type LlmOptions = {
+  feature: string;
+  lane: LlmLane;
+  signal?: AbortSignal;
+  reserve?: number;
+  timeoutMs?: number;
+  localTimeoutMs?: number;
+  cloudTimeoutMs?: number;
+  reasoningEffort?: ReasoningEffort;
+  front?: boolean;
+};
+export type LlmChatInput = Omit<ChatInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort'> & {
+  numCtx?: number;
+};
+export type LlmChatStreamInput = Omit<ChatStreamInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort'> & {
+  numCtx?: number;
+};
+export type LlmChatResult = ChatResult & { lane: LlmResolvedLane; model: string };
+
+export class LlmUnavailableError extends Error {
+  readonly lane: LlmLane;
+
+  constructor(lane: LlmLane, message = 'IA non impostata') {
+    super(message);
+    this.name = 'LlmUnavailableError';
+    this.lane = lane;
+  }
+}
+
+export interface LlmCapability {
+  lanes(): LlmLanes;
+  chat(input: LlmChatInput, options: LlmOptions): Promise<LlmChatResult>;
+  chatStream(input: LlmChatStreamInput, options: LlmOptions): Promise<LlmChatResult>;
+}
+
 /** Extend this interface with the shared contracts that modules actually consume. */
 export interface CapabilityMap {
   [name: string]: unknown;
+  llm: LlmCapability;
   mail: MailCapability;
   calendar: CalendarCapability;
   extractionNotes: ExtractionNotesCapability;
