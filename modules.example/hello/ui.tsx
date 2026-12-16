@@ -1,5 +1,5 @@
+import { lazy } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
 import { createTRPCOptionsProxy, useSubscription } from '@trpc/tanstack-react-query';
 import { HandWavingIcon } from '@phosphor-icons/react';
 import type definition from './server.ts';
@@ -7,15 +7,12 @@ import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import type { CalendarItem, ModuleUI, RecordSource, TodayDay, TodayLine } from '../../apps/web/src/lib/module-ui.ts';
 import { useConnectionLost } from '../../apps/web/src/lib/trpc.ts';
 import { DeviceRow } from '../../apps/web/src/components/device-row.tsx';
-import { PageGrid } from '../../apps/web/src/components/page-grid.tsx';
 import { Readout } from '../../apps/web/src/components/readout.tsx';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { Tile } from '../../apps/web/src/components/tile.tsx';
-import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { addDays, localDay } from '../../apps/web/src/lib/day.ts';
-import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
 
 export const copy = {
   title: 'Esempio',
@@ -37,7 +34,7 @@ function useHello() {
     greet: useMutation(trpc.greet.mutationOptions()),
   };
 }
-function HelloPanel() {
+export function HelloPanel() {
   const { state, greet } = useHello();
   return (
     <Panel title={copy.title} className="h-full">
@@ -49,21 +46,7 @@ function HelloPanel() {
     </Panel>
   );
 }
-function HelloPage() {
-  const record = { source: 'hello-greetings', id: '1', title: copy.greeting };
-  useEffect(() => {
-    setCurrentRecord({ source: 'hello-greetings', id: '1', title: copy.greeting });
-    return () => setCurrentRecord(null);
-  }, []);
-  return (
-    <PageGrid>
-      <div className="col-span-6 flex flex-col gap-lg">
-        <HelloPanel />
-        <RecordNotes record={record} />
-      </div>
-    </PageGrid>
-  );
-}
+const HelloPage = lazy(() => import('./page.tsx').then((mod) => ({ default: mod.HelloPage })));
 function HelloRow() {
   const { state, greet } = useHello();
   return (

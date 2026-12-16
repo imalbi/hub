@@ -1,7 +1,9 @@
+import { Suspense } from 'react';
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { zoneSearch } from '../lib/zone-search.ts';
 import { ContentBoundary } from '../shell/content-boundary.tsx';
+import { PageSurface } from '../shell/page-surface.tsx';
 import { ZonePage } from '../shell/zone-page.tsx';
 
 export const Route = createFileRoute('/desk/$module')({
@@ -18,7 +20,9 @@ function ModuleZone() {
     return (
       <div data-fill className="col-span-12 flex h-full min-h-0 flex-col gap-lg">
         <ContentBoundary key={module}>
-          <zone.page />
+          <Suspense fallback={<PageSurface fill={zone.fill} />}>
+            <zone.page />
+          </Suspense>
         </ContentBoundary>
       </div>
     );

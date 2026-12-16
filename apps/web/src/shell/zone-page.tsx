@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { ContentBoundary } from './content-boundary.tsx';
 import { notFound, useSearch } from '@tanstack/react-router';
 import { ZoneTabs } from '../components/zone-tabs.tsx';
@@ -31,7 +32,9 @@ export function ZonePage({ zone, own }: { zone: string; own: PageTab[] }) {
       <div data-fill className="col-span-12 flex h-full min-h-0 flex-col gap-lg">
         <PageSurface>
           <ContentBoundary key={zone}>
-            {Pending ? <Pending /> : <LoadingSkeleton label={m.tile_loading()} rows={2} />}
+            <Suspense fallback={null}>
+              {Pending ? <Pending /> : <LoadingSkeleton label={m.tile_loading()} rows={2} />}
+            </Suspense>
           </ContentBoundary>
         </PageSurface>
       </div>
@@ -55,7 +58,9 @@ export function ZonePage({ zone, own }: { zone: string; own: PageTab[] }) {
           label: label(),
           content: (
             <ContentBoundary key={`${zone}/${id}`}>
-              <Content />
+              <Suspense fallback={null}>
+                <Content />
+              </Suspense>
             </ContentBoundary>
           ),
         }))}
