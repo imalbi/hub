@@ -175,9 +175,11 @@ export function createBrief({
     return summarySchema.parse(JSON.parse(answer.text)).bullets.join('\n');
   }
 
+  const EMPTY_BRIEF_SUMMARY = 'Oggi niente in calendario e nessun Post-it.';
+
   // Times and titles only, no model; the same calm rules as the written Brief.
   const plainList = (items: z.infer<typeof itemsSchema>) =>
-    (items.length > 0 ? items.map((item) => item.text).join('\n') : 'Nessun impegno').slice(0, INBOX_SUMMARY_MAX);
+    (items.length > 0 ? items.map((item) => item.text).join('\n') : EMPTY_BRIEF_SUMMARY).slice(0, INBOX_SUMMARY_MAX);
 
   function deliver(day: string, summary: string) {
     inbox?.write({ writer: 'brief', title: 'Brief del mattino', summary, link: '/desk', dedupeKey: day });
@@ -211,17 +213,25 @@ export function createBrief({
         },
       })
       .run();
+    if (!config.enabled) {
+      log.warn({ reason: 'disabled' }, 'Brief unavailable');
+      deliver(day, plainList(items));
+      return latest();
+    }
+    if (items.length === 0) {
+      db.update(briefState)
+        .set({ status: 'ready', summary: EMPTY_BRIEF_SUMMARY, generatedAt: at, lastCursorAt: at })
+        .where(eq(briefState.id, 1))
+        .run();
+      deliver(day, EMPTY_BRIEF_SUMMARY);
+      return latest();
+    }
     if (!force && prepared?.fingerprint === fingerprint) {
       db.update(briefState)
         .set({ status: 'ready', summary: prepared.summary, generatedAt: prepared.preparedAt, lastCursorAt: at })
         .where(eq(briefState.id, 1))
         .run();
       deliver(day, prepared.summary);
-      return latest();
-    }
-    if (!config.enabled) {
-      log.warn({ reason: 'disabled' }, 'Brief unavailable');
-      deliver(day, plainList(items));
       return latest();
     }
     try {
@@ -263,6 +273,7 @@ export function createBrief({
         const day = config.enabled ? preparationTarget(now()) : null;
         if (!day) continue;
         const items = collect(day);
+        if (items.length === 0) continue;
         const fingerprint = fingerprintOf(items);
         const stored = db.select().from(briefPrepared).where(eq(briefPrepared.day, day)).get();
         if (stored?.fingerprint === fingerprint) continue;

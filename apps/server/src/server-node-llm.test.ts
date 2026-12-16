@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { emptyConfig } from './core/config.ts';
+import { localDay } from './core/day.ts';
 import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
 import { defineModule } from './core/module.ts';
 import { ollamaUrl } from './core/ollama.ts';
@@ -67,6 +68,10 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
 
   // Secondary probed OLLAMA_TAGS_URL and advertised local-llm.
   assert.equal(secondarySeenUrls.includes(OLLAMA_TAGS_URL), true);
+
+  // Seed one note for today so brief.refresh calls the LLM on secondary instead of taking the empty-day shortcut.
+  const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
+  assert.equal(noteRes.ok, true);
 
   // brief.refresh on primary is answered by the fake Ollama on secondary.
   const briefRes = await fx.primaryCall('POST', 'brief.refresh');
@@ -194,6 +199,9 @@ void test('D1: primary without peer lists fixture mail while brief.refresh and e
   const listRes = await fx.primaryCall('GET', 'fakemail.list');
   assert.equal(listRes.ok, true);
   assert.deepEqual(listRes.data, [{ id: '310', subject: 'Offerta di colloquio' }]);
+
+  const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
+  assert.equal(noteRes.ok, true);
 
   const briefOffline = await fx.primaryCall('POST', 'brief.refresh');
   assert.equal(briefOffline.ok, false);

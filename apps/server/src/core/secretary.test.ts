@@ -57,11 +57,21 @@ void test('C1 writes one inbox row per upcoming event across many ticks, never t
       {
         writer: 'calendar',
         title: 'Tra 30 minuti: Visita medica',
-        summary: 'Dalle 10:00 alle 11:00',
+        summary: 'Visita medica, dalle 10:00 alle 11:00',
         link: '/desk/calendar',
       },
-      { writer: 'calendar', title: 'Tra 12 minuti: Telefonata', summary: 'Alle 09:42', link: '/desk/calendar' },
-      { writer: 'calendar', title: 'Tra 1 minuto: Ultimo minuto', summary: 'Alle 09:31', link: '/desk/calendar' },
+      {
+        writer: 'calendar',
+        title: 'Tra 12 minuti: Telefonata',
+        summary: 'Telefonata, alle 09:42',
+        link: '/desk/calendar',
+      },
+      {
+        writer: 'calendar',
+        title: 'Tra 1 minuto: Ultimo minuto',
+        summary: 'Ultimo minuto, alle 09:31',
+        link: '/desk/calendar',
+      },
     ],
   );
 
