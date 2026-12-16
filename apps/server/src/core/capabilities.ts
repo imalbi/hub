@@ -82,6 +82,7 @@ export type LinkedEventFields = { title: string; day: string; start: string | nu
  * event of the same day and start whose title contains `adoptTitleIncludes`, else creates one.
  */
 export type LinkedChange = LinkedEventFields & { ref: string; removed: boolean };
+export type OwnerTimedEvent = { day: string; start: string; end: string | null; title: string };
 export interface CalendarCapability {
   /**
    * `listener` runs after an edit, removal or restore of an event whose `ref` starts with `prefix`, whoever made it
@@ -92,6 +93,7 @@ export interface CalendarCapability {
   ensureLinked(ref: string, fields: LinkedEventFields, adoptTitleIncludes?: string): void;
   removeLinked(ref: string): void;
   ownerAllDayEvents(from: string, to: string): { day: string; title: string }[];
+  ownerTimedEvents(from: string, to: string): OwnerTimedEvent[];
 }
 
 /** Extend this interface with the shared contracts that modules actually consume. */

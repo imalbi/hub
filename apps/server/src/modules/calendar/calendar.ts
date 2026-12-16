@@ -460,5 +460,11 @@ export function createCalendarCapability(
         .filter((event) => event.start === null && event.kind === 'event')
         .map((event) => ({ day: event.day, title: event.title }));
     },
+    ownerTimedEvents(from, to) {
+      return calendar
+        .range(from, to, 'owner')
+        .filter((event): event is CalendarEvent & { start: string } => event.start !== null && event.kind === 'event')
+        .map((event) => ({ day: event.day, start: event.start, end: event.end, title: event.title }));
+    },
   };
 }

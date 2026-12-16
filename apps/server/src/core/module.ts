@@ -7,6 +7,7 @@ export {
   type CalendarCapability,
   type LinkedEventFields,
   type LinkedChange,
+  type OwnerTimedEvent,
   type NewMailEvent,
   type MailAccount,
   type MailAddress,
