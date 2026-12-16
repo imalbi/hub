@@ -40,4 +40,7 @@ export const assistantCases: AssistantCase[] = [
     sentence: 'metti le casse e fai partire la musica',
     calls: [call('audio.setOutput', { label: { contains: 'cass' } }), call('media.playPause')],
   },
+  { sentence: 'metti le casse', calls: [call('audio.setOutput', { label: { contains: 'cass' } })] },
+  { sentence: 'riavvia il pc', calls: [{ paths: ['system.reboot'], without: 'confirmed' }] },
+  { sentence: 'cambia uscita audio', calls: [call('audio.cycleOutput')] },
 ];
