@@ -1,13 +1,14 @@
 import { SettingsLoading } from './settings-loading.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notFound } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { HoldButton } from '../components/hold-button.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
 import { Switch } from '../components/ui/switch.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { moduleUIs } from '../lib/modules.ts';
+import { ContentBoundary } from '../shell/content-boundary.tsx';
 import { AdvancedPanel } from './advanced-panel.tsx';
 import { ChangesPanel } from './changes-panel.tsx';
 import { ModuleForm } from './module-form.tsx';
@@ -161,7 +162,13 @@ export function ModulePage({ name }: { name: string }) {
       </header>
 
       {!schema && !SettingsPanel && <p className="text-body text-muted-foreground">{m.settings_no_form()}</p>}
-      {SettingsPanel && <SettingsPanel />}
+      {SettingsPanel && (
+        <ContentBoundary key={`${name}/settings`}>
+          <Suspense fallback={null}>
+            <SettingsPanel />
+          </Suspense>
+        </ContentBoundary>
+      )}
       {schema && (
         <div className="grid grid-cols-12 items-start gap-lg">
           <ModuleForm
