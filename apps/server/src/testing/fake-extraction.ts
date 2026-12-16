@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { MailCapability, MailThreadEntry } from '../core/capabilities.ts';
+import { strataUrl } from '../core/llm-http.ts';
 
 // Fixture-only capability: no command runner, file store, mailbox polling or network access.
 export function createFakeExtraction() {
@@ -40,7 +41,7 @@ export function createFakeExtraction() {
       version = value.version ?? version;
     },
     fetch(url: string, init?: RequestInit): Response | undefined {
-      if (!url.endsWith('/api/chat')) return;
+      if (url !== strataUrl) return;
       const body = z
         .object({ messages: z.array(z.object({ content: z.string() })) })
         .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
@@ -71,7 +72,10 @@ export function createFakeExtraction() {
           date: null,
         },
       ];
-      return Response.json({ prompt_eval_count: 100, message: { content: JSON.stringify({ proposals }) } });
+      return Response.json({
+        usage: { prompt_tokens: 100 },
+        choices: [{ message: { content: JSON.stringify({ proposals }) } }],
+      });
     },
   };
 }

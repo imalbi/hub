@@ -13,6 +13,8 @@ import { createDeviceSockets, type Client } from './auth.ts';
 import { configSchema } from './config.ts';
 import { createConfirmations } from './confirmations.ts';
 import { createExtraction, extractionInstant, type ExtractionSource } from './extraction.ts';
+import type { LlmCapability } from './capabilities.ts';
+import { createIaService } from '../modules/ia/service.ts';
 import { createFiles } from './files.ts';
 import { streamSpawn } from './exec.ts';
 import { createJobRunner } from './jobs.ts';
@@ -151,12 +153,25 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
       return new Response('structured_output_failed', { status: 502 });
     }
     return Response.json({
-      message: { content: JSON.stringify(output), tool_calls: toolCalls },
-      prompt_eval_count: promptTokens,
+      usage: { prompt_tokens: promptTokens },
+      choices: [{ message: { content: JSON.stringify(output), tool_calls: toolCalls } }],
     });
   };
-  const make = (numCtx = 8192, log?: { warn: (obj: Record<string, unknown>, msg: string) => void }) =>
-    createExtraction(() => app, confirmations, adapter, fetcher, { model: 'fixture', numCtx }, createLlmGate(), log);
+  const make = (
+    numCtx = 8192,
+    log?: { warn: (obj: Record<string, unknown>, msg: string) => void },
+    llm?: LlmCapability,
+  ) =>
+    createExtraction(
+      () => app,
+      confirmations,
+      adapter,
+      fetcher,
+      { model: 'fixture', numCtx },
+      createLlmGate(),
+      log,
+      llm,
+    );
   const service = make();
   async function preview() {
     return service.preview(ctx, selection);
@@ -229,7 +244,7 @@ void test('strict structured preview never writes', async (t) => {
   );
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0]?.body.tools, undefined);
-  assert.deepEqual(f.requests[0]?.body.options, { num_ctx: 8192, temperature: 0 });
+  assert.equal(f.requests[0]?.body.temperature, 0);
   assert.equal(result.reviews[2]?.source.revision, 'source-r1');
   assert.deepEqual(f.count(), { events: 0, notes: 0, jobs: 0 });
 });
@@ -240,11 +255,8 @@ void test('a 502 from the model is resampled once at temperature 0.3, a second 5
   const result = await f.preview();
   assert.equal(result.reviews.length, 3);
   assert.deepEqual(
-    f.requests.map((r) => r.body.options),
-    [
-      { num_ctx: 8192, temperature: 0 },
-      { num_ctx: 8192, temperature: 0.3 },
-    ],
+    f.requests.map((r) => r.body.temperature),
+    [0, 0.3],
   );
   f.badGateway(2);
   await assert.rejects(f.preview());
@@ -730,4 +742,38 @@ void test('extraction prompt excludes feedback, customer reviews, satisfaction s
     'promotional emails',
   ])
     assert.ok(prompt.includes(rule), rule);
+});
+
+void test('extraction answers through cloud lane when local engine is down', async (t) => {
+  const f = await fixture(t);
+  const values = proposals();
+  const cloudUrl = 'https://cloud.test/v1';
+  let localAttempts = 0;
+  let cloudAttempts = 0;
+  const cloudLlm = createIaService({
+    config: {
+      ...configSchema.parse({}).assistant,
+      model: 'strata:local-model',
+      numCtx: 8192,
+      cloud: { url: cloudUrl, apiKey: 'sk-test', model: 'cloud-model', mode: 'fallback', perMinute: 30 },
+    },
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith(cloudUrl)) {
+        cloudAttempts += 1;
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [{ message: { content: JSON.stringify({ proposals: values }) } }],
+        });
+      }
+      localAttempts += 1;
+      throw new Error('connect ECONNREFUSED');
+    },
+  }).capability;
+  const service = f.make(8192, { warn() {} }, cloudLlm);
+  const result = await service.preview(f.ctx, selection);
+  assert.equal(result.reviews.length, values.length);
+  assert.deepEqual({ localAttempts, cloudAttempts }, { localAttempts: 1, cloudAttempts: 1 });
 });

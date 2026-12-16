@@ -31,8 +31,10 @@ async function setup() {
       run: createFakeDesktop(),
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: { content: '', tool_calls: [{ function: { name: 'calendar_add', arguments: plan } }] },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            { message: { content: '', tool_calls: [{ function: { name: 'calendar_add', arguments: plan } }] } },
+          ],
         }),
     },
   });
@@ -135,8 +137,8 @@ async function unattended(tool: string, args: Record<string, unknown>) {
       run: createFakeDesktop(),
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: { content: '', tool_calls: [{ function: { name: tool, arguments: args } }] },
+          usage: { prompt_tokens: 100 },
+          choices: [{ message: { content: '', tool_calls: [{ function: { name: tool, arguments: args } }] } }],
         }),
     },
   });

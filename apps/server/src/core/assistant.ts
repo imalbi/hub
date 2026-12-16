@@ -26,11 +26,12 @@ import type { RegisteredSpecialist } from './module.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { createLlmGate, llmGate, LlmGateError } from './llm-gate.ts';
-import { initialCloudPause, isCloudPaused, nextCloudPause } from './cloud-pause.ts';
-import { cloudChat, localModelName, OllamaError, ollamaChat, ollamaChatStream } from './ollama.ts';
+import { LlmUnavailableError, type LlmCapability, type LlmChatInput } from './capabilities.ts';
+import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
+import { llmGate } from './llm-gate.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
+import { createIaService } from '../modules/ia/service.ts';
 
 // These actions change access or setup, which a sentence must never change.
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
@@ -47,10 +48,10 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
   );
 }
 
-// Ollama unloads after 5 minutes by default; the palette is opened less often than that.
-const keepAlive = '30m';
 // Safe context budget for the cloud model (Qwen4); requests above it go to the local path.
 const cloudPromptTokens = 24_000;
+const localChatTimeoutMs = 120_000;
+const cloudChatTimeoutMs = 30_000;
 const clarifyName = 'hub_askClarification';
 const answerName = 'hub_answer';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
@@ -153,39 +154,16 @@ function isPeerOfflineError(error: unknown): error is TRPCError {
   return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
 }
 
-class CloudPausedError extends Error {}
-
 // A 429, pause, or per-minute cap: the cloud is there but refuses, which the owner can only wait out.
 function isCloudLimit(error: unknown) {
-  return (
-    error instanceof CloudPausedError ||
-    (error instanceof OllamaError && error.status === 429) ||
-    (error instanceof LlmGateError && error.reason === 'cap')
-  );
+  return error instanceof CloudLimiterError && (error.kind === 'limit' || error.kind === 'paused');
 }
 
-type CloudFailure = {
-  kind: 'timeout' | 'limit' | 'paused' | 'network' | 'http';
-  status?: number;
-  detail?: string;
+const disabledLlm: LlmCapability = {
+  lanes: () => ({ local: false, cloud: false }),
+  chat: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
+  chatStream: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
 };
-
-function classifyCloudFailure(error: unknown): CloudFailure {
-  if (error instanceof CloudPausedError) return { kind: 'paused' };
-  if (error instanceof LlmGateError) {
-    return { kind: error.reason === 'timeout' ? 'timeout' : 'limit' };
-  }
-  if (error instanceof OllamaError) {
-    if (error.status === 429) {
-      return { kind: 'limit', status: 429, ...(error.detail !== undefined ? { detail: error.detail } : {}) };
-    }
-    if (error.status !== undefined) {
-      return { kind: 'http', status: error.status, ...(error.detail !== undefined ? { detail: error.detail } : {}) };
-    }
-    return { kind: 'network' };
-  }
-  return { kind: 'network' };
-}
 
 function boundedResult(value: unknown) {
   try {
@@ -275,53 +253,30 @@ export function createAssistantRouter(
   hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
   streamOptions?: AssistantStreamOptions,
   specialists?: ReadonlyMap<string, RegisteredSpecialist>,
+  llm?: LlmCapability | null,
 ) {
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
   const maxRuns = streamOptions?.maxRuns ?? STREAM_RUN_MAX_ENTRIES;
   const streamRuns = new Map<string, StreamRun>();
-  // Rolling 60 s window and in-memory 429 pause; a restart clears both.
-  const cloudGate = createLlmGate(undefined, { windowMs: 60_000 });
-  let cloudPause = initialCloudPause;
 
-  async function runCloud<T>(perMinute: number, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const logFailure = (failure: CloudFailure) => {
-      log.warn(
-        {
-          event: 'assistant.cloud.failed',
-          kind: failure.kind,
-          ...(failure.status !== undefined ? { status: failure.status } : {}),
-          ...(failure.detail !== undefined ? { detail: failure.detail } : {}),
-        },
-        'Assistant cloud model unavailable; using the local path',
-      );
-    };
-    if (isCloudPaused(cloudPause, Date.now())) {
-      logFailure({ kind: 'paused' });
-      throw new CloudPausedError();
-    }
-    try {
-      return await cloudGate(
-        perMinute,
-        async (signal) => {
-          if (isCloudPaused(cloudPause, Date.now())) throw new CloudPausedError();
-          try {
-            const result = await call(signal);
-            cloudPause = nextCloudPause(cloudPause, Date.now(), 'ok');
-            return result;
-          } catch (error) {
-            if (error instanceof OllamaError && error.status === 429) {
-              cloudPause = nextCloudPause(cloudPause, Date.now(), '429');
-            }
-            throw error;
-          }
-        },
-        { front: true },
-      );
-    } catch (error) {
-      logFailure(classifyCloudFailure(error));
-      throw error;
-    }
+  function resolveLlm(assistantConfig: Context['config']['assistant']): LlmCapability {
+    if (llm === null) return disabledLlm;
+    if (llm !== undefined) return llm;
+    return createIaService({ config: assistantConfig, fetch: fetcher, gate, log }).capability;
+  }
+
+  function logCloudFailure(error: unknown) {
+    const failure = classifyCloudFailure(error);
+    log.warn(
+      {
+        event: 'assistant.cloud.failed',
+        kind: failure.kind,
+        ...(failure.status !== undefined ? { status: failure.status } : {}),
+        ...(failure.detail !== undefined ? { detail: failure.detail } : {}),
+      },
+      'Assistant cloud model unavailable; using the local path',
+    );
   }
 
   function sweepExpiredRuns(now: number) {
@@ -543,7 +498,7 @@ export function createAssistantRouter(
         32;
       const budgetTokens = Math.max(0, config.numCtx - 512 - basePromptTokens);
       const contextMessages = buildConversationMessages(recentTurns, budgetTokens);
-      const messages: Parameters<typeof ollamaChat>[1]['messages'] = [
+      const messages: LlmChatInput['messages'] = [
         { role: 'system', content: systemPrompt },
         ...contextMessages,
         { role: 'user', content: asked },
@@ -554,9 +509,9 @@ export function createAssistantRouter(
           { role: 'user', content: input.clarification.reply },
         );
       }
-      const chatTimeoutMs = localModelName(config.model) !== undefined ? 120_000 : 30_000;
+      const activeLlm = resolveLlm(config);
       const cloud = config.cloud;
-      const cloudSource = cloud.url && cloud.apiKey && cloud.model ? buildCloudSource() : undefined;
+      const cloudSource = activeLlm.lanes().cloud ? buildCloudSource() : undefined;
       type Source = { cloud: boolean; tools: typeof tools; messages: typeof messages; offered: typeof actions };
       // The cloud gets the same tool set as the local model (a small default one for an unnamed request), if it fits the provider's token cap.
       function buildCloudSource(): Source | undefined {
@@ -568,57 +523,65 @@ export function createAssistantRouter(
         return cloudMessages && { cloud: true, tools, messages: cloudMessages, offered: actions };
       }
       const localSource: Source = { cloud: false, tools, messages, offered: actions };
-      function plan(source: Source) {
-        const work = async (signal: AbortSignal) => {
-          const merged = requestSignal ? AbortSignal.any([signal, requestSignal]) : signal;
-          const proposal = source.cloud
-            ? await cloudChat(
-                fetcher,
+      async function plan(source: Source) {
+        const proposal = source.cloud
+          ? await activeLlm
+              .chat(
                 {
-                  model: cloud.model,
                   numCtx: config.numCtx,
-                  signal: merged,
                   messages: source.messages,
                   tools: source.tools,
                   toolChoice: 'required',
                 },
-                { url: cloud.url, apiKey: cloud.apiKey ?? '' },
+                {
+                  feature: 'assistant',
+                  lane: 'cloud',
+                  front: true,
+                  timeoutMs: cloudChatTimeoutMs,
+                  signal: requestSignal,
+                },
               )
-            : await ollamaChat(fetcher, {
-                model: config.model,
+              .catch((error: unknown) => {
+                if (!requestSignal?.aborted) logCloudFailure(error);
+                throw error;
+              })
+          : await activeLlm.chat(
+              {
                 numCtx: config.numCtx,
-                signal: merged,
                 messages: source.messages,
                 tools: source.tools,
                 toolChoice: 'required',
-                keepAlive,
-              });
-          const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
-          const kept = questionTurn
-            ? proposal.calls.filter((call) => !isMutationCall(call.function.name))
-            : proposal.calls;
-          const prepared = kept.map((call) => {
-            const matching = source.offered.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
-            const args = { ...call.function.arguments };
-            delete args.confirmed;
-            return { args, action: matching.length === 1 ? matching[0] : undefined };
-          });
-          let valid = kept.length <= 3;
-          if (valid && !kept.some((call) => call.function.name === clarifyName || call.function.name === answerName)) {
-            try {
-              for (const { action, args } of prepared) {
-                if (!action) throw new Error('Unavailable action');
-                await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
-              }
-            } catch {
-              valid = false;
+              },
+              {
+                feature: 'assistant',
+                lane: 'local',
+                front: true,
+                timeoutMs: localChatTimeoutMs,
+                signal: requestSignal,
+              },
+            );
+        const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
+        const kept = questionTurn
+          ? proposal.calls.filter((call) => !isMutationCall(call.function.name))
+          : proposal.calls;
+        const prepared = kept.map((call) => {
+          const matching = source.offered.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
+          const args = { ...call.function.arguments };
+          delete args.confirmed;
+          return { args, action: matching.length === 1 ? matching[0] : undefined };
+        });
+        let valid = kept.length <= 3;
+        if (valid && !kept.some((call) => call.function.name === clarifyName || call.function.name === answerName)) {
+          try {
+            for (const { action, args } of prepared) {
+              if (!action) throw new Error('Unavailable action');
+              await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
             }
+          } catch {
+            valid = false;
           }
-          return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
-        };
-        return source.cloud
-          ? runCloud(cloud.perMinute, work)
-          : gate(0, work, { counted: false, front: true, timeoutMs: chatTimeoutMs });
+        }
+        return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
       }
       let cloudTried = false;
       let cloudLimited = false;
@@ -830,34 +793,41 @@ export function createAssistantRouter(
             })),
           ];
           if (viaCloud) {
-            reply = await runCloud(cloud.perMinute, (signal) =>
-              cloudChat(
-                fetcher,
+            reply = await activeLlm
+              .chat(
                 {
-                  model: cloud.model,
                   numCtx: config.numCtx,
-                  signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
                   messages: readMessages,
                   tools: cloudSource?.tools,
                   toolChoice: 'none',
                 },
-                { url: cloud.url, apiKey: cloud.apiKey ?? '' },
-              ),
-            );
+                {
+                  feature: 'assistant',
+                  lane: 'cloud',
+                  front: true,
+                  timeoutMs: cloudChatTimeoutMs,
+                  signal: requestSignal,
+                },
+              )
+              .catch((error: unknown) => {
+                if (!requestSignal?.aborted) logCloudFailure(error);
+                throw error;
+              });
           } else {
             const filter = onChunk ? createFollowUpStreamFilter(onChunk) : undefined;
-            reply = await gate(
-              0,
-              (signal) =>
-                ollamaChatStream(fetcher, {
-                  model: config.model,
-                  numCtx: config.numCtx,
-                  signal: requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
-                  messages: readMessages,
-                  keepAlive,
-                  onChunk: filter?.push,
-                }),
-              { counted: false, front: true, timeoutMs: chatTimeoutMs },
+            reply = await activeLlm.chatStream(
+              {
+                numCtx: config.numCtx,
+                messages: readMessages,
+                onChunk: filter?.push,
+              },
+              {
+                feature: 'assistant',
+                lane: 'local',
+                front: true,
+                timeoutMs: localChatTimeoutMs,
+                signal: requestSignal,
+              },
             );
             filter?.flush();
           }
@@ -1022,8 +992,8 @@ export function createAssistantRouter(
         return { ok: true };
       }),
     state: loopbackProcedure.query(({ ctx }) => {
-      const { enabled, cloud } = ctx.config.assistant;
-      return { enabled, cloud: Boolean(cloud.url && cloud.apiKey && cloud.model) };
+      const { enabled } = ctx.config.assistant;
+      return { enabled, cloud: resolveLlm(ctx.config.assistant).lanes().cloud };
     }),
     // Opening the palette loads the model while the sentence is typed: an empty `messages` list only loads it.
     warm: loopbackProcedure
@@ -1031,21 +1001,14 @@ export function createAssistantRouter(
       .mutation(({ ctx }) => {
         const config = ctx.config.assistant;
         if (!config.enabled) return { loading: false };
+        const activeLlm = resolveLlm(config);
+        if (!activeLlm.lanes().local) return { loading: false };
         // Not awaited: a failed load only makes the first question slower, and `ask` reports it then.
-        void gate(
-          0,
-          (signal) =>
-            ollamaChat(fetcher, {
-              model: config.model,
-              numCtx: config.numCtx,
-              messages: [],
-              keepAlive,
-              signal,
-            }),
-          { counted: false, front: true },
-        ).catch(() => {
-          log.warn({ event: 'assistant.warm.failed' }, 'Assistant model warm-up failed');
-        });
+        void activeLlm
+          .chat({ numCtx: config.numCtx, messages: [] }, { feature: 'assistant', lane: 'local', front: true })
+          .catch(() => {
+            log.warn({ event: 'assistant.warm.failed' }, 'Assistant model warm-up failed');
+          });
         return { loading: true };
       }),
     ask: local

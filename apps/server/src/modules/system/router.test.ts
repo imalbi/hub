@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { MonitorConfig } from './config.ts';
 import { configSchema } from './config.ts';
 import { configSchema as coreConfigSchema, emptyConfig } from '../../core/config.ts';
-import { strataUrl } from '../../core/ollama.ts';
+import { strataUrl } from '../../core/llm-http.ts';
 import { buildServer } from '../../server.ts';
 import { createFakeDesktop, fakeMonitors } from '../../testing/fake-desktop.ts';
 

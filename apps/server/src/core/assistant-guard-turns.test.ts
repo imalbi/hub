@@ -38,13 +38,17 @@ function setup(replies: Reply[]) {
         offered.push((body.tools ?? []).map((tool) => tool.function.name));
         const reply = replies.shift() ?? { content: '' };
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: reply.content,
-            tool_calls: (reply.calls ?? []).map(({ name, arguments: args }) => ({
-              function: { name, arguments: args },
-            })),
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: reply.content,
+                tool_calls: (reply.calls ?? []).map(({ name, arguments: args }) => ({
+                  function: { name, arguments: args },
+                })),
+              },
+            },
+          ],
         });
       },
     },

@@ -12,7 +12,7 @@ import { claimBlockedText, notCheckedText } from './assistant-guard.ts';
 import { configSchema } from './config.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
-import { strataUrl } from './ollama.ts';
+import { strataUrl } from './llm-http.ts';
 import { streamSpawn } from './exec.ts';
 import { protectedProcedure, router, type Context } from './trpc.ts';
 
@@ -161,11 +161,15 @@ void test('A1: "Che ho domani?" answers from dated summary without tools when sc
           ? `Domani (${tomorrowIso}) hai Visita medica alle 10:30.`
           : 'Domani non hai nessun impegno in agenda.';
         return Response.json({
-          prompt_eval_count: 150,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }],
-          },
+          usage: { prompt_tokens: 150 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }],
+              },
+            },
+          ],
         });
       },
     },

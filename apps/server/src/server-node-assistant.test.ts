@@ -7,10 +7,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { emptyConfig } from './core/config.ts';
 import type { createConfirmations } from './core/confirmations.ts';
-import { OLLAMA_TAGS_URL } from './core/llm-remote.ts';
 import { defineModule } from './core/module.ts';
 import { parseSecondaryFrame } from './core/node-protocol.ts';
-import { ollamaUrl } from './core/ollama.ts';
+import { strataModelsUrl, strataUrl } from './core/llm-http.ts';
 import { ownerProcedure, router } from './core/trpc.ts';
 import type { VoiceDeps } from './core/voice.ts';
 import { buildServer } from './server.ts';
@@ -35,7 +34,7 @@ function requestUrl(input: string | URL | Request): string {
   return input.url;
 }
 
-void test('A3: assistant on primary plans notes.add through secondary Ollama and redacts secret in primary history', async (t) => {
+void test('A3: assistant on primary plans notes.add through secondary engine and redacts secret in primary history', async (t) => {
   const primarySeenUrls: string[] = [];
   const secondarySeenUrls: string[] = [];
 
@@ -58,16 +57,20 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama and
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
       secondarySeenUrls.push(url);
-      if (url === OLLAMA_TAGS_URL) {
-        return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === strataModelsUrl) {
+        return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === ollamaUrl) {
+      if (url === strataUrl) {
         return Response.json({
-          prompt_eval_count: 120,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Comprare latte' } } }],
-          },
+          usage: { prompt_tokens: 120 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Comprare latte' } } }],
+              },
+            },
+          ],
         });
       }
       return new Response('', { status: 404 });
@@ -90,8 +93,8 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama and
   assert.equal(answer.steps[0]?.status, 'awaiting confirmation');
   await confirmations.confirm(pending[0]?.id ?? '', { kind: 'loopback' });
 
-  assert.equal(primarySeenUrls.includes(ollamaUrl), false);
-  assert.equal(secondarySeenUrls.includes(ollamaUrl), true);
+  assert.equal(primarySeenUrls.includes(strataUrl), false);
+  assert.equal(secondarySeenUrls.includes(strataUrl), true);
 
   const notesRes = await fx.primaryCall('GET', 'notes.open');
   assert.equal(notesRes.ok, true);
@@ -106,7 +109,7 @@ void test('A3: assistant on primary plans notes.add through secondary Ollama and
   assert.equal(turns[0]?.status, 'awaiting_confirmation');
 });
 
-void test('A3: assistant on primary reads calendar.range from primary fixtures via secondary Ollama', async (t) => {
+void test('A3: assistant on primary reads calendar.range from primary fixtures via secondary engine', async (t) => {
   let chatCalls = 0;
   const seenToolPayload = z.object({
     messages: z.array(
@@ -128,23 +131,29 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
     },
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
-      if (url === OLLAMA_TAGS_URL) {
-        return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === strataModelsUrl) {
+        return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === ollamaUrl) {
+      if (url === strataUrl) {
         // The prepared Brief also asks this model when the secondary connects; it is not an assistant turn.
         if (typeof init?.body === 'string' && init.body.includes('riepilogo in italiano della giornata'))
-          return Response.json({ message: { content: JSON.stringify({ bullets: ['Giornata libera.'] }) } });
+          return Response.json({
+            choices: [{ message: { content: JSON.stringify({ bullets: ['Giornata libera.'] }) } }],
+          });
         chatCalls += 1;
         if (chatCalls === 1) {
           return Response.json({
-            prompt_eval_count: 150,
-            message: {
-              content: '',
-              tool_calls: [
-                { function: { name: 'calendar_range', arguments: { from: '2026-12-08', to: '2026-12-08' } } },
-              ],
-            },
+            usage: { prompt_tokens: 150 },
+            choices: [
+              {
+                message: {
+                  content: '',
+                  tool_calls: [
+                    { function: { name: 'calendar_range', arguments: { from: '2026-12-08', to: '2026-12-08' } } },
+                  ],
+                },
+              },
+            ],
           });
         }
         const rawBody = typeof init?.body === 'string' ? init.body : '';
@@ -152,8 +161,8 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
         const toolMsg = parsedBody.messages.find((msg) => msg.role === 'tool');
         observedToolContent = toolMsg?.content ?? '';
         return Response.json({
-          prompt_eval_count: 180,
-          message: { content: 'Hai Riunione oggi.' },
+          usage: { prompt_tokens: 180 },
+          choices: [{ message: { content: 'Hai Riunione oggi.' } }],
         });
       }
       return new Response('', { status: 404 });
@@ -207,11 +216,15 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
       fetch: async (input) => {
         standaloneUrls.push(requestUrl(input));
         return Response.json({
-          prompt_eval_count: 80,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Nota standalone' } } }],
-          },
+          usage: { prompt_tokens: 80 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'notes_add', arguments: { text: 'Nota standalone' } } }],
+              },
+            },
+          ],
         });
       },
     },
@@ -236,7 +249,7 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
     payload: JSON.stringify({ text: 'aggiungi nota locale' }),
   });
   assert.equal(standaloneRes.statusCode, 200);
-  assert.deepEqual(standaloneUrls, [ollamaUrl]);
+  assert.deepEqual(standaloneUrls, [strataUrl]);
 });
 
 void test('A3: dangerous planned tool waits in primary confirmations, rejects deck token when deviceForbidden, and runs once for owner-desk', async (t) => {
@@ -272,16 +285,20 @@ void test('A3: dangerous planned tool waits in primary confirmations, rejects de
     },
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
-      if (url === OLLAMA_TAGS_URL) {
-        return Response.json({ models: [{ name: 'test-model' }] });
+      if (url === strataModelsUrl) {
+        return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === ollamaUrl) {
+      if (url === strataUrl) {
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'dangerprobe_wipe', arguments: { confirmed: true } } }],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'dangerprobe_wipe', arguments: { confirmed: true } } }],
+              },
+            },
+          ],
         });
       }
       return new Response('', { status: 404 });
@@ -423,24 +440,33 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
     secondaryVoiceDeps: createFakeVoiceDeps('cosa ho oggi in calendario', spoken),
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
-      if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
-      if (url === ollamaUrl) {
+      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === strataUrl) {
         // The prepared Brief also asks this model when the secondary connects; it is not an assistant turn.
         if (typeof init?.body === 'string' && init.body.includes('riepilogo in italiano della giornata'))
-          return Response.json({ message: { content: JSON.stringify({ bullets: ['Giornata libera.'] }) } });
+          return Response.json({
+            choices: [{ message: { content: JSON.stringify({ bullets: ['Giornata libera.'] }) } }],
+          });
         chatCalls += 1;
         if (chatCalls === 1) {
           return Response.json({
-            prompt_eval_count: 140,
-            message: {
-              content: '',
-              tool_calls: [
-                { function: { name: 'calendar_range', arguments: { from: '2026-12-08', to: '2026-12-08' } } },
-              ],
-            },
+            usage: { prompt_tokens: 140 },
+            choices: [
+              {
+                message: {
+                  content: '',
+                  tool_calls: [
+                    { function: { name: 'calendar_range', arguments: { from: '2026-12-08', to: '2026-12-08' } } },
+                  ],
+                },
+              },
+            ],
           });
         }
-        return Response.json({ prompt_eval_count: 170, message: { content: 'Hai Riunione oggi alle 10.' } });
+        return Response.json({
+          usage: { prompt_tokens: 170 },
+          choices: [{ message: { content: 'Hai Riunione oggi alle 10.' } }],
+        });
       }
       return new Response('', { status: 404 });
     },
@@ -503,9 +529,9 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
 });
 
 void test('B3: voice.cancel on secondary sends cancel frame and aborts primary assistant ask', async (t) => {
-  let ollamaStartedResolve!: () => void;
-  const ollamaStarted = new Promise<void>((resolve) => {
-    ollamaStartedResolve = resolve;
+  let llmStartedResolve!: () => void;
+  const llmStarted = new Promise<void>((resolve) => {
+    llmStartedResolve = resolve;
   });
   let primaryAbortedResolve!: () => void;
   const primaryAborted = new Promise<void>((resolve) => {
@@ -532,9 +558,9 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
     secondaryVoiceDeps: createFakeVoiceDeps('annulla questa richiesta'),
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
-      if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
-      if (url === ollamaUrl) {
-        ollamaStartedResolve();
+      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === strataUrl) {
+        llmStartedResolve();
         return await new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener(
             'abort',
@@ -553,7 +579,7 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
   const startRes = await fx.secondaryCall('POST', 'voice.start', {});
   assert.equal(startRes.ok, true);
 
-  await ollamaStarted;
+  await llmStarted;
   const cancelRes = await fx.secondaryCall('POST', 'voice.cancel', {});
   assert.equal(cancelRes.ok, true);
   await primaryAborted;
@@ -603,14 +629,18 @@ void test('B3: link down on secondary falls back to local assistant and records 
     secondaryVoiceDeps: createFakeVoiceDeps('imposta volume al quaranta'),
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
-      if (url === OLLAMA_TAGS_URL) return Response.json({ models: [{ name: 'test-model' }] });
-      if (url === ollamaUrl) {
+      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === strataUrl) {
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'audio_setVolume', arguments: { value: 0.4 } } }],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'audio_setVolume', arguments: { value: 0.4 } } }],
+              },
+            },
+          ],
         });
       }
       return new Response('', { status: 404 });

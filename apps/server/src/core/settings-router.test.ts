@@ -8,7 +8,7 @@ import { openDb } from '../db/index.ts';
 import { publicModules } from '../modules.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { createDeviceSockets } from './auth.ts';
-import { coreConfigSchema } from './config-schema.ts';
+import { coreConfigSchema, iaSettingsSchema } from './config-schema.ts';
 import { emptyConfig } from './config.ts';
 import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
@@ -166,6 +166,138 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 45 });
   assert.equal((await human.saveCore({ secretary: { leadMinutes: 15 } })).ok, true);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 15 });
+});
+
+void test('IA settings edit assistant model/cloud keys while preserving assistant.enabled and hiding them from settings.core', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-ia-settings-'));
+  const path = join(dir, 'config.json');
+  const initial = {
+    assistant: {
+      enabled: true,
+      model: 'local:old-model',
+      numCtx: 8192,
+      parallel: 1,
+      cloud: {
+        url: 'https://cloud.example/v1',
+        apiKey: 'sk-ia-secret-value',
+        model: 'cloud-a',
+        mode: 'fallback',
+        perMinute: 20,
+      },
+    },
+  };
+  await writeFile(path, JSON.stringify(initial));
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const states = createModuleStates();
+  states.set({
+    name: 'ia',
+    kind: 'public',
+    status: 'on',
+    configPath: ['assistant'],
+    schema: iaSettingsSchema,
+  });
+  const savedConfigs: Array<ReturnType<typeof coreConfigSchema.parse>> = [];
+  const settings = createSettingsRouter({
+    states,
+    configPath: path,
+    onCoreSaved: (saved) => savedConfigs.push(saved),
+  });
+  const context = {
+    db,
+    files,
+    jobs,
+    run: createFakeDesktop(),
+    config: emptyConfig,
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  };
+  const human = settings.createCaller({ ...context, client: { kind: 'loopback' } });
+  const agent = settings.createCaller({ ...context, client: { kind: 'agent', agentId: 1, name: 'Test' } });
+
+  // Sistema e agenti keeps only assistant.enabled; model/cloud moved to IA.
+  const core = await human.core();
+  assert.deepEqual(
+    Object.keys(z.record(z.string(), z.unknown()).parse(getAt(core.schema, ['properties', 'assistant', 'properties']))),
+    ['enabled'],
+  );
+  assert.deepEqual(getAt(core.value, ['assistant']), { enabled: true });
+
+  // IA config redacts cloud.apiKey and omits assistant.enabled.
+  const ia = await human.config({ module: 'ia' });
+  assert.deepEqual(ia.value, {
+    model: 'local:old-model',
+    numCtx: 8192,
+    parallel: 1,
+    cloud: {
+      url: 'https://cloud.example/v1',
+      apiKey: { set: true },
+      model: 'cloud-a',
+      mode: 'fallback',
+      perMinute: 20,
+    },
+  });
+
+  // Agent cannot change cloud.url (manual: true), but can change non-manual fields like parallel/model.
+  await assert.rejects(
+    agent.save({
+      module: 'ia',
+      value: {
+        model: 'local:new-model',
+        numCtx: 16384,
+        parallel: 2,
+        cloud: {
+          url: 'https://other.example/v1',
+          apiKey: { set: true },
+          model: 'cloud-a',
+          mode: 'fallback',
+          perMinute: 20,
+        },
+      },
+    }),
+    /manual change/,
+  );
+
+  // Saving IA settings preserves assistant.enabled and stored apiKey, and triggers onCoreSaved.
+  const saveRes = await human.save({
+    module: 'ia',
+    value: {
+      model: 'local:new-model',
+      numCtx: 16384,
+      parallel: 2,
+      cloud: {
+        url: 'https://cloud.example/v1',
+        apiKey: { set: true },
+        model: 'cloud-b',
+        mode: 'preferred',
+        perMinute: 35,
+      },
+    },
+  });
+  assert.equal(saveRes.ok, true);
+  assert.equal(savedConfigs.length, 1);
+  assert.equal(savedConfigs[0]?.assistant.parallel, 2);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).assistant, {
+    enabled: true,
+    model: 'local:new-model',
+    numCtx: 16384,
+    parallel: 2,
+    cloud: {
+      url: 'https://cloud.example/v1',
+      apiKey: 'sk-ia-secret-value',
+      model: 'cloud-b',
+      mode: 'preferred',
+      perMinute: 35,
+    },
+  });
 });
 
 void test('an agent never reads the raw slice of a module without a schema', async (t) => {
@@ -444,7 +576,7 @@ void test('every public and core config field matching command/path/host/url is 
   assert.deepEqual(missing, []);
 });
 
-void test('settings.core includes assistant.parallel and saveCore persists it and notifies onCoreSaved', async (t) => {
+void test('IA settings include assistant.parallel and both ia save and saveCore persist it and notify onCoreSaved', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'hub-parallel-settings-'));
   const path = join(dir, 'config.json');
   await writeFile(path, JSON.stringify({ assistant: { enabled: true } }));
@@ -458,8 +590,16 @@ void test('settings.core includes assistant.parallel and saveCore persists it an
     await rm(dir, { recursive: true, force: true });
   });
   let notifiedParallel: number | undefined;
+  const states = createModuleStates();
+  states.set({
+    name: 'ia',
+    kind: 'public',
+    status: 'on',
+    configPath: ['assistant'],
+    schema: iaSettingsSchema,
+  });
   const caller = createSettingsRouter({
-    states: createModuleStates(),
+    states,
     configPath: path,
     onCoreSaved: (saved) => {
       notifiedParallel = saved.assistant.parallel;
@@ -475,12 +615,12 @@ void test('settings.core includes assistant.parallel and saveCore persists it an
     sockets: createDeviceSockets(),
     restart: () => false,
   });
-  const core = await caller.core();
-  assert.equal(getAt(core.value, ['assistant', 'parallel']), 1);
-  assert.equal(
-    getAt(core.schema, ['properties', 'assistant', 'properties', 'parallel', 'title']),
-    'Richieste in parallelo',
-  );
+  const ia = await caller.config({ module: 'ia' });
+  assert.equal(getAt(ia.value, ['parallel']), 1);
+  assert.equal(getAt(ia.schema, ['properties', 'parallel', 'title']), 'Richieste in parallelo');
+  assert.equal((await caller.save({ module: 'ia', value: { ...iaSettingsSchema.parse({}), parallel: 3 } })).ok, true);
+  assert.equal(notifiedParallel, 3);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).assistant.parallel, 3);
   assert.equal((await caller.saveCore({ assistant: { parallel: 2 } })).ok, true);
   assert.equal(notifiedParallel, 2);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).assistant.parallel, 2);

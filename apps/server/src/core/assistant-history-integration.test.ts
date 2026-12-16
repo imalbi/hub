@@ -34,11 +34,15 @@ void test('typed requests retain compound outcomes, unsupported requests, unknow
                 ? ['audio_toggleMicMute', 'audio_toggleMicMute']
                 : ['audio_toggleMicMute'];
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: scenario === 'unsupported' ? '' : 'private provider response',
-            tool_calls: names.map((name) => ({ function: { name, arguments: {} } })),
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: scenario === 'unsupported' ? '' : 'private provider response',
+                tool_calls: names.map((name) => ({ function: { name, arguments: {} } })),
+              },
+            },
+          ],
         });
       },
     },
@@ -85,17 +89,21 @@ void test('clarification replies update the original turn and deleted turns stay
       run: createFakeDesktop(),
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: '',
-            tool_calls: [
-              {
-                function: reply
-                  ? { name: 'audio_toggleMicMute', arguments: {} }
-                  : { name: 'hub_askClarification', arguments: { question: 'Quale dispositivo?' } },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [
+                  {
+                    function: reply
+                      ? { name: 'audio_toggleMicMute', arguments: {} }
+                      : { name: 'hub_askClarification', arguments: { question: 'Quale dispositivo?' } },
+                  },
+                ],
               },
-            ],
-          },
+            },
+          ],
         }),
     },
   });
@@ -138,7 +146,8 @@ void test('voice capture and typed fallback each save exactly one turn, includin
     deps: {
       run: createFakeDesktop(),
       voice: fake.deps,
-      fetch: async () => Response.json({ prompt_eval_count: 100, message: { content: '', tool_calls: [] } }),
+      fetch: async () =>
+        Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: { content: '', tool_calls: [] } }] }),
     },
   });
   t.after(() => app.close());

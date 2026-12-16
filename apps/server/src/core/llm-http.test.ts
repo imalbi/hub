@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { z } from 'zod';
+import {
+  cloudChat,
+  LlmHttpError,
+  localChat,
+  localChatStream,
+  localModelName,
+  strataModelsUrl,
+  strataUrl,
+} from './llm-http.ts';
+
+const jsonObjectSchema = z.record(z.string(), z.unknown());
+const urlOf = (url: Parameters<typeof fetch>[0]) =>
+  typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+const bodyOf = (init: RequestInit | undefined) =>
+  jsonObjectSchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+
+function chunkedStream(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+}
+
+void test('localModelName strips local:/strata: and returns bare model ids unchanged', () => {
+  assert.equal(localModelName('gemma4:12b-it-qat'), 'gemma4:12b-it-qat');
+  assert.equal(localModelName('local:qwen4-35b-a3b-compact'), 'qwen4-35b-a3b-compact');
+  assert.equal(localModelName('strata:qwen4-35b-a3b-compact'), 'qwen4-35b-a3b-compact');
+});
+
+void test('bare id and strata: id both route to strataUrl with OpenAI chat, tools, tool_call_id mapping, and json_schema', async () => {
+  let seenUrl = '';
+  let seenBody: Record<string, unknown> = {};
+  const format = { type: 'object', properties: { bullets: { type: 'array' } }, required: ['bullets'] };
+  const result = await localChat(
+    async (url, init) => {
+      seenUrl = urlOf(url);
+      seenBody = bodyOf(init);
+      return Response.json({
+        usage: { prompt_tokens: 456 },
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_x',
+                  type: 'function',
+                  function: { name: 'audio_setVolume', arguments: '{"level":30}' },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    },
+    {
+      model: 'strata:qwen4-35b-a3b',
+      numCtx: 16384,
+      format,
+      messages: [
+        { role: 'user', content: 'che volume c è?' },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ function: { name: 'audio_status', arguments: {} } }],
+        },
+        { role: 'tool', tool_name: 'audio_status', content: '{"volume":40}' },
+      ],
+      tools: [{ type: 'function', function: { name: 'audio_setVolume', description: 'Set volume', parameters: {} } }],
+    },
+  );
+  assert.equal(seenUrl, strataUrl);
+  assert.equal(seenBody.model, 'qwen4-35b-a3b');
+  assert.equal(seenBody.stream, false);
+  assert.equal(seenBody.temperature, 0);
+  assert.equal(seenBody.reasoning_effort, 'none');
+  assert.deepEqual(seenBody.response_format, {
+    type: 'json_schema',
+    json_schema: { name: 'output', strict: true, schema: format },
+  });
+  assert.deepEqual(seenBody.messages, [
+    { role: 'user', content: 'che volume c è?' },
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ id: 'call_0', type: 'function', function: { name: 'audio_status', arguments: '{}' } }],
+    },
+    { role: 'tool', tool_call_id: 'call_0', content: '{"volume":40}' },
+  ]);
+  assert.deepEqual(result, {
+    text: '',
+    calls: [{ function: { name: 'audio_setVolume', arguments: { level: 30 } } }],
+    promptEvalCount: 456,
+  });
+
+  // Bare id (pre-step-228 config) hits the same local engine URL with the bare model name preserved.
+  let bareUrl = '';
+  let bareModel = '';
+  await localChat(
+    async (url, init) => {
+      bareUrl = urlOf(url);
+      const parsed = bodyOf(init);
+      bareModel = typeof parsed.model === 'string' ? parsed.model : '';
+      return Response.json({ usage: { prompt_tokens: 12 }, choices: [{ message: { content: 'ok' } }] });
+    },
+    { model: 'gemma4:12b-it-qat', numCtx: 8192, messages: [{ role: 'user', content: 'ciao' }] },
+  );
+  assert.equal(bareUrl, strataUrl);
+  assert.equal(bareModel, 'gemma4:12b-it-qat');
+});
+
+void test('provider errors never expose the provider response', async () => {
+  await assert.rejects(
+    localChat(async () => new Response('internal stack trace', { status: 500 }), {
+      model: 'local:test',
+      numCtx: 4096,
+      messages: [{ role: 'user', content: 'test' }],
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof LlmHttpError);
+      assert.equal(error.status, 500);
+      assert.equal(error.message.includes('stack trace'), false);
+      return true;
+    },
+  );
+});
+
+void test('empty messages checks /v1/models for warm load and masks errors', async () => {
+  let seenUrl = '';
+  const ok = await localChat(
+    async (url) => {
+      seenUrl = urlOf(url);
+      return Response.json({ data: [{ id: 'qwen4-35b-a3b' }] });
+    },
+    { model: 'strata:qwen4-35b-a3b', numCtx: 16384, messages: [] },
+  );
+  assert.equal(seenUrl, strataModelsUrl);
+  assert.deepEqual(ok, { text: '', calls: [], promptEvalCount: 0 });
+
+  await assert.rejects(
+    localChat(async () => new Response('down', { status: 503 }), {
+      model: 'gemma4:12b-it-qat',
+      numCtx: 16384,
+      messages: [],
+    }),
+    (error: unknown) => error instanceof LlmHttpError && error.status === 503,
+  );
+});
+
+void test('localChatStream parses SSE with keep-alive, CRLF, split chunks, empty choices usage, and [DONE]', async () => {
+  const encoder = new TextEncoder();
+  const payload = [
+    ': keep-alive\r\n',
+    'data: {"choices":[{"delta":{"role":"assistant"}}]}\r\n',
+    '\r\n',
+    'data: {"choices":[{"delta":{"content":"Ciao "}}]}\r\n',
+    'data: {"choices":[{"delta":{"content":"è ora"}}]}\r\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":321}}\r\n',
+    'data: [DONE]\r\n',
+    'data: {"choices":[{"delta":{"content":"ignored"}}]}\r\n',
+  ].join('');
+  const bytes = encoder.encode(payload);
+  const parts = [bytes.subarray(0, 48), bytes.subarray(48, 130), bytes.subarray(130)];
+  let seenUrl = '';
+  let seenBody: Record<string, unknown> = {};
+  const chunks: string[] = [];
+
+  const result = await localChatStream(
+    async (url, init) => {
+      seenUrl = urlOf(url);
+      seenBody = bodyOf(init);
+      return new Response(chunkedStream(parts), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    },
+    {
+      model: 'strata:qwen4-35b-a3b',
+      numCtx: 16384,
+      messages: [{ role: 'user', content: 'ciao' }],
+      onChunk: (chunk) => chunks.push(chunk),
+    },
+  );
+
+  assert.equal(seenUrl, strataUrl);
+  assert.equal(seenBody.stream, true);
+  assert.deepEqual(seenBody.stream_options, { include_usage: true });
+  assert.deepEqual(chunks, ['Ciao ', 'è ora']);
+  assert.deepEqual(result, { text: 'Ciao è ora', calls: [], promptEvalCount: 321 });
+});
+
+void test('localChatStream masks transport, HTTP, and parse errors', async () => {
+  await assert.rejects(
+    localChatStream(
+      async () => {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:8080');
+      },
+      { model: 'local:test', numCtx: 4096, messages: [{ role: 'user', content: 'ciao' }] },
+    ),
+    (error: unknown) =>
+      error instanceof LlmHttpError && error.status === undefined && error.message === 'LLM request failed',
+  );
+
+  await assert.rejects(
+    localChatStream(async () => new Response('secret provider stack', { status: 502 }), {
+      model: 'local:test',
+      numCtx: 4096,
+      messages: [{ role: 'user', content: 'ciao' }],
+    }),
+    (error: unknown) => error instanceof LlmHttpError && error.status === 502 && !error.message.includes('secret'),
+  );
+
+  const encoder = new TextEncoder();
+  await assert.rejects(
+    localChatStream(async () => new Response(chunkedStream([encoder.encode('data: {not-json\n')]), { status: 200 }), {
+      model: 'local:test',
+      numCtx: 4096,
+      messages: [{ role: 'user', content: 'ciao' }],
+    }),
+    (error: unknown) =>
+      error instanceof LlmHttpError && error.status === undefined && error.message === 'LLM request failed',
+  );
+});
+
+void test('localChat sends tool_choice required when requested', async () => {
+  let seenBody: Record<string, unknown> = {};
+  await localChat(
+    async (_url, init) => {
+      seenBody = bodyOf(init);
+      return Response.json({
+        usage: { prompt_tokens: 10 },
+        choices: [
+          {
+            message: { content: null, tool_calls: [{ function: { name: 'hub_answer', arguments: '{"text":"ok"}' } }] },
+          },
+        ],
+      });
+    },
+    {
+      model: 'strata:qwen4-35b-a3b',
+      numCtx: 16384,
+      messages: [{ role: 'user', content: 'ciao' }],
+      tools: [{ type: 'function', function: { name: 'hub_answer', description: 'Answer', parameters: {} } }],
+      toolChoice: 'required',
+    },
+  );
+  assert.equal(seenBody.tool_choice, 'required');
+});
+
+void test('local: and strata: both reach the loopback engine; reasoning is none unless the caller asks (plan 216)', async () => {
+  const seen: Array<{ url: string; model: unknown; reasoning: unknown }> = [];
+  const fetcher: typeof fetch = async (url, init) => {
+    const body = bodyOf(init);
+    seen.push({ url: urlOf(url), model: body.model, reasoning: body.reasoning_effort });
+    return Response.json({ usage: { prompt_tokens: 12 }, choices: [{ message: { content: 'ok' } }] });
+  };
+  await localChat(fetcher, {
+    model: 'local:qwen4-35b-a3b-compact',
+    numCtx: 8192,
+    messages: [{ role: 'user', content: 'hi' }],
+  });
+  await localChat(fetcher, {
+    model: 'strata:qwen4-35b-a3b-compact',
+    numCtx: 8192,
+    messages: [{ role: 'user', content: 'hi' }],
+    reasoningEffort: 'low',
+  });
+  assert.deepEqual(seen, [
+    { url: strataUrl, model: 'qwen4-35b-a3b-compact', reasoning: 'none' },
+    { url: strataUrl, model: 'qwen4-35b-a3b-compact', reasoning: 'low' },
+  ]);
+});
+
+void test('cloudChat captures up to 200 chars of error detail, scrubs apiKey, and keeps error.message generic', async () => {
+  const secret = 'nvapi-secret-key-999';
+  const longMessage = `Authorization failed for ${secret}: ${'x'.repeat(250)}`;
+  await assert.rejects(
+    cloudChat(
+      async () => new Response(JSON.stringify({ error: { message: longMessage } }), { status: 401 }),
+      { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: 'hi' }] },
+      { url: 'https://cloud.test/v1', apiKey: secret },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof LlmHttpError);
+      assert.equal(error.status, 401);
+      assert.equal(error.message, 'LLM request failed');
+      assert.ok(error.detail);
+      assert.equal(error.detail.includes(secret), false);
+      assert.equal(error.detail.includes('[redacted]'), true);
+      assert.ok(error.detail.length <= 200);
+      return true;
+    },
+  );
+});
+
+void test('cloudChat defaults reasoning_effort to low and honours an explicit value', async () => {
+  const seen: unknown[] = [];
+  const fetcher: typeof fetch = async (_url, init) => {
+    const body = bodyOf(init);
+    seen.push(body.reasoning_effort);
+    return Response.json({ usage: { prompt_tokens: 10 }, choices: [{ message: { content: 'ok' } }] });
+  };
+  const cloud = { url: 'https://cloud.test/v1', apiKey: 'sk-test' };
+  await cloudChat(fetcher, { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '1' }] }, cloud);
+  await cloudChat(
+    fetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '2' }], reasoningEffort: 'high' },
+    cloud,
+  );
+  await cloudChat(
+    fetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '3' }], reasoningEffort: 'medium' },
+    cloud,
+  );
+  await cloudChat(
+    fetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '4' }], reasoningEffort: 'none' },
+    cloud,
+  );
+  assert.deepEqual(seen, ['low', 'high', 'medium', 'none']);
+});

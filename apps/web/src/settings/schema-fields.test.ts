@@ -190,3 +190,25 @@ void test('setAt writes and removes values, and drops objects it empties', () =>
   assert.equal(getAt({ a: { b: 1 } }, ['a', 'b']), 1);
   assert.equal(getAt({ a: 1 }, ['a', 'b']), undefined);
 });
+
+void test('hidden fields and hidden objects are omitted from fields, blocks and sections', () => {
+  const form = buildForm({
+    type: 'object',
+    properties: {
+      visible: { type: 'string', title: 'Visibile' },
+      legacySecret: { type: 'string', secret: true, hidden: true },
+      legacyObject: {
+        type: 'object',
+        hidden: true,
+        properties: { model: { type: 'string' } },
+      },
+      wrappedHidden: { anyOf: [{ type: 'string' }, { type: 'null' }], hidden: true },
+    },
+  });
+  assert.deepEqual(
+    form.fields.map((f) => f.path.join('.')),
+    ['visible'],
+  );
+  assert.deepEqual(form.blocks, []);
+  assert.deepEqual(form.sections, []);
+});

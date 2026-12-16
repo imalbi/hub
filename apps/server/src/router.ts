@@ -163,13 +163,27 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     });
   onInbox?.(effectiveInbox);
   const effectiveSpecialists = specialists ?? new Map<string, RegisteredSpecialist>();
-  const moduleBaseDeps = { ...deps, briefHours: parsedCore.brief };
+  const readLlmConfig = () => {
+    const raw = config.assistant;
+    if (raw && typeof raw === 'object') {
+      const parsed = coreConfigSchema.shape.assistant.safeParse(raw);
+      if (parsed.success) return parsed.data;
+    }
+    return parsedCore.assistant;
+  };
+  const moduleBaseDeps = {
+    ...deps,
+    briefHours: parsedCore.brief,
+    llmConfig: readLlmConfig,
+    llmGate: gate,
+    nodeRole: role,
+  };
   const entries = modules.map((definition) => {
     const info = {
       name: definition.name,
       kind: 'public',
       schema: configSchemaOf(definition.settingsSchema ?? definition.config),
-      configPath: [definition.name],
+      configPath: definition.name === 'ia' ? ['assistant'] : [definition.name],
       setupNote: definition.setupNote,
     } as const;
     // A module that is off is not created: no router, no timers. tRPC answers NOT_FOUND for its paths, and
@@ -231,6 +245,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     }
     const createdModuleDeps = {
       ...moduleBaseDeps,
+      ...(definition.name === 'ia' ? { fetch: assistantFetch } : {}),
       ...(invokeAction ? { invokeAction } : {}),
       inbox: scopeInboxWriter(effectiveInbox.writer, definition.name),
       wakeTargets: parsedCore.server.wakeTargets,
@@ -291,12 +306,14 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       reservedNames: new Set([...modules.map((m) => m.name), ...RESERVED_CORE_NAMES]),
     });
   if (!catalog) onClose(() => effectiveCatalog.close());
+  const llm = deps.capabilities.get('llm') ?? null;
   const brief = createBrief({
     db: deps.db,
     config: parsedCore.assistant,
     fetcher: deps.fetch,
     log: deps.log,
     gate,
+    llm,
     // The e2e fake seeds Inbox rows itself: a Brief row would change every page's unread badge by test order.
     inbox: briefDelivery ? effectiveInbox.writer : undefined,
     onCapability: effectiveNodeHub.onCapability,
@@ -327,12 +344,6 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   });
   const extractionAdapter = createExtractionAdapter(deps.capabilities);
   const assistantConfig = parsedCore.assistant;
-  if (assistantConfig.cloud.url && !assistantConfig.cloud.apiKey) {
-    deps.log.warn(
-      { event: 'assistant.cloud.no_key' },
-      'Assistant cloud URL is configured without an API key; cloud model disabled',
-    );
-  }
   const extractionService = createExtraction(
     () => registered,
     confirmations,
@@ -344,6 +355,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     },
     gate,
     deps.log,
+    llm,
   );
   if (assistantConfig.enabled) {
     const mail = deps.capabilities.get('mail');
@@ -392,6 +404,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     hiddenRemote,
     undefined,
     effectiveSpecialists,
+    llm,
   );
   effectiveInbox.setSpecialists(
     [...effectiveSpecialists.values()].map(({ name, description }) => ({ name, description })),

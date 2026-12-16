@@ -34,11 +34,15 @@ void test('server starts wake without a browser, retains confirmation policy and
       fetch: async () => {
         modelCalls++;
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'system_powerOff', arguments: { confirmed: true } } }],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'system_powerOff', arguments: { confirmed: true } } }],
+              },
+            },
+          ],
         });
       },
       voice: {

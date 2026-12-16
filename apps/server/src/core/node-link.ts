@@ -26,7 +26,7 @@ import { themeValuesSchema } from '../modules/theme/values.ts';
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const ASSISTANT_ASK_TIMEOUT_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 5_000;
-// At boot the hub can start before Ollama or Strata answer; keep probing so the link can announce local-llm later.
+// At boot the hub can start before the local LLM engine answers; keep probing so the link can announce local-llm later.
 const DEFAULT_PROBE_RETRY_MS = 15_000;
 const CALLER_TTL_MS = 60_000;
 const MAX_FRAME_BYTES = 1 << 20;

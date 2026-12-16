@@ -3,7 +3,7 @@ import { chmod, copyFile, readFile, rename, stat, writeFile } from 'node:fs/prom
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { configSchema, type Config } from './config.ts';
-import { coreConfigSchema } from './config-schema.ts';
+import { coreAssistantFormSchema, coreConfigSchema } from './config-schema.ts';
 import type { ModuleInfo, ModuleStates } from './module-states.ts';
 import {
   formSchema,
@@ -27,6 +27,11 @@ const editableCoreSchema = coreConfigSchema.pick({
   assistant: true,
   brief: true,
   secretary: true,
+});
+
+// Model and cloud entries live on the IA module page; Sistema e agenti keeps only the assistant switch.
+const corePageSchema = editableCoreSchema.extend({
+  assistant: coreAssistantFormSchema,
 });
 
 /** Only submitted keys replace stored ones, also inside nested objects (a kept secret is simply not sent). */
@@ -136,8 +141,8 @@ export function createSettingsRouter({
       .query(async () => {
         const file = await readConfigJson(requirePath());
         return {
-          schema: formSchema(editableCoreSchema),
-          value: redactSchema(editableCoreSchema, editableCoreSchema.parse(file)),
+          schema: formSchema(corePageSchema),
+          value: redactSchema(corePageSchema, corePageSchema.parse(file)),
         };
       }),
     saveCore: agentOrLoopbackProcedure
@@ -203,14 +208,13 @@ export function createSettingsRouter({
         const path = requirePath();
         const paths = info.schema ? secretPaths(info.schema) : [];
         const file = await readConfigJson(path);
+        const rawSlice = getAt(file, info.configPath);
+        const parsedIa = info.name === 'ia' && info.schema ? info.schema.safeParse(rawSlice ?? {}) : undefined;
+        const slice = parsedIa?.success ? parsedIa.data : rawSlice;
         return {
           schema: info.schema ? formSchema(info.schema) : null,
           // Without a schema nothing marks the secrets, so only the PC sees the raw slice.
-          value: info.schema
-            ? redactSchema(info.schema, getAt(file, info.configPath))
-            : ctx.client.kind === 'agent'
-              ? null
-              : getAt(file, info.configPath),
+          value: info.schema ? redactSchema(info.schema, slice) : ctx.client.kind === 'agent' ? null : rawSlice,
           secrets: paths,
           hasBackup: (await stat(`${path}.bak`).catch(() => undefined)) !== undefined,
         };
@@ -229,11 +233,12 @@ export function createSettingsRouter({
           const file = await readConfigJson(path);
           let next = file;
           if (input.value !== undefined && info.schema) {
-            next = setAt(
-              file,
-              info.configPath,
-              restoreSchemaSecrets(info.schema, input.value, getAt(file, info.configPath)),
-            );
+            const existing = getAt(file, info.configPath);
+            const restored = restoreSchemaSecrets(info.schema, input.value, existing);
+            // IA edits a subset of `assistant` and must preserve `assistant.enabled`.
+            const valueToStore =
+              info.name === 'ia' && isObject(existing) && isObject(restored) ? { ...existing, ...restored } : restored;
+            next = setAt(file, info.configPath, valueToStore);
           }
           const off = new Set(Array.isArray(next.modulesOff) ? next.modulesOff.map(String) : []);
           if (input.enabled === true) off.delete(info.name);
@@ -241,8 +246,17 @@ export function createSettingsRouter({
           next = off.size > 0 || 'modulesOff' in next ? { ...next, modulesOff: [...off].toSorted() } : next;
 
           if (ctx.client.kind === 'agent' || ctx.agentRequest) {
+            const beforeRaw = getAt(file, info.configPath);
+            const afterRaw = getAt(next, info.configPath);
+            const beforeNorm = info.name === 'ia' && info.schema ? info.schema.safeParse(beforeRaw ?? {}) : undefined;
+            const afterNorm = info.name === 'ia' && info.schema ? info.schema.safeParse(afterRaw ?? {}) : undefined;
             const manual =
-              info.schema && hasManualChanges(info.schema, getAt(file, info.configPath), getAt(next, info.configPath));
+              info.schema &&
+              hasManualChanges(
+                info.schema,
+                beforeNorm?.success ? beforeNorm.data : beforeRaw,
+                afterNorm?.success ? afterNorm.data : afterRaw,
+              );
             const disablingCore =
               input.enabled === false &&
               ['pairing', 'devices', 'health'].includes(info.name) &&
@@ -251,7 +265,8 @@ export function createSettingsRouter({
               throw new TRPCError({ code: 'FORBIDDEN', message: 'These settings require a manual change' });
           }
 
-          const errors: Array<z.ZodError | undefined> = [configSchema.safeParse(next).error];
+          const fullParsed = configSchema.safeParse(next);
+          const errors: Array<z.ZodError | undefined> = [fullParsed.error];
           // A discovered module's slice is a free record in the core schema: its own schema checks it.
           if (info.kind === 'private' && info.schema)
             errors.push(info.schema.safeParse(getAt(next, info.configPath)).error);
@@ -259,6 +274,7 @@ export function createSettingsRouter({
           if (issues.length > 0) return { ok: false as const, issues };
 
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
+          if (info.name === 'ia' && fullParsed.success) onCoreSaved?.(fullParsed.data);
           return { ok: true as const, restarting: ctx.restart() };
         }),
       ),

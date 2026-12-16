@@ -9,15 +9,22 @@ import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { createFakeVoice } from '../testing/fake-voice.ts';
 import { assistantActions } from './assistant.ts';
 import { configSchema } from './config.ts';
-import { ollamaUrl } from './ollama.ts';
+import { strataUrl } from './llm-http.ts';
 import { loopbackProcedure, protectedProcedure, router } from './trpc.ts';
 
 process.env.NODE_ENV = 'test';
 
 type ChatBody = {
-  messages: Array<{ role: string; content: string; tool_name?: string; tool_calls?: unknown[] }>;
+  messages: Array<{ role: string; content: string; tool_call_id?: string; tool_calls?: unknown[] }>;
   tools?: Array<{ function: { name: string; description: string; parameters: unknown } }>;
 };
+
+function llmReply(
+  promptTokens: number,
+  message: { content: string; tool_calls?: Array<{ function: { name: string; arguments: Record<string, unknown> } }> },
+) {
+  return Response.json({ usage: { prompt_tokens: promptTokens }, choices: [{ message }] });
+}
 
 function parseBody(init: RequestInit | undefined): ChatBody {
   assert.equal(typeof init?.body, 'string');
@@ -44,29 +51,23 @@ void test('calendar shift question answers from calendar fixture without running
         }),
       },
       fetch: async (url, init) => {
-        assert.equal(url, ollamaUrl);
+        assert.equal(url, strataUrl);
         const body = parseBody(init);
         bodies.push(body);
         if (bodies.length === 1) {
-          return Response.json({
-            prompt_eval_count: 420,
-            message: {
-              content: '',
-              tool_calls: [
-                {
-                  function: {
-                    name: 'calendar_range',
-                    arguments: { from: '2026-12-04', to: '2026-12-04', who: ['Familiare'] },
-                  },
+          return llmReply(420, {
+            content: '',
+            tool_calls: [
+              {
+                function: {
+                  name: 'calendar_range',
+                  arguments: { from: '2026-12-04', to: '2026-12-04', who: ['Familiare'] },
                 },
-              ],
-            },
+              },
+            ],
           });
         }
-        return Response.json({
-          prompt_eval_count: 510,
-          message: { content: 'Familiare domani ha il turno mattina dalle 07:00 alle 14:00.' },
-        });
+        return llmReply(510, { content: 'Familiare domani ha il turno mattina dalle 07:00 alle 14:00.' });
       },
     },
   });
@@ -104,7 +105,7 @@ void test('calendar shift question answers from calendar fixture without running
   assert.equal(bodies[1]?.tools, undefined);
   const toolMsg = bodies[1]?.messages.find((msg) => msg.role === 'tool');
   assert.ok(toolMsg);
-  assert.equal(toolMsg.tool_name, 'calendar_range');
+  assert.equal(toolMsg.tool_call_id, 'call_0');
   assert.match(toolMsg.content, /Turno mattina/);
   assert.match(toolMsg.content, /Familiare/);
 
@@ -185,19 +186,13 @@ void test('study and mail questions read curated loopback queries without callin
         if (pass === 1) {
           turn++;
           const name = turn === 1 ? 'study_today' : 'mail_state';
-          return Response.json({
-            prompt_eval_count: 500,
-            message: { content: '', tool_calls: [{ function: { name, arguments: {} } }] },
-          });
+          return llmReply(500, { content: '', tool_calls: [{ function: { name, arguments: {} } }] });
         }
-        return Response.json({
-          prompt_eval_count: 620,
-          message: {
-            content:
-              turn === 1
-                ? 'Oggi studi Algoritmi: Grafi (45 minuti).'
-                : 'Hai una mail non letta da HR: Conferma colloquio.',
-          },
+        return llmReply(620, {
+          content:
+            turn === 1
+              ? 'Oggi studi Algoritmi: Grafi (45 minuti).'
+              : 'Hai una mail non letta da HR: Conferma colloquio.',
         });
       },
     },
@@ -255,21 +250,17 @@ void test('agenda question combines calendar, study and notes and bounds oversiz
         const body = parseBody(init);
         bodies.push(body);
         if (bodies.length === 1) {
-          return Response.json({
-            prompt_eval_count: 500,
-            message: {
-              content: '',
-              tool_calls: [
-                { function: { name: 'calendar_range', arguments: { from: '2026-12-03', to: '2026-12-03' } } },
-                { function: { name: 'study_today', arguments: {} } },
-                { function: { name: 'notes_open', arguments: {} } },
-              ],
-            },
+          return llmReply(500, {
+            content: '',
+            tool_calls: [
+              { function: { name: 'calendar_range', arguments: { from: '2026-12-03', to: '2026-12-03' } } },
+              { function: { name: 'study_today', arguments: {} } },
+              { function: { name: 'notes_open', arguments: {} } },
+            ],
           });
         }
-        return Response.json({
-          prompt_eval_count: 1200,
-          message: { content: 'Oggi hai Dentista alle 15:00, studio in programma e il post-it Ritira pacco.' },
+        return llmReply(1200, {
+          content: 'Oggi hai Dentista alle 15:00, studio in programma e il post-it Ritira pacco.',
         });
       },
     },
@@ -341,18 +332,12 @@ void test('typed and voice turns follow the same path and return the same answer
       fetch: async () => {
         calls++;
         if (calls % 2 === 1) {
-          return Response.json({
-            prompt_eval_count: 300,
-            message: {
-              content: '',
-              tool_calls: [{ function: { name: 'notes_open', arguments: {} } }],
-            },
+          return llmReply(300, {
+            content: '',
+            tool_calls: [{ function: { name: 'notes_open', arguments: {} } }],
           });
         }
-        return Response.json({
-          prompt_eval_count: 380,
-          message: { content: 'Hai un post-it aperto: comprare il latte.' },
-        });
+        return llmReply(380, { content: 'Hai un post-it aperto: comprare il latte.' });
       },
     },
   });
@@ -401,18 +386,12 @@ void test('context guard fits default 16384 budget with read tools and refuses a
         const body = parseBody(init);
         bodies.push(body);
         if (bodies.length % 2 === 1) {
-          return Response.json({
-            prompt_eval_count: 1000,
-            message: {
-              content: '',
-              tool_calls: [{ function: { name: 'notes_open', arguments: {} } }],
-            },
+          return llmReply(1000, {
+            content: '',
+            tool_calls: [{ function: { name: 'notes_open', arguments: {} } }],
           });
         }
-        return Response.json({
-          prompt_eval_count: secondPassEval,
-          message: { content: 'Nessun post-it aperto.' },
-        });
+        return llmReply(secondPassEval, { content: 'Nessun post-it aperto.' });
       },
     },
   });
@@ -446,22 +425,19 @@ void test('a typed reminder becomes a Post-it proposal and the note exists only 
       fetch: async (_url, init) => {
         const body = parseBody(init);
         bodies.push(body);
-        return Response.json({
-          prompt_eval_count: 400,
-          message: {
-            content: '',
-            tool_calls: [
-              {
-                function: {
-                  name: 'notes_add',
-                  arguments:
-                    scenario === 'today'
-                      ? { text: 'Comprare il latte' }
-                      : { text: 'Chiamare il medico', forDay: '2026-12-04' },
-                },
+        return llmReply(400, {
+          content: '',
+          tool_calls: [
+            {
+              function: {
+                name: 'notes_add',
+                arguments:
+                  scenario === 'today'
+                    ? { text: 'Comprare il latte' }
+                    : { text: 'Chiamare il medico', forDay: '2026-12-04' },
               },
-            ],
-          },
+            },
+          ],
         });
       },
     },
@@ -548,12 +524,9 @@ void test('riproduci UNETHICAL handles one match, two matches, zero matches and 
         }),
       },
       fetch: async () =>
-        Response.json({
-          prompt_eval_count: 420,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'music_playByName', arguments: { query: 'UNETHICAL' } } }],
-          },
+        llmReply(420, {
+          content: '',
+          tool_calls: [{ function: { name: 'music_playByName', arguments: { query: 'UNETHICAL' } } }],
         }),
     },
   });
@@ -622,7 +595,7 @@ void test('unmatched request returns plain refusal, records unsupported in histo
       fetch: async (_url, init) => {
         const body = parseBody(init);
         sentSystem = body.messages[0]?.content ?? '';
-        return Response.json({ prompt_eval_count: 420, message: { content: '', tool_calls: [] } });
+        return llmReply(420, { content: '', tool_calls: [] });
       },
     },
   });
@@ -707,12 +680,9 @@ void test('music multiple returns five bounded trimmed options, plays chosen rep
         const body = parseBody(init);
         const last = body.messages.at(-1)?.content ?? '';
         const query = last === 'Autobahn (2009 Remaster) - Kraftwerk' ? last : "d'autobank";
-        return Response.json({
-          prompt_eval_count: 420,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'music_playByName', arguments: { query } } }],
-          },
+        return llmReply(420, {
+          content: '',
+          tool_calls: [{ function: { name: 'music_playByName', arguments: { query } } }],
         });
       },
     },
@@ -796,10 +766,10 @@ void test('followUp is stripped, validated, stored, and returned across local, r
     deps: {
       run: createFakeDesktop(),
       fetch: async (url) => {
-        assert.equal(url, ollamaUrl);
-        return Response.json({
-          prompt_eval_count: 100,
-          message: { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }] },
+        assert.equal(url, strataUrl);
+        return llmReply(100, {
+          content: '',
+          tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }],
         });
       },
     },
@@ -887,25 +857,17 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
     deps: {
       run: createFakeDesktop(),
       fetch: async (url) => {
-        assert.equal(url, ollamaUrl);
+        assert.equal(url, strataUrl);
         localCalls++;
         if (localCalls === 1) {
-          return Response.json({
-            prompt_eval_count: 100,
-            message: {
-              content: '',
-              tool_calls: [
-                { function: { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } } },
-              ],
-            },
+          return llmReply(100, {
+            content: '',
+            tool_calls: [{ function: { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } } }],
           });
         }
-        return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: 'Nessun evento in agenda oggi.\nSEGUITO: Aggiungilo al calendario',
-            tool_calls: [],
-          },
+        return llmReply(100, {
+          content: 'Nessun evento in agenda oggi.\nSEGUITO: Aggiungilo al calendario',
+          tool_calls: [],
         });
       },
     },

@@ -29,13 +29,17 @@ void test('assistant validates the entire routine before its first side effect',
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: {
-            tool_calls: [
-              { function: { name: 'audio_toggleMicMute', arguments: {} } },
-              { function: { name: 'audio_setVolume', arguments: { value: 300 } } },
-            ],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  { function: { name: 'audio_toggleMicMute', arguments: {} } },
+                  { function: { name: 'audio_setVolume', arguments: { value: 300 } } },
+                ],
+              },
+            },
+          ],
         }),
     },
   });
@@ -75,10 +79,14 @@ void test('invalid, unknown, forbidden and invented arguments cancel the whole p
           },
           fetch: async () =>
             Response.json({
-              prompt_eval_count: 100,
-              message: {
-                tool_calls: [{ function: { name: 'audio_toggleMicMute', arguments: {} } }, { function: invalid }],
-              },
+              usage: { prompt_tokens: 100 },
+              choices: [
+                {
+                  message: {
+                    tool_calls: [{ function: { name: 'audio_toggleMicMute', arguments: {} } }, { function: invalid }],
+                  },
+                },
+              ],
             }),
         },
       });
@@ -116,20 +124,28 @@ void test('a clarification executes nothing, keeps the original request, and per
             { role: 'user', content: '20' },
           ]);
           return Response.json({
-            prompt_eval_count: 100,
-            message: {
-              tool_calls: [
-                { function: { name: 'audio_setVolume', arguments: { value: 0.2 } } },
-                { function: { name: 'audio_toggleMicMute', arguments: {} } },
-              ],
-            },
+            usage: { prompt_tokens: 100 },
+            choices: [
+              {
+                message: {
+                  tool_calls: [
+                    { function: { name: 'audio_setVolume', arguments: { value: 0.2 } } },
+                    { function: { name: 'audio_toggleMicMute', arguments: {} } },
+                  ],
+                },
+              },
+            ],
           });
         }
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            tool_calls: [{ function: { name: 'hub_askClarification', arguments: { question: 'Quale volume?' } } }],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                tool_calls: [{ function: { name: 'hub_askClarification', arguments: { question: 'Quale volume?' } } }],
+              },
+            },
+          ],
         });
       },
     },
@@ -174,15 +190,19 @@ void test('execution stops on a failure and preserves earlier outcomes', async (
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: 'Tutto riuscito!',
-            tool_calls: [
-              { function: { name: 'audio_toggleMicMute', arguments: {} } },
-              { function: { name: 'audio_setVolume', arguments: { value: 0.2 } } },
-              { function: { name: 'audio_toggleMicMute', arguments: {} } },
-            ],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: 'Tutto riuscito!',
+                tool_calls: [
+                  { function: { name: 'audio_toggleMicMute', arguments: {} } },
+                  { function: { name: 'audio_setVolume', arguments: { value: 0.2 } } },
+                  { function: { name: 'audio_toggleMicMute', arguments: {} } },
+                ],
+              },
+            },
+          ],
         }),
     },
   });
@@ -219,14 +239,18 @@ void test('a pending confirmation stops successors and its id identifies only th
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: {
-            tool_calls: [
-              { function: { name: 'audio_toggleMicMute', arguments: {} } },
-              { function: { name: 'system_powerOff', arguments: { confirmed: true } } },
-              { function: { name: 'audio_toggleMicMute', arguments: {} } },
-            ],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  { function: { name: 'audio_toggleMicMute', arguments: {} } },
+                  { function: { name: 'system_powerOff', arguments: { confirmed: true } } },
+                  { function: { name: 'audio_toggleMicMute', arguments: {} } },
+                ],
+              },
+            },
+          ],
         }),
     },
   });
@@ -289,13 +313,17 @@ void test('three valid actions run in order; cancellation skips successors and b
         createConfirmations(),
         async () =>
           Response.json({
-            prompt_eval_count: 100,
-            message: {
-              content: 'Invented success',
-              tool_calls: ['first', 'second', 'first'].map((name) => ({
-                function: { name, arguments: {} },
-              })),
-            },
+            usage: { prompt_tokens: 100 },
+            choices: [
+              {
+                message: {
+                  content: 'Invented success',
+                  tool_calls: ['first', 'second', 'first'].map((name) => ({
+                    function: { name, arguments: {} },
+                  })),
+                },
+              },
+            ],
           }),
         { warn: () => {} },
         createLlmGate(),
@@ -350,18 +378,22 @@ void test('ambiguous calendar and note targets ask before any action, including 
           },
           fetch: async () =>
             Response.json({
-              prompt_eval_count: 100,
-              message: {
-                tool_calls: [
-                  {
-                    function: {
-                      name: 'hub_askClarification',
-                      arguments: { question: 'Quale dei due eventi Riunione intendi?' },
-                    },
+              usage: { prompt_tokens: 100 },
+              choices: [
+                {
+                  message: {
+                    tool_calls: [
+                      {
+                        function: {
+                          name: 'hub_askClarification',
+                          arguments: { question: 'Quale dei due eventi Riunione intendi?' },
+                        },
+                      },
+                      ...(mixed ? [{ function: { name: 'audio_toggleMicMute', arguments: {} } }] : []),
+                    ],
                   },
-                  ...(mixed ? [{ function: { name: 'audio_toggleMicMute', arguments: {} } }] : []),
-                ],
-              },
+                },
+              ],
             }),
         },
       });

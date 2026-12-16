@@ -119,18 +119,22 @@ for (const scenario of ['no subscriber', 'confirmation']) {
         fetch: async () => {
           calls++;
           return Response.json({
-            prompt_eval_count: 100,
-            message: {
-              content: '',
-              tool_calls: [
-                {
-                  function: {
-                    name: 'system_powerOff',
-                    arguments: { confirmed: true },
-                  },
+            usage: { prompt_tokens: 100 },
+            choices: [
+              {
+                message: {
+                  content: '',
+                  tool_calls: [
+                    {
+                      function: {
+                        name: 'system_powerOff',
+                        arguments: { confirmed: true },
+                      },
+                    },
+                  ],
                 },
-              ],
-            },
+              },
+            ],
           });
         },
       },
@@ -217,11 +221,15 @@ void test('voice.onState carries music options and voice.text clarification play
         const last = body.messages.at(-1)?.content ?? '';
         const query = last === 'Autobahn (2009 Remaster) - Kraftwerk' ? last : "d'autobank";
         return Response.json({
-          prompt_eval_count: 150,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'music_playByName', arguments: { query } } }],
-          },
+          usage: { prompt_tokens: 150 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'music_playByName', arguments: { query } } }],
+              },
+            },
+          ],
         });
       },
     },
@@ -330,11 +338,15 @@ void test('voice turns default to currentConversationId and accept an explicit c
           .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
         seenContexts.push(body.messages.filter((msg) => msg.role !== 'system').map((msg) => msg.content));
         return Response.json({
-          prompt_eval_count: 80,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
-          },
+          usage: { prompt_tokens: 80 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+              },
+            },
+          ],
         });
       },
     },

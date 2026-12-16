@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import type { IsLoopback } from '../core/auth.ts';
 import { z } from 'zod';
 import { configSchema, emptyConfig, type Config } from '../core/config.ts';
+import { strataModelsUrl, strataUrl } from '../core/llm-http.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
 import type { NodeHub } from '../core/node-hub.ts';
 import type { createScheduler } from '../core/scheduler.ts';
@@ -211,7 +212,10 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
     });
   const extracted = extraction.fetch(url, init);
   if (extracted) return extracted;
-  if (url.endsWith('/api/chat')) {
+  if (url === strataModelsUrl) {
+    return Response.json({ data: [{ id: 'qwen4-35b-a3b-compact' }] });
+  }
+  if (url === strataUrl) {
     const body = z
       .object({
         stream: z.boolean().optional(),
@@ -249,12 +253,8 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
             for (let i = 0; i < chunks.length; i += 1) {
               if (closed || init?.signal?.aborted) break;
               const done = i === chunks.length - 1;
-              const line = JSON.stringify({
-                message: { role: 'assistant', content: chunks[i] },
-                done,
-                ...(done ? { prompt_eval_count: 120 } : {}),
-              });
-              controller.enqueue(encoder.encode(`${line}\n`));
+              const chunk = JSON.stringify({ choices: [{ delta: { content: chunks[i] } }] });
+              controller.enqueue(encoder.encode(`data: ${chunk}\n\n`));
               if (!done) {
                 await new Promise<void>((resolve) => {
                   wake = resolve;
@@ -266,6 +266,12 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                 });
               }
             }
+            if (!closed && !init?.signal?.aborted) {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 120 } })}\n\n`),
+              );
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            }
           } finally {
             init?.signal?.removeEventListener('abort', onAbort);
             closeStream();
@@ -276,7 +282,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
           onAbort();
         },
       });
-      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
     const text = body.messages.at(-1)?.content;
     if (text === 'risposta lenta' || text === 'controlla calendario e post-it') {
@@ -369,13 +375,24 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
               : text === 'risposta lenta'
                 ? 'Risposta arrivata in background.'
                 : '';
+    const toolCalls =
+      calls.length === 0 && content
+        ? [
+            {
+              id: 'call_0',
+              type: 'function',
+              function: { name: 'hub_answer', arguments: JSON.stringify({ text: content }) },
+            },
+          ]
+        : calls.map((call, index) => ({
+            id: `call_${index}`,
+            type: 'function',
+            function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+          }));
     return Response.json({
-      prompt_eval_count: 100,
+      usage: { prompt_tokens: 100 },
       // Plan 214: a chat reply is a hub_answer call, as the real model sends it under tool_choice "required".
-      message:
-        calls.length === 0 && content
-          ? { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: content } } }] }
-          : { content, tool_calls: calls.map((call) => ({ function: call })) },
+      choices: [{ message: { content: calls.length === 0 && content ? '' : content, tool_calls: toolCalls } }],
     });
   }
   return fetch(input, init);
@@ -1076,16 +1093,9 @@ async function startSecondaryNode() {
   };
   const secondaryFetch: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (
-      secondaryLocalLlm &&
-      (url === 'http://127.0.0.1:11434/api/chat' || url === 'http://127.0.0.1:8080/v1/chat/completions')
-    ) {
+    if (secondaryLocalLlm && url === strataUrl) {
       secondaryLlmCalls++;
-      return Response.json(
-        url === 'http://127.0.0.1:11434/api/chat'
-          ? { message: { content: secondaryLocalLlmReply } }
-          : { choices: [{ message: { content: secondaryLocalLlmReply } }] },
-      );
+      return Response.json({ choices: [{ message: { content: secondaryLocalLlmReply } }] });
     }
     return fakeFetch(input, init);
   };

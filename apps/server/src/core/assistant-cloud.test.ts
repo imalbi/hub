@@ -16,7 +16,7 @@ import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createModuleStates } from './module-states.ts';
-import { strataUrl } from './ollama.ts';
+import { strataUrl } from './llm-http.ts';
 import { createSettingsRouter } from './settings-router.ts';
 
 const cloudUrl = 'https://cloud.test/openai/v1';
@@ -136,8 +136,10 @@ function setup(options: {
         if (options.pc === 'offline')
           throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
         return Response.json({
-          prompt_eval_count: 100,
-          message: { content: '', tool_calls: [{ function: { name: 'calendar_add', arguments: plan } }] },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            { message: { content: '', tool_calls: [{ function: { name: 'calendar_add', arguments: plan } }] } },
+          ],
         });
       },
     },

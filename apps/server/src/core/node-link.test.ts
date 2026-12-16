@@ -19,7 +19,7 @@ import { emptyConfig, type Config } from './config.ts';
 import { createNodeLink, type NodeClientSocket } from './node-link.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
-import { ollamaChatStream, ollamaUrl, strataUrl } from './ollama.ts';
+import { localChatStream, strataUrl } from './llm-http.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -965,7 +965,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   ws.receive({
     t: 'llm-fetch',
     reqId: 'req-1',
-    url: ollamaUrl,
+    url: strataUrl,
     method: 'POST',
     contentType: 'application/json',
     body: '{"prompt":"SECRET_PROMPT_1"}',
@@ -973,7 +973,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   ws.receive({
     t: 'llm-fetch',
     reqId: 'req-queued-cancel',
-    url: ollamaUrl,
+    url: strataUrl,
     method: 'POST',
     body: '{"prompt":"cancelled-before-start"}',
   });
@@ -1160,9 +1160,9 @@ async function setupBridgedLlmPair(t: test.TestContext, llmFetch: typeof fetch) 
 void test('B1: PC streams llm-chunk frames in order and primary assembles full reply', async (t) => {
   const encoder = new TextEncoder();
   const lines = [
-    JSON.stringify({ message: { role: 'assistant', content: 'Uno, ' }, done: false }) + '\n',
-    JSON.stringify({ message: { role: 'assistant', content: 'due, ' }, done: false }) + '\n',
-    JSON.stringify({ message: { role: 'assistant', content: 'tre.' }, done: true, prompt_eval_count: 33 }) + '\n',
+    `data: ${JSON.stringify({ choices: [{ delta: { content: 'Uno, ' } }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: 'due, ' } }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: 'tre.' } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 33 } })}\n\ndata: [DONE]\n\n`,
   ];
 
   const { remoteFetch, sentFromPc } = await setupBridgedLlmPair(t, async () => {
@@ -1177,12 +1177,12 @@ void test('B1: PC streams llm-chunk frames in order and primary assembles full r
     });
     return new Response(stream, {
       status: 200,
-      headers: { 'content-type': 'application/x-ndjson' },
+      headers: { 'content-type': 'text/event-stream' },
     });
   });
 
   const chunks: string[] = [];
-  const res = await ollamaChatStream(remoteFetch, {
+  const res = await localChatStream(remoteFetch, {
     model: 'qwen3.5:27b',
     messages: [{ role: 'user', content: 'conta' }],
     numCtx: 4096,
@@ -1220,10 +1220,12 @@ void test('B2: old PC sending no llm-chunk frames still completes streamed chat 
   t.after(() => hub.close());
 
   const sock = new PairedServerSocket();
-  const ndjson = [
-    JSON.stringify({ message: { role: 'assistant', content: 'Legacy ' }, done: false }),
-    JSON.stringify({ message: { role: 'assistant', content: 'PC' }, done: true, prompt_eval_count: 19 }),
-  ].join('\n');
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: 'Legacy ' } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: 'PC' } }] })}`,
+    `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 19 } })}`,
+    'data: [DONE]',
+  ].join('\n\n');
 
   sock.onSend = (raw) => {
     const frame = z.object({ t: z.string(), reqId: z.string().optional() }).parse(JSON.parse(raw));
@@ -1236,8 +1238,8 @@ void test('B2: old PC sending no llm-chunk frames still completes streamed chat 
             reqId: frame.reqId,
             ok: true,
             status: 200,
-            contentType: 'application/x-ndjson',
-            body: ndjson,
+            contentType: 'text/event-stream',
+            body: sse,
           }),
           false,
         );
@@ -1263,7 +1265,7 @@ void test('B2: old PC sending no llm-chunk frames still completes streamed chat 
   );
 
   const chunks: string[] = [];
-  const res = await ollamaChatStream(createRemoteLlmFetch(hub), {
+  const res = await localChatStream(createRemoteLlmFetch(hub), {
     model: 'qwen3.5:27b',
     messages: [{ role: 'user', content: 'ciao' }],
     numCtx: 4096,
@@ -1294,7 +1296,9 @@ void test('B3: aborting stream sends cancel and stops PC local stream with no ex
     );
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Part 1 ' }, done: false }) + '\n'));
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Part 1 ' } }] })}\n\n`),
+        );
       },
       cancel() {
         pcStreamCancelled = true;
@@ -1303,7 +1307,7 @@ void test('B3: aborting stream sends cancel and stops PC local stream with no ex
     });
     return new Response(stream, {
       status: 200,
-      headers: { 'content-type': 'application/x-ndjson' },
+      headers: { 'content-type': 'text/event-stream' },
     });
   });
 
@@ -1314,7 +1318,7 @@ void test('B3: aborting stream sends cancel and stops PC local stream with no ex
     notifyFirstChunk = resolve;
   });
 
-  const chatPromise = ollamaChatStream(remoteFetch, {
+  const chatPromise = localChatStream(remoteFetch, {
     model: 'qwen3.5:27b',
     messages: [{ role: 'user', content: 'stream lungo' }],
     numCtx: 4096,

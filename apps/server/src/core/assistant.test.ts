@@ -23,6 +23,7 @@ import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createLlmGate } from './llm-gate.ts';
+import { strataModelsUrl, strataUrl } from './llm-http.ts';
 import { defineModule } from './module.ts';
 import { listActions } from './registry.ts';
 import { protectedProcedure, router } from './trpc.ts';
@@ -50,17 +51,21 @@ void test('assistant rejects an oversized plan before executing any offered acti
     if (typeof requestBody !== 'string') throw new Error('Expected JSON body');
     sent = JSON.parse(requestBody);
     return Response.json({
-      prompt_eval_count: 100,
-      message: {
-        content: '',
-        tool_calls: [
-          { function: { name: 'settings_save', arguments: {} } },
-          { function: { name: 'audio_setVolume', arguments: { value: 300 } } },
-          { function: { name: 'audio_toggleMicMute', arguments: {} } },
-          { function: { name: 'audio_toggleMicMute', arguments: {} } },
-          { function: { name: 'music_playPause', arguments: {} } },
-        ],
-      },
+      usage: { prompt_tokens: 100 },
+      choices: [
+        {
+          message: {
+            content: '',
+            tool_calls: [
+              { function: { name: 'settings_save', arguments: {} } },
+              { function: { name: 'audio_setVolume', arguments: { value: 300 } } },
+              { function: { name: 'audio_toggleMicMute', arguments: {} } },
+              { function: { name: 'audio_toggleMicMute', arguments: {} } },
+              { function: { name: 'music_playPause', arguments: {} } },
+            ],
+          },
+        },
+      ],
     });
   };
   const app = buildServer({
@@ -211,11 +216,15 @@ void test('a selected audio output runs once and a nearly full context runs noth
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: count,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'audio_setOutput', arguments: { label: 'Cuffie' } } }],
-          },
+          usage: { prompt_tokens: count },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'audio_setOutput', arguments: { label: 'Cuffie' } } }],
+              },
+            },
+          ],
         }),
     },
   });
@@ -252,11 +261,15 @@ void test('model confirmation cannot power off until the human confirms', async 
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'system_powerOff', arguments: { confirmed: true } } }],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'system_powerOff', arguments: { confirmed: true } } }],
+              },
+            },
+          ],
         }),
     },
   });
@@ -282,11 +295,12 @@ void test('model confirmation cannot power off until the human confirms', async 
   }
 });
 
-void test('warm loads the model with the same context and keep-alive as ask, only when on and only from the PC', async () => {
-  const bodies: Record<string, unknown>[] = [];
-  const fetcher: typeof fetch = async (_url, init) => {
-    bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
-    return Response.json({ message: { content: '' }, done_reason: 'load' });
+void test('warm probes the local runtime models endpoint, only when on and only from the PC', async () => {
+  const calls: Array<{ url: string; method: string }> = [];
+  const fetcher: typeof fetch = async (url, init) => {
+    const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+    calls.push({ url: address, method: init?.method ?? 'GET' });
+    return Response.json({ choices: [{ message: { content: '' } }] });
   };
   const build = (enabled: boolean) =>
     buildServer({
@@ -298,7 +312,7 @@ void test('warm loads the model with the same context and keep-alive as ask, onl
   try {
     const res = await off.inject({ method: 'POST', url: '/trpc/assistant.warm', payload: {} });
     assert.deepEqual(res.json().result.data, { loading: false });
-    assert.equal(bodies.length, 0);
+    assert.equal(calls.length, 0);
   } finally {
     await off.close();
   }
@@ -311,15 +325,12 @@ void test('warm loads the model with the same context and keep-alive as ask, onl
       payload: {},
     });
     assert.equal(lan.statusCode, 401);
-    assert.equal(bodies.length, 0);
+    assert.equal(calls.length, 0);
     const res = await on.inject({ method: 'POST', url: '/trpc/assistant.warm', payload: {} });
     assert.deepEqual(res.json().result.data, { loading: true });
     await on.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'metti le cuffie' } });
-    const [warm, ask] = bodies;
-    assert.deepEqual(warm?.messages, []);
-    assert.equal(warm?.keep_alive, '30m');
-    assert.deepEqual(warm?.options, ask?.options);
-    assert.equal(ask?.keep_alive, '30m');
+    assert.deepEqual(calls[0], { url: strataModelsUrl, method: 'GET' });
+    assert.equal(calls[1]?.url, strataUrl);
   } finally {
     await on.close();
   }
@@ -339,19 +350,19 @@ void test('A1: conversationId replays previous request and answer text only, and
         chatCall += 1;
         if (chatCall === 1) {
           return Response.json({
-            prompt_eval_count: 100,
-            message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+            usage: { prompt_tokens: 100 },
+            choices: [{ message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] } }],
           });
         }
         if (chatCall === 2) {
           return Response.json({
-            prompt_eval_count: 150,
-            message: { content: 'Hai una nota sul latte.', tool_calls: [] },
+            usage: { prompt_tokens: 150 },
+            choices: [{ message: { content: 'Hai una nota sul latte.', tool_calls: [] } }],
           });
         }
         return Response.json({
-          prompt_eval_count: 180,
-          message: { content: '', tool_calls: [] },
+          usage: { prompt_tokens: 180 },
+          choices: [{ message: { content: '', tool_calls: [] } }],
         });
       },
     },
@@ -461,14 +472,14 @@ void test('A2: conversation context keeps at most the newest 6 turns and fits un
         seenInSmallCtx.push(body);
         if (!body.messages.some((m) => m.role === 'tool')) {
           return Response.json({
-            prompt_eval_count: 100,
-            message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+            usage: { prompt_tokens: 100 },
+            choices: [{ message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] } }],
           });
         }
         answerIndex += 1;
         return Response.json({
-          prompt_eval_count: 120,
-          message: { content: `risposta-${answerIndex}`, tool_calls: [] },
+          usage: { prompt_tokens: 120 },
+          choices: [{ message: { content: `risposta-${answerIndex}`, tool_calls: [] } }],
         });
       },
     },
@@ -504,10 +515,7 @@ void test('A3: deck cannot use conversation procedures while owner-desk shares t
     deps: {
       run: createFakeDesktop(),
       fetch: async () =>
-        Response.json({
-          prompt_eval_count: 100,
-          message: { content: '', tool_calls: [] },
-        }),
+        Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: { content: '', tool_calls: [] } }] }),
     },
   });
   try {
@@ -623,11 +631,15 @@ void test('palette ask turn with conversationId lands in the active conversation
         const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
         prompts.push(body.messages.filter((m) => m.role !== 'system').map((m) => m.content));
         return Response.json({
-          prompt_eval_count: 60,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
-          },
+          usage: { prompt_tokens: 60 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
+              },
+            },
+          ],
         });
       },
     },
@@ -694,8 +706,8 @@ void test('A3: cancelled turn says Richiesta interrotta while unreachable model 
             throw init?.signal?.reason ?? new Error('Aborted');
           }
           return Response.json({
-            prompt_eval_count: 100,
-            message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+            usage: { prompt_tokens: 100 },
+            choices: [{ message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] } }],
           });
         },
         { warn: () => {} },
@@ -748,10 +760,14 @@ void test('A1 and A2: no tool call with text answers cleanly; empty text stays u
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 80,
-          message: replyContent.trim()
-            ? { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: replyContent } } }] }
-            : { content: replyContent, tool_calls: [] },
+          usage: { prompt_tokens: 80 },
+          choices: [
+            {
+              message: replyContent.trim()
+                ? { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: replyContent } } }] }
+                : { content: replyContent, tool_calls: [] },
+            },
+          ],
         }),
     },
   });
@@ -826,36 +842,46 @@ void test('B1: askStream streams read-tool reply chunks in order and emits singl
       if (mode === 'plain') {
         assert.equal(body.stream, false);
         return Response.json({
-          prompt_eval_count: 60,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: noteContent } } }],
-          },
+          usage: { prompt_tokens: 60 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: noteContent } } }],
+              },
+            },
+          ],
         });
       }
       if (mode === 'unsupported') {
-        return Response.json({ prompt_eval_count: 60, message: { content: '   ', tool_calls: [] } });
+        return Response.json({
+          usage: { prompt_tokens: 60 },
+          choices: [{ message: { content: '   ', tool_calls: [] } }],
+        });
       }
       const hasToolMsg = body.messages.some((msg) => msg.role === 'tool');
       if (!hasToolMsg) {
         return Response.json({
-          prompt_eval_count: 75,
-          message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] },
+          usage: { prompt_tokens: 75 },
+          choices: [{ message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] } }],
         });
       }
       assert.equal(body.stream, true);
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
-          controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Hai due ' }, done: false }) + '\n'));
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hai due ' } }] })}\n\n`),
+          );
           controller.enqueue(
             encoder.encode(
-              JSON.stringify({ message: { content: 'note: Latte e Pane.' }, done: true, prompt_eval_count: 90 }) + '\n',
+              `data: ${JSON.stringify({ choices: [{ delta: { content: 'note: Latte e Pane.' } }], usage: { prompt_tokens: 90 } })}\n\n`,
             ),
           );
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
           controller.close();
         },
       });
-      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     },
     { warn: () => {} },
     createLlmGate(),
@@ -934,7 +960,8 @@ void test('B4: askStream refuses deck devices and agents and stays hidden from r
   const assistant = createAssistantRouter(
     () => emptyRouter,
     confirmations,
-    async () => Response.json({ prompt_eval_count: 50, message: { content: 'no', tool_calls: [] } }),
+    async () =>
+      Response.json({ usage: { prompt_tokens: 50 }, choices: [{ message: { content: 'no', tool_calls: [] } }] }),
     { warn: () => {} },
     createLlmGate(),
     history,
@@ -1075,30 +1102,38 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
       if (scenario === 'isolated') {
         isolatedReplyIndex += 1;
         return Response.json({
-          prompt_eval_count: 60,
-          message: {
-            content: '',
-            tool_calls: [
-              { function: { name: 'hub_answer', arguments: { text: `Risposta caller ${isolatedReplyIndex}` } } },
-            ],
-          },
+          usage: { prompt_tokens: 60 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [
+                  { function: { name: 'hub_answer', arguments: { text: `Risposta caller ${isolatedReplyIndex}` } } },
+                ],
+              },
+            },
+          ],
         });
       }
 
       const hasToolMsg = body.messages.some((msg) => msg.role === 'tool');
       if (!hasToolMsg) {
         return Response.json({
-          prompt_eval_count: 75,
-          message: {
-            content: '',
-            tool_calls:
-              scenario === 'reattach'
-                ? [
-                    { function: { name: 'notes_ping', arguments: {} } },
-                    { function: { name: 'notes_open', arguments: {} } },
-                  ]
-                : [{ function: { name: 'notes_open', arguments: {} } }],
-          },
+          usage: { prompt_tokens: 75 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls:
+                  scenario === 'reattach'
+                    ? [
+                        { function: { name: 'notes_ping', arguments: {} } },
+                        { function: { name: 'notes_open', arguments: {} } },
+                      ]
+                    : [{ function: { name: 'notes_open', arguments: {} } }],
+              },
+            },
+          ],
         });
       }
 
@@ -1106,16 +1141,19 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
       if (scenario === 'replay') {
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Uno ' }, done: false }) + '\n'));
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Uno ' } }] })}\n\n`),
+            );
             controller.enqueue(
               encoder.encode(
-                JSON.stringify({ message: { content: 'Due.' }, done: true, prompt_eval_count: 85 }) + '\n',
+                `data: ${JSON.stringify({ choices: [{ delta: { content: 'Due.' } }], usage: { prompt_tokens: 85 } })}\n\n`,
               ),
             );
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
           },
         });
-        return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
       }
 
       const currentScenario = scenario;
@@ -1131,15 +1169,18 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
           };
           init?.signal?.addEventListener('abort', onAbort, { once: true });
           try {
-            controller.enqueue(encoder.encode(JSON.stringify({ message: { content: 'Prima ' }, done: false }) + '\n'));
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Prima ' } }] })}\n\n`),
+            );
             if (currentScenario === 'reattach') {
               await holdChunkPromise;
               if (!closed && !init?.signal?.aborted) {
                 controller.enqueue(
                   encoder.encode(
-                    JSON.stringify({ message: { content: 'parte.' }, done: true, prompt_eval_count: 90 }) + '\n',
+                    `data: ${JSON.stringify({ choices: [{ delta: { content: 'parte.' } }], usage: { prompt_tokens: 90 } })}\n\n`,
                   ),
                 );
+                controller.enqueue(encoder.encode('data: [DONE]\n\n'));
               }
             } else {
               await new Promise<void>((resolve) => {
@@ -1159,7 +1200,7 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
           }
         },
       });
-      return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     },
     { warn: () => {} },
     createLlmGate(),
@@ -1321,7 +1362,10 @@ void test('B1: a follow-up with no module inherits the modules of the last 2 req
       fetch: async (_input, init) => {
         const body = toolsSchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
         toolSets.push(body.tools.map((tool) => tool.function.name));
-        return Response.json({ prompt_eval_count: 100, message: { content: 'Ok.', tool_calls: [] } });
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [{ message: { content: 'Ok.', tool_calls: [] } }],
+        });
       },
     },
   });
@@ -1356,7 +1400,10 @@ void test('B2: an ask with the host token and its own conversationId leaves the 
         run: createFakeDesktop(),
         fetch: async (_input, init) => {
           seen.push(typeof init?.body === 'string' ? init.body : '');
-          return Response.json({ prompt_eval_count: 100, message: { content: 'Ok.', tool_calls: [] } });
+          return Response.json({
+            usage: { prompt_tokens: 100 },
+            choices: [{ message: { content: 'Ok.', tool_calls: [] } }],
+          });
         },
       },
     });
@@ -1438,11 +1485,15 @@ void test('Acceptance 02: specialist ask offers only that module tools and uses 
           toolNames: (body.tools ?? []).map((tool) => tool.function.name),
         });
         return Response.json({
-          prompt_eval_count: 100,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
-          },
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
+              },
+            },
+          ],
         });
       },
     },

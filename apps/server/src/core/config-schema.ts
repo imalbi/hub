@@ -4,6 +4,72 @@ export type NodeRole = 'standalone' | 'primary' | 'secondary';
 
 const briefHour = (day: string) => z.number().int().min(0).max(23).default(9).meta({ title: day, unit: 'ora' });
 
+const assistantSchema = z.object({
+  enabled: z
+    .boolean()
+    .default(false)
+    .meta({ title: 'Attivo', description: 'Consente di chiedere azioni nella ricerca.' }),
+  model: z
+    .string()
+    .min(1)
+    .default('local:qwen4-35b-a3b-compact')
+    .meta({ title: 'Modello', description: 'Nome del modello servito dal motore locale.' }),
+  numCtx: z.number().int().min(1024).default(16384).meta({
+    title: 'Contesto',
+    description:
+      'Numero massimo di token nel contesto del modello; deve corrispondere al parametro -c del motore locale.',
+  }),
+  parallel: z.number().int().min(1).max(4).default(1).meta({
+    title: 'Richieste in parallelo',
+    description:
+      'Quante richieste possono girare insieme sul modello locale. N richieste fino a 16k token richiedono N x 16k token nel pool del motore (parametro -c del servizio).',
+  }),
+  cloud: z
+    .object({
+      url: z.string().trim().default('').meta({
+        manual: true,
+        title: 'Indirizzo',
+        description:
+          'Indirizzo base del provider compatibile OpenAI (per esempio https://api.groq.com/openai/v1). I dati della richiesta lasciano il server e vanno al provider. Vuoto = disattivato.',
+      }),
+      apiKey: z
+        .string()
+        .trim()
+        .optional()
+        .meta({ secret: true, title: 'Chiave', description: 'Chiave API del provider.' }),
+      model: z.string().trim().default('').meta({ title: 'Modello', description: 'Nome del modello del provider.' }),
+      mode: z
+        .enum(['fallback', 'preferred'])
+        .default('fallback')
+        .meta({
+          title: 'Quando usarlo',
+          description: 'Solo a PC spento, oppure prima del modello locale (il locale resta il ripiego).',
+          optionLabels: { fallback: 'Solo a PC spento', preferred: 'Prima del locale' },
+        }),
+      perMinute: z.number().int().min(1).max(40).default(30).meta({
+        title: 'Richieste al minuto',
+        description: 'Oltre questo numero la richiesta passa subito al modello locale.',
+      }),
+    })
+    .default({ url: '', model: '', mode: 'fallback', perMinute: 30 })
+    .meta({
+      title: 'Modello cloud',
+      description: 'Risponde quando il PC è spento, oppure prima del modello locale se scegli così.',
+    }),
+});
+
+export const iaSettingsSchema = assistantSchema.pick({
+  model: true,
+  numCtx: true,
+  parallel: true,
+  cloud: true,
+});
+
+export const coreAssistantFormSchema = assistantSchema
+  .pick({ enabled: true })
+  .default({ enabled: false })
+  .meta({ title: 'Assistente', description: 'Abilita le richieste nella ricerca; i modelli si impostano in IA.' });
+
 export const coreConfigSchema = z.object({
   voice: z
     .strictObject({
@@ -25,68 +91,10 @@ export const coreConfigSchema = z.object({
         .optional(),
     })
     .optional(),
-  assistant: z
-    .object({
-      enabled: z
-        .boolean()
-        .default(false)
-        .meta({ title: 'Attivo', description: 'Consente di chiedere azioni al modello locale.' }),
-      model: z
-        .string()
-        .min(1)
-        .default('gemma4:12b-it-qat')
-        .meta({ title: 'Modello', description: 'Nome del modello locale in Ollama.' }),
-      numCtx: z
-        .number()
-        .int()
-        .min(1024)
-        .default(16384)
-        .meta({ title: 'Contesto', description: 'Numero massimo di token nel contesto del modello.' }),
-      parallel: z.number().int().min(1).max(4).default(1).meta({
-        title: 'Richieste in parallelo',
-        description:
-          'Quante richieste possono girare insieme sul modello locale. N richieste fino a 16k token richiedono N x 16k token nel pool del motore (parametro -c del servizio).',
-      }),
-      cloud: z
-        .object({
-          url: z.string().trim().default('').meta({
-            manual: true,
-            title: 'Indirizzo',
-            description:
-              'Indirizzo base del provider compatibile OpenAI (per esempio https://api.groq.com/openai/v1). I dati della richiesta lasciano il server e vanno al provider. Vuoto = disattivato.',
-          }),
-          apiKey: z
-            .string()
-            .trim()
-            .optional()
-            .meta({ secret: true, title: 'Chiave', description: 'Chiave API del provider.' }),
-          model: z
-            .string()
-            .trim()
-            .default('')
-            .meta({ title: 'Modello', description: 'Nome del modello del provider.' }),
-          mode: z
-            .enum(['fallback', 'preferred'])
-            .default('fallback')
-            .meta({
-              title: 'Quando usarlo',
-              description: 'Solo a PC spento, oppure prima del modello locale (il locale resta il ripiego).',
-              optionLabels: { fallback: 'Solo a PC spento', preferred: 'Prima del locale' },
-            }),
-          perMinute: z.number().int().min(1).max(40).default(30).meta({
-            title: 'Richieste al minuto',
-            description: 'Oltre questo numero la richiesta passa subito al modello locale.',
-          }),
-        })
-        .default({ url: '', model: '', mode: 'fallback', perMinute: 30 })
-        .meta({
-          title: 'Modello cloud',
-          description: 'Risponde quando il PC è spento, oppure prima del modello locale se scegli così.',
-        }),
-    })
+  assistant: assistantSchema
     .default({
       enabled: false,
-      model: 'gemma4:12b-it-qat',
+      model: 'local:qwen4-35b-a3b-compact',
       numCtx: 16384,
       parallel: 1,
       cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
