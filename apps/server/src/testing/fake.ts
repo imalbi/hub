@@ -402,6 +402,8 @@ function build() {
     ...storedRecord,
     ...(storedServer ? { server: { ...config.server, ...storedServer } } : {}),
   });
+  // `pnpm demo` starts with the assistant on; it has no model, so only the instant commands (plan 226) answer.
+  if (process.env.HUB_E2E_ASSISTANT === '1') effectiveConfig.assistant.enabled = true;
   const app = buildServer({
     dbPath,
     moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],

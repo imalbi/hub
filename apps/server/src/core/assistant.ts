@@ -20,6 +20,7 @@ import {
 } from './assistant-guard.ts';
 import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
 import { assistantTools } from './assistant-tools.ts';
+import { matchInstant } from './assistant-instant.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
 import type { RegisteredSpecialist } from './module.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
@@ -55,6 +56,7 @@ const answerName = 'hub_answer';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
 const answerSchema = z.strictObject({ text: z.string().trim().min(1).max(6000) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
+const actionErrorSchema = z.object({ error: z.string() });
 const playByNameResultSchema = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('playing'),
@@ -406,6 +408,52 @@ export function createAssistantRouter(
     }
     try {
       const allActions = assistantActions(app(), await hidden());
+      if (!input.clarification && !activeSpecialist) {
+        const instant = matchInstant(input.text);
+        const instantAction = instant
+          ? allActions.find((action) => action.path === instant.path && action.kind === 'mutation')
+          : undefined;
+        if (instant && instantAction) {
+          stopPlanning();
+          stopExecution = turn.time('executionMs');
+          const result = await callAgentAction(
+            app(),
+            confirmations,
+            ctx,
+            { kind: 'agent', agentId: 0, name: 'assistente' },
+            instantAction.path,
+            instant.args,
+            { propose: instantAction.propose },
+          );
+          const pending = pendingSchema.safeParse(result.result);
+          const stepStatus = result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done';
+          steps.push({
+            path: instantAction.path,
+            label: instantAction.label,
+            status: stepStatus,
+            result: boundedResult(result.result),
+            ...(pending.success ? { confirmationId: pending.data.id } : {}),
+          });
+          turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
+          if (result.isError) {
+            const parsedError = actionErrorSchema.safeParse(result.result);
+            const cause = parsedError.success
+              ? (parsedError.data.error
+                  .split(/\r?\n/)
+                  .map((line) => line.trim())
+                  .find((line) => line.length > 0) ?? '')
+              : '';
+            return respond('action_failed', {
+              steps,
+              text: cause ? `Non ci sono riuscito: ${cause}` : instant.reply(false),
+            });
+          }
+          if (pending.success) {
+            return respond('awaiting_confirmation', { steps, text: proposalText });
+          }
+          return respond('success', { steps, text: instant.reply(true) });
+        }
+      }
       const recentTurns = conversationId ? history.recentContextTurns(conversationId, turn.id, 6) : [];
       // "Sì" to "Non l'ho fatto. Vuoi che lo faccia?" means the request before it: run that one again (turn 90).
       const last = recentTurns[0];

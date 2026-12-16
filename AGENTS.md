@@ -24,7 +24,7 @@ pnpm --filter @hub/server <script>
 pnpm --filter @hub/web <script>
 ```
 
-`pnpm demo` uses `scripts/demo.ts` with fresh temporary storage, empty module roots for both server and Vite, and an empty served-build root. Keep these overrides together: otherwise an inherited module root or existing `dist` can expose personal UI in the fake demo.
+`pnpm demo` uses `scripts/demo.ts` with fresh temporary storage, empty module roots for both server and Vite, and an empty served-build root. Keep these overrides together: otherwise an inherited module root or existing `dist` can expose personal UI in the fake demo. The demo also sets `HUB_E2E_ASSISTANT=1` (assistant on, read in `apps/server/src/testing/fake.ts`); it has no model, so only the instant commands answer.
 
 Node >= 24, pnpm workspaces, TypeScript 7. Linting is oxlint, not ESLint: typescript-eslint only supports TypeScript up to 6.0, while oxlint's type-aware rules run on `oxlint-tsgolint`, built on the same Go compiler as TypeScript 7. Config in `.oxlintrc.json`; Prettier (with the Tailwind class sorter) in `.prettierrc.json`.
 

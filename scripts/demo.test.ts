@@ -25,6 +25,7 @@ void test('demo overrides inherited real module roots, build, ports and fixture 
   assert.equal(env.HUB_E2E_TMP, 'demo-data');
   assert.equal(env.HUB_VITE_CACHE, join('demo-data', 'vite'));
   assert.equal(env.HUB_EXAMPLE_MODULES, '0');
+  assert.equal(env.HUB_E2E_ASSISTANT, '1');
   assert.equal(env.HUB_PORT, '1234');
   assert.equal(env.HUB_E2E_WEB_PORT, '5678');
 });

@@ -16,6 +16,7 @@ export function demoEnvironment(root: string, serverPort: number, webPort: numbe
     HUB_MODULES_ROOT: join(root, 'empty'),
     HUB_INSTALLED_MODULES_ROOT: join(root, 'empty'),
     HUB_EXAMPLE_MODULES: '0',
+    HUB_E2E_ASSISTANT: '1',
     HUB_VITE_CACHE: join(root, 'vite'),
   };
 }

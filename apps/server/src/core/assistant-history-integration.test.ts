@@ -162,7 +162,7 @@ void test('voice capture and typed fallback each save exactly one turn, includin
   assert.equal(rows.length, 4);
   assert.deepEqual(
     rows.map((row: { status: string }) => row.status),
-    ['audio_failed', 'recognition_failed', 'unsupported', 'unsupported'],
+    ['audio_failed', 'recognition_failed', 'unsupported', 'success'],
   );
   assert.deepEqual(
     rows.map((row: { source: string }) => row.source),
