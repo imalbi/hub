@@ -32,8 +32,8 @@ function formatTitle(minutesLeft: number, title: string): string {
   return minutesLeft === 1 ? `Tra 1 minuto: ${title}` : `Tra ${minutesLeft} minuti: ${title}`;
 }
 
-function formatSummary(start: string, end: string | null): string {
-  return end ? `Dalle ${start} alle ${end}` : `Alle ${start}`;
+function formatSummary(title: string, start: string, end: string | null): string {
+  return end ? `${title}, dalle ${start} alle ${end}` : `${title}, alle ${start}`;
 }
 
 export function createCalendarSecretary({
@@ -73,7 +73,7 @@ export function createCalendarSecretary({
       const inserted = inbox.write({
         writer: 'calendar',
         title: formatTitle(minutesLeft, event.title),
-        summary: formatSummary(event.start, event.end),
+        summary: formatSummary(event.title, event.start, event.end),
         link: '/desk/calendar',
         dedupeKey: `${event.id}:${event.day}:${event.start}`,
       });

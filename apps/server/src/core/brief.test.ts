@@ -35,6 +35,9 @@ void test('brief coalesces tabs, persists across DB restart, refreshes explicitl
   const path = join(folder, 'hub.db');
   let db = openDb(path);
   t.after(() => db.$client.close());
+  const notes = createNotes(db, () => at);
+  await notes.add({ text: 'Giorno 1', forDay: '2026-01-05' }, 'desk');
+  await notes.add({ text: 'Giorno 2', forDay: '2026-01-06' }, 'desk');
   let calls = 0;
   let clock = at;
   const fetcher: typeof fetch = async () => {
@@ -303,6 +306,7 @@ void test('cached context is available to agents, never paired devices; only loo
 void test('brief propagates Peer node offline PRECONDITION_FAILED on ensureToday and refresh', async (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
+  await createNotes(db, () => at).add({ text: 'Post-it', forDay: '2026-01-05' }, 'desk');
   const warnings: unknown[] = [];
   const brief = createBrief({
     db,
@@ -340,6 +344,9 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
   let clock = new Date(2026, 0, 5, 8);
+  const notes = createNotes(db, () => clock);
+  await notes.add({ text: 'Giorno 1', forDay: '2026-01-05' }, 'desk');
+  await notes.add({ text: 'Giorno 2', forDay: '2026-01-06' }, 'desk');
   const inbox = createInbox({ db, now: () => clock.getTime() });
   const brief = createBrief({
     db,
@@ -541,7 +548,7 @@ void test('delivery: the server sends the Brief at the hour of that weekday, and
   for (let i = 0; i < 20; i++) await setImmediate();
   assert.deepEqual(
     inbox.list().map((row) => row.summary),
-    ['Nessun impegno'],
+    ['Oggi niente in calendario e nessun Post-it.'],
   );
   // Re-armed for Tuesday's 08:00: 22 h after Monday 10:00.
   assert.ok(live().some((timer) => timer.ms === 22 * 3_600_000));
@@ -558,4 +565,58 @@ void test('delivery: the server sends the Brief at the hour of that weekday, and
   for (let i = 0; i < 20; i++) await setImmediate();
   assert.equal(inbox.list().length, 2);
   await late.close();
+});
+
+void test('empty day writes one-line Brief and makes zero model calls across ensureToday, refresh and prepare', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  let clock = new Date(2026, 0, 5, 15);
+  let calls = 0;
+  const timers: Array<{ fn: () => void; ms: number; live: boolean }> = [];
+  const inbox = createInbox({ db, now: () => clock.getTime() });
+  const brief = createBrief({
+    db,
+    config: config.assistant,
+    now: () => clock,
+    log: quiet,
+    inbox: inbox.writer,
+    schedule: (fn, ms) => {
+      const timer = { fn, ms, live: true };
+      timers.push(timer);
+      return () => {
+        timer.live = false;
+      };
+    },
+    fetcher: async () => {
+      calls++;
+      return response();
+    },
+  });
+  brief.start();
+
+  // Trigger preparation on an empty tomorrow: 0 model calls.
+  notifyDataChange(db);
+  for (const timer of timers.filter((item) => item.live && item.ms === 10 * 60_000)) {
+    timer.live = false;
+    timer.fn();
+  }
+  for (let i = 0; i < 20; i++) await setImmediate();
+  assert.equal(calls, 0);
+
+  // Automatic delivery and forced refresh on an empty day: 0 model calls, fixed one-line summary.
+  clock = new Date(2026, 0, 6, 8);
+  const auto = await brief.ensureToday();
+  assert.equal(calls, 0);
+  assert.equal(auto.status, 'ready');
+  assert.deepEqual(auto.bullets, ['Oggi niente in calendario e nessun Post-it.']);
+
+  const forced = await brief.refresh();
+  assert.equal(calls, 0);
+  assert.equal(forced.status, 'ready');
+  assert.deepEqual(forced.bullets, ['Oggi niente in calendario e nessun Post-it.']);
+  assert.deepEqual(
+    inbox.list().map((row) => row.summary),
+    ['Oggi niente in calendario e nessun Post-it.'],
+  );
+  await brief.close();
 });
