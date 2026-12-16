@@ -905,3 +905,42 @@ test('a long conversation scrolls on /desk/assistant at 390x844', async ({ brows
     await context.close();
   }
 });
+
+test('decision 6: /desk/assistant and /desk pill composer textareas do not clip their placeholder on phone', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Composer ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+
+  try {
+    for (const url of ['/desk/assistant', '/desk/assistant?tab=inbox']) {
+      await page.goto(url);
+      const composer =
+        url === '/desk/assistant?tab=inbox'
+          ? page.locator('nav[aria-label="Zone"]').getByPlaceholder('Chiedi a Hub')
+          : page.getByPlaceholder('Chiedi a Hub');
+      await expect(composer).toBeVisible();
+      const metrics = await composer.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          lineHeight: Number.parseFloat(style.lineHeight),
+          fontSize: Number.parseFloat(style.fontSize),
+          paddingTop: Number.parseFloat(style.paddingTop),
+          scrollTop: node.scrollTop,
+          scrollHeight: node.scrollHeight,
+          clientHeight: node.clientHeight,
+        };
+      });
+      expect(metrics.lineHeight, url).toBeGreaterThanOrEqual(metrics.fontSize);
+      expect(metrics.paddingTop, url).toBeGreaterThanOrEqual(8);
+      expect(metrics.scrollTop, url).toBe(0);
+      expect(metrics.scrollHeight, url).toBeLessThanOrEqual(metrics.clientHeight + 1);
+    }
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});

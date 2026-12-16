@@ -15,7 +15,7 @@ export function SettingsLoading({ title, module = false }: { title: string; modu
   return (
     <div className="flex flex-col gap-lg">
       {module ? (
-        <header className="sticky top-0 z-10 -mb-sm flex flex-col gap-xs bg-surface pb-sm">
+        <header className="sticky top-0 z-10 -mb-sm flex flex-col gap-xs bg-surface pt-lg pb-sm">
           <div className="flex flex-wrap items-center gap-lg">
             <h2 className="text-heading">{title}</h2>
             <Bone className="h-md w-3xl rounded-sm" />
@@ -24,7 +24,7 @@ export function SettingsLoading({ title, module = false }: { title: string; modu
         </header>
       ) : (
         <>
-          <div className="sticky top-0 z-10 -my-xs flex flex-wrap items-center gap-lg bg-surface py-xs">
+          <div className="sticky top-0 z-10 -mb-xs flex flex-wrap items-center gap-lg bg-surface pt-lg pb-xs">
             <h2 className="text-heading">{title}</h2>
             {actions}
           </div>

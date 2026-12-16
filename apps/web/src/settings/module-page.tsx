@@ -106,7 +106,7 @@ export function ModulePage({ name }: { name: string }) {
 
   return (
     <div className="flex flex-col gap-lg">
-      <header className="sticky top-0 z-10 -mb-sm flex flex-col gap-xs bg-surface pb-sm">
+      <header className="sticky top-0 z-10 -mb-sm flex flex-col gap-xs bg-surface pt-lg pb-sm">
         <div className="flex flex-wrap items-center gap-lg">
           <h2 className="text-heading">{label}</h2>
           <span className="text-label text-muted-foreground">

@@ -43,7 +43,7 @@ export function CoreSettings() {
   }
   return (
     <div className="flex flex-col gap-lg">
-      <div className="sticky top-0 z-10 -my-xs flex flex-wrap items-center gap-lg bg-surface py-xs">
+      <div className="sticky top-0 z-10 -mb-xs flex flex-wrap items-center gap-lg bg-surface pt-lg pb-xs">
         <h2 className="text-heading">{m.settings_core()}</h2>
         <div className="ml-auto flex items-center gap-sm">
           <ActionButton

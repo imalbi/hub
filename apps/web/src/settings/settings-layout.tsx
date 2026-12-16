@@ -91,7 +91,7 @@ export function SettingsLayout() {
             })}
         </nav>
         {/* `relative`: the containing block of the sr-only live regions of the page, or they stretch the surface (step 33). */}
-        <section className="relative min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto overscroll-contain py-lg pr-lg">
+        <section className="relative min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto overscroll-contain pr-lg pb-lg">
           <Outlet />
         </section>
       </PageSurface>
