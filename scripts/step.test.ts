@@ -106,6 +106,30 @@ void test('claimPlanRow changes only the target active Status cell and keeps oth
   );
 });
 
+void test('the Queue list (plans README since 2026-12-02) is parsed and claimed', () => {
+  const queue = [
+    '# Plans',
+    '',
+    '## Queue (single source of order)',
+    '',
+    '50. **218 Module pages** ([plan](218-pagine.md), drafted): lazy pages. Done 2026-12-16.',
+    '51. **219 Interview pack** ([plan](219-pacchetto.md), drafted): one message. Gemini.',
+    '7a. ~~**170 Calendar**~~ done ([plan](170-cal.md)).',
+    '',
+    '## Notes',
+    '',
+    '52. **219 Not here** ([plan](219-wrong.md)).',
+  ].join('\n');
+  assert.equal(parsePlanRow(queue, '219').file, '219-pacchetto.md');
+  assert.equal(parsePlanRow(queue, '170').file, '170-cal.md');
+  const claimed = claimPlanRow(queue, '219', 'gemini', '2026-12-16');
+  assert.equal(claimed, queue.replace('one message. Gemini.', 'one message. Gemini. Taken by gemini, 2026-12-16.'));
+  assert.match(parsePlanRow(claimed, '219').status, /Taken by gemini, 2026-12-16/);
+  assert.throws(() => claimPlanRow(claimed, '219', 'Other', '2026-12-16'), /already claimed/);
+  assert.throws(() => parsePlanRow(queue.replace('(219-pacchetto.md)', '(../x.md)'), '219'), /Invalid plan row/);
+  assert.throws(() => parsePlanRow(queue, '999'), /not found/);
+});
+
 void test('repoStatus counts staged/unstaged/untracked entries including renames and unusual filenames', (t) => {
   const f = fixture(t);
   const repo = f.repos[2];
