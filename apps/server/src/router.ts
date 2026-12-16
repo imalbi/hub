@@ -9,6 +9,7 @@ import { createBrief, createBriefRouter } from './core/brief.ts';
 import { createCalendarSecretary } from './core/secretary.ts';
 import { createCalendar } from './modules/calendar/calendar.ts';
 import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
+import type { Config } from './core/config.ts';
 import { llmGate } from './core/llm-gate.ts';
 /* oxlint-disable no-underscore-dangle -- Compose the existing typed router record with registry discovery. */
 import { moduleDbPath, openDatabase } from './db/index.ts';
@@ -100,6 +101,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onInbox,
     push,
     specialists,
+    onCoreSaved,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -126,10 +128,13 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onInbox?: (inbox: Inbox) => void;
     push?: PushService;
     specialists?: Map<string, RegisteredSpecialist>;
+    onCoreSaved?: (config: Config) => void;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
   const parsedCore = coreConfigSchema.parse(config);
+  let parallel = parsedCore.assistant.parallel;
+  if (gate === llmGate) gate.setConcurrency?.(() => parallel);
   const effectiveNodeHub = nodeHub ?? createNodeHub({ db: deps.db, role });
   const hasPeers = role === 'primary' && deps.db.select({ id: peers.id }).from(peers).limit(1).all().length > 0;
   let finalRouter: AnyRouter | undefined;
@@ -263,7 +268,15 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const app = router({ ...Object.fromEntries(entries), ...wrappedExtra, jobs: createJobsRouter(jobs) } as Entries & {
     jobs: ReturnType<typeof createJobsRouter>;
   });
-  const settings = createSettingsRouter({ states, configPath });
+  const settings = createSettingsRouter({
+    states,
+    configPath,
+    onCoreSaved: (saved) => {
+      parallel = saved.assistant.parallel;
+      if (gate === llmGate) gate.setConcurrency?.(() => parallel);
+      onCoreSaved?.(saved);
+    },
+  });
   const backupRouter = createBackupRouter(backup, replicaSecondary);
   const confirmationRouter = createConfirmationsRouter(confirmations);
   const effectiveCatalog =

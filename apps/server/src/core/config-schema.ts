@@ -42,6 +42,11 @@ export const coreConfigSchema = z.object({
         .min(1024)
         .default(16384)
         .meta({ title: 'Contesto', description: 'Numero massimo di token nel contesto del modello.' }),
+      parallel: z.number().int().min(1).max(4).default(1).meta({
+        title: 'Richieste in parallelo',
+        description:
+          'Quante richieste possono girare insieme sul modello locale. N richieste fino a 16k token richiedono N x 16k token nel pool del motore (parametro -c del servizio).',
+      }),
       cloud: z
         .object({
           url: z.string().trim().default('').meta({
@@ -83,6 +88,7 @@ export const coreConfigSchema = z.object({
       enabled: false,
       model: 'gemma4:12b-it-qat',
       numCtx: 16384,
+      parallel: 1,
       cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     })
     .meta({ title: 'Assistente', description: 'Modello locale per le azioni richieste nella ricerca.' }),

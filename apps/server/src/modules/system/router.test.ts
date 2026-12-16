@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MonitorConfig } from './config.ts';
 import { configSchema } from './config.ts';
-import { emptyConfig } from '../../core/config.ts';
+import { configSchema as coreConfigSchema, emptyConfig } from '../../core/config.ts';
+import { strataUrl } from '../../core/ollama.ts';
 import { buildServer } from '../../server.ts';
 import { createFakeDesktop, fakeMonitors } from '../../testing/fake-desktop.ts';
 
@@ -271,4 +272,55 @@ void test('configured orientation is discoverable and executable through agent t
   });
   assert.equal(result.result.isError ?? false, false);
   assert.deepEqual(system, [['fake-vertical-DP-2']]);
+});
+
+void test('227: system.localEngine reports idle at start and spilled after local LLM use with >256 MiB GTT', async (t) => {
+  const warnings: unknown[] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: coreConfigSchema.parse({
+      assistant: { enabled: true, model: 'local:test' },
+    }),
+    deps: {
+      run: createFakeDesktop(),
+      readLocalEngineMemory: async () => ({ processGttMib: 1506, cardGttMib: 1800 }),
+      fetch: async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url !== strataUrl) return new Response('unexpected', { status: 500 });
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [{ function: { name: 'hub_answer', arguments: JSON.stringify({ text: 'ok' }) } }],
+              },
+            },
+          ],
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+  app.log.warn = (first: unknown) => {
+    warnings.push(first);
+  };
+
+  const idle = (await app.inject('/trpc/system.localEngine')).json().result.data;
+  assert.deepEqual(idle, { spilled: false, processGttMib: null, cardGttMib: null });
+
+  const asked = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'ciao' },
+  });
+  assert.equal(asked.statusCode, 200);
+
+  let state = (await app.inject('/trpc/system.localEngine')).json().result.data;
+  for (let i = 0; i < 20 && !state.spilled; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    state = (await app.inject('/trpc/system.localEngine')).json().result.data;
+  }
+  assert.deepEqual(state, { spilled: true, processGttMib: 1506, cardGttMib: 1800 });
+  assert.equal(warnings.length, 1);
 });

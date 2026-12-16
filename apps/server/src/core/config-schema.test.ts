@@ -85,3 +85,17 @@ void test('A1: the node fields are manual', () => {
     assert.equal(shape[key].meta()?.manual, true, key);
   }
 });
+
+void test('assistant.parallel defaults to 1, accepts 1..4, and carries Italian pool metadata', () => {
+  assert.equal(coreConfigSchema.parse({}).assistant.parallel, 1);
+  for (const parallel of [1, 2, 3, 4]) {
+    assert.equal(coreConfigSchema.parse({ assistant: { parallel } }).assistant.parallel, parallel);
+  }
+  for (const parallel of [0, -1, 5, 1.5]) {
+    assert.equal(coreConfigSchema.safeParse({ assistant: { parallel } }).success, false, String(parallel));
+  }
+  const meta = coreConfigSchema.shape.assistant.unwrap().shape.parallel.meta();
+  assert.equal(meta?.title, 'Richieste in parallelo');
+  assert.match(meta?.description ?? '', /16k/);
+  assert.match(meta?.description ?? '', /-c/);
+});

@@ -1,4 +1,5 @@
 import { llmGate } from './core/llm-gate.ts';
+import { readRealLocalEngineMemory } from './core/local-engine-memory.ts';
 import { defaultModuleRoots } from './core/discovery.ts';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -47,6 +48,7 @@ const app = buildServer({
   fallbackNotice: boot.fallbackNotice,
   deps: {
     llmGate,
+    readLocalEngineMemory: readRealLocalEngineMemory,
     exit: (code) => shutdown(code),
   },
   // Under systemd (`INVOCATION_ID`) or the server supervisor (`HUB_SUPERVISED` from `deploy/phone/hub-run.sh`),

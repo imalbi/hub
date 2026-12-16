@@ -272,3 +272,209 @@ void test('rolling window allows calls under cap, rejects crossing cap immediate
   );
   assert.equal(calls, 3);
 });
+
+void test('concurrency = 2 overlaps two calls and queues the third; concurrency = 1 stays serial', async () => {
+  const serial = createLlmGate(undefined, { concurrency: 1 });
+  let serialInFlight = 0;
+  let serialMax = 0;
+  let releaseSerialFirst: (() => void) | undefined;
+  const s1 = serial(5, () => {
+    serialInFlight++;
+    serialMax = Math.max(serialMax, serialInFlight);
+    return new Promise<void>((resolve) => {
+      releaseSerialFirst = () => {
+        serialInFlight--;
+        resolve();
+      };
+    });
+  });
+  const s2 = serial(5, async () => {
+    serialInFlight++;
+    serialMax = Math.max(serialMax, serialInFlight);
+    serialInFlight--;
+  });
+  assert.equal(serialMax, 1);
+  releaseSerialFirst?.();
+  await Promise.all([s1, s2]);
+  assert.equal(serialMax, 1);
+
+  const parallel = createLlmGate(undefined, { concurrency: 2 });
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const releases: Array<() => void> = [];
+  const startWork = (label: string) =>
+    parallel(5, () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      return new Promise<string>((resolve) => {
+        releases.push(() => {
+          inFlight--;
+          resolve(label);
+        });
+      });
+    });
+  const p1 = startWork('first');
+  const p2 = startWork('second');
+  const p3 = startWork('third');
+  assert.equal(inFlight, 2);
+  assert.equal(maxInFlight, 2);
+  assert.equal(releases.length, 2);
+  releases[0]?.();
+  assert.equal(await p1, 'first');
+  await Promise.resolve();
+  assert.equal(releases.length, 3);
+  releases[1]?.();
+  releases[2]?.();
+  assert.deepEqual(await Promise.all([p2, p3]), ['second', 'third']);
+  assert.equal(maxInFlight, 2);
+});
+
+void test('dynamic concurrency applies to the next start and drains queued work when raised', async () => {
+  let limit = 1;
+  const gate = createLlmGate(undefined, { concurrency: () => limit });
+  let inFlight = 0;
+  const releases: Array<() => void> = [];
+  const makeCall = () =>
+    gate(5, () => {
+      inFlight++;
+      return new Promise<void>((resolve) => {
+        releases.push(() => {
+          inFlight--;
+          resolve();
+        });
+      });
+    });
+  const first = makeCall();
+  const second = makeCall();
+  const third = makeCall();
+  assert.equal(inFlight, 1);
+
+  limit = 2;
+  gate.setConcurrency?.(() => limit);
+  assert.equal(inFlight, 2);
+  assert.equal(releases.length, 2);
+
+  limit = 1;
+  releases[0]?.();
+  await first;
+  await Promise.resolve();
+  // One lane is still held by `second`, so with limit = 1 `third` waits until `second` finishes.
+  assert.equal(inFlight, 1);
+  assert.equal(releases.length, 2);
+
+  releases[1]?.();
+  await second;
+  await Promise.resolve();
+  assert.equal(releases.length, 3);
+  releases[2]?.();
+  await third;
+});
+
+void test('front, per-call timeout and daily cap behave per call under concurrency = 2', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 0, 1, 12).getTime() });
+  const gate = createLlmGate(undefined, { concurrency: 2 });
+  const order: string[] = [];
+  let releaseFirst: (() => void) | undefined;
+  let releaseSecond: (() => void) | undefined;
+
+  const first = gate(
+    3,
+    () => {
+      order.push('first');
+      return new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+    },
+    { timeoutMs: 1_000 },
+  );
+  const second = gate(
+    3,
+    () => {
+      order.push('second');
+      return new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+    },
+    { timeoutMs: 5_000 },
+  );
+  const queued = gate(3, async () => {
+    order.push('queued');
+  });
+  const front = gate(
+    3,
+    async () => {
+      order.push('front');
+    },
+    { front: true },
+  );
+
+  t.mock.timers.tick(1_000);
+  await assert.rejects(first, { reason: 'timeout' });
+  // Timed-out first still holds its lane until its provider promise settles, and second did not time out yet.
+  assert.deepEqual(order, ['first', 'second']);
+  releaseFirst?.();
+  await Promise.resolve();
+  await front;
+  // Cap is 3 and first, second, front already used 3 slots, so queued fails with cap.
+  await assert.rejects(queued, { reason: 'cap' });
+  releaseSecond?.();
+  await second;
+  assert.deepEqual(order, ['first', 'second', 'front']);
+});
+
+void test('a failing or throwing call frees its lane under concurrency = 2', async () => {
+  const gate = createLlmGate(undefined, { concurrency: 2 });
+  let releaseHold: (() => void) | undefined;
+  const hold = gate(
+    5,
+    () =>
+      new Promise<void>((resolve) => {
+        releaseHold = resolve;
+      }),
+  );
+  const rejected = gate(5, () => Promise.reject(new Error('boom')));
+  const syncThrow = gate(5, () => {
+    throw new Error('sync boom');
+  });
+  const recovered = gate(5, () => Promise.resolve('ok'));
+
+  await assert.rejects(rejected, /boom/);
+  await assert.rejects(syncThrow, /sync boom/);
+  assert.equal(await recovered, 'ok');
+  releaseHold?.();
+  await hold;
+});
+
+void test('minIntervalMs pacing prevents two calls from starting inside the interval even with concurrency > 1', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  const gate = createLlmGate(undefined, { concurrency: 2 });
+  const starts: number[] = [];
+  let releaseFirst: (() => void) | undefined;
+  const first = gate(
+    5,
+    () => {
+      starts.push(Date.now());
+      return new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+    },
+    { minIntervalMs: 4_000 },
+  );
+  const second = gate(
+    5,
+    () => {
+      starts.push(Date.now());
+      return Promise.resolve();
+    },
+    { minIntervalMs: 4_000 },
+  );
+  assert.deepEqual(starts, [100_000]);
+  t.mock.timers.tick(3_999);
+  await Promise.resolve();
+  assert.deepEqual(starts, [100_000]);
+  t.mock.timers.tick(1);
+  await second;
+  assert.deepEqual(starts, [100_000, 104_000]);
+  releaseFirst?.();
+  await first;
+});

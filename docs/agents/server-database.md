@@ -10,6 +10,8 @@ From `apps/server/AGENTS.md`; read it before touching schemas, migrations or mod
 - Schema in `src/db/schema.ts`, explicit snake_case column names (`integer('started_at', ...)`). Timestamps are `integer` with `mode: 'timestamp_ms'`, booleans `integer` with `mode: 'boolean'`.
 - Change the schema, then `pnpm --filter @hub/server db:generate` and commit the folder it writes under `drizzle/`. Never edit a migration that has already run; add a new one. `db:studio` opens Drizzle Studio.
 - Drizzle is v1 (release candidate, `drizzle-orm@rc`): the `node-sqlite` driver only exists there. Check the installed typings in `node_modules/drizzle-orm/` before trusting 0.x examples from the web. Relational queries use the v2 object syntax (`where: { id: 1 }`), as in the Efebia projects.
+- Transactions: an action that writes more than one row or table runs its writes in one `db.transaction(...)`, so a failure halfway leaves nothing behind. The callback is synchronous: never an `await`, a model call or a network request inside it (it would hold the write lock while waiting). `node:sqlite` is synchronous, so statements with no `await` between them never interleave with another request: the transaction is for all-or-nothing and bulk speed, not for in-process concurrency.
+- `openDatabase` sets `busy_timeout = 5000`: `node:sqlite` defaults to 0, so a second writer on the same file (a module script such as Lavoro's `dedupe.ts --apply`, run beside the live server) failed at once with "database is locked". A script that opens a Hub database itself passes `{ timeout: 5000 }` to `DatabaseSync`.
 - The core db reaches procedures through the tRPC context (`ctx.db`), never as a module-level singleton.
 
 ### Core and module databases

@@ -443,3 +443,45 @@ void test('every public and core config field matching command/path/host/url is 
 
   assert.deepEqual(missing, []);
 });
+
+void test('settings.core includes assistant.parallel and saveCore persists it and notifies onCoreSaved', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-parallel-settings-'));
+  const path = join(dir, 'config.json');
+  await writeFile(path, JSON.stringify({ assistant: { enabled: true } }));
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  let notifiedParallel: number | undefined;
+  const caller = createSettingsRouter({
+    states: createModuleStates(),
+    configPath: path,
+    onCoreSaved: (saved) => {
+      notifiedParallel = saved.assistant.parallel;
+    },
+  }).createCaller({
+    db,
+    files,
+    jobs,
+    run: createFakeDesktop(),
+    config: emptyConfig,
+    client: { kind: 'loopback' },
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  });
+  const core = await caller.core();
+  assert.equal(getAt(core.value, ['assistant', 'parallel']), 1);
+  assert.equal(
+    getAt(core.schema, ['properties', 'assistant', 'properties', 'parallel', 'title']),
+    'Richieste in parallelo',
+  );
+  assert.equal((await caller.saveCore({ assistant: { parallel: 2 } })).ok, true);
+  assert.equal(notifiedParallel, 2);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).assistant.parallel, 2);
+});

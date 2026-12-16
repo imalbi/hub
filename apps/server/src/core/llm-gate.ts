@@ -7,6 +7,22 @@ export type LlmUsageStore = {
   decrement?(day: string): void;
 };
 
+export type Concurrency = number | (() => number);
+
+export type LlmGateRunOptions = {
+  minIntervalMs?: number;
+  counted?: boolean;
+  front?: boolean;
+  timeoutMs?: number;
+};
+
+export type LlmGate = {
+  <T>(cap: number, call: (signal: AbortSignal) => Promise<T>, options?: LlmGateRunOptions): Promise<T>;
+  used: () => number;
+  setStore: (nextStore: LlmUsageStore) => void;
+  setConcurrency?: (nextConcurrency: Concurrency) => void;
+};
+
 /** A call that never reached a model: the peer holding the local LLM is offline. */
 function isPeerOffline(error: unknown): boolean {
   return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
@@ -20,14 +36,23 @@ export class LlmGateError extends Error {
   }
 }
 
-export function createLlmGate(store?: LlmUsageStore, options?: { windowMs?: number }) {
+export function createLlmGate(
+  store?: LlmUsageStore,
+  options?: { windowMs?: number; concurrency?: Concurrency },
+): LlmGate {
   const windowMs = options?.windowMs;
-  let active = false;
+  let concurrency: Concurrency = options?.concurrency ?? 1;
+  let running = 0;
   let lastStart = Number.NEGATIVE_INFINITY;
   let day = '';
   let count = 0;
   const starts: number[] = [];
   const queue: (() => void)[] = [];
+
+  function maxConcurrency() {
+    const raw = typeof concurrency === 'function' ? concurrency() : concurrency;
+    return Number.isFinite(raw) ? Math.max(1, Math.floor(raw)) : 1;
+  }
 
   function prune(now: number) {
     if (windowMs === undefined) return;
@@ -52,26 +77,37 @@ export function createLlmGate(store?: LlmUsageStore, options?: { windowMs?: numb
     return count;
   }
 
-  function next() {
-    active = false;
-    queue.shift()?.();
+  function launch(task: () => void) {
+    running++;
+    task();
+  }
+
+  function drain() {
+    while (running < maxConcurrency() && queue.length > 0) {
+      const task = queue.shift();
+      if (task) launch(task);
+    }
+  }
+
+  function release() {
+    running = Math.max(0, running - 1);
+    drain();
   }
 
   function run<T>(
     cap: number,
     call: (signal: AbortSignal) => Promise<T>,
-    { minIntervalMs = 0, counted = true, front = false, timeoutMs = 30_000 } = {},
+    { minIntervalMs = 0, counted = true, front = false, timeoutMs = 30_000 }: LlmGateRunOptions = {},
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (windowMs !== undefined && counted && used() >= cap) {
         reject(new LlmGateError('cap'));
         return;
       }
-      function start() {
-        active = true;
+      function attempt() {
         const delay = lastStart + minIntervalMs - Date.now();
         if (delay > 0) {
-          setTimeout(start, delay);
+          setTimeout(attempt, delay);
           return;
         }
         let countedDay: string | undefined;
@@ -91,7 +127,7 @@ export function createLlmGate(store?: LlmUsageStore, options?: { windowMs?: numb
           }
         } catch (error) {
           reject(error);
-          next();
+          release();
           return;
         }
         lastStart = Date.now();
@@ -106,7 +142,7 @@ export function createLlmGate(store?: LlmUsageStore, options?: { windowMs?: numb
         } catch (error) {
           clearTimeout(timer);
           reject(error);
-          next();
+          release();
           return;
         }
         const refund = (error: unknown) => {
@@ -121,21 +157,25 @@ export function createLlmGate(store?: LlmUsageStore, options?: { windowMs?: numb
           })
           .finally(() => {
             clearTimeout(timer);
-            next();
+            release();
           });
       }
-      if (active && front) queue.unshift(start);
-      else if (active) queue.push(start);
-      else start();
+      if (front) queue.unshift(attempt);
+      else queue.push(attempt);
+      drain();
     });
   }
 
   return Object.assign(run, {
-    used,
-    setStore(this: void, nextStore: LlmUsageStore) {
+    used: () => used(),
+    setStore: (nextStore: LlmUsageStore) => {
       store = nextStore;
+    },
+    setConcurrency: (nextConcurrency: Concurrency) => {
+      concurrency = nextConcurrency;
+      drain();
     },
   });
 }
 
-export const llmGate = createLlmGate();
+export const llmGate: LlmGate = createLlmGate();

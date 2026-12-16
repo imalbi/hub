@@ -1,4 +1,6 @@
-import { createLlmGate } from './core/llm-gate.ts';
+import { createLlmGate, llmGate } from './core/llm-gate.ts';
+import { createLocalEngineMemoryGuard, type LocalEngineMemoryReader } from './core/local-engine-memory.ts';
+import { ollamaUrl, strataUrl } from './core/ollama.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
 import {
   runsOnNode,
@@ -151,6 +153,7 @@ export function buildServer({
     run?: Run;
     llmGate?: ReturnType<typeof createLlmGate>;
     fetch?: typeof fetch;
+    readLocalEngineMemory?: LocalEngineMemoryReader;
     probeLocalLlm?: () => Promise<boolean>;
     spawn?: StreamSpawn;
     onJobs?: (jobs: ReturnType<typeof createJobRunner>) => void;
@@ -206,7 +209,9 @@ export function buildServer({
   const effectiveIsLoopback: IsLoopback = config.server.trustLoopback ? isLoopback : () => false;
   const run = deps.run ?? realRun;
   const db = openDb(dbPath);
-  const gate = deps.llmGate ?? createLlmGate();
+  let parallel = config.assistant.parallel;
+  const gate = deps.llmGate ?? createLlmGate(undefined, { concurrency: () => parallel });
+  if (deps.llmGate === llmGate) gate.setConcurrency?.(() => parallel);
   gate.setStore(createLlmUsageStore(db));
   const backup = createBackup({
     dbPath,
@@ -217,12 +222,29 @@ export function buildServer({
   const jobs = createJobRunner(db, deps.spawn ?? streamSpawn, config.jobs.maxConcurrent);
   deps.onJobs?.(jobs);
   const allowlist = allowedOrigins(config);
-  const baseFetch = deps.fetch ?? fetch;
+  const rawFetch = deps.fetch ?? fetch;
   const app = fastify({
     logger: process.env.NODE_ENV === 'test' ? false : { serializers: { req: serializeRequest } },
     // A tRPC HTTP batch puts every procedure in one path parameter; the default 100 refused a page's batch with 414.
     routerOptions: { maxParamLength: 5000 },
   });
+  const localEngineGuard =
+    config.server.role !== 'primary' && deps.readLocalEngineMemory
+      ? createLocalEngineMemoryGuard({
+          read: deps.readLocalEngineMemory,
+          log: { warn: (fields, msg) => app.log.warn(fields, msg) },
+        })
+      : undefined;
+  const baseFetch: typeof fetch = localEngineGuard
+    ? async (input, init) => {
+        const res = await rawFetch(input, init);
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (res.ok && (url === strataUrl || url === ollamaUrl)) {
+          void localEngineGuard.noteUsed();
+        }
+        return res;
+      }
+    : rawFetch;
   // Set once the node link exists (secondary only): the PC's `/desk` follows the server while the link is up.
   let primaryLinkUp: () => boolean = () => false;
   const push = createPush({
@@ -438,6 +460,7 @@ export function buildServer({
       ...discoveredDeps,
       db,
       inbox: noopInbox,
+      ...(localEngineGuard ? { localEngineMemory: localEngineGuard } : {}),
       ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}),
       ...(config.server.role === 'primary'
         ? {
@@ -597,6 +620,10 @@ export function buildServer({
         onInbox: deps.onInbox,
         push,
         specialists,
+        onCoreSaved: (saved) => {
+          parallel = saved.assistant.parallel;
+          if (!deps.llmGate || deps.llmGate === llmGate) gate.setConcurrency?.(() => parallel);
+        },
       },
     );
     scheduledRouter = appRouter;

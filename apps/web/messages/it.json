@@ -793,5 +793,7 @@
   "phone_voice_transcribing": "Trascrizione in corso",
   "phone_voice_unavailable": "Microfono non disponibile: serve HTTPS",
   "phone_calendar_all_day": "tutto",
-  "phone_calendar_all_day_detail": "tutto il giorno"
+  "phone_calendar_all_day_detail": "tutto il giorno",
+  "system_local_engine": "Motore locale",
+  "system_local_engine_spilled": "Il motore locale usa la RAM: più lento"
 }
