@@ -749,7 +749,11 @@ export function createNodeLink({
         }
         const controller = new AbortController();
         inFlight.set(frame.reqId, controller);
-        llmQueue = llmQueue.then(() => executeLlmFetch(ws, frame, validation.urlName, controller));
+        if (llmGate) {
+          void executeLlmFetch(ws, frame, validation.urlName, controller);
+        } else {
+          llmQueue = llmQueue.then(() => executeLlmFetch(ws, frame, validation.urlName, controller));
+        }
         return;
       }
       if (frame.t === 'sub-start') {

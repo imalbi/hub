@@ -23,6 +23,7 @@ import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
 import type { TrackJobFn } from './jobs.ts';
+import type { LocalEngineMemorySource } from './local-engine-memory.ts';
 export type { TrackJobFn, TrackedJob } from './jobs.ts';
 export const noopTrackJob: TrackJobFn = () => ({ id: crypto.randomUUID(), log: () => {}, finish: () => {} });
 import type { SeedScheduleSpec } from './scheduler.ts';
@@ -126,6 +127,7 @@ export type DiscoveredDeps = {
   sendUdp?: SendUdp;
   desktopNotify?: DesktopNotify;
   remoteCaelestia?: RemoteCaelestia;
+  localEngineMemory?: LocalEngineMemorySource;
   onCapability?: (capability: string, listener: () => void) => () => void;
   invokeAction?: (action: string, input?: unknown) => Promise<unknown>;
   reportToPrimary?: (action: string, input?: unknown) => boolean;

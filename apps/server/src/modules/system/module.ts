@@ -7,8 +7,8 @@ export const systemModule = defineModule({
   name: 'system',
   runsOn: 'capability:desktop',
   config: configSchema,
-  create({ config, run }) {
+  create({ config, run, localEngineMemory }) {
     const monitors = { entries: config.monitors, live: createMonitorLive(run, config.monitors) };
-    return { router: createSystemRouter(createPowerLive(config.powerstatDir), monitors) };
+    return { router: createSystemRouter(createPowerLive(config.powerstatDir), monitors, localEngineMemory) };
   },
 });

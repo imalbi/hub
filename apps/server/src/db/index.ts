@@ -53,6 +53,8 @@ export function openDatabase(path: string, migrationsFolder: string) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = drizzle(path);
   try {
+    // node:sqlite defaults to 0: a second writer (a script, a backup) would fail at once with "database is locked".
+    db.$client.exec('PRAGMA busy_timeout = 5000;');
     const migrations = readMigrationFiles({ migrationsFolder });
     if (path !== ':memory:' && needsSnapshot(db.$client, migrations)) snapshotBeforeMigration(db.$client, path);
     db.$client.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');

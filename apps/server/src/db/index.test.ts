@@ -20,6 +20,14 @@ void test('migrations apply and a row round-trips', async () => {
   db.$client.close();
 });
 
+void test('a file database waits for a lock held by another connection instead of failing at once', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-db-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const db = openDb(join(root, 'hub.db'));
+  t.after(() => db.$client.close());
+  assert.equal(db.$client.prepare('PRAGMA busy_timeout').get()?.timeout, 5000);
+});
+
 void test('a module database path sits next to the core file, and stays in memory with an in-memory core', () => {
   assert.equal(moduleDbPath(':memory:', 'notes'), ':memory:');
   assert.equal(moduleDbPath('/state/hub/hub.db', 'notes'), '/state/hub/modules/notes.db');

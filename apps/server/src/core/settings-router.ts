@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { configSchema } from './config.ts';
+import { configSchema, type Config } from './config.ts';
 import { coreConfigSchema } from './config-schema.ts';
 import type { ModuleInfo, ModuleStates } from './module-states.ts';
 import {
@@ -104,7 +104,15 @@ const issueList = (error: z.ZodError, info: ModuleInfo) =>
  * Impostazioni. The PC and agents only, reads included: the deck could otherwise read personal values (site URLs, mail accounts,
  * the job profile) over the LAN. A save validates against the full config schema before touching the file.
  */
-export function createSettingsRouter({ states, configPath }: { states: ModuleStates; configPath?: string }) {
+export function createSettingsRouter({
+  states,
+  configPath,
+  onCoreSaved,
+}: {
+  states: ModuleStates;
+  configPath?: string;
+  onCoreSaved?: (config: Config) => void;
+}) {
   const requirePath = () => {
     if (!configPath) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No config file is set up' });
     return configPath;
@@ -159,6 +167,7 @@ export function createSettingsRouter({ states, configPath }: { states: ModuleSta
               issues: parsed.error.issues.map(({ path, message }) => ({ path: path.map(String), message })),
             };
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
+          onCoreSaved?.(parsed.data);
           return { ok: true as const, restarting: ctx.restart() };
         }),
       ),

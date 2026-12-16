@@ -16,6 +16,7 @@ import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createModuleStates } from './module-states.ts';
+import { strataUrl } from './ollama.ts';
 import { createSettingsRouter } from './settings-router.ts';
 
 const cloudUrl = 'https://cloud.test/openai/v1';
@@ -456,4 +457,75 @@ void test('B4: the key never reaches the settings read, an agent edit or the ans
     .object({ assistant: z.object({ cloud: z.object({ url: z.string(), apiKey: z.string(), model: z.string() }) }) })
     .parse(JSON.parse(await readFile(path, 'utf8')));
   assert.deepEqual(saved.assistant.cloud, { url: cloudUrl, apiKey: secretKey, model: 'new-model' });
+});
+
+void test('227: assistant.ask overlaps two local calls when assistant.parallel is 2', async (t) => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let releaseFirst!: () => void;
+  const secondEntered = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({
+      assistant: { enabled: true, model: 'local:test', parallel: 2 },
+    }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url !== strataUrl) return new Response('unexpected', { status: 500 });
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          if (maxInFlight === 1) {
+            await Promise.race([
+              secondEntered,
+              new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 500);
+                init?.signal?.addEventListener('abort', () => {
+                  clearTimeout(timer);
+                  resolve();
+                });
+              }),
+            ]);
+          } else {
+            releaseFirst();
+          }
+          return Response.json({
+            usage: { prompt_tokens: 100 },
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      function: {
+                        name: 'hub_answer',
+                        arguments: JSON.stringify({ text: 'Fatto in parallelo.' }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const [first, second] = await Promise.all([
+    app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'primo controllo' } }),
+    app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'secondo controllo' } }),
+  ]);
+  assert.equal(first.statusCode, 200);
+  assert.equal(second.statusCode, 200);
+  assert.equal(maxInFlight, 2);
+  assert.equal(askSchema.parse(first.json()).result.data.text, 'Fatto in parallelo.');
+  assert.equal(askSchema.parse(second.json()).result.data.text, 'Fatto in parallelo.');
 });

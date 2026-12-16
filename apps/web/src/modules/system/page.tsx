@@ -53,6 +53,13 @@ function ModuleRows() {
   );
 }
 
+function LocalEngineRow() {
+  const trpc = useTRPC();
+  const localEngine = useSubscription(trpc.system.onLocalEngine.subscriptionOptions());
+  if (!localEngine.data?.spilled) return null;
+  return <DeviceRow label={m.system_local_engine()} state={m.system_local_engine_spilled()} />;
+}
+
 /** The three power actions, each only by holding; equal widths on one line. */
 function PowerHolds() {
   const trpc = useTRPC();
@@ -168,6 +175,7 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
               <WorkspaceRow name="music" />
               <WebcamRow />
               <MonitorRows />
+              <LocalEngineRow />
             </div>
             <PowerHolds />
           </>
@@ -210,6 +218,7 @@ export function SystemTab() {
             <WorkspaceRow name="music" />
             <WebcamRow />
             <MonitorRows />
+            <LocalEngineRow />
             <ModuleRows />
             <BackupRow />
             <NodeRows />

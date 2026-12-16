@@ -20,6 +20,7 @@ void test('a missing config file is an empty config', () => {
       enabled: false,
       model: 'gemma4:12b-it-qat',
       numCtx: 16384,
+      parallel: 1,
       cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
     },
     audio: { outputs: [] },

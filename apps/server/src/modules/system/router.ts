@@ -1,9 +1,18 @@
 import type { MonitorConfig } from './config.ts';
 import { readMonitors, type MonitorLive } from './monitor.ts';
 import type { PowerLive } from './power.ts';
+import { idleLocalEngineMemoryState, type LocalEngineMemorySource } from '../../core/local-engine-memory.ts';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { protectedProcedure, router, type Context } from '../../core/trpc.ts';
+
+async function* idleLocalEngineSubscribe(signal?: AbortSignal) {
+  yield idleLocalEngineMemoryState;
+  if (!signal || signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}
 
 async function command(ctx: Context, bin: string, args: string[]) {
   const { code } = await ctx.run(bin, args);
@@ -28,10 +37,16 @@ function monitorInput(entries: readonly MonitorConfig[]) {
 export function createSystemRouter(
   power: PowerLive,
   monitors: { entries: readonly MonitorConfig[]; live: MonitorLive },
+  localEngineMemory?: LocalEngineMemorySource,
 ) {
   return router({
     power: protectedProcedure.query(() => power.read()),
     onPower: protectedProcedure.subscription(({ signal }) => power.subscribe(signal)),
+
+    localEngine: protectedProcedure.query(() => localEngineMemory?.read() ?? idleLocalEngineMemoryState),
+    onLocalEngine: protectedProcedure.subscription(({ signal }) =>
+      localEngineMemory ? localEngineMemory.subscribe(signal) : idleLocalEngineSubscribe(signal),
+    ),
 
     monitors: protectedProcedure.query(({ ctx }) => readMonitors(ctx.run, monitors.entries)),
     onMonitors: protectedProcedure.subscription(({ signal }) => monitors.live.subscribe(signal)),

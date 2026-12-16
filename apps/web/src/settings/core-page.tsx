@@ -97,6 +97,7 @@ const editableSchema = z.object({
     enabled: z.boolean(),
     model: z.string(),
     numCtx: z.number(),
+    parallel: z.number(),
     cloud: z.object({
       url: z.string(),
       // A kept secret arrives as `{ set: true }`: leave it out so the server keeps the stored key.

@@ -353,3 +353,36 @@ test('closing a pending webcam request stops all late tracks', async ({ page }) 
     .poll(() => page.evaluate(() => JSON.parse(document.documentElement.dataset.cameraStates ?? '[]')))
     .toEqual(['ended', 'ended']);
 });
+
+test('local engine row stays hidden when healthy and warns when GTT spills to RAM', async ({ page }) => {
+  await expect(thisPc(page).getByRole('group', { name: 'Motore locale', exact: true })).toHaveCount(0);
+
+  await page.routeWebSocket(/\/trpc/, (socket) => {
+    const server = socket.connectToServer();
+    const localEngineIds = new Set<unknown>();
+    socket.onMessage((message) => {
+      for (const request of [JSON.parse(message.toString())].flat()) {
+        if (request?.params?.path === 'system.onLocalEngine') localEngineIds.add(request.id);
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const reply = JSON.parse(message.toString());
+      if (localEngineIds.has(reply?.id) && reply.result?.type === 'data') {
+        socket.send(
+          JSON.stringify({
+            ...reply,
+            result: { ...reply.result, data: { spilled: true, processGttMib: 1506, cardGttMib: 1800 } },
+          }),
+        );
+      } else {
+        socket.send(message);
+      }
+    });
+  });
+
+  await page.reload();
+  const row = thisPc(page).getByRole('group', { name: 'Motore locale', exact: true });
+  await expect(row).toBeVisible();
+  await expect(row.getByText('Il motore locale usa la RAM: più lento')).toBeVisible();
+});
