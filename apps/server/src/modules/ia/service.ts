@@ -50,23 +50,26 @@ function localFailureReason(error: unknown): string {
   return 'error';
 }
 
-function withTimeout<T>(
+export function withTimeout<T>(
   timeoutMs: number,
   externalSignal: AbortSignal | undefined,
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  if (externalSignal?.aborted) {
+    return Promise.reject(externalSignal.reason);
+  }
   const controller = new AbortController();
   let timedOut = false;
-  const onExternalAbort = () => controller.abort();
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
   if (externalSignal) {
-    if (externalSignal.aborted) controller.abort();
-    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
-  return run(controller.signal).then(
+  // A synchronous throw in run must still clear the timer and the listener.
+  return new Promise<T>((resolve) => resolve(run(controller.signal))).then(
     (result) => {
       clearTimeout(timer);
       externalSignal?.removeEventListener('abort', onExternalAbort);

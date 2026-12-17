@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { z } from 'zod';
+import { openDb } from '../db/index.ts';
+import { briefState } from '../db/schema.ts';
+import { createNotes } from '../modules/notes/notes.ts';
+import { createBrief } from './brief.ts';
+import { createCapabilityRegistry, type CapabilityRegistry } from './capabilities.ts';
+import { configSchema } from './config.ts';
+
+process.env.NODE_ENV = 'test';
+const config = configSchema.parse({ assistant: { enabled: true } });
+const at = new Date(2026, 0, 5, 8);
+const requestSchema = z.object({ messages: z.array(z.object({ content: z.string() })) });
+const sentSchema = z.object({ day: z.string(), items: z.array(z.object({ source: z.string(), text: z.string() })) });
+const reply = () => Response.json({ choices: [{ message: { content: JSON.stringify({ bullets: ['ok'] }) } }] });
+
+type Source = { items: (day: string) => { text: string; time: string | null }[] };
+
+/** Runs one Brief for 2026-01-05 with one Post-it and returns what the model was sent. */
+async function briefFor(setup: (registry: CapabilityRegistry) => void) {
+  const db = openDb(':memory:');
+  await createNotes(db, () => at).add({ text: 'Post-it', forDay: '2026-01-05' }, 'desk');
+  const registry = createCapabilityRegistry();
+  setup(registry);
+  let sent: z.infer<typeof sentSchema> | undefined;
+  const fetcher: typeof fetch = async (_url, init) => {
+    const body = requestSchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : ''));
+    sent = sentSchema.parse(JSON.parse(body.messages.at(-1)?.content ?? ''));
+    return reply();
+  };
+  const warns: unknown[][] = [];
+  const brief = createBrief({
+    db,
+    config: config.assistant,
+    fetcher,
+    log: { warn: (...args: unknown[]) => void warns.push(args) },
+    now: () => at,
+    capabilities: registry,
+  });
+  const state = await brief.ensureToday();
+  const row = db.select().from(briefState).get();
+  db.$client.close();
+  return { sent, state, warns, itemsJson: row?.itemsJson ?? '' };
+}
+
+void test('sources are appended after the Post-its, timed ones first, each with its own source name', async () => {
+  const days: string[] = [];
+  const { sent } = await briefFor((registry) => {
+    registry.register('brief:weather', {
+      items: (day: string) => {
+        days.push(day);
+        return [{ text: 'Sereno, 8 gradi', time: null }];
+      },
+    } satisfies Source);
+    registry.register('brief:study', {
+      items: () => [
+        { text: 'Ripasso di chimica', time: '15:00' },
+        { text: 'Scadenza esame', time: null },
+        { text: 'Lezione di fisica', time: '09:30' },
+      ],
+    } satisfies Source);
+  });
+  assert.deepEqual(days, ['2026-01-05']);
+  assert.deepEqual(sent?.items, [
+    { source: 'notes', text: 'Post-it' },
+    { source: 'brief:study', text: '09:30 Lezione di fisica' },
+    { source: 'brief:study', text: '15:00 Ripasso di chimica' },
+    { source: 'brief:weather', text: 'Sereno, 8 gradi' },
+    { source: 'brief:study', text: 'Scadenza esame' },
+  ]);
+});
+
+void test('a source is cut to 5 items and 200 characters, and counts report each source', async () => {
+  const { sent, state } = await briefFor((registry) => {
+    registry.register('brief:study', {
+      items: () => [
+        { text: 'x'.repeat(300), time: null },
+        ...['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((text) => ({ text, time: null })),
+      ],
+    } satisfies Source);
+  });
+  const study = sent?.items.filter((item) => item.source === 'brief:study') ?? [];
+  assert.equal(study.length, 5);
+  assert.equal(study[0]?.text.length, 200);
+  assert.deepEqual(state.counts, { calendar: 0, notes: 1, 'brief:study': 5 });
+});
+
+void test('a source that throws is skipped with a payload-free warning and the others stay', async () => {
+  const { sent, warns } = await briefFor((registry) => {
+    registry.register('brief:bad', {
+      items: () => {
+        throw new Error('secret detail that must not be logged');
+      },
+    } satisfies Source);
+    registry.register('brief:weather', { items: () => [{ text: 'Pioggia', time: null }] } satisfies Source);
+  });
+  assert.deepEqual(
+    sent?.items.map((item) => item.text),
+    ['Post-it', 'Pioggia'],
+  );
+  assert.deepEqual(warns, [[{ reason: 'source', source: 'brief:bad' }, 'Brief source failed']]);
+});
+
+void test('without sources the items and counts are what they were', async () => {
+  const { sent, state } = await briefFor(() => {});
+  assert.deepEqual(sent?.items, [{ source: 'notes', text: 'Post-it' }]);
+  assert.deepEqual(state.counts, { calendar: 0, notes: 1 });
+});
+
+void test('source items are stored with the prepared items, so a change moves the fingerprint', async () => {
+  const { itemsJson } = await briefFor((registry) => {
+    registry.register('brief:weather', { items: () => [{ text: 'Neve', time: null }] } satisfies Source);
+  });
+  assert.match(itemsJson, /"source":"brief:weather"/);
+  assert.match(itemsJson, /Neve/);
+});
