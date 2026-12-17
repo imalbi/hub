@@ -422,10 +422,10 @@ export function createExtraction(
               },
             ],
           },
-          // A cold classifier plus Strata and its one resample took over 30 s on 2026-12-10.
+          // A cold classifier plus the local engine and its one resample took over 30 s on 2026-12-10.
           { feature: 'extraction', lane: 'local-first', front: false, timeoutMs: 90_000 },
         );
-      // Strata validates the schema only after generating and answers 502 structured_output_failed on broken
+      // The local engine validates the schema only after generating and answers 502 structured_output_failed on broken
       // JSON (2026-12-10); one resample at a slightly higher temperature usually fixes it.
       const completion = await chat(0).catch((error: unknown) => {
         if (error instanceof LlmHttpError && error.status === 502) return chat(0.3);

@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm';
 import type { IsLoopback } from '../core/auth.ts';
 import { z } from 'zod';
 import { configSchema, emptyConfig, type Config } from '../core/config.ts';
-import { strataModelsUrl, strataUrl } from '../core/llm-http.ts';
+import { localModelsUrl, localUrl } from '../core/llm-http.ts';
 import { writeNodeTokenFile } from '../core/node-token-file.ts';
 import type { NodeHub } from '../core/node-hub.ts';
 import type { createScheduler } from '../core/scheduler.ts';
@@ -212,10 +212,10 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
     });
   const extracted = extraction.fetch(url, init);
   if (extracted) return extracted;
-  if (url === strataModelsUrl) {
+  if (url === localModelsUrl) {
     return Response.json({ data: [{ id: 'qwen4-35b-a3b-compact' }] });
   }
-  if (url === strataUrl) {
+  if (url === localUrl) {
     const body = z
       .object({
         stream: z.boolean().optional(),
@@ -1093,7 +1093,7 @@ async function startSecondaryNode() {
   };
   const secondaryFetch: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (secondaryLocalLlm && url === strataUrl) {
+    if (secondaryLocalLlm && url === localUrl) {
       secondaryLlmCalls++;
       return Response.json({ choices: [{ message: { content: secondaryLocalLlmReply } }] });
     }

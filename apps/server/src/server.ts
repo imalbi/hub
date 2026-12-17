@@ -1,6 +1,6 @@
 import { createLlmGate, llmGate } from './core/llm-gate.ts';
 import { createLocalEngineMemoryGuard, type LocalEngineMemoryReader } from './core/local-engine-memory.ts';
-import { strataUrl } from './core/llm-http.ts';
+import { localUrl } from './core/llm-http.ts';
 import { createLlmUsageStore } from './db/llm-usage.ts';
 import {
   runsOnNode,
@@ -239,7 +239,7 @@ export function buildServer({
     ? async (input, init) => {
         const res = await rawFetch(input, init);
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (res.ok && url === strataUrl) {
+        if (res.ok && url === localUrl) {
           void localEngineGuard.noteUsed();
         }
         return res;

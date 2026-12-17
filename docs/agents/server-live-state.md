@@ -1,0 +1,13 @@
+# Live state
+
+From `apps/server/AGENTS.md`; read it before touching live hubs, `onState` subscriptions or the push of module state.
+
+Deck tiles update by push, over the tRPC WebSocket (`wsLink` on the client). Polling stays the source of truth on purpose: media keys, the Caelestia popout and Spotify itself change state without going through Hub.
+
+- `createLiveHub(read, intervalMs = 1000)` in `src/core/live.ts` is one poller shared by all subscribers: it reads only while someone is subscribed, compares the JSON with the last value and emits only on change. Pass `null` as the interval for push-only modules such as Pomodoro; it reads only on subscribe and notify. Reads never overlap (a tick or `notify()` that arrives mid-read triggers one more read afterwards, so a state read before a mutation finished is never the last word). A throwing `read` ends the subscriptions with that error instead of crashing the poller, but `read` should not throw on expected conditions (`run` never does).
+- A hub's generation advances when the last subscriber leaves: in-flight success and error from that generation must be discarded even if a new subscriber has arrived. Queue a fresh read for the new generation; clearing `latest` alone is insufficient. Regression in `live.test.ts`.
+- Each stateful module has `src/modules/<module>/live.ts` with `read<Module>State(run, ...)` (the one function behind both the `state` query and the hub) and `create<Module>Live(...)`. Each module's `create` builds its hubs once per server (`buildServer` calls every factory); they are not module-level singletons, so tests with a fake `run` never share state.
+- `onState: protectedProcedure.subscription(({ signal }) => live.subscribe(signal))`, with `live` the hub the module's factory built. Always pass `signal`: the generator parks on `events.on(...)` and `return()` on an async generator that is mid-`await` is queued until the next event, so only the abort signal ends an idle subscription (and stops the timer when the last one leaves). The first yield is the current state, then every change; a new subscriber after an idle period reads fresh state instead of replaying a stale one.
+- After a mutation succeeds: `void live.notify()`. It is a no-op without subscribers, so HTTP-level tests that assert the last `run` call (`calls.at(-1)`) are unaffected. The new state is pushed, the mutation does not return it.
+- Measured on the real stack: a change made in Spotify reached the tile in 0.6 to 0.7 s (it waits for the next 1 s tick). playerctl lags the real change slightly after a mutation, so the immediate refresh can still read the old status; the next tick corrects it.
+- Event sources (`pw-mon`, `playerctl --follow`) are a possible later optimisation, not a requirement.

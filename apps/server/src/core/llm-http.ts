@@ -43,16 +43,15 @@ async function readErrorDetail(response: Response, apiKey?: string): Promise<str
   return clipped || undefined;
 }
 
-export const strataUrl = 'http://127.0.0.1:8080/v1/chat/completions';
-export const strataModelsUrl = 'http://127.0.0.1:8080/v1/models';
+export const localUrl = 'http://127.0.0.1:8080/v1/chat/completions';
+export const localModelsUrl = 'http://127.0.0.1:8080/v1/models';
 
-// The OpenAI-compatible engine on loopback 8080 (llama.cpp since plan 216, Strata before); `local:` and `strata:` prefixes stay valid.
-const localPrefixes = ['local:', 'strata:'] as const;
+// The OpenAI-compatible engine on loopback 8080 (llama.cpp since plan 216).
+const localPrefix = 'local:';
 
-/** Strips `local:`/`strata:` when present and keeps a bare model id unchanged so old configs keep loading. */
+/** Strips `local:` when present and keeps a bare model id unchanged. */
 export function localModelName(model: string): string {
-  const prefix = localPrefixes.find((p) => model.startsWith(p));
-  return prefix === undefined ? model : model.slice(prefix.length);
+  return model.startsWith(localPrefix) ? model.slice(localPrefix.length) : model;
 }
 
 export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
@@ -188,7 +187,7 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
 export async function localChat(fetcher: typeof fetch, input: ChatInput): Promise<ChatResult> {
   if (input.messages.length === 0) {
     try {
-      const response = await fetcher(strataModelsUrl, { signal: input.signal });
+      const response = await fetcher(localModelsUrl, { signal: input.signal });
       if (!response.ok) throw new LlmHttpError(response.status);
       return { text: '', calls: [], promptEvalCount: 0 };
     } catch (error) {
@@ -199,7 +198,7 @@ export async function localChat(fetcher: typeof fetch, input: ChatInput): Promis
   return openAiChat(
     fetcher,
     { ...input, model: localModelName(input.model) },
-    { url: strataUrl, reasoningEffort: input.reasoningEffort ?? 'none' },
+    { url: localUrl, reasoningEffort: input.reasoningEffort ?? 'none' },
   );
 }
 
@@ -381,7 +380,7 @@ export function localChatStream(fetcher: typeof fetch, input: ChatStreamInput): 
   return openAiChatStream(
     fetcher,
     { ...input, model: localModelName(input.model) },
-    { url: strataUrl, reasoningEffort: input.reasoningEffort ?? 'none' },
+    { url: localUrl, reasoningEffort: input.reasoningEffort ?? 'none' },
   );
 }
 

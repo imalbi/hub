@@ -9,7 +9,7 @@ import { emptyConfig } from './core/config.ts';
 import type { createConfirmations } from './core/confirmations.ts';
 import { defineModule } from './core/module.ts';
 import { parseSecondaryFrame } from './core/node-protocol.ts';
-import { strataModelsUrl, strataUrl } from './core/llm-http.ts';
+import { localModelsUrl, localUrl } from './core/llm-http.ts';
 import { ownerProcedure, router } from './core/trpc.ts';
 import type { VoiceDeps } from './core/voice.ts';
 import { buildServer } from './server.ts';
@@ -57,10 +57,10 @@ void test('A3: assistant on primary plans notes.add through secondary engine and
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
       secondarySeenUrls.push(url);
-      if (url === strataModelsUrl) {
+      if (url === localModelsUrl) {
         return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === strataUrl) {
+      if (url === localUrl) {
         return Response.json({
           usage: { prompt_tokens: 120 },
           choices: [
@@ -93,8 +93,8 @@ void test('A3: assistant on primary plans notes.add through secondary engine and
   assert.equal(answer.steps[0]?.status, 'awaiting confirmation');
   await confirmations.confirm(pending[0]?.id ?? '', { kind: 'loopback' });
 
-  assert.equal(primarySeenUrls.includes(strataUrl), false);
-  assert.equal(secondarySeenUrls.includes(strataUrl), true);
+  assert.equal(primarySeenUrls.includes(localUrl), false);
+  assert.equal(secondarySeenUrls.includes(localUrl), true);
 
   const notesRes = await fx.primaryCall('GET', 'notes.open');
   assert.equal(notesRes.ok, true);
@@ -131,10 +131,10 @@ void test('A3: assistant on primary reads calendar.range from primary fixtures v
     },
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
-      if (url === strataModelsUrl) {
+      if (url === localModelsUrl) {
         return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === strataUrl) {
+      if (url === localUrl) {
         // The prepared Brief also asks this model when the secondary connects; it is not an assistant turn.
         if (typeof init?.body === 'string' && init.body.includes('riepilogo in italiano della giornata'))
           return Response.json({
@@ -249,7 +249,7 @@ void test('A2/A3: primary assistant fails with PRECONDITION_FAILED Peer node off
     payload: JSON.stringify({ text: 'aggiungi nota locale' }),
   });
   assert.equal(standaloneRes.statusCode, 200);
-  assert.deepEqual(standaloneUrls, [strataUrl]);
+  assert.deepEqual(standaloneUrls, [localUrl]);
 });
 
 void test('A3: dangerous planned tool waits in primary confirmations, rejects deck token when deviceForbidden, and runs once for owner-desk', async (t) => {
@@ -285,10 +285,10 @@ void test('A3: dangerous planned tool waits in primary confirmations, rejects de
     },
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
-      if (url === strataModelsUrl) {
+      if (url === localModelsUrl) {
         return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === strataUrl) {
+      if (url === localUrl) {
         return Response.json({
           usage: { prompt_tokens: 100 },
           choices: [
@@ -440,8 +440,8 @@ void test('B3: voice turn on secondary answers from primary calendar fixtures an
     secondaryVoiceDeps: createFakeVoiceDeps('cosa ho oggi in calendario', spoken),
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
-      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
-      if (url === strataUrl) {
+      if (url === localModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === localUrl) {
         // The prepared Brief also asks this model when the secondary connects; it is not an assistant turn.
         if (typeof init?.body === 'string' && init.body.includes('riepilogo in italiano della giornata'))
           return Response.json({
@@ -558,8 +558,8 @@ void test('B3: voice.cancel on secondary sends cancel frame and aborts primary a
     secondaryVoiceDeps: createFakeVoiceDeps('annulla questa richiesta'),
     secondaryFetch: async (input, init) => {
       const url = requestUrl(input);
-      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
-      if (url === strataUrl) {
+      if (url === localModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === localUrl) {
         llmStartedResolve();
         return await new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener(
@@ -629,8 +629,8 @@ void test('B3: link down on secondary falls back to local assistant and records 
     secondaryVoiceDeps: createFakeVoiceDeps('imposta volume al quaranta'),
     secondaryFetch: async (input) => {
       const url = requestUrl(input);
-      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
-      if (url === strataUrl) {
+      if (url === localModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === localUrl) {
         return Response.json({
           usage: { prompt_tokens: 100 },
           choices: [

@@ -52,15 +52,7 @@ The registry is the tRPC router: a module is a `defineModule` definition in `src
 
 ## Live state
 
-Deck tiles update by push, over the tRPC WebSocket (`wsLink` on the client). Polling stays the source of truth on purpose: media keys, the Caelestia popout and Spotify itself change state without going through Hub.
-
-- `createLiveHub(read, intervalMs = 1000)` in `src/core/live.ts` is one poller shared by all subscribers: it reads only while someone is subscribed, compares the JSON with the last value and emits only on change. Pass `null` as the interval for push-only modules such as Pomodoro; it reads only on subscribe and notify. Reads never overlap (a tick or `notify()` that arrives mid-read triggers one more read afterwards, so a state read before a mutation finished is never the last word). A throwing `read` ends the subscriptions with that error instead of crashing the poller, but `read` should not throw on expected conditions (`run` never does).
-- A hub's generation advances when the last subscriber leaves: in-flight success and error from that generation must be discarded even if a new subscriber has arrived. Queue a fresh read for the new generation; clearing `latest` alone is insufficient. Regression in `live.test.ts`.
-- Each stateful module has `src/modules/<module>/live.ts` with `read<Module>State(run, ...)` (the one function behind both the `state` query and the hub) and `create<Module>Live(...)`. Each module's `create` builds its hubs once per server (`buildServer` calls every factory); they are not module-level singletons, so tests with a fake `run` never share state.
-- `onState: protectedProcedure.subscription(({ signal }) => live.subscribe(signal))`, with `live` the hub the module's factory built. Always pass `signal`: the generator parks on `events.on(...)` and `return()` on an async generator that is mid-`await` is queued until the next event, so only the abort signal ends an idle subscription (and stops the timer when the last one leaves). The first yield is the current state, then every change; a new subscriber after an idle period reads fresh state instead of replaying a stale one.
-- After a mutation succeeds: `void live.notify()`. It is a no-op without subscribers, so HTTP-level tests that assert the last `run` call (`calls.at(-1)`) are unaffected. The new state is pushed, the mutation does not return it.
-- Measured on the real stack: a change made in Spotify reached the tile in 0.6 to 0.7 s (it waits for the next 1 s tick). playerctl lags the real change slightly after a mutation, so the immediate refresh can still read the old status; the next tick corrects it.
-- Event sources (`pw-mon`, `playerctl --follow`) are a possible later optimisation, not a requirement.
+In `docs/agents/server-live-state.md`: read it before touching live hubs, `onState` subscriptions or the push of module state.
 
 ## Config
 
@@ -106,17 +98,11 @@ In `docs/agents/server-database.md`: read it before touching schemas, migrations
 - Fastify `routerOptions.maxParamLength` is 5000 (`server.ts`): tRPC puts a whole HTTP batch in one path parameter, and the default 100 answered 414 once a page batched about 8 calls (Lavoro's initial state broke; `server-batch.test.ts`).
 - `@fastify/websocket` must be registered before the tRPC plugin (which gets `useWSS: true` and `keepAlive`), or the WebSocket route is not recognised.
 - Who may call what is decided in the tRPC context and three procedure kinds, never inside a procedure body: see "Trust, pairing and the LAN".
-- Every LLM call goes through the budget/rate-limit gate in `core/llm-gate.ts` before hitting the provider, so a stuck button or a loop cannot burn the quota.
-- `index.ts` passes the shared `llmGate` into `buildServer`, which attaches its SQLite usage store before module discovery; core assistant, brief and catalog callers share that queue. Fake servers get isolated gates so closing one database cannot invalidate another server's counter.
-- Step 227 lane limit (`core/llm-gate.ts`, `core/config-schema.ts`, `core/node-link.ts`, `server.ts`, `router.ts`): `createLlmGate` accepts `concurrency` (default 1) and `setConcurrency`, wired live on save from `assistant.parallel` (1..4); `minIntervalMs` still paces every start (so NVIDIA/Gemini never burst when `concurrency > 1`) and secondary `node-link` delegates `llm-fetch` overlap to `llmGate`.
-- Step 227 local engine spill guard (`core/local-engine-memory.ts`, `modules/system/`, `server.ts`, `index.ts`): on `role !== 'primary'`, when `strataUrl` answers ok, `createLocalEngineMemoryGuard` reads injected `readLocalEngineMemory` (real `/proc` fdinfo `drm-memory-gtt` on port 8080 + `/sys/class/drm/card*/device/mem_info_gtt_used` passed in `index.ts`, never read in tests) at most once per 60 s; > 256 MiB logs one warn (`local engine spilled to system RAM`) per episode and exposes `system.localEngine`/`system.onLocalEngine`.
-- Step 228 `ia` module (`modules/ia/`, `core/capabilities.ts`, `core/llm-http.ts`, `core/cloud-limiter.ts`, `db/llm-usage.ts`): built-in `ia` (`provides: ['llm']`, `runsOn: 'any'`, `coreDb: true`) is the sole runtime caller of `core/llm-http.ts` (OpenAI-compatible Strata on `127.0.0.1:8080` + cloud; Ollama removed). Core `assistant`, `brief`, and `extraction` call `llm`; `ia` edits `assistant.{model,numCtx,parallel,cloud}` on `/desk/settings/ia` (leaving only `assistant.enabled` on Core) and exposes `ia.status`. `core/cloud-limiter.ts` keeps one rolling 60 s rpm window and 429 pause (60 s to 8 min, one probe) persisted in SQLite (`cloud_limiter`) on the primary; `reserve` protects `front` turns, and secondary nodes report `cloud: false` and warn once if cloud config is present.
-- Step 228 caller guard (`core/llm-callers.test.ts`): fails if any production file outside the allowlist imports model transports or names a provider host.
-- `core/brief.ts` persists the daily attempt before provider calls, including unavailable attempts; only explicit refresh retries that day. Keep warnings payload-free and advance its cursor only on success.
-- `core/brief.ts` (plan 198) prepares tomorrow's Brief from noon whenever the model is reachable and the items' SHA-256 fingerprint changed (data-change debounce 10 min via `core/data-changes.ts`, `onCapability('local-llm')`, noon timer), and the primary delivers it itself at the weekday hour of core `brief` (catch-up 60 s after a late start): matching fingerprint sends the stored text, otherwise model or plain list. The Desk widget's `ensureToday` is no longer the only trigger.
-- `llmGate(cap, call, { minIntervalMs, counted })`: `counted: false` (the catalog `lavoro` mail check) queues and times out like any call but neither meets the cap nor adds to the daily count the Parere shares, so reading a week of mail cannot starve it. `core/capabilities.ts` defines the typed `MailCapability` (`listThreadEntries`, `readMessageText`, `threadOf`, `accounts`) provided by the catalog `mail` module via `capabilities`.
-- Only the desk and deck chat move the active assistant conversation (`core/assistant-history.ts`): a turn asked with the host token (`ctx.viaHostToken`) or an agent token is stored under an `ext:` conversation key, and boot restore and `resume` skip `ext:` and legacy `probe-` ids.
 - Destructive actions (`danger: true` in the meta) are refused with `PRECONDITION_FAILED` unless the input carries `confirmed: true`: `confirmDanger` in `core/trpc.ts` is middleware on the base procedure, so it covers every kind and runs before input validation. Each danger mutation also declares `confirmed: z.literal(true)` so the typed client must pass it; web controls use `HoldButton` or `HoldTile`. `src/router.test.ts` lists every danger mutation and checks each is refused without the flag and runs with it.
+
+## LLM gate, ia module and Brief
+
+In `docs/agents/server-llm.md`: read it before touching `core/llm-gate.ts`, the `ia` module, the cloud limiter, the local engine guard, the Brief or assistant conversation history.
 
 ## Tests
 
@@ -133,13 +119,6 @@ In `docs/agents/server-jobs.md`: read it before touching jobs.
 ## MCP agents
 
 In `docs/agents/server-mcp-agents.md`: read it before touching MCP, agents, agent calls or the assistant.
-
-- `/mcp` (`core/mcp.ts`) exposes tool names with `.` replaced by `_` so clients enforcing `^[a-zA-Z0-9_-]{1,64}$` under prefixes (e.g. `mcp_hub_`) accept them; `tools/call` resolves both `_` and legacy `.` names back to canonical `action.path` for confirmation dialogs and `agent_audit`.
-- Plan 215 specialists & Inbox (`core/module.ts`, `core/assistant.ts`, `core/assistant-history.ts`, `core/inbox.ts`, `db/schema.ts`): `defineModule` accepts optional `specialist: { description, prompt, context? }`; `assistant.ask`/`askStream` accept `specialist` to scope tools to `${specialist}.*`, inject `specialistAssistantPrompt`, and isolate thread turns under `thread:<writer>:<n>` (`assistant.newThread`). `agent_results` stores optional `source`, `replies` (max 3, actions scoped to writer module), `outcome`, and `undo`; `scopeInboxWriter` adds `resolveByDedupeKey`.
-- Plan 221 / 228 cloud routing (`core/assistant.ts`, `modules/ia/service.ts`, `core/cloud-limiter.ts`): `preferred` maps to `lane: 'cloud-first'` (`fallback` to `'local-first'`), gated inside `ia` by the shared rolling 60 s cap (`cloud.perMinute`, default 30, max 40, no wait) and SQLite-persisted 429 pause (60 s doubling to 8 min, one probe, reset on success).
-- Step 222 tool building (`core/assistant-tools.ts`, `core/assistant.ts`, `assistant-eval.ts`): live turns and the eval share `assistantTools`, and danger tools never expose `confirmed` in their parameters.
-- Instant commands (`core/assistant-instant.ts`): `matchInstant` matches whole normalized Italian sentences for volume, media, lock and light (when available) to registry mutations without a model call; never includes `danger` actions.
-- Instant hook in `runAsk` (`core/assistant.ts`): runs right after `assistantActions(app(), await hidden())` when neither `input.clarification` nor `activeSpecialist` is set, executing via `callAgentAction` with no `llmGate` or cloud slot and returning `'success'` or `'action_failed'` without falling back to the model.
 
 ## Node link
 

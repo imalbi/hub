@@ -23,7 +23,7 @@ import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createLlmGate } from './llm-gate.ts';
-import { strataModelsUrl, strataUrl } from './llm-http.ts';
+import { localModelsUrl, localUrl } from './llm-http.ts';
 import { defineModule } from './module.ts';
 import { listActions } from './registry.ts';
 import { protectedProcedure, router } from './trpc.ts';
@@ -329,8 +329,8 @@ void test('warm probes the local runtime models endpoint, only when on and only 
     const res = await on.inject({ method: 'POST', url: '/trpc/assistant.warm', payload: {} });
     assert.deepEqual(res.json().result.data, { loading: true });
     await on.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'metti le cuffie' } });
-    assert.deepEqual(calls[0], { url: strataModelsUrl, method: 'GET' });
-    assert.equal(calls[1]?.url, strataUrl);
+    assert.deepEqual(calls[0], { url: localModelsUrl, method: 'GET' });
+    assert.equal(calls[1]?.url, localUrl);
   } finally {
     await on.close();
   }
