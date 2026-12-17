@@ -8,7 +8,12 @@ import { briefPrepared, briefState, notes } from '../db/schema.ts';
 import { createCalendar, type Who } from '../modules/calendar/calendar.ts';
 import { localDay } from './day.ts';
 import { INBOX_SUMMARY_MAX, type InboxWriter } from './inbox.ts';
-import { LlmUnavailableError, type LlmCapability } from './capabilities.ts';
+import {
+  LlmUnavailableError,
+  type BriefSourceCapability,
+  type CapabilityRegistry,
+  type LlmCapability,
+} from './capabilities.ts';
 import { onDataChange } from './data-changes.ts';
 import type { CoreConfig } from './config-schema.ts';
 import { llmGate } from './llm-gate.ts';
@@ -65,7 +70,15 @@ export function collectNoteItems(db: Db, options?: { forDay?: string; limit?: nu
     .map((note) => ({ forDay: note.forDay, text: note.text.slice(0, 400) }));
 }
 
-const itemSchema = z.strictObject({ source: z.enum(['calendar', 'notes']), text: z.string().max(400) });
+const itemSchema = z.strictObject({ source: z.string(), text: z.string().max(400) });
+// Each module's Brief source contributes a bounded slice: the first items and short texts only.
+const SOURCE_ITEMS_MAX = 5;
+const SOURCE_TEXT_MAX = 200;
+
+/** The registry types `get` by name; `brief:` sources are dynamic, so the value is checked here. */
+function isBriefSource(value: unknown): value is BriefSourceCapability {
+  return typeof value === 'object' && value !== null && 'items' in value && typeof value.items === 'function';
+}
 const itemsSchema = z.array(itemSchema).max(40);
 const summarySchema = z.strictObject({
   bullets: z
@@ -101,6 +114,7 @@ export function createBrief({
   now = () => new Date(),
   inbox,
   onCapability,
+  capabilities,
   schedule = defaultSchedule,
   hours = { monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 },
 }: {
@@ -113,6 +127,8 @@ export function createBrief({
   now?: () => Date;
   inbox?: InboxWriter;
   onCapability?: (capability: string, listener: () => void) => () => void;
+  /** Registry of module capabilities; `brief:` names add items to the collect. */
+  capabilities?: CapabilityRegistry;
   /** Runs `fn` once after `ms` and returns its canceller; tests pass a fake. */
   schedule?: (fn: () => void, ms: number) => () => void;
   /** Delivery hour per weekday (`brief` in the core config). */
@@ -126,17 +142,44 @@ export function createBrief({
   function latest() {
     const row = db.select().from(briefState).where(eq(briefState.id, 1)).get();
     const items = row ? itemsSchema.parse(JSON.parse(row.itemsJson)) : [];
+    // Calendar and notes always report, even at zero; every other source present gets its key.
+    const counts: Record<string, number> = { calendar: 0, notes: 0 };
+    for (const item of items) counts[item.source] = (counts[item.source] ?? 0) + 1;
     return {
       day: row?.day ?? null,
       status: row?.status ?? 'idle',
       generatedAt: row?.generatedAt?.getTime() ?? null,
       lastCursorAt: row?.lastCursorAt.getTime() ?? null,
       bullets: row?.summary?.split('\n') ?? [],
-      counts: {
-        calendar: items.filter((item) => item.source === 'calendar').length,
-        notes: items.filter((item) => item.source === 'notes').length,
-      },
+      counts,
     };
+  }
+
+  /**
+   * Items of the registered `brief:` sources, appended after calendar and notes: timed items of every source
+   * sorted by time ascending first, then untimed ones in registry order.
+   */
+  function collectSourceItems(day: string) {
+    const timed: Array<{ source: string; text: string; time: string }> = [];
+    const untimed: Array<{ source: string; text: string }> = [];
+    for (const name of capabilities?.list() ?? []) {
+      if (!name.startsWith('brief:')) continue;
+      const source = capabilities?.get(name);
+      if (!isBriefSource(source)) continue;
+      try {
+        for (const item of source.items(day).slice(0, SOURCE_ITEMS_MAX)) {
+          const text = item.time === null ? item.text : `${item.time} ${item.text}`;
+          const entry = { source: name, text: text.slice(0, SOURCE_TEXT_MAX) };
+          if (item.time === null) untimed.push(entry);
+          else timed.push({ ...entry, time: item.time });
+        }
+      } catch {
+        // A source is untrusted data: skip it without logging the error, which may carry its payload.
+        log.warn({ reason: 'source', source: name }, 'Brief source failed');
+      }
+    }
+    timed.sort((a, b) => a.time.localeCompare(b.time));
+    return [...timed, ...untimed].map(({ source, text }) => ({ source, text }));
   }
 
   function collect(day: string) {
@@ -148,7 +191,7 @@ export function createBrief({
       source: 'notes',
       text: item.text,
     }));
-    return itemsSchema.parse([...events, ...postits]);
+    return itemsSchema.parse([...events, ...postits, ...collectSourceItems(day)]);
   }
 
   // The Brief and its fingerprint read the same items, so they cannot disagree on what counts.

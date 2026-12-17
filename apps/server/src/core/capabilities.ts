@@ -98,6 +98,12 @@ export interface CalendarCapability {
   ownerTimedEvents(from: string, to: string): OwnerTimedEvent[];
 }
 
+export type BriefSourceItem = { text: string; time: string | null };
+/** Extra Brief content a module publishes under a `brief:` registry name. */
+export interface BriefSourceCapability {
+  items(day: string): BriefSourceItem[];
+}
+
 export type LlmLane = 'cloud-first' | 'local-first' | 'cloud' | 'local';
 export type LlmResolvedLane = 'local' | 'cloud';
 export type LlmLanes = { local: boolean; cloud: boolean };

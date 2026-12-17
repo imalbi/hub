@@ -317,6 +317,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     log: deps.log,
     gate,
     llm,
+    capabilities: deps.capabilities,
     // The e2e fake seeds Inbox rows itself: a Brief row would change every page's unread badge by test order.
     inbox: briefDelivery ? effectiveInbox.writer : undefined,
     onCapability: effectiveNodeHub.onCapability,
