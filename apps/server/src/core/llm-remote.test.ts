@@ -15,7 +15,7 @@ import {
 } from './llm-remote.ts';
 import { createNodeHub, type NodeSocket } from './node-hub.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
-import { strataModelsUrl, strataUrl } from './llm-http.ts';
+import { localModelsUrl, localUrl } from './llm-http.ts';
 
 class FakeNodeSocket extends EventEmitter implements NodeSocket {
   readyState = 1;
@@ -71,8 +71,8 @@ function setupHubWithPeer(t: test.TestContext, capabilities: string[]) {
 }
 
 void test('validateLlmFetchRequest accepts only the 2 engine URLs and refuses non-allowlisted URLs, methods, and >1 MiB bodies', () => {
-  assert.deepEqual([...LLM_ALLOWLIST.keys()], [strataUrl, strataModelsUrl]);
-  for (const url of [strataUrl, strataModelsUrl]) {
+  assert.deepEqual([...LLM_ALLOWLIST.keys()], [localUrl, localModelsUrl]);
+  for (const url of [localUrl, localModelsUrl]) {
     assert.equal(validateLlmFetchRequest({ url, method: 'POST', body: '{}' }).ok, true);
     assert.equal(validateLlmFetchRequest({ url, method: 'GET' }).ok, true);
   }
@@ -82,7 +82,7 @@ void test('validateLlmFetchRequest accepts only the 2 engine URLs and refuses no
     code: 'FORBIDDEN',
     message: 'LLM URL not allowed',
   });
-  assert.deepEqual(validateLlmFetchRequest({ url: `${strataUrl}?extra=1`, method: 'POST' }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: `${localUrl}?extra=1`, method: 'POST' }), {
     ok: false,
     code: 'FORBIDDEN',
     message: 'LLM URL not allowed',
@@ -92,17 +92,17 @@ void test('validateLlmFetchRequest accepts only the 2 engine URLs and refuses no
     code: 'FORBIDDEN',
     message: 'LLM URL not allowed',
   });
-  assert.deepEqual(validateLlmFetchRequest({ url: strataUrl, method: 'DELETE' }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: localUrl, method: 'DELETE' }), {
     ok: false,
     code: 'BAD_REQUEST',
     message: 'LLM method not allowed',
   });
 
   const exactMax = 'a'.repeat(MAX_LLM_BODY_BYTES);
-  assert.equal(validateLlmFetchRequest({ url: strataUrl, method: 'POST', body: exactMax }).ok, true);
+  assert.equal(validateLlmFetchRequest({ url: localUrl, method: 'POST', body: exactMax }).ok, true);
 
   const overBytesUtf8 = 'é'.repeat(MAX_LLM_BODY_BYTES / 2 + 1);
-  assert.deepEqual(validateLlmFetchRequest({ url: strataUrl, method: 'POST', body: overBytesUtf8 }), {
+  assert.deepEqual(validateLlmFetchRequest({ url: localUrl, method: 'POST', body: overBytesUtf8 }), {
     ok: false,
     code: 'PAYLOAD_TOO_LARGE',
     message: 'LLM request body too large',
@@ -140,7 +140,7 @@ void test('createRemoteLlmFetch throws Peer node offline when no peer advertises
   });
 
   await assert.rejects(
-    () => remoteFetch(strataUrl, { method: 'POST', body: '{}' }),
+    () => remoteFetch(localUrl, { method: 'POST', body: '{}' }),
     (err: unknown) =>
       err instanceof TRPCError && err.code === 'PRECONDITION_FAILED' && err.message === 'Peer node offline',
   );
@@ -164,7 +164,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
   const secretPrompt = 'CONFIDENTIAL_MAIL_TEXT';
   const secretReply = 'CONFIDENTIAL_LLM_REPLY';
 
-  const pendingRes = remoteFetch(strataUrl, {
+  const pendingRes = remoteFetch(localUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -177,7 +177,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
 
   const sentFrame = z.record(z.string(), z.unknown()).parse(JSON.parse(sock.sent[0] ?? '{}'));
   assert.equal(sentFrame.t, 'llm-fetch');
-  assert.equal(sentFrame.url, strataUrl);
+  assert.equal(sentFrame.url, localUrl);
   assert.equal(sentFrame.method, 'POST');
   assert.equal(sentFrame.contentType, 'application/json');
   assert.equal(Object.hasOwn(sentFrame, 'headers'), false);
@@ -198,7 +198,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
   assert.deepEqual(await response.json(), { reply: secretReply });
 
   assert.equal(logs.length, 1);
-  assert.equal(logs[0]?.obj.urlName, 'strataUrl');
+  assert.equal(logs[0]?.obj.urlName, 'localUrl');
   assert.equal(logs[0]?.obj.status, 200);
   assert.equal(typeof logs[0]?.obj.durationMs, 'number');
   const serializedLogs = JSON.stringify(logs);
@@ -206,7 +206,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
   assert.equal(serializedLogs.includes(secretReply), false);
 
   const ac = new AbortController();
-  const abortedCall = remoteFetch(strataModelsUrl, { method: 'GET', signal: ac.signal });
+  const abortedCall = remoteFetch(localModelsUrl, { method: 'GET', signal: ac.signal });
   await sleep(0);
   const abortFrame = z.record(z.string(), z.unknown()).parse(JSON.parse(sock.sent[1] ?? '{}'));
   assert.equal(abortFrame.t, 'llm-fetch');
@@ -218,7 +218,7 @@ void test('createRemoteLlmFetch forwards only content-type, logs without bodies,
 void test('probeLocalLlm probes only /v1/models and returns false when only /api/tags answers, on error, or on timeout', async () => {
   assert.equal(
     await probeLocalLlm(async (url) => {
-      if (url === strataModelsUrl) return new Response('{}', { status: 200 });
+      if (url === localModelsUrl) return new Response('{}', { status: 200 });
       return new Response('', { status: 500 });
     }),
     true,
@@ -234,7 +234,7 @@ void test('probeLocalLlm probes only /v1/models and returns false when only /api
     }),
     false,
   );
-  assert.deepEqual(probed, [strataModelsUrl]);
+  assert.deepEqual(probed, [localModelsUrl]);
 
   assert.equal(await probeLocalLlm(async () => new Response('', { status: 503 })), false);
 

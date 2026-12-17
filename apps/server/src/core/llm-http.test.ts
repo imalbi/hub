@@ -7,8 +7,8 @@ import {
   localChat,
   localChatStream,
   localModelName,
-  strataModelsUrl,
-  strataUrl,
+  localModelsUrl,
+  localUrl,
 } from './llm-http.ts';
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());
@@ -26,13 +26,13 @@ function chunkedStream(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   });
 }
 
-void test('localModelName strips local:/strata: and returns bare model ids unchanged', () => {
+void test('localModelName strips local: and returns bare model ids unchanged', () => {
   assert.equal(localModelName('gemma4:12b-it-qat'), 'gemma4:12b-it-qat');
   assert.equal(localModelName('local:qwen4-35b-a3b-compact'), 'qwen4-35b-a3b-compact');
-  assert.equal(localModelName('strata:qwen4-35b-a3b-compact'), 'qwen4-35b-a3b-compact');
+  assert.equal(localModelName('strata:qwen4-35b-a3b-compact'), 'strata:qwen4-35b-a3b-compact');
 });
 
-void test('bare id and strata: id both route to strataUrl with OpenAI chat, tools, tool_call_id mapping, and json_schema', async () => {
+void test('bare id and local: id both route to localUrl with OpenAI chat, tools, tool_call_id mapping, and json_schema', async () => {
   let seenUrl = '';
   let seenBody: Record<string, unknown> = {};
   const format = { type: 'object', properties: { bullets: { type: 'array' } }, required: ['bullets'] };
@@ -59,7 +59,7 @@ void test('bare id and strata: id both route to strataUrl with OpenAI chat, tool
       });
     },
     {
-      model: 'strata:qwen4-35b-a3b',
+      model: 'local:qwen4-35b-a3b',
       numCtx: 16384,
       format,
       messages: [
@@ -74,7 +74,7 @@ void test('bare id and strata: id both route to strataUrl with OpenAI chat, tool
       tools: [{ type: 'function', function: { name: 'audio_setVolume', description: 'Set volume', parameters: {} } }],
     },
   );
-  assert.equal(seenUrl, strataUrl);
+  assert.equal(seenUrl, localUrl);
   assert.equal(seenBody.model, 'qwen4-35b-a3b');
   assert.equal(seenBody.stream, false);
   assert.equal(seenBody.temperature, 0);
@@ -110,7 +110,7 @@ void test('bare id and strata: id both route to strataUrl with OpenAI chat, tool
     },
     { model: 'gemma4:12b-it-qat', numCtx: 8192, messages: [{ role: 'user', content: 'ciao' }] },
   );
-  assert.equal(bareUrl, strataUrl);
+  assert.equal(bareUrl, localUrl);
   assert.equal(bareModel, 'gemma4:12b-it-qat');
 });
 
@@ -137,9 +137,9 @@ void test('empty messages checks /v1/models for warm load and masks errors', asy
       seenUrl = urlOf(url);
       return Response.json({ data: [{ id: 'qwen4-35b-a3b' }] });
     },
-    { model: 'strata:qwen4-35b-a3b', numCtx: 16384, messages: [] },
+    { model: 'local:qwen4-35b-a3b', numCtx: 16384, messages: [] },
   );
-  assert.equal(seenUrl, strataModelsUrl);
+  assert.equal(seenUrl, localModelsUrl);
   assert.deepEqual(ok, { text: '', calls: [], promptEvalCount: 0 });
 
   await assert.rejects(
@@ -177,14 +177,14 @@ void test('localChatStream parses SSE with keep-alive, CRLF, split chunks, empty
       return new Response(chunkedStream(parts), { status: 200, headers: { 'content-type': 'text/event-stream' } });
     },
     {
-      model: 'strata:qwen4-35b-a3b',
+      model: 'local:qwen4-35b-a3b',
       numCtx: 16384,
       messages: [{ role: 'user', content: 'ciao' }],
       onChunk: (chunk) => chunks.push(chunk),
     },
   );
 
-  assert.equal(seenUrl, strataUrl);
+  assert.equal(seenUrl, localUrl);
   assert.equal(seenBody.stream, true);
   assert.deepEqual(seenBody.stream_options, { include_usage: true });
   assert.deepEqual(chunks, ['Ciao ', 'è ora']);
@@ -239,7 +239,7 @@ void test('localChat sends tool_choice required when requested', async () => {
       });
     },
     {
-      model: 'strata:qwen4-35b-a3b',
+      model: 'local:qwen4-35b-a3b',
       numCtx: 16384,
       messages: [{ role: 'user', content: 'ciao' }],
       tools: [{ type: 'function', function: { name: 'hub_answer', description: 'Answer', parameters: {} } }],
@@ -249,7 +249,7 @@ void test('localChat sends tool_choice required when requested', async () => {
   assert.equal(seenBody.tool_choice, 'required');
 });
 
-void test('local: and strata: both reach the loopback engine; reasoning is none unless the caller asks (plan 216)', async () => {
+void test('a local: id reaches the loopback engine; reasoning is none unless the caller asks (plan 216)', async () => {
   const seen: Array<{ url: string; model: unknown; reasoning: unknown }> = [];
   const fetcher: typeof fetch = async (url, init) => {
     const body = bodyOf(init);
@@ -262,14 +262,14 @@ void test('local: and strata: both reach the loopback engine; reasoning is none 
     messages: [{ role: 'user', content: 'hi' }],
   });
   await localChat(fetcher, {
-    model: 'strata:qwen4-35b-a3b-compact',
+    model: 'local:qwen4-35b-a3b-compact',
     numCtx: 8192,
     messages: [{ role: 'user', content: 'hi' }],
     reasoningEffort: 'low',
   });
   assert.deepEqual(seen, [
-    { url: strataUrl, model: 'qwen4-35b-a3b-compact', reasoning: 'none' },
-    { url: strataUrl, model: 'qwen4-35b-a3b-compact', reasoning: 'low' },
+    { url: localUrl, model: 'qwen4-35b-a3b-compact', reasoning: 'none' },
+    { url: localUrl, model: 'qwen4-35b-a3b-compact', reasoning: 'low' },
   ]);
 });
 

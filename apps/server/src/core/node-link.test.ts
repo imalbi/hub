@@ -19,7 +19,7 @@ import { emptyConfig, type Config } from './config.ts';
 import { createNodeLink, type NodeClientSocket } from './node-link.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
-import { localChatStream, strataUrl } from './llm-http.ts';
+import { localChatStream, localUrl } from './llm-http.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -921,7 +921,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
             headers: { 'content-type': 'application/json' },
           });
         }
-        if (url === strataUrl) {
+        if (url === localUrl) {
           return new Promise<Response>((_res, reject) => {
             init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
           });
@@ -965,7 +965,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   ws.receive({
     t: 'llm-fetch',
     reqId: 'req-1',
-    url: strataUrl,
+    url: localUrl,
     method: 'POST',
     contentType: 'application/json',
     body: '{"prompt":"SECRET_PROMPT_1"}',
@@ -973,14 +973,14 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   ws.receive({
     t: 'llm-fetch',
     reqId: 'req-queued-cancel',
-    url: strataUrl,
+    url: localUrl,
     method: 'POST',
     body: '{"prompt":"cancelled-before-start"}',
   });
   ws.receive({
     t: 'llm-fetch',
     reqId: 'req-3',
-    url: strataUrl,
+    url: localUrl,
     method: 'POST',
     body: '{"prompt":"abort-in-flight"}',
   });

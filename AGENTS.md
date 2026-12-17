@@ -41,7 +41,7 @@ Node >= 24, pnpm workspaces, TypeScript 7. Linting is oxlint, not ESLint: typesc
 
 ## Writing a module
 
-A module is one folder with `server.ts` (`defineModule`, required) and `ui.tsx` (`ModuleUI`, optional): public ones in `apps/server/src/modules/<name>/` listed in `apps/server/src/modules.ts`, local and catalog-installed ones in the gitignored `modules.local/` and `modules.installed/` (`defaultModuleRoots`, with `modules.local/` winning on collision; cloned Git catalogs live in `modules.repos/`), discovered at startup. Shared server packages come through the re-exports in `apps/server/src/core/` (`module.ts`, `module-db.ts`, `module-html.ts`); a module may own additional npm dependencies through its own `package.json` and `pnpm-lock.yaml` (see `docs/modules.md`). `modules.example/hello/` is the working reference. <!-- guard-private: allow Repository-local module directory -->
+A module is one folder with `server.ts` (`defineModule`, required) and `ui.tsx` (`ModuleUI`, optional): public ones in `apps/server/src/modules/<name>/` listed in `apps/server/src/modules.ts`, local and catalog-installed ones in the gitignored `modules.local/` and `modules.installed/` (`defaultModuleRoots`, with `modules.local/` winning on collision; cloned Git catalogs live in `modules.repos/`), discovered at startup. Shared server packages come through the re-exports in `apps/server/src/core/` (`module.ts`, `module-db.ts`); a module may own additional npm dependencies through its own `package.json` and `pnpm-lock.yaml` (see `docs/modules.md`). `modules.example/hello/` is the working reference. <!-- guard-private: allow Repository-local module directory -->
 
 **Catalog edits belong in `modules.repos/<catalog>/<module>/`.** Sync edited modules into `modules.installed/<module>/` before check, verify or guard, excluding `node_modules`, `.git`, `*.db*`, `*.local.*` and `paths.local.json`; checks discover installed copies, not catalog source.
 
@@ -74,6 +74,16 @@ In `docs/agents/workflow.md`: read it before starting, claiming, handing off or 
 - Library and system APIs are checked before use (Context7, installed source, `--help`), not recalled.
 - Executors never commit or push. No `Co-Authored-By` or session trailers.
 - UI changes are not done until checked in a real browser (desk at 4K, deck at 375x812). Non-trivial UI is designed on the canvas and approved before code.
+
+## Delegating to the local model
+
+The MCP server `local-llm` (Qwen on `127.0.0.1:8080`, heavily quantised, one request at a time) is for bounded work only. Delegate when a test, typecheck or lint command decides pass or fail; otherwise do it yourself.
+
+- Good: boilerplate, mechanical multi-file edits, a function with a test already written, summaries and extraction (`delegate`, `delegate_batch`, `transform_file`, `run_local_agent`).
+- Never delegate: architecture, hard bugs, security, UI, anything with no automated check.
+- The agent only sees its sandbox: stage files with `copy_in`, pull results with `copy_out`, then read the diff and run `pnpm check` before accepting. A green test is not a review.
+- Record the verdict with `mark_outcome` (accepted, rejected, redone); `local_stats` shows whether delegating pays off.
+- Keep tasks small (the context is about 40k tokens) and send one at a time; Claude Code and Antigravity share the same server.
 
 ## Verification and tests
 

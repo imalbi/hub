@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NODE_PROTOCOL, parsePrimaryFrame, parseSecondaryFrame } from './node-protocol.ts';
-import { strataUrl } from './llm-http.ts';
+import { localUrl } from './llm-http.ts';
 
 const validScheme = {
   mode: 'dark' as const,
@@ -39,7 +39,7 @@ void test('R1: NODE_PROTOCOL is 6 and notify, caelestia, and llm-fetch/llm-res f
     JSON.stringify({
       t: 'llm-fetch',
       reqId: 'req-1',
-      url: strataUrl,
+      url: localUrl,
       method: 'POST',
       contentType: 'application/json',
       body: '{"model":"test"}',
@@ -48,7 +48,7 @@ void test('R1: NODE_PROTOCOL is 6 and notify, caelestia, and llm-fetch/llm-res f
   assert.deepEqual(llmFetch, {
     t: 'llm-fetch',
     reqId: 'req-1',
-    url: strataUrl,
+    url: localUrl,
     method: 'POST',
     contentType: 'application/json',
     body: '{"model":"test"}',
@@ -113,11 +113,11 @@ void test('R1: notify with 121-char title and caelestia with bad hex color parse
   );
 
   assert.equal(
-    parsePrimaryFrame(JSON.stringify({ t: 'llm-fetch', reqId: 'req-1', url: strataUrl, method: 'DELETE' })),
+    parsePrimaryFrame(JSON.stringify({ t: 'llm-fetch', reqId: 'req-1', url: localUrl, method: 'DELETE' })),
     null,
   );
   assert.equal(
-    parsePrimaryFrame(JSON.stringify({ t: 'llm-fetch', reqId: 'req-1', url: strataUrl, method: 'GET', extra: 1 })),
+    parsePrimaryFrame(JSON.stringify({ t: 'llm-fetch', reqId: 'req-1', url: localUrl, method: 'GET', extra: 1 })),
     null,
   );
   assert.equal(

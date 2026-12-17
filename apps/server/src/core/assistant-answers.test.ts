@@ -9,7 +9,7 @@ import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { createFakeVoice } from '../testing/fake-voice.ts';
 import { assistantActions } from './assistant.ts';
 import { configSchema } from './config.ts';
-import { strataUrl } from './llm-http.ts';
+import { localUrl } from './llm-http.ts';
 import { loopbackProcedure, protectedProcedure, router } from './trpc.ts';
 
 process.env.NODE_ENV = 'test';
@@ -51,7 +51,7 @@ void test('calendar shift question answers from calendar fixture without running
         }),
       },
       fetch: async (url, init) => {
-        assert.equal(url, strataUrl);
+        assert.equal(url, localUrl);
         const body = parseBody(init);
         bodies.push(body);
         if (bodies.length === 1) {
@@ -766,7 +766,7 @@ void test('followUp is stripped, validated, stored, and returned across local, r
     deps: {
       run: createFakeDesktop(),
       fetch: async (url) => {
-        assert.equal(url, strataUrl);
+        assert.equal(url, localUrl);
         return llmReply(100, {
           content: '',
           tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }],
@@ -857,7 +857,7 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
     deps: {
       run: createFakeDesktop(),
       fetch: async (url) => {
-        assert.equal(url, strataUrl);
+        assert.equal(url, localUrl);
         localCalls++;
         if (localCalls === 1) {
           return llmReply(100, {

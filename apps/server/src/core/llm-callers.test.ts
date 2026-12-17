@@ -24,7 +24,7 @@ const ALLOWED_FILES = new Set([
 const DIRECT_CALLER_PATTERNS: Array<{ rule: string; pattern: RegExp }> = [
   {
     rule: 'llm-transport-symbol',
-    pattern: /\b(?:localChat|localChatStream|cloudChat|cloudChatStream|ollamaChat|ollamaChatStream)\b/,
+    pattern: /\b(?:localChat|localChatStream|cloudChat|cloudChatStream)\b/,
   },
   {
     rule: 'provider-host',

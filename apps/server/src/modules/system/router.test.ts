@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { MonitorConfig } from './config.ts';
 import { configSchema } from './config.ts';
 import { configSchema as coreConfigSchema, emptyConfig } from '../../core/config.ts';
-import { strataUrl } from '../../core/llm-http.ts';
+import { localUrl } from '../../core/llm-http.ts';
 import { buildServer } from '../../server.ts';
 import { createFakeDesktop, fakeMonitors } from '../../testing/fake-desktop.ts';
 
@@ -286,7 +286,7 @@ void test('227: system.localEngine reports idle at start and spilled after local
       readLocalEngineMemory: async () => ({ processGttMib: 1506, cardGttMib: 1800 }),
       fetch: async (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url !== strataUrl) return new Response('unexpected', { status: 500 });
+        if (url !== localUrl) return new Response('unexpected', { status: 500 });
         return Response.json({
           usage: { prompt_tokens: 100 },
           choices: [

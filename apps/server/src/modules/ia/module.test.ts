@@ -8,7 +8,7 @@ import { createFiles } from '../../core/files.ts';
 import { createFocusHistory } from '../../core/focus-history.ts';
 import { createJobRunner } from '../../core/jobs.ts';
 import { createLlmGate } from '../../core/llm-gate.ts';
-import { strataUrl } from '../../core/llm-http.ts';
+import { localUrl } from '../../core/llm-http.ts';
 import { openDb } from '../../db/index.ts';
 import { iaModule } from './module.ts';
 import { createIaService } from './service.ts';
@@ -26,7 +26,7 @@ function makeConfig(overrides?: {
   const base = coreConfigSchema.parse({}).assistant;
   return {
     ...base,
-    model: overrides?.model ?? 'strata:local-model',
+    model: overrides?.model ?? 'local:local-model',
     cloud: {
       ...base.cloud,
       url: overrides?.cloudUrl ?? CLOUD_URL,
@@ -69,7 +69,7 @@ void test('cloud-first over cap goes local and reports lane and model', async ()
         cloudHits += 1;
         return openAiReply('from-cloud');
       }
-      assert.equal(url, strataUrl);
+      assert.equal(url, localUrl);
       localHits += 1;
       return openAiReply('from-local');
     },
@@ -97,7 +97,7 @@ void test('cloud-first over cap goes local and reports lane and model', async ()
     {
       text: 'from-local',
       lane: 'local',
-      model: 'strata:local-model',
+      model: 'local:local-model',
     },
   );
   assert.deepEqual({ cloudHits, localHits }, { cloudHits: 1, localHits: 1 });
@@ -156,7 +156,7 @@ void test('local-first falls back to cloud when local engine is down', async () 
     log: { warn() {} },
     fetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url === strataUrl) throw new Error('ECONNREFUSED');
+      if (url === localUrl) throw new Error('ECONNREFUSED');
       return openAiReply('cloud-rescue');
     },
   });

@@ -1,0 +1,9 @@
+# Routing: TanStack Router
+
+From `apps/web/AGENTS.md`; read it before adding or changing a route, a search param, the router plugin or the layout hook.
+
+- Routes are files in `src/routes/` (`__root.tsx`, `index.tsx` redirects to `/desk`, `desk.tsx` (layout), `desk.index.tsx` (Panoramica), `desk.{media,system,devices,settings,lavoro,messaggi}.tsx` (zone pages) and `desk.$module.tsx` (module zones), `deck.tsx`). The Vite plugin regenerates `src/routeTree.gen.ts` in dev and build, `tsr generate` does it before typecheck. It is committed but never edited by hand, and excluded from lint and Prettier.
+- Every zone route sets `validateSearch: zoneSearch` (`lib/zone-search.ts`): a zod schema, `z.object({ tab: z.string().optional().catch(undefined) })`, that the router runs as a Standard Schema (`router-core` `validateSearch()` calls `~standard.validate` and fails the whole route on an issue, so a value that is not a string is dropped with `.catch`, never rejected; `?tab=3` arrives as a number). Pages with filters extend it. `/desk/$module` sets `zoneSearch.loose()`: `validateSearch` gets only the query, never the `$module` param, so the generic route cannot pick a module schema and must keep unknown keys; each module validates its own with `zoneSearch.extend` and `.catch` on every field. `zod` is a dependency of the web app at the server's version (one copy in the lockfile); use it for URL state, not for tRPC (those types come from the server).
+- Web schemas import `z` from `src/lib/zod-csp.ts`, which configures `z.config({ jitless: true })` before any schema builds so Zod v4 skips its `new Function("")` probe under `@fastify/helmet`'s strict `script-src 'self'` CSP.
+- In `vite.config.ts` the router plugin must stay before `react()`, or generation and code splitting fail silently.
+- Each layout route calls `useLayout('desk' | 'deck')`, which sets `html[data-layout]`; layout-wide CSS (the desk root size) keys off that attribute.

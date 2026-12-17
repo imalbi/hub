@@ -1,14 +1,14 @@
 import { TRPCError } from '@trpc/server';
 import type { NodeHub, NodeHubLog } from './node-hub.ts';
-import { strataModelsUrl, strataUrl } from './llm-http.ts';
+import { localModelsUrl, localUrl } from './llm-http.ts';
 
 export const MAX_LLM_BODY_BYTES = 1 << 20;
 export const LLM_PROBE_TIMEOUT_MS = 2_000;
 
 /** Exact loopback LLM endpoints permitted over `/node/ws`, mapped to their safe log label. */
 export const LLM_ALLOWLIST: ReadonlyMap<string, string> = new Map([
-  [strataUrl, 'strataUrl'],
-  [strataModelsUrl, 'strataModelsUrl'],
+  [localUrl, 'localUrl'],
+  [localModelsUrl, 'localModelsUrl'],
 ]);
 
 /** Returns true when a JSON LLM request body asks for a streamed response. */
@@ -49,7 +49,7 @@ export async function probeLocalLlm(fetcher: typeof fetch = fetch, timeoutMs = L
   }, timeoutMs).unref();
 
   try {
-    const res = await fetcher(strataModelsUrl, { method: 'GET', signal: controller.signal });
+    const res = await fetcher(localModelsUrl, { method: 'GET', signal: controller.signal });
     return res.ok;
   } catch {
     return false;

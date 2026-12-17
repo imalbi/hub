@@ -16,7 +16,7 @@ import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createModuleStates } from './module-states.ts';
-import { strataUrl } from './llm-http.ts';
+import { localUrl } from './llm-http.ts';
 import { createSettingsRouter } from './settings-router.ts';
 
 const cloudUrl = 'https://cloud.test/openai/v1';
@@ -477,7 +477,7 @@ void test('227: assistant.ask overlaps two local calls when assistant.parallel i
       run: createFakeDesktop(),
       fetch: async (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url !== strataUrl) return new Response('unexpected', { status: 500 });
+        if (url !== localUrl) return new Response('unexpected', { status: 500 });
         inFlight += 1;
         maxInFlight = Math.max(maxInFlight, inFlight);
         try {

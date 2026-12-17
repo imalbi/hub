@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
-import { strataModelsUrl, strataUrl } from './core/llm-http.ts';
+import { localModelsUrl, localUrl } from './core/llm-http.ts';
 import { MAX_VOICE_CLIP_BYTES } from './core/voice-clip.ts';
 import type { VoiceDeps } from './core/voice.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
@@ -84,8 +84,8 @@ async function startFixture(
     secondaryVoiceDeps: fakeVoiceDeps(spoken, decodedClips),
     secondaryFetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url === strataModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
-      if (url === strataUrl)
+      if (url === localModelsUrl) return Response.json({ data: [{ id: 'test-model' }] });
+      if (url === localUrl)
         return Response.json({ usage: { prompt_tokens: 10 }, choices: [{ message: { content: 'Sono le dieci.' } }] });
       return new Response('', { status: 404 });
     },

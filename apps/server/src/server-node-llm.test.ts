@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { emptyConfig } from './core/config.ts';
 import { localDay } from './core/day.ts';
 import { defineModule } from './core/module.ts';
-import { strataModelsUrl, strataUrl } from './core/llm-http.ts';
+import { localModelsUrl, localUrl } from './core/llm-http.ts';
 import { protectedProcedure, router } from './core/trpc.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
@@ -53,10 +53,10 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
     secondaryFetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       secondarySeenUrls.push(url);
-      if (url === strataModelsUrl) {
+      if (url === localModelsUrl) {
         return Response.json({ data: [{ id: 'test-model' }] });
       }
-      if (url === strataUrl) {
+      if (url === localUrl) {
         return Response.json({
           choices: [{ message: { content: JSON.stringify({ bullets: ['Mattina libera'] }) } }],
           usage: { prompt_tokens: 10 },
@@ -66,8 +66,8 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
     },
   });
 
-  // Secondary probed strataModelsUrl and advertised local-llm.
-  assert.equal(secondarySeenUrls.includes(strataModelsUrl), true);
+  // Secondary probed localModelsUrl and advertised local-llm.
+  assert.equal(secondarySeenUrls.includes(localModelsUrl), true);
 
   // Seed one note for today so brief.refresh calls the LLM on secondary instead of taking the empty-day shortcut.
   const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
@@ -79,8 +79,8 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   const brief = briefResultSchema.parse(briefRes.data);
   assert.equal(brief.status, 'ready');
   assert.deepEqual(brief.bullets, ['Mattina libera']);
-  assert.equal(primarySeenUrls.includes(strataUrl), false);
-  assert.equal(secondarySeenUrls.includes(strataUrl), true);
+  assert.equal(primarySeenUrls.includes(localUrl), false);
+  assert.equal(secondarySeenUrls.includes(localUrl), true);
 
   // Non-LLM URL through ModuleDeps.fetch stays local on primary.
   const externalRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: 'https://external.example.test/data' });
@@ -96,15 +96,15 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   for (let i = 0; i < 40 && secondarySeenUrls.length === secondaryCountBeforeWarm; i += 1) {
     await sleep(10);
   }
-  assert.equal(primarySeenUrls.includes(strataModelsUrl), false);
+  assert.equal(primarySeenUrls.includes(localModelsUrl), false);
   assert.ok(secondarySeenUrls.length > secondaryCountBeforeWarm);
-  assert.equal(secondarySeenUrls.at(-1), strataModelsUrl);
+  assert.equal(secondarySeenUrls.at(-1), localModelsUrl);
 
   // When secondary goes offline, primary ModuleDeps.fetch for an LLM URL throws Peer node offline.
   await fx.stopSecondary();
   await fx.waitForPeerOnline(false);
 
-  const offlineRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: strataUrl });
+  const offlineRes = await fx.primaryCall('POST', 'llmprobe.callUrl', { url: localUrl });
   assert.equal(offlineRes.ok, false);
   if (!offlineRes.ok) {
     assert.equal(offlineRes.code, 'PRECONDITION_FAILED');
@@ -133,14 +133,14 @@ void test('A2: standalone keeps baseFetch unwrapped for local engine URLs', asyn
     method: 'POST',
     url: '/trpc/llmprobe.callUrl',
     headers: { 'content-type': 'application/json' },
-    payload: JSON.stringify({ url: strataUrl }),
+    payload: JSON.stringify({ url: localUrl }),
   });
   assert.equal(res.statusCode, 200);
   const parsed = z
     .object({ result: z.object({ data: z.object({ status: z.number(), body: z.string() }) }) })
     .parse(res.json());
   assert.deepEqual(parsed.result.data, { status: 200, body: 'standalone-ok' });
-  assert.deepEqual(seenUrls, [strataUrl]);
+  assert.deepEqual(seenUrls, [localUrl]);
 });
 
 void test('D1: primary without peer lists fixture mail while brief.refresh and extraction.preview return Peer node offline', async (t) => {

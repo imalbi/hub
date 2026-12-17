@@ -753,7 +753,7 @@ void test('extraction answers through cloud lane when local engine is down', asy
   const cloudLlm = createIaService({
     config: {
       ...configSchema.parse({}).assistant,
-      model: 'strata:local-model',
+      model: 'local:local-model',
       numCtx: 8192,
       cloud: { url: cloudUrl, apiKey: 'sk-test', model: 'cloud-model', mode: 'fallback', perMinute: 30 },
     },

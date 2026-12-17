@@ -12,7 +12,7 @@ import { claimBlockedText, notCheckedText } from './assistant-guard.ts';
 import { configSchema } from './config.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
-import { strataUrl } from './llm-http.ts';
+import { localUrl } from './llm-http.ts';
 import { streamSpawn } from './exec.ts';
 import { protectedProcedure, router, type Context } from './trpc.ts';
 
@@ -219,7 +219,7 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
 
   const app = buildServer({
     dbPath: ':memory:',
-    config: configSchema.parse({ assistant: { enabled: true, model: 'strata:qwen4-35b-a3b-compact' } }),
+    config: configSchema.parse({ assistant: { enabled: true, model: 'local:qwen4-35b-a3b-compact' } }),
     deps: {
       run: createFakeDesktop(),
       fetch: async (input, init) => {
@@ -326,7 +326,7 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
   });
   assert.equal(freeRes.statusCode, 200, freeRes.body);
   assert.equal(freeRes.json().result.data.text, notCheckedText);
-  assert.equal(seenRequests[0]?.url, strataUrl);
+  assert.equal(seenRequests[0]?.url, localUrl);
   assert.equal(seenRequests[0]?.body.tool_choice, 'required');
   assert.ok(seenRequests[0]?.body.tools?.some((tool) => tool.function.name === 'hub_answer'));
 
