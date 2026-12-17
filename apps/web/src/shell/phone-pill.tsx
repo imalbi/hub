@@ -5,6 +5,7 @@ import {
   CaretUpIcon,
   ChatsIcon,
   CircleNotchIcon,
+  GridNineIcon,
   SparkleIcon,
   SquareIcon,
   SquaresFourIcon,
@@ -355,6 +356,15 @@ export function PhonePill({
               })}
             </>
           )}
+          <div aria-hidden="true" className="my-xs border-t border-border" />
+          <Link
+            to="/deck"
+            onClick={() => setNavOpen(false)}
+            className="flex min-h-touch items-center gap-md rounded-lg px-md text-body text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+          >
+            <GridNineIcon aria-hidden="true" className="size-icon shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{m.phone_nav_deck()}</span>
+          </Link>
         </div>
       </Sheet>
     </>
