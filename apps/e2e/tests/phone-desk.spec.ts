@@ -86,6 +86,21 @@ test('Nav C: bottom pill opens page Sheet without visible X, closes on Escape, a
   await expect(page.getByRole('dialog', { name: 'Pagine' })).toHaveCount(0);
 });
 
+test('Nav D: the page Sheet ends with Deck, which opens the deck layout', async ({ page }, testInfo) => {
+  await page.goto('/desk');
+  const pill = page.locator('nav[aria-label="Zone"]');
+  await pill.getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Pagine' });
+  await expect(sheet).toBeVisible();
+  const links = sheet.getByRole('link');
+  await expect(links.last()).toHaveText('Deck');
+  await expect(links.last()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('sheet.png') });
+  await links.last().click();
+  await expect(page).toHaveURL(/\/deck$/);
+  await expect(sheet).toHaveCount(0);
+});
+
 test('Decision 8: EventDialog morphs between bottom Sheet and centered Dialog across 48rem resize preserving input', async ({
   page,
 }) => {
