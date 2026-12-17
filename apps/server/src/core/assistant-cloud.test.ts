@@ -11,6 +11,7 @@ import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { requestedModules } from './assistant-guard.ts';
 import { createDeviceSockets } from './auth.ts';
 import { configSchema, emptyConfig } from './config.ts';
+import { iaSettingsSchema } from './config-schema.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
@@ -402,13 +403,13 @@ void test('221: cloud timeout falls back to local and logs kind timeout without 
   assert.equal(JSON.stringify(preferred.warnings[0]).includes(secretKey), false);
 });
 
-void test('221: boot with cloud.url set and empty apiKey logs assistant.cloud.no_key once and reports cloud false', async (t) => {
+void test('221: boot with cloud.url set and empty apiKey logs ia.cloud.no_key once and reports cloud false', async (t) => {
   const noKey = setup({ pc: 'plan', apiKey: '' });
   t.after(noKey.close);
 
   const state = await noKey.state();
   assert.equal(state.cloud, false);
-  const noKeyWarnings = noKey.warnings.filter((entry) => entry.event === 'assistant.cloud.no_key');
+  const noKeyWarnings = noKey.warnings.filter((entry) => entry.event === 'ia.cloud.no_key');
   assert.equal(noKeyWarnings.length, 1);
 });
 
@@ -445,20 +446,70 @@ void test('B4: the key never reaches the settings read, an agent edit or the ans
     sockets: createDeviceSockets(),
     restart: () => false,
   };
-  const settings = createSettingsRouter({ states: createModuleStates(), configPath: path });
+  const states = createModuleStates();
+  states.set({ name: 'ia', kind: 'public', status: 'on', schema: iaSettingsSchema, configPath: ['assistant'] });
+  const settings = createSettingsRouter({ states, configPath: path });
   const human = settings.createCaller({ ...context, client: { kind: 'loopback' } });
   const agent = settings.createCaller({ ...context, client: { kind: 'agent', agentId: 1, name: 'Test' } });
   assert.equal(JSON.stringify(await human.core()).includes(secretKey), false);
   assert.equal(JSON.stringify(await agent.core()).includes(secretKey), false);
-  // An agent may neither redirect the key nor replace it.
-  await assert.rejects(agent.saveCore({ assistant: { cloud: { url: 'https://evil.test' } } }), /manual change/);
-  await assert.rejects(agent.saveCore({ assistant: { cloud: { apiKey: 'other' } } }), /manual change/);
+  assert.equal(JSON.stringify(await human.config({ module: 'ia' })).includes(secretKey), false);
+  assert.equal(JSON.stringify(await agent.config({ module: 'ia' })).includes(secretKey), false);
+  // An agent may neither redirect the key nor replace it (through IA settings or saveCore).
+  await assert.rejects(
+    agent.save({
+      module: 'ia',
+      value: {
+        cloud: {
+          active: 'default',
+          profiles: [{ id: 'default', name: 'Cloud', url: 'https://evil.test', model: 'm' }],
+        },
+      },
+    }),
+    /manual change/,
+  );
+  await assert.rejects(
+    agent.save({
+      module: 'ia',
+      value: {
+        cloud: {
+          active: 'default',
+          profiles: [{ id: 'default', name: 'Cloud', url: cloudUrl, apiKey: 'other', model: 'm' }],
+        },
+      },
+    }),
+    /manual change/,
+  );
+  await assert.rejects(
+    agent.saveCore({
+      assistant: {
+        cloud: {
+          active: 'default',
+          profiles: [{ id: 'default', name: 'Cloud', url: 'https://evil.test', model: 'm' }],
+        },
+      },
+    }),
+    /manual change/,
+  );
   // A save that leaves the key out keeps the stored one.
-  assert.equal((await human.saveCore({ assistant: { cloud: { model: 'new-model' } } })).ok, true);
-  const saved = z
-    .object({ assistant: z.object({ cloud: z.object({ url: z.string(), apiKey: z.string(), model: z.string() }) }) })
-    .parse(JSON.parse(await readFile(path, 'utf8')));
-  assert.deepEqual(saved.assistant.cloud, { url: cloudUrl, apiKey: secretKey, model: 'new-model' });
+  assert.equal(
+    (
+      await human.save({
+        module: 'ia',
+        value: {
+          cloud: {
+            active: 'default',
+            profiles: [{ id: 'default', name: 'Cloud', url: cloudUrl, model: 'new-model' }],
+          },
+        },
+      })
+    ).ok,
+    true,
+  );
+  const saved = configSchema.parse(JSON.parse(await readFile(path, 'utf8')));
+  assert.equal(saved.assistant.cloud.profiles[0]?.apiKey, secretKey);
+  assert.equal(saved.assistant.cloud.profiles[0]?.model, 'new-model');
+  assert.equal(saved.assistant.cloud.profiles[0]?.url, cloudUrl);
 });
 
 void test('227: assistant.ask overlaps two local calls when assistant.parallel is 2', async (t) => {

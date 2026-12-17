@@ -905,7 +905,7 @@ test('IA settings page holds model and cloud fields with status and privacy line
   await expect(page.getByRole('heading', { level: 2, name: 'IA', exact: true })).toBeVisible();
   await expect(page.getByText('Stato dei modelli', { exact: true })).toBeVisible();
   await expect(page.getByText(/posta inclusa/i)).toBeVisible();
-  await expect(page.getByText('Motore locale', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Motore locale', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Modello cloud', exact: true })).toBeVisible();
   await expect(page.getByText('Richieste in parallelo', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('ia-settings-4k.png'), animations: 'disabled' });
@@ -914,4 +914,109 @@ test('IA settings page holds model and cloud fields with status and privacy line
   await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Modello cloud', exact: true })).toHaveCount(0);
   await expect(page.getByText('Richieste in parallelo', { exact: true })).toHaveCount(0);
+});
+
+test('IA cloud profiles: presets, write-only key, immediate switch, error locks, and delete confirmation', async ({
+  page,
+  pc,
+}) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  const input = encodeURIComponent(JSON.stringify({ module: 'ia' }));
+  const initial = data(await (await pc.get(`/trpc/settings.config?input=${input}`)).json());
+  const initialValue = isRecord(initial) ? initial.value : undefined;
+
+  try {
+    await page.goto('/desk/settings/ia');
+    const cloudPanel = page.getByRole('region', { name: 'Modello cloud' });
+    const statusPanel = page.getByRole('region', { name: 'Stato dei modelli' });
+
+    // Empty state -> add NVIDIA preset -> incomplete notice
+    await expect(cloudPanel.getByText('Nessun profilo cloud', { exact: true })).toBeVisible();
+    await cloudPanel.getByRole('button', { name: 'Aggiungi profilo', exact: true }).click();
+    const addDialog = page.locator('dialog[open]');
+    await expect(addDialog).toBeVisible();
+    await addDialog.getByRole('button', { name: 'NVIDIA', exact: true }).click();
+    await addDialog.getByRole('button', { name: 'Aggiungi profilo', exact: true }).click();
+    await expect(addDialog).toBeHidden();
+
+    await expect(cloudPanel.getByRole('heading', { name: 'Profilo NVIDIA' })).toBeVisible();
+    await expect(cloudPanel.getByText('NVIDIA non è ancora pronto', { exact: true })).toBeVisible();
+    await expect(cloudPanel.getByText('Non impostata', { exact: true })).toBeVisible();
+
+    // Complete NVIDIA and save live -> write-only key mask + StatusPanel updated
+    const modelInput = cloudPanel.getByLabel('Modello', { exact: true });
+    await modelInput.fill('z-ai/glm4.7');
+    await expect(modelInput).toHaveValue('z-ai/glm4.7');
+    await cloudPanel.getByRole('button', { name: 'Imposta: Chiave', exact: true }).click();
+    await cloudPanel.locator('input[type="password"]').fill('nvapi-e2e-key');
+    await expect(modelInput).toHaveValue('z-ai/glm4.7');
+    await cloudPanel.getByRole('button', { name: 'Salva', exact: true }).click();
+
+    await expect(cloudPanel.getByText('Impostata, non mostrata', { exact: true })).toBeVisible();
+    await expect(cloudPanel.getByRole('button', { name: 'Sostituisci: Chiave', exact: true })).toBeVisible();
+    await expect(statusPanel.getByText('NVIDIA · 0 / 30 al minuto', { exact: true })).toBeVisible();
+
+    // Add Groq preset -> incomplete notice offers "Torna a NVIDIA" -> switch back immediately
+    await cloudPanel.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+    await expect(addDialog).toBeVisible();
+    await addDialog.getByRole('button', { name: 'Groq', exact: true }).click();
+    await addDialog.getByRole('button', { name: 'Aggiungi profilo', exact: true }).click();
+    await expect(addDialog).toBeHidden();
+
+    await expect(cloudPanel.getByText('Groq non è ancora pronto', { exact: true })).toBeVisible();
+    await cloudPanel.getByRole('button', { name: 'Torna a NVIDIA', exact: true }).click();
+    await expect(cloudPanel.getByText(/Ora risponde NVIDIA\./)).toBeVisible();
+
+    // Switch to Groq via select, complete & save, reload and verify key stays write-only
+    await cloudPanel.getByRole('button', { name: /Profilo attivo:/ }).click();
+    await page.getByRole('option', { name: /Groq/ }).click();
+    await expect(cloudPanel.getByRole('heading', { name: 'Profilo Groq' })).toBeVisible();
+    await cloudPanel.getByLabel('Modello', { exact: true }).fill('llama-3.3-70b-versatile');
+    await cloudPanel.getByRole('button', { name: 'Imposta: Chiave', exact: true }).click();
+    await cloudPanel.locator('input[type="password"]').fill('gsk-e2e-key');
+    await cloudPanel.getByRole('button', { name: 'Salva', exact: true }).click();
+
+    await expect(statusPanel.getByText('Groq · 0 / 30 al minuto', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(cloudPanel.getByText('Impostata, non mostrata', { exact: true })).toBeVisible();
+    await expect(statusPanel.getByText('Groq · 0 / 30 al minuto', { exact: true })).toBeVisible();
+
+    // Field error locks profile switch, Aggiungi, Elimina, and mode selector until Annulla
+    const urlInput = cloudPanel.getByLabel('Indirizzo', { exact: true });
+    await urlInput.fill('http://not-https.example/v1');
+    await expect(cloudPanel.getByText("L'indirizzo deve iniziare con https://", { exact: true })).toBeVisible();
+    await expect(cloudPanel.getByText('Modifiche non salvate', { exact: true })).toBeVisible();
+    await expect(
+      cloudPanel.getByText('Salva o annulla le modifiche prima di cambiare profilo.', { exact: true }),
+    ).toBeVisible();
+    await expect(cloudPanel.getByRole('button', { name: /Profilo attivo:/ })).toBeDisabled();
+    await expect(cloudPanel.getByRole('button', { name: 'Aggiungi', exact: true })).toBeDisabled();
+    await expect(cloudPanel.getByRole('button', { name: /Elimina/ })).toBeDisabled();
+    await expect(cloudPanel.getByRole('button', { name: /Quando usarlo:/ })).toBeDisabled();
+    await expect(cloudPanel.getByRole('button', { name: 'Salva', exact: true })).toBeDisabled();
+
+    await cloudPanel.getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(urlInput).toHaveValue('https://api.groq.com/openai/v1');
+    await expect(cloudPanel.getByRole('button', { name: /Profilo attivo:/ })).toBeEnabled();
+
+    // Delete active profile shows warning, then delete remaining profile back to empty state
+    await cloudPanel.getByRole('button', { name: /Elimina/ }).click();
+    const deleteDialog = page.locator('dialog[open]');
+    await expect(deleteDialog).toBeVisible();
+    await expect(deleteDialog.getByText('È il profilo in uso', { exact: true })).toBeVisible();
+    await deleteDialog.getByRole('button', { name: 'Elimina', exact: true }).click();
+    await expect(deleteDialog).toBeHidden();
+
+    await cloudPanel.getByRole('button', { name: /Profilo attivo:/ }).click();
+    await page.getByRole('option', { name: /NVIDIA/ }).click();
+    await expect(cloudPanel.getByRole('heading', { name: 'Profilo NVIDIA' })).toBeVisible();
+    await cloudPanel.getByRole('button', { name: /Elimina/ }).click();
+    await expect(deleteDialog).toBeVisible();
+    await deleteDialog.getByRole('button', { name: 'Elimina', exact: true }).click();
+    await expect(cloudPanel.getByText('Nessun profilo cloud', { exact: true })).toBeVisible();
+  } finally {
+    if (isRecord(initialValue)) {
+      await pc.post('/trpc/settings.save', { data: { module: 'ia', value: initialValue } });
+    }
+  }
 });

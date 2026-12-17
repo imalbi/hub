@@ -755,7 +755,21 @@ void test('extraction answers through cloud lane when local engine is down', asy
       ...configSchema.parse({}).assistant,
       model: 'local:local-model',
       numCtx: 8192,
-      cloud: { url: cloudUrl, apiKey: 'sk-test', model: 'cloud-model', mode: 'fallback', perMinute: 30 },
+      cloud: {
+        mode: 'fallback',
+        active: 'test',
+        profiles: [
+          {
+            id: 'test',
+            name: 'Test',
+            url: cloudUrl,
+            apiKey: 'sk-test',
+            model: 'cloud-model',
+            perMinute: 30,
+            reasoning: 'default',
+          },
+        ],
+      },
     },
     gate: createLlmGate(),
     log: { warn() {} },

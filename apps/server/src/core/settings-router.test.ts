@@ -231,22 +231,55 @@ void test('IA settings edit assistant model/cloud keys while preserving assistan
   );
   assert.deepEqual(getAt(core.value, ['assistant']), { enabled: true });
 
-  // IA config redacts cloud.apiKey and omits assistant.enabled.
+  // IA config redacts each profile apiKey and omits assistant.enabled.
   const ia = await human.config({ module: 'ia' });
+  assert.equal(JSON.stringify(ia).includes('sk-ia-secret-value'), false);
   assert.deepEqual(ia.value, {
     model: 'local:old-model',
     numCtx: 8192,
     parallel: 1,
     cloud: {
-      url: 'https://cloud.example/v1',
-      apiKey: { set: true },
-      model: 'cloud-a',
       mode: 'fallback',
-      perMinute: 20,
+      active: 'default',
+      profiles: [
+        {
+          id: 'default',
+          name: 'Predefinito',
+          url: 'https://cloud.example/v1',
+          apiKey: { set: true },
+          model: 'cloud-a',
+          perMinute: 20,
+          reasoning: 'low',
+        },
+        {
+          id: 'nvidia',
+          name: 'NVIDIA',
+          url: 'https://integrate.api.nvidia.com/v1',
+          model: '',
+          perMinute: 30,
+          reasoning: 'default',
+        },
+        {
+          id: 'groq',
+          name: 'Groq',
+          url: 'https://api.groq.com/openai/v1',
+          model: '',
+          perMinute: 30,
+          reasoning: 'default',
+        },
+        {
+          id: 'gemini',
+          name: 'Gemini',
+          url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+          model: '',
+          perMinute: 30,
+          reasoning: 'default',
+        },
+      ],
     },
   });
 
-  // Agent cannot change cloud.url (manual: true), but can change non-manual fields like parallel/model.
+  // Agent cannot change profile url (manual: true), but can change non-manual fields like parallel/model.
   await assert.rejects(
     agent.save({
       module: 'ia',
@@ -255,18 +288,26 @@ void test('IA settings edit assistant model/cloud keys while preserving assistan
         numCtx: 16384,
         parallel: 2,
         cloud: {
-          url: 'https://other.example/v1',
-          apiKey: { set: true },
-          model: 'cloud-a',
           mode: 'fallback',
-          perMinute: 20,
+          active: 'default',
+          profiles: [
+            {
+              id: 'default',
+              name: 'Predefinito',
+              url: 'https://other.example/v1',
+              apiKey: { set: true },
+              model: 'cloud-a',
+              perMinute: 20,
+              reasoning: 'low',
+            },
+          ],
         },
       },
     }),
     /manual change/,
   );
 
-  // Saving IA settings preserves assistant.enabled and stored apiKey, and triggers onCoreSaved.
+  // Saving IA settings preserves assistant.enabled and stored apiKey from legacy flat config, and triggers onCoreSaved.
   const saveRes = await human.save({
     module: 'ia',
     value: {
@@ -274,11 +315,19 @@ void test('IA settings edit assistant model/cloud keys while preserving assistan
       numCtx: 16384,
       parallel: 2,
       cloud: {
-        url: 'https://cloud.example/v1',
-        apiKey: { set: true },
-        model: 'cloud-b',
         mode: 'preferred',
-        perMinute: 35,
+        active: 'default',
+        profiles: [
+          {
+            id: 'default',
+            name: 'Predefinito',
+            url: 'https://cloud.example/v1',
+            apiKey: { set: true },
+            model: 'cloud-b',
+            perMinute: 35,
+            reasoning: 'low',
+          },
+        ],
       },
     },
   });
@@ -291,13 +340,201 @@ void test('IA settings edit assistant model/cloud keys while preserving assistan
     numCtx: 16384,
     parallel: 2,
     cloud: {
-      url: 'https://cloud.example/v1',
-      apiKey: 'sk-ia-secret-value',
-      model: 'cloud-b',
       mode: 'preferred',
-      perMinute: 35,
+      active: 'default',
+      profiles: [
+        {
+          id: 'default',
+          name: 'Predefinito',
+          url: 'https://cloud.example/v1',
+          apiKey: 'sk-ia-secret-value',
+          model: 'cloud-b',
+          perMinute: 35,
+          reasoning: 'low',
+        },
+      ],
     },
   });
+});
+
+void test('IA settings preserve and replace apiKeys independently across multiple cloud profiles', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-ia-multi-profile-'));
+  const path = join(dir, 'config.json');
+  const nvidiaKey = 'sk-nvidia-secret-1'; // guard-private: allow synthetic test token
+  const groqKey = 'sk-groq-secret-2'; // guard-private: allow synthetic test token
+  const groqNewKey = 'sk-groq-secret-3'; // guard-private: allow synthetic test token
+  await writeFile(
+    path,
+    JSON.stringify({
+      assistant: {
+        enabled: true,
+        model: 'local:model',
+        numCtx: 8192,
+        parallel: 1,
+        cloud: {
+          mode: 'fallback',
+          active: 'nvidia',
+          profiles: [
+            {
+              id: 'nvidia',
+              name: 'NVIDIA',
+              url: 'https://integrate.api.nvidia.com/v1',
+              apiKey: nvidiaKey,
+              model: 'nv-model',
+              perMinute: 30,
+              reasoning: 'low',
+            },
+            {
+              id: 'groq',
+              name: 'Groq',
+              url: 'https://api.groq.com/openai/v1',
+              apiKey: groqKey,
+              model: 'groq-model',
+              perMinute: 20,
+              reasoning: 'default',
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const states = createModuleStates();
+  states.set({
+    name: 'ia',
+    kind: 'public',
+    status: 'on',
+    configPath: ['assistant'],
+    schema: iaSettingsSchema,
+  });
+  const caller = createSettingsRouter({ states, configPath: path }).createCaller({
+    db,
+    files,
+    jobs,
+    run: createFakeDesktop(),
+    config: emptyConfig,
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    client: { kind: 'loopback' },
+    restart: () => false,
+  });
+
+  // Reading config never exposes either stored key.
+  const readRes = await caller.config({ module: 'ia' });
+  const serializedRead = JSON.stringify(readRes);
+  assert.equal(serializedRead.includes(nvidiaKey), false);
+  assert.equal(serializedRead.includes(groqKey), false);
+
+  // Saving without keys keeps both stored keys intact.
+  const keptRes = await caller.save({
+    module: 'ia',
+    value: {
+      model: 'local:model',
+      numCtx: 8192,
+      parallel: 1,
+      cloud: {
+        mode: 'fallback',
+        active: 'nvidia',
+        profiles: [
+          {
+            id: 'nvidia',
+            name: 'NVIDIA',
+            url: 'https://integrate.api.nvidia.com/v1',
+            model: 'nv-model',
+            perMinute: 30,
+            reasoning: 'low',
+          },
+          {
+            id: 'groq',
+            name: 'Groq',
+            url: 'https://api.groq.com/openai/v1',
+            model: 'groq-model',
+            perMinute: 20,
+            reasoning: 'default',
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(keptRes.ok, true);
+  let stored = JSON.parse(await readFile(path, 'utf8')).assistant.cloud.profiles;
+  assert.equal(stored[0].apiKey, nvidiaKey);
+  assert.equal(stored[1].apiKey, groqKey);
+
+  // Replacing only groq's key leaves nvidia's key unchanged.
+  const replacedRes = await caller.save({
+    module: 'ia',
+    value: {
+      model: 'local:model',
+      numCtx: 8192,
+      parallel: 1,
+      cloud: {
+        mode: 'fallback',
+        active: 'groq',
+        profiles: [
+          {
+            id: 'nvidia',
+            name: 'NVIDIA',
+            url: 'https://integrate.api.nvidia.com/v1',
+            apiKey: { set: true },
+            model: 'nv-model',
+            perMinute: 30,
+            reasoning: 'low',
+          },
+          {
+            id: 'groq',
+            name: 'Groq',
+            url: 'https://api.groq.com/openai/v1',
+            apiKey: groqNewKey,
+            model: 'groq-model',
+            perMinute: 20,
+            reasoning: 'default',
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(replacedRes.ok, true);
+  stored = JSON.parse(await readFile(path, 'utf8')).assistant.cloud.profiles;
+  assert.equal(stored[0].apiKey, nvidiaKey);
+  assert.equal(stored[1].apiKey, groqNewKey);
+
+  // Deleting nvidia while omitting groq's key preserves groq's key (never leaks nvidia's key).
+  const deletedRes = await caller.save({
+    module: 'ia',
+    value: {
+      model: 'local:model',
+      numCtx: 8192,
+      parallel: 1,
+      cloud: {
+        mode: 'fallback',
+        active: 'groq',
+        profiles: [
+          {
+            id: 'groq',
+            name: 'Groq',
+            url: 'https://api.groq.com/openai/v1',
+            model: 'groq-model',
+            perMinute: 20,
+            reasoning: 'default',
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(deletedRes.ok, true);
+  stored = JSON.parse(await readFile(path, 'utf8')).assistant.cloud.profiles;
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].id, 'groq');
+  assert.equal(stored[0].apiKey, groqNewKey);
 });
 
 void test('an agent never reads the raw slice of a module without a schema', async (t) => {
@@ -545,8 +782,8 @@ void test('agent settings save refuses changes to public command, path and URL f
 
 void test('every public and core config field matching command/path/host/url is marked manual', () => {
   const sensitiveName = /command|page|terminal|file|dir|dirs|scheme|host|url/i;
-  // Core `files` is an object section wrapping only `maxUploadMb`, not a file path.
-  const allowedNonManual = new Set(['core.files']);
+  // Core `files` is an object section wrapping only `maxUploadMb`, not a file path; `profiles` is a list of cloud profiles.
+  const allowedNonManual = new Set(['core.files', 'core.assistant.cloud.profiles', 'public:ia.cloud.profiles']);
   const missing: string[] = [];
 
   function walk(scope: string, node: unknown, path: string[]) {

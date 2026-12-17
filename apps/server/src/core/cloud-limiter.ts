@@ -1,6 +1,7 @@
 import { initialCloudPause, isCloudPaused, nextCloudPause, type CloudPauseState } from './cloud-pause.ts';
 
 export const CLOUD_WINDOW_MS = 60_000;
+export const DEFAULT_CLOUD_PROFILE = 'default';
 
 export type CloudFailureKind = 'timeout' | 'limit' | 'paused' | 'network' | 'http';
 
@@ -24,11 +25,13 @@ export type CloudLimiterSnapshot = {
 };
 
 export type CloudLimiterStore = {
-  read: () => CloudLimiterSnapshot | null;
-  write: (snapshot: CloudLimiterSnapshot, now: number) => void;
+  read: (profile?: string) => CloudLimiterSnapshot | null;
+  write: (snapshot: CloudLimiterSnapshot, now: number, profile?: string) => void;
 };
 
 export type CloudLimiterRunOptions = {
+  profile?: string;
+  perMinute?: number;
   reserve?: number;
   front?: boolean;
   signal?: AbortSignal;
@@ -42,7 +45,7 @@ export type CloudLimiterStatus = {
 
 export type CloudLimiter = {
   run: <T>(call: () => Promise<T>, options?: CloudLimiterRunOptions) => Promise<T>;
-  status: () => CloudLimiterStatus;
+  status: (profile?: string, perMinute?: number) => CloudLimiterStatus;
 };
 
 function abortError(): Error {
@@ -106,9 +109,16 @@ type QueueEntry = {
   signal?: AbortSignal;
 };
 
+type ProfileBucket = {
+  calls: number[];
+  pause: CloudPauseState;
+  active: boolean;
+  queue: QueueEntry[];
+};
+
 /**
- * Shared rolling 60 s window and 429 pause for all cloud model calls on one server.
- * Serializes calls (`front: true` jumps ahead of background callers) and lets background callers
+ * Rolling 60 s window and 429 pause per cloud profile.
+ * Serializes calls per profile (`front: true` jumps ahead of background callers) and lets background callers
  * specify `reserve` so interactive turns keep headroom.
  */
 export function createCloudLimiter({
@@ -122,28 +132,39 @@ export function createCloudLimiter({
   now?: () => number;
   windowMs?: number;
 }): CloudLimiter {
-  const saved = store?.read();
-  let calls: number[] = saved ? saved.calls.filter((stamp) => now() - stamp < windowMs) : [];
-  let pause: CloudPauseState = saved ? { ...saved.pause } : { ...initialCloudPause };
-  let active = false;
-  const queue: QueueEntry[] = [];
+  const buckets = new Map<string, ProfileBucket>();
 
-  const currentPerMinute = () => Math.max(1, typeof perMinute === 'function' ? perMinute() : perMinute);
+  const defaultPerMinute = () => Math.max(1, typeof perMinute === 'function' ? perMinute() : perMinute);
+  const resolveCap = (override?: number) => Math.max(1, override ?? defaultPerMinute());
 
-  const prune = (t: number) => {
+  const bucketFor = (profile: string): ProfileBucket => {
+    const existing = buckets.get(profile);
+    if (existing) return existing;
+    const saved = store?.read(profile);
+    const created: ProfileBucket = {
+      calls: saved ? saved.calls.filter((stamp) => now() - stamp < windowMs) : [],
+      pause: saved ? { ...saved.pause } : { ...initialCloudPause },
+      active: false,
+      queue: [],
+    };
+    buckets.set(profile, created);
+    return created;
+  };
+
+  const prune = (bucket: ProfileBucket, t: number) => {
     const cutoff = t - windowMs;
-    calls = calls.filter((stamp) => stamp > cutoff);
+    bucket.calls = bucket.calls.filter((stamp) => stamp > cutoff);
   };
 
-  const persist = (t: number) => {
-    prune(t);
-    store?.write({ calls: [...calls], pause: { ...pause } }, t);
+  const persist = (profile: string, bucket: ProfileBucket, t: number) => {
+    prune(bucket, t);
+    store?.write({ calls: [...bucket.calls], pause: { ...bucket.pause } }, t, profile);
   };
 
-  const acquireSlot = (front: boolean, signal?: AbortSignal): Promise<void> => {
+  const acquireSlot = (bucket: ProfileBucket, front: boolean, signal?: AbortSignal): Promise<void> => {
     if (signal?.aborted) return Promise.reject(abortError());
-    if (!active) {
-      active = true;
+    if (!bucket.active) {
+      bucket.active = true;
       return Promise.resolve();
     }
     return new Promise((resolve, reject) => {
@@ -155,73 +176,75 @@ export function createCloudLimiter({
           resolve();
         },
         abort: () => {
-          const index = queue.indexOf(entry);
-          if (index !== -1) queue.splice(index, 1);
+          const index = bucket.queue.indexOf(entry);
+          if (index !== -1) bucket.queue.splice(index, 1);
           reject(abortError());
         },
       };
       if (front) {
-        const firstBackground = queue.findIndex((item) => !item.front);
-        if (firstBackground === -1) queue.push(entry);
-        else queue.splice(firstBackground, 0, entry);
+        const firstBackground = bucket.queue.findIndex((item) => !item.front);
+        if (firstBackground === -1) bucket.queue.push(entry);
+        else bucket.queue.splice(firstBackground, 0, entry);
       } else {
-        queue.push(entry);
+        bucket.queue.push(entry);
       }
       signal?.addEventListener('abort', entry.abort, { once: true });
     });
   };
 
-  const releaseSlot = () => {
-    const next = queue.shift();
+  const releaseSlot = (bucket: ProfileBucket) => {
+    const next = bucket.queue.shift();
     if (next) {
       next.grant();
     } else {
-      active = false;
+      bucket.active = false;
     }
   };
 
   return {
     async run<T>(call: () => Promise<T>, options?: CloudLimiterRunOptions): Promise<T> {
+      const profile = options?.profile || DEFAULT_CLOUD_PROFILE;
+      const bucket = bucketFor(profile);
       const front = Boolean(options?.front);
       const signal = options?.signal;
       const reserve = Math.max(0, Math.floor(options?.reserve ?? 0));
 
-      await acquireSlot(front, signal);
+      await acquireSlot(bucket, front, signal);
       let holding = true;
       try {
         for (;;) {
           if (signal?.aborted) throw abortError();
           const t = now();
-          prune(t);
-          if (isCloudPaused(pause, t)) {
+          prune(bucket, t);
+          if (isCloudPaused(bucket.pause, t)) {
             throw new CloudLimiterError('paused');
           }
-          const cap = currentPerMinute();
-          if (calls.length >= cap) {
+          const cap = resolveCap(options?.perMinute);
+          if (bucket.calls.length >= cap) {
             throw new CloudLimiterError('limit');
           }
           const effectiveReserve = reserve > 0 ? Math.min(reserve, Math.max(0, cap - 1)) : 0;
           const budget = cap - effectiveReserve;
-          if (effectiveReserve > 0 && calls.length >= budget) {
-            const oldestIndex = calls.length - budget;
-            const waitMs = Math.max(1, (calls[oldestIndex] ?? t) + windowMs - t);
+          if (effectiveReserve > 0 && bucket.calls.length >= budget) {
+            const oldestIndex = bucket.calls.length - budget;
+            const waitMs = Math.max(1, (bucket.calls[oldestIndex] ?? t) + windowMs - t);
             holding = false;
-            releaseSlot();
+            releaseSlot(bucket);
             await waitWithAbort(waitMs, signal);
-            await acquireSlot(front, signal);
+            await acquireSlot(bucket, front, signal);
             holding = true;
             continue;
           }
-          calls.push(t);
-          persist(t);
+          bucket.calls.push(t);
+          persist(profile, bucket, t);
           break;
         }
 
         try {
           const result = await call();
-          if (pause.until !== 0 || pause.nextMs !== initialCloudPause.nextMs) {
-            pause = nextCloudPause(pause, now(), 'ok');
-            persist(now());
+          if (bucket.pause.until !== 0 || bucket.pause.nextMs !== initialCloudPause.nextMs) {
+            bucket.pause = nextCloudPause(bucket.pause, now(), 'ok');
+            persist(profile, bucket, now());
           }
           return result;
         } catch (error) {
@@ -229,23 +252,24 @@ export function createCloudLimiter({
           const failure = classifyCloudFailure(error);
           if (failure.kind === 'limit' && failure.status === 429) {
             const t = now();
-            pause = nextCloudPause(pause, t, '429');
-            persist(t);
+            bucket.pause = nextCloudPause(bucket.pause, t, '429');
+            persist(profile, bucket, t);
           }
           throw new CloudLimiterError(failure.kind, { status: failure.status, detail: failure.detail });
         }
       } finally {
-        if (holding) releaseSlot();
+        if (holding) releaseSlot(bucket);
       }
     },
 
-    status(): CloudLimiterStatus {
+    status(profile = DEFAULT_CLOUD_PROFILE, perMinuteOverride?: number): CloudLimiterStatus {
+      const bucket = bucketFor(profile || DEFAULT_CLOUD_PROFILE);
       const t = now();
-      prune(t);
+      prune(bucket, t);
       return {
-        windowCount: calls.length,
-        perMinute: currentPerMinute(),
-        pausedUntil: isCloudPaused(pause, t) ? pause.until : null,
+        windowCount: bucket.calls.length,
+        perMinute: resolveCap(perMinuteOverride),
+        pausedUntil: isCloudPaused(bucket.pause, t) ? bucket.pause.until : null,
       };
     },
   };

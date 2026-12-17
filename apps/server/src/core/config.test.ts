@@ -21,7 +21,7 @@ void test('a missing config file is an empty config', () => {
       model: 'local:qwen4-35b-a3b-compact',
       numCtx: 16384,
       parallel: 1,
-      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
+      cloud: { mode: 'fallback', active: '', profiles: [] },
     },
     audio: { outputs: [] },
     backup: { enabled: true },
@@ -218,14 +218,225 @@ void test('secretary defaults and enforces bounded integer leadMinutes', () => {
   }
 });
 
-void test('assistant.cloud.perMinute defaults to 30, accepts 1..40, rejects out of bounds, and drops legacy dailyCap', () => {
-  assert.equal(loadConfig(configFile('{}')).assistant.cloud.perMinute, 30);
-  assert.equal(loadConfig(configFile('{"assistant":{"cloud":{"perMinute":1}}}')).assistant.cloud.perMinute, 1);
-  assert.equal(loadConfig(configFile('{"assistant":{"cloud":{"perMinute":40}}}')).assistant.cloud.perMinute, 40);
+void test('assistant.cloud profile perMinute defaults to 30, accepts 1..40, rejects out of bounds, and drops legacy dailyCap', () => {
+  const empty = loadConfig(configFile('{}')).assistant.cloud;
+  assert.deepEqual(empty, { mode: 'fallback', active: '', profiles: [] });
+
+  const one = loadConfig(configFile('{"assistant":{"cloud":{"perMinute":1}}}'));
+  assert.equal(one.assistant.cloud.profiles[0]?.perMinute, 1);
+  const forty = loadConfig(configFile('{"assistant":{"cloud":{"perMinute":40}}}'));
+  assert.equal(forty.assistant.cloud.profiles[0]?.perMinute, 40);
   for (const perMinute of [0, -1, 41, 1.5]) {
     assert.throws(() => loadConfig(configFile(JSON.stringify({ assistant: { cloud: { perMinute } } }))), /perMinute/);
+    assert.throws(
+      () =>
+        loadConfig(
+          configFile(
+            JSON.stringify({
+              assistant: {
+                cloud: {
+                  mode: 'fallback',
+                  active: 'p1',
+                  profiles: [{ id: 'p1', name: 'P1', url: 'https://cloud.test/v1', perMinute }],
+                },
+              },
+            }),
+          ),
+        ),
+      /perMinute/,
+    );
   }
-  const legacy = loadConfig(configFile('{"assistant":{"cloud":{"dailyCap":200}}}'));
-  assert.equal(legacy.assistant.cloud.perMinute, 30);
+  const legacy = loadConfig(configFile('{"assistant":{"cloud":{"dailyCap":200,"url":"https://cloud.test/v1"}}}'));
+  assert.equal(legacy.assistant.cloud.profiles[0]?.perMinute, 30);
   assert.equal('dailyCap' in legacy.assistant.cloud, false);
+});
+
+void test('legacy flat cloud config migrates NVIDIA, Groq, Gemini, and unknown hosts with reasoning low', () => {
+  const nvidia = loadConfig(
+    configFile(
+      JSON.stringify({
+        assistant: {
+          cloud: {
+            url: 'https://integrate.api.nvidia.com/v1',
+            apiKey: 'sk-nv',
+            model: 'm-nv',
+            mode: 'preferred',
+            perMinute: 20,
+          },
+        },
+      }),
+    ),
+  );
+  assert.deepEqual(nvidia.assistant.cloud, {
+    mode: 'preferred',
+    active: 'nvidia',
+    profiles: [
+      {
+        id: 'nvidia',
+        name: 'NVIDIA',
+        url: 'https://integrate.api.nvidia.com/v1',
+        apiKey: 'sk-nv',
+        model: 'm-nv',
+        perMinute: 20,
+        reasoning: 'low',
+      },
+      {
+        id: 'groq',
+        name: 'Groq',
+        url: 'https://api.groq.com/openai/v1',
+        model: '',
+        perMinute: 30,
+        reasoning: 'default',
+      },
+      {
+        id: 'gemini',
+        name: 'Gemini',
+        url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        model: '',
+        perMinute: 30,
+        reasoning: 'default',
+      },
+    ],
+  });
+
+  const groq = loadConfig(
+    configFile(
+      JSON.stringify({
+        assistant: {
+          cloud: {
+            url: 'https://api.groq.com/openai/v1',
+            apiKey: 'sk-gr',
+            model: 'llama',
+            mode: 'fallback',
+            perMinute: 15,
+          },
+        },
+      }),
+    ),
+  );
+  assert.equal(groq.assistant.cloud.active, 'groq');
+  assert.equal(groq.assistant.cloud.profiles[0]?.id, 'groq');
+  assert.equal(groq.assistant.cloud.profiles[0]?.reasoning, 'low');
+  assert.deepEqual(
+    groq.assistant.cloud.profiles.map((p) => p.id),
+    ['groq', 'nvidia', 'gemini'],
+  );
+
+  const gemini = loadConfig(
+    configFile(
+      JSON.stringify({
+        assistant: {
+          cloud: {
+            url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+            apiKey: 'sk-gm',
+            model: 'gemini-2.5-flash',
+          },
+        },
+      }),
+    ),
+  );
+  assert.equal(gemini.assistant.cloud.active, 'gemini');
+  assert.deepEqual(
+    gemini.assistant.cloud.profiles.map((p) => p.id),
+    ['gemini', 'nvidia', 'groq'],
+  );
+
+  const unknown = loadConfig(
+    configFile(
+      JSON.stringify({
+        assistant: {
+          cloud: {
+            url: 'https://cloud.example/v1',
+            apiKey: 'sk-ex',
+            model: 'm-ex',
+            mode: 'preferred',
+            perMinute: 12,
+          },
+        },
+      }),
+    ),
+  );
+  assert.deepEqual(unknown.assistant.cloud, {
+    mode: 'preferred',
+    active: 'default',
+    profiles: [
+      {
+        id: 'default',
+        name: 'Predefinito',
+        url: 'https://cloud.example/v1',
+        apiKey: 'sk-ex',
+        model: 'm-ex',
+        perMinute: 12,
+        reasoning: 'low',
+      },
+      {
+        id: 'nvidia',
+        name: 'NVIDIA',
+        url: 'https://integrate.api.nvidia.com/v1',
+        model: '',
+        perMinute: 30,
+        reasoning: 'default',
+      },
+      {
+        id: 'groq',
+        name: 'Groq',
+        url: 'https://api.groq.com/openai/v1',
+        model: '',
+        perMinute: 30,
+        reasoning: 'default',
+      },
+      {
+        id: 'gemini',
+        name: 'Gemini',
+        url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        model: '',
+        perMinute: 30,
+        reasoning: 'default',
+      },
+    ],
+  });
+});
+
+void test('new cloud profile shape round-trips and enforces profile limits, unique ids, and non-empty names', () => {
+  const valid = {
+    mode: 'preferred',
+    active: 'groq',
+    profiles: [
+      {
+        id: 'groq',
+        name: 'Groq',
+        url: 'https://api.groq.com/openai/v1',
+        apiKey: 'sk-gr',
+        model: 'qwen-32b',
+        perMinute: 25,
+        reasoning: 'none',
+      },
+    ],
+  };
+  assert.deepEqual(loadConfig(configFile(JSON.stringify({ assistant: { cloud: valid } }))).assistant.cloud, valid);
+
+  const nineProfiles = Array.from({ length: 9 }, (_, i) => ({
+    id: `p${i}`,
+    name: `Profile ${i}`,
+    url: 'https://cloud.example/v1',
+  }));
+  assert.throws(() => loadConfig(configFile(JSON.stringify({ assistant: { cloud: { profiles: nineProfiles } } }))));
+
+  const duplicateIds = [
+    { id: 'dup', name: 'One', url: 'https://cloud.example/v1' },
+    { id: 'dup', name: 'Two', url: 'https://cloud.example/v1' },
+  ];
+  assert.throws(() => loadConfig(configFile(JSON.stringify({ assistant: { cloud: { profiles: duplicateIds } } }))));
+
+  for (const name of ['', '   ', 'x'.repeat(41)]) {
+    assert.throws(() =>
+      loadConfig(
+        configFile(
+          JSON.stringify({
+            assistant: { cloud: { profiles: [{ id: 'p1', name, url: 'https://cloud.example/v1' }] } },
+          }),
+        ),
+      ),
+    );
+  }
 });

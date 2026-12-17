@@ -19,7 +19,8 @@ export function SecretField({
   saved: unknown;
   onChange: (value: unknown) => void;
 }) {
-  if (typeof value === 'string')
+  if (typeof value === 'string') {
+    const hadStored = isObject(saved) && saved.set === true;
     return (
       <div className="flex items-end gap-sm">
         <PasswordInput
@@ -34,22 +35,20 @@ export function SecretField({
           capsLockHint={m.settings_caps_lock()}
         />
         <ActionButton variant="outline" onClick={() => onChange(typeof saved === 'string' ? undefined : saved)}>
-          {m.settings_secret_keep()}
+          {hadStored ? m.settings_secret_keep() : m.settings_cancel()}
         </ActionButton>
       </div>
     );
+  }
   const isSet = isObject(value) && value.set === true;
+  const actionLabel = isSet ? m.settings_secret_replace() : m.settings_secret_set_action();
   return (
     <div className="flex flex-col gap-xs">
       <span className="text-label text-muted-foreground">{label}</span>
       <div className="flex items-center gap-md">
         <span className="grow text-body">{isSet ? m.settings_secret_set() : m.settings_secret_unset()}</span>
-        <ActionButton
-          variant="outline"
-          aria-label={`${m.settings_secret_replace()}: ${label}`}
-          onClick={() => onChange('')}
-        >
-          {m.settings_secret_replace()}
+        <ActionButton variant="outline" aria-label={`${actionLabel}: ${label}`} onClick={() => onChange('')}>
+          {actionLabel}
         </ActionButton>
       </div>
     </div>

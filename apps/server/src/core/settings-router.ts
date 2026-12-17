@@ -234,7 +234,12 @@ export function createSettingsRouter({
           let next = file;
           if (input.value !== undefined && info.schema) {
             const existing = getAt(file, info.configPath);
-            const restored = restoreSchemaSecrets(info.schema, input.value, existing);
+            const existingNorm = info.name === 'ia' ? info.schema.safeParse(existing ?? {}) : undefined;
+            const restored = restoreSchemaSecrets(
+              info.schema,
+              input.value,
+              existingNorm?.success ? existingNorm.data : existing,
+            );
             // IA edits a subset of `assistant` and must preserve `assistant.enabled`.
             const valueToStore =
               info.name === 'ia' && isObject(existing) && isObject(restored) ? { ...existing, ...restored } : restored;
@@ -275,7 +280,9 @@ export function createSettingsRouter({
 
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           if (info.name === 'ia' && fullParsed.success) onCoreSaved?.(fullParsed.data);
-          return { ok: true as const, restarting: ctx.restart() };
+          // IA profile switches and model/tuning edits apply live through readLlmConfig; only module toggle needs restart.
+          const restarting = info.name === 'ia' && input.enabled === undefined ? false : ctx.restart();
+          return { ok: true as const, restarting };
         }),
       ),
 

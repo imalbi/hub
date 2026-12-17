@@ -4,6 +4,134 @@ export type NodeRole = 'standalone' | 'primary' | 'secondary';
 
 const briefHour = (day: string) => z.number().int().min(0).max(23).default(9).meta({ title: day, unit: 'ora' });
 
+export const CLOUD_PRESETS = [
+  { id: 'nvidia', name: 'NVIDIA', host: 'integrate.api.nvidia.com', url: 'https://integrate.api.nvidia.com/v1' },
+  { id: 'groq', name: 'Groq', host: 'api.groq.com', url: 'https://api.groq.com/openai/v1' },
+  {
+    id: 'gemini',
+    name: 'Gemini',
+    host: 'generativelanguage.googleapis.com',
+    url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+  },
+] as const;
+
+export const cloudReasoningSchema = z.enum(['default', 'none', 'low', 'medium', 'high']);
+export type CloudReasoning = z.infer<typeof cloudReasoningSchema>;
+
+export const cloudProfileSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .meta({ title: 'Nome', description: 'Nome del profilo mostrato nel selettore.' }),
+  url: z.string().trim().default('').meta({
+    manual: true,
+    title: 'Indirizzo',
+    description:
+      'Indirizzo base del provider compatibile OpenAI (per esempio https://api.groq.com/openai/v1). I dati della richiesta lasciano il server e vanno al provider. Vuoto = disattivato.',
+  }),
+  apiKey: z.string().trim().optional().meta({ secret: true, title: 'Chiave', description: 'Chiave API del provider.' }),
+  model: z.string().trim().default('').meta({ title: 'Modello', description: 'Nome del modello del provider.' }),
+  perMinute: z.number().int().min(1).max(40).default(30).meta({
+    title: 'Richieste al minuto',
+    description: 'Oltre questo numero la richiesta passa subito al modello locale.',
+  }),
+  reasoning: cloudReasoningSchema.default('default').meta({
+    title: 'Ragionamento',
+    description: 'Livello di ragionamento inviato al provider; Predefinito omette il parametro.',
+    optionLabels: {
+      default: 'Predefinito',
+      none: 'Nessuno',
+      low: 'Basso',
+      medium: 'Medio',
+      high: 'Alto',
+    },
+  }),
+});
+export type CloudProfile = z.infer<typeof cloudProfileSchema>;
+
+const cloudObjectSchema = z.object({
+  mode: z
+    .enum(['fallback', 'preferred'])
+    .default('fallback')
+    .meta({
+      title: 'Quando usarlo',
+      description: 'Solo a PC spento, oppure prima del modello locale (il locale resta il ripiego).',
+      optionLabels: { fallback: 'Solo a PC spento', preferred: 'Prima del locale' },
+    }),
+  active: z
+    .string()
+    .trim()
+    .default('')
+    .meta({ title: 'Profilo attivo', description: 'Identificativo del profilo cloud in uso. Vuoto = disattivato.' }),
+  profiles: z
+    .array(cloudProfileSchema)
+    .max(8)
+    .superRefine((profiles, ctx) => {
+      const seen = new Set<string>();
+      for (const [index, profile] of profiles.entries()) {
+        if (seen.has(profile.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'id'],
+            message: `Duplicate cloud profile id: ${profile.id}`,
+          });
+        }
+        seen.add(profile.id);
+      }
+    })
+    .default([])
+    .meta({ title: 'Profili', description: 'Profili cloud salvati.' }),
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hostnameOf(url: unknown): string {
+  if (typeof url !== 'string' || !url.trim()) return '';
+  try {
+    return new URL(url.trim()).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function normalizeLegacyCloud(raw: unknown): unknown {
+  if (!isRecord(raw) || 'profiles' in raw) return raw;
+  if (!('url' in raw || 'model' in raw || 'apiKey' in raw || 'perMinute' in raw)) return raw;
+
+  const host = hostnameOf(raw.url);
+  const matched = CLOUD_PRESETS.find((preset) => preset.host === host);
+  const primaryId = matched?.id ?? 'default';
+  const primaryProfile: Record<string, unknown> = {
+    id: primaryId,
+    name: matched?.name ?? 'Predefinito',
+    url: typeof raw.url === 'string' ? raw.url : (matched?.url ?? ''),
+    ...(raw.apiKey !== undefined ? { apiKey: raw.apiKey } : {}),
+    model: typeof raw.model === 'string' ? raw.model : '',
+    ...(raw.perMinute !== undefined ? { perMinute: raw.perMinute } : {}),
+    reasoning: 'low',
+  };
+  const inertPresets = CLOUD_PRESETS.filter((preset) => preset.id !== primaryId).map((preset) => ({
+    id: preset.id,
+    name: preset.name,
+    url: preset.url,
+    model: '',
+    perMinute: 30,
+    reasoning: 'default',
+  }));
+  return {
+    ...('mode' in raw ? { mode: raw.mode } : {}),
+    active: primaryId,
+    profiles: [primaryProfile, ...inertPresets],
+  };
+}
+
+export type CloudConfig = z.infer<typeof cloudObjectSchema>;
+
 const assistantSchema = z.object({
   enabled: z
     .boolean()
@@ -25,33 +153,8 @@ const assistantSchema = z.object({
       'Quante richieste possono girare insieme sul modello locale. N richieste fino a 16k token richiedono N x 16k token nel pool del motore (parametro -c del servizio).',
   }),
   cloud: z
-    .object({
-      url: z.string().trim().default('').meta({
-        manual: true,
-        title: 'Indirizzo',
-        description:
-          'Indirizzo base del provider compatibile OpenAI (per esempio https://api.groq.com/openai/v1). I dati della richiesta lasciano il server e vanno al provider. Vuoto = disattivato.',
-      }),
-      apiKey: z
-        .string()
-        .trim()
-        .optional()
-        .meta({ secret: true, title: 'Chiave', description: 'Chiave API del provider.' }),
-      model: z.string().trim().default('').meta({ title: 'Modello', description: 'Nome del modello del provider.' }),
-      mode: z
-        .enum(['fallback', 'preferred'])
-        .default('fallback')
-        .meta({
-          title: 'Quando usarlo',
-          description: 'Solo a PC spento, oppure prima del modello locale (il locale resta il ripiego).',
-          optionLabels: { fallback: 'Solo a PC spento', preferred: 'Prima del locale' },
-        }),
-      perMinute: z.number().int().min(1).max(40).default(30).meta({
-        title: 'Richieste al minuto',
-        description: 'Oltre questo numero la richiesta passa subito al modello locale.',
-      }),
-    })
-    .default({ url: '', model: '', mode: 'fallback', perMinute: 30 })
+    .preprocess(normalizeLegacyCloud, cloudObjectSchema)
+    .default({ mode: 'fallback', active: '', profiles: [] })
     .meta({
       title: 'Modello cloud',
       description: 'Risponde quando il PC è spento, oppure prima del modello locale se scegli così.',
@@ -97,7 +200,7 @@ export const coreConfigSchema = z.object({
       model: 'local:qwen4-35b-a3b-compact',
       numCtx: 16384,
       parallel: 1,
-      cloud: { url: '', model: '', mode: 'fallback', perMinute: 30 },
+      cloud: { mode: 'fallback', active: '', profiles: [] },
     })
     .meta({ title: 'Assistente', description: 'Modello locale per le azioni richieste nella ricerca.' }),
   mcp: z

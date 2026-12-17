@@ -10,6 +10,16 @@ const isObject = (value: unknown): value is Json =>
 /** What a client sends back for a secret it left alone. */
 const isKept = (value: unknown) => isObject(value) && Object.keys(value).length === 1 && value.set === true;
 const isSetSecret = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
+const itemId = (value: unknown): string | undefined =>
+  isObject(value) && typeof value.id === 'string' && value.id.length > 0 ? value.id : undefined;
+
+function isSecretNode(node: unknown): boolean {
+  if (!isObject(node)) return false;
+  if (node.secret === true) return true;
+  return [node.anyOf, node.oneOf, node.allOf].some(
+    (list) => Array.isArray(list) && list.some((branch) => isSecretNode(branch)),
+  );
+}
 
 /** The module's JSON Schema as the form reads it: input side, with anything zod cannot draw left open. */
 export const formSchema = (schema: z.ZodType) => z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
@@ -37,8 +47,23 @@ export function hasManualChanges(schema: z.ZodType, before: unknown, after: unkn
     if (node.items && (Array.isArray(oldValue) || Array.isArray(newValue))) {
       const oldItems = Array.isArray(oldValue) ? oldValue : [];
       const newItems = Array.isArray(newValue) ? newValue : [];
-      for (let index = 0; index < Math.max(oldItems.length, newItems.length); index++)
-        if (walk(node.items, oldItems[index], newItems[index])) return true;
+      if (oldItems.some((item) => itemId(item) !== undefined) || newItems.some((item) => itemId(item) !== undefined)) {
+        const oldById = new Map<string, unknown>();
+        const newById = new Map<string, unknown>();
+        for (const item of oldItems) {
+          const id = itemId(item);
+          if (id !== undefined) oldById.set(id, item);
+        }
+        for (const item of newItems) {
+          const id = itemId(item);
+          if (id !== undefined) newById.set(id, item);
+        }
+        for (const id of new Set([...oldById.keys(), ...newById.keys()]))
+          if (walk(node.items, oldById.get(id), newById.get(id))) return true;
+      } else {
+        for (let index = 0; index < Math.max(oldItems.length, newItems.length); index++)
+          if (walk(node.items, oldItems[index], newItems[index])) return true;
+      }
     }
     return false;
   };
@@ -48,7 +73,7 @@ export function hasManualChanges(schema: z.ZodType, before: unknown, after: unkn
 function mapSecrets(node: unknown, value: unknown, stored: unknown, restoring: boolean): unknown {
   if (!isObject(node)) return value;
   if (node.secret === true) {
-    if (restoring) return isKept(value) ? stored : value;
+    if (restoring) return isKept(value) || value === undefined ? stored : value;
     return isSetSecret(value) ? { set: true } : undefined;
   }
   let result = value;
@@ -61,6 +86,8 @@ function mapSecrets(node: unknown, value: unknown, stored: unknown, restoring: b
         const mapped = mapSecrets(child, copy[key], isObject(stored) ? stored[key] : undefined, restoring);
         if (mapped === undefined) delete copy[key];
         else copy[key] = mapped;
+      } else if (restoring && isSecretNode(child) && isObject(stored) && stored[key] !== undefined) {
+        copy[key] = stored[key];
       }
     }
     result = copy;
@@ -83,7 +110,16 @@ function mapSecrets(node: unknown, value: unknown, stored: unknown, restoring: b
   }
   if (node.items && Array.isArray(result)) {
     const previous = Array.isArray(stored) ? stored : [];
-    result = result.map((item, index) => mapSecrets(node.items, item, previous[index], restoring));
+    const byId = new Map<string, unknown>();
+    for (const item of previous) {
+      const id = itemId(item);
+      if (id !== undefined) byId.set(id, item);
+    }
+    result = result.map((item, index) => {
+      const id = itemId(item);
+      const prior = id !== undefined ? byId.get(id) : previous[index];
+      return mapSecrets(node.items, item, prior, restoring);
+    });
   }
   return result;
 }
