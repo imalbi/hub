@@ -77,13 +77,14 @@ In `docs/agents/workflow.md`: read it before starting, claiming, handing off or 
 
 ## Delegating to the local model
 
-The MCP server `local-llm` (Qwen on `127.0.0.1:8080`, heavily quantised, one request at a time) is for bounded work only. Delegate when a test, typecheck or lint command decides pass or fail; otherwise do it yourself.
+Qwen on `127.0.0.1:8080` (heavily quantised, one engine, shared by Claude Code and Antigravity) is for work where a test, typecheck or lint command decides pass or fail; otherwise do it yourself. Two routes:
 
-- Good: boilerplate, mechanical multi-file edits, a function with a test already written, summaries and extraction (`delegate`, `delegate_batch`, `transform_file`, `run_local_agent`).
-- Never delegate: architecture, hard bugs, security, UI, anything with no automated check.
-- The agent only sees its sandbox: stage files with `copy_in`, pull results with `copy_out`, then read the diff and run `pnpm check` before accepting. A green test is not a review.
-- Record the verdict with `mark_outcome` (accepted, rejected, redone); `local_stats` shows whether delegating pays off.
-- Keep tasks small (the context is about 40k tokens) and send one at a time; Claude Code and Antigravity share the same server.
+- **`qwen run NAME "task"`** (shell helper on the owner's PC, opencode on the local engine, 64k context): works in its own git worktree and branch `qwen/NAME`, reads and edits the repo, runs `pnpm check`, never commits or pushes, runs in the background. Use it for multi-file work with a check, and for work where it should decide which files to touch (it judged 42 test files and left the right ones alone). `qwen ls`, `qwen log NAME`, `qwen diff NAME`, `qwen stop NAME`, `qwen done NAME` follow it. One run at a time on the engine. Its own green check is not acceptance: read the whole diff, apply it, run `pnpm check` yourself. Opencode's background compaction must stay off in its config: it sends a second request that fills the shared KV cache and every call then fails with "Context size has been exceeded".
+- **MCP `local-llm`** (`delegate`, `delegate_batch`, `transform_file`, `run_local_agent`): small single-file jobs. Its agent writes at most 1024 tokens per step, so a file over about 100 lines fails with a 500, and it cannot run the repo's tests; context is 40k, so one file at a time. Stage files with `copy_in`, pull results with `copy_out`. Record the verdict with `mark_outcome` (accepted, rejected, redone); `local_stats` shows whether it pays off.
+
+- Good: boilerplate, mechanical multi-file edits, a function with a test already written, one source or one module per step of a plan, extraction and summaries.
+- Never delegate: architecture, hard bugs, security, UI, anything with no automated check. The reviewer writes the acceptance test and the boundaries of each step; Qwen writes the code.
+- A `qwen run` is not in `local_stats`: note in the plan's Progress what was delegated, the time it took and the verdict (accepted, redone, rejected).
 
 ## Verification and tests
 
