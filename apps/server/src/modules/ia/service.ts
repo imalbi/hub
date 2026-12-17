@@ -14,7 +14,7 @@ import {
   type CloudLimiter,
   type CloudLimiterStatus,
 } from '../../core/cloud-limiter.ts';
-import type { CoreConfig, NodeRole } from '../../core/config-schema.ts';
+import type { CloudProfile, CloudReasoning, CoreConfig, NodeRole } from '../../core/config-schema.ts';
 import type { LlmGate } from '../../core/llm-gate.ts';
 import { cloudChat, cloudChatStream, LlmHttpError, localChat, localChatStream } from '../../core/llm-http.ts';
 import type { Db } from '../../db/index.ts';
@@ -27,6 +27,14 @@ export type IaStatus = {
   lanes: LlmLanes;
   cloud: CloudLimiterStatus;
 };
+
+export function activeCloud(
+  config: CoreConfig['assistant'] | { cloud: CoreConfig['assistant']['cloud'] },
+): CloudProfile | undefined {
+  const { active, profiles } = config.cloud;
+  if (!active) return undefined;
+  return profiles.find((profile) => profile.id === active);
+}
 
 export type IaService = {
   capability: LlmCapability;
@@ -96,14 +104,18 @@ export function createIaService({
 }): IaService {
   const getConfig = typeof config === 'function' ? config : () => config;
   const initialConfig = getConfig();
-  if (role === 'secondary' && (initialConfig.cloud.url || initialConfig.cloud.apiKey)) {
+  const initialProfile = activeCloud(initialConfig);
+  const hasConfiguredCloud = initialConfig.cloud.profiles.some((profile) =>
+    Boolean(profile.url && (profile.apiKey || profile.model)),
+  );
+  if (role === 'secondary' && (initialProfile?.url || initialProfile?.apiKey || hasConfiguredCloud)) {
     log.warn(
       { event: 'ia.cloud.secondary_ignored' },
       'Cloud model is ignored on secondary nodes; only the primary uses the cloud lane',
     );
-  } else if (role !== 'secondary' && initialConfig.cloud.url && !initialConfig.cloud.apiKey) {
+  } else if (role !== 'secondary' && initialProfile?.url && !initialProfile.apiKey) {
     log.warn(
-      { event: 'assistant.cloud.no_key' },
+      { event: 'ia.cloud.no_key' },
       'Assistant cloud URL is configured without an API key; cloud model disabled',
     );
   }
@@ -111,21 +123,39 @@ export function createIaService({
   const cloudLimiter =
     limiter ??
     createCloudLimiter({
-      perMinute: () => getConfig().cloud.perMinute,
+      perMinute: () => activeCloud(getConfig())?.perMinute ?? 30,
       store: db ? createCloudLimiterStore(db) : undefined,
       now,
     });
 
-  const lanes = (): LlmLanes => {
-    const current = getConfig();
+  type RequestSnapshot = {
+    assistant: CoreConfig['assistant'];
+    cloud: CloudProfile | undefined;
+    lanes: LlmLanes;
+  };
+
+  const takeSnapshot = (): RequestSnapshot => {
+    const assistant = getConfig();
+    const cloud = activeCloud(assistant);
     return {
-      local: Boolean(current.model.trim()),
-      cloud: role !== 'secondary' && Boolean(current.cloud.url && current.cloud.apiKey && current.cloud.model),
+      assistant,
+      cloud,
+      lanes: {
+        local: Boolean(assistant.model.trim()),
+        cloud: role !== 'secondary' && Boolean(cloud && cloud.url && cloud.apiKey && cloud.model),
+      },
     };
   };
 
-  function runLocal<T>(options: LlmOptions, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (!lanes().local) return Promise.reject(new LlmUnavailableError('local'));
+  const lanes = (): LlmLanes => takeSnapshot().lanes;
+
+  function runLocal<T>(
+    snapshot: RequestSnapshot,
+    options: LlmOptions,
+    call: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const { local } = snapshot.lanes;
+    if (!local) return Promise.reject(new LlmUnavailableError('local'));
     const timeoutMs = options.localTimeoutMs ?? options.timeoutMs ?? DEFAULT_LOCAL_TIMEOUT_MS;
     return gate(
       0,
@@ -138,27 +168,38 @@ export function createIaService({
   }
 
   function runCloud<T>(
+    snapshot: RequestSnapshot,
     options: LlmOptions,
-    call: (signal: AbortSignal, target: { url: string; apiKey: string }) => Promise<T>,
+    call: (
+      signal: AbortSignal,
+      target: { url: string; apiKey: string; reasoning: CloudReasoning },
+      model: string,
+    ) => Promise<T>,
   ): Promise<T> {
-    if (!lanes().cloud) return Promise.reject(new LlmUnavailableError('cloud'));
+    const profile = snapshot.cloud;
+    if (!snapshot.lanes.cloud || !profile) return Promise.reject(new LlmUnavailableError('cloud'));
     const timeoutMs = options.cloudTimeoutMs ?? options.timeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS;
-    const current = getConfig();
-    const target = { url: current.cloud.url, apiKey: current.cloud.apiKey ?? '' };
-    return cloudLimiter.run(() => withTimeout(timeoutMs, options.signal, (signal) => call(signal, target)), {
-      reserve: options.reserve,
-      front: Boolean(options.front),
-      signal: options.signal,
-    });
+    const target = { url: profile.url, apiKey: profile.apiKey ?? '', reasoning: profile.reasoning };
+    return cloudLimiter.run(
+      () => withTimeout(timeoutMs, options.signal, (signal) => call(signal, target, profile.model)),
+      {
+        profile: profile.id,
+        perMinute: profile.perMinute,
+        reserve: options.reserve,
+        front: Boolean(options.front),
+        signal: options.signal,
+      },
+    );
   }
 
   async function dispatch(
+    snapshot: RequestSnapshot,
     options: LlmOptions,
     runOnLocal: () => Promise<LlmChatResult>,
     runOnCloud: () => Promise<LlmChatResult>,
     hasEmitted: () => boolean,
   ): Promise<LlmChatResult> {
-    const available = lanes();
+    const available = snapshot.lanes;
     if (options.lane === 'local') return runOnLocal();
     if (options.lane === 'cloud') return runOnCloud();
 
@@ -209,44 +250,45 @@ export function createIaService({
   const capability: LlmCapability = {
     lanes,
     chat(input: LlmChatInput, options: LlmOptions): Promise<LlmChatResult> {
-      const current = getConfig();
-      const numCtx = input.numCtx ?? current.numCtx;
+      const snapshot = takeSnapshot();
+      const numCtx = input.numCtx ?? snapshot.assistant.numCtx;
       return dispatch(
+        snapshot,
         options,
         async () => {
-          const result = await runLocal(options, (signal) =>
+          const result = await runLocal(snapshot, options, (signal) =>
             localChat(fetch, {
               ...input,
-              model: current.model,
+              model: snapshot.assistant.model,
               numCtx,
               reasoningEffort: options.reasoningEffort,
               signal,
             }),
           );
-          return { ...result, lane: 'local', model: current.model };
+          return { ...result, lane: 'local', model: snapshot.assistant.model };
         },
         async () => {
-          const result = await runCloud(options, (signal, target) =>
+          const cloudModel = snapshot.cloud?.model ?? '';
+          const result = await runCloud(snapshot, options, (signal, target, model) =>
             cloudChat(
               fetch,
               {
                 ...input,
-                model: current.cloud.model,
+                model,
                 numCtx,
-                reasoningEffort: options.reasoningEffort,
                 signal,
               },
               target,
             ),
           );
-          return { ...result, lane: 'cloud', model: current.cloud.model };
+          return { ...result, lane: 'cloud', model: cloudModel };
         },
         () => false,
       );
     },
     chatStream(input: LlmChatStreamInput, options: LlmOptions): Promise<LlmChatResult> {
-      const current = getConfig();
-      const numCtx = input.numCtx ?? current.numCtx;
+      const snapshot = takeSnapshot();
+      const numCtx = input.numCtx ?? snapshot.assistant.numCtx;
       let emitted = false;
       const wrappedInput: LlmChatStreamInput = input.onChunk
         ? {
@@ -258,34 +300,35 @@ export function createIaService({
           }
         : input;
       return dispatch(
+        snapshot,
         options,
         async () => {
-          const result = await runLocal(options, (signal) =>
+          const result = await runLocal(snapshot, options, (signal) =>
             localChatStream(fetch, {
               ...wrappedInput,
-              model: current.model,
+              model: snapshot.assistant.model,
               numCtx,
               reasoningEffort: options.reasoningEffort,
               signal,
             }),
           );
-          return { ...result, lane: 'local', model: current.model };
+          return { ...result, lane: 'local', model: snapshot.assistant.model };
         },
         async () => {
-          const result = await runCloud(options, (signal, target) =>
+          const cloudModel = snapshot.cloud?.model ?? '';
+          const result = await runCloud(snapshot, options, (signal, target, model) =>
             cloudChatStream(
               fetch,
               {
                 ...wrappedInput,
-                model: current.cloud.model,
+                model,
                 numCtx,
-                reasoningEffort: options.reasoningEffort,
                 signal,
               },
               target,
             ),
           );
-          return { ...result, lane: 'cloud', model: current.cloud.model };
+          return { ...result, lane: 'cloud', model: cloudModel };
         },
         () => emitted,
       );
@@ -294,9 +337,12 @@ export function createIaService({
 
   return {
     capability,
-    status: () => ({
-      lanes: lanes(),
-      cloud: cloudLimiter.status(),
-    }),
+    status: () => {
+      const snapshot = takeSnapshot();
+      return {
+        lanes: snapshot.lanes,
+        cloud: cloudLimiter.status(snapshot.cloud?.id, snapshot.cloud?.perMinute ?? 30),
+      };
+    },
   };
 }

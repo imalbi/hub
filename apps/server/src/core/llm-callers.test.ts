@@ -19,6 +19,9 @@ const ALLOWED_FILES = new Set([
   'apps/server/src/assistant-eval.ts',
   // Only names an example provider URL in the Italian field description; never calls a model.
   'apps/server/src/core/config-schema.ts',
+  // IA settings UI manages cloud profile drafts and preset URLs; never calls a model.
+  'apps/web/src/modules/ia/profiles.ts',
+  'apps/web/src/modules/ia/settings-panel.tsx',
 ]);
 
 const DIRECT_CALLER_PATTERNS: Array<{ rule: string; pattern: RegExp }> = [
@@ -30,6 +33,11 @@ const DIRECT_CALLER_PATTERNS: Array<{ rule: string; pattern: RegExp }> = [
     rule: 'provider-host',
     pattern:
       /(?:integrate\.api\.nvidia\.com|api\.groq\.com|generativelanguage\.googleapis\.com|api\.openai\.com|127\.0\.0\.1:8080\/v1\/chat\/completions)/,
+  },
+  // Only modules/ia and the schema may read cloud profiles (plan 231).
+  {
+    rule: 'cloud-profiles',
+    pattern: /\bcloud\.profiles\b/,
   },
 ];
 

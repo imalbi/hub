@@ -511,8 +511,22 @@ function build() {
     effectiveConfig.assistant.enabled = parsed.data.enabled;
     // A cloud model that answers first, so the note shows whatever the PC state.
     effectiveConfig.assistant.cloud = parsed.data.cloud
-      ? { url: fakeCloudUrl, apiKey: 'fake-key', model: 'fake', mode: 'preferred', perMinute: 30 }
-      : { url: '', model: '', mode: 'fallback', perMinute: 30 };
+      ? {
+          mode: 'preferred',
+          active: 'fake',
+          profiles: [
+            {
+              id: 'fake',
+              name: 'Fake',
+              url: fakeCloudUrl,
+              apiKey: 'fake-key',
+              model: 'fake',
+              perMinute: 30,
+              reasoning: 'default',
+            },
+          ],
+        }
+      : { mode: 'fallback', active: '', profiles: [] };
     if (parsed.data.persist) {
       const stored = readStoredConfig();
       stored.assistant = { enabled: parsed.data.enabled };

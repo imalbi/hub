@@ -53,6 +53,7 @@ export const moduleUIs: ModuleUI[] = [
     name: 'ia',
     copy: {},
     settingsPanel: IaSettingsPanel,
+    settingsOwnForm: true,
   },
   ...localModules,
   ...installedModules,

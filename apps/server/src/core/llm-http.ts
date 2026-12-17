@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
+import type { CloudReasoning } from './config-schema.ts';
 
 export class LlmHttpError extends Error {
   readonly status: number | undefined;
@@ -139,7 +140,20 @@ export type ChatInput = {
   reasoningEffort?: ReasoningEffort;
 };
 
-type OpenAiEndpoint = { url: string; apiKey?: string; reasoningEffort: ReasoningEffort; captureErrorDetail?: boolean };
+type OpenAiEndpoint = {
+  url: string;
+  apiKey?: string;
+  reasoningEffort?: ReasoningEffort;
+  captureErrorDetail?: boolean;
+};
+
+function cloudReasoningEffort(
+  cloud: { reasoning?: CloudReasoning },
+  fallback?: ReasoningEffort,
+): ReasoningEffort | undefined {
+  if (cloud.reasoning === undefined) return fallback ?? 'low';
+  return cloud.reasoning === 'default' ? undefined : cloud.reasoning;
+}
 
 /** OpenAI-compatible chat call shared by the loopback engine and the cloud provider. */
 async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: OpenAiEndpoint): Promise<ChatResult> {
@@ -158,7 +172,7 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
         ...(input.toolChoice && { tool_choice: input.toolChoice }),
         stream: false,
         temperature: input.temperature ?? 0,
-        reasoning_effort: endpoint.reasoningEffort,
+        ...(endpoint.reasoningEffort !== undefined && { reasoning_effort: endpoint.reasoningEffort }),
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
         }),
@@ -206,12 +220,12 @@ export async function localChat(fetcher: typeof fetch, input: ChatInput): Promis
 export function cloudChat(
   fetcher: typeof fetch,
   input: ChatInput,
-  cloud: { url: string; apiKey: string },
+  cloud: { url: string; apiKey: string; reasoning?: CloudReasoning },
 ): Promise<ChatResult> {
   return openAiChat(fetcher, input, {
     url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
     apiKey: cloud.apiKey,
-    reasoningEffort: input.reasoningEffort ?? 'low',
+    reasoningEffort: cloudReasoningEffort(cloud, input.reasoningEffort),
     captureErrorDetail: true,
   });
 }
@@ -300,7 +314,7 @@ async function openAiChatStream(
         stream: true,
         stream_options: { include_usage: true },
         temperature: input.temperature ?? 0,
-        reasoning_effort: endpoint.reasoningEffort,
+        ...(endpoint.reasoningEffort !== undefined && { reasoning_effort: endpoint.reasoningEffort }),
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
         }),
@@ -388,12 +402,12 @@ export function localChatStream(fetcher: typeof fetch, input: ChatStreamInput): 
 export function cloudChatStream(
   fetcher: typeof fetch,
   input: ChatStreamInput,
-  cloud: { url: string; apiKey: string },
+  cloud: { url: string; apiKey: string; reasoning?: CloudReasoning },
 ): Promise<ChatResult> {
   return openAiChatStream(fetcher, input, {
     url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
     apiKey: cloud.apiKey,
-    reasoningEffort: input.reasoningEffort ?? 'low',
+    reasoningEffort: cloudReasoningEffort(cloud, input.reasoningEffort),
     captureErrorDetail: true,
   });
 }

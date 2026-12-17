@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createDeviceSockets } from '../../core/auth.ts';
-import { createCapabilityRegistry, LlmUnavailableError } from '../../core/capabilities.ts';
+import { createCapabilityRegistry, LlmUnavailableError, type LlmCapability } from '../../core/capabilities.ts';
+import { configSchema } from '../../core/config.ts';
 import { coreConfigSchema } from '../../core/config-schema.ts';
 import { streamSpawn } from '../../core/exec.ts';
 import { createFiles } from '../../core/files.ts';
@@ -10,8 +14,10 @@ import { createJobRunner } from '../../core/jobs.ts';
 import { createLlmGate } from '../../core/llm-gate.ts';
 import { localUrl } from '../../core/llm-http.ts';
 import { openDb } from '../../db/index.ts';
+import { router } from '../../core/trpc.ts';
+import { buildServer } from '../../server.ts';
 import { iaModule } from './module.ts';
-import { createIaService } from './service.ts';
+import { activeCloud, createIaService } from './service.ts';
 
 const CLOUD_URL = 'https://cloud.test/v1';
 const SECRET_KEY = 'sk-ia-secret-never-exposed'; // guard-private: allow synthetic test token
@@ -22,6 +28,8 @@ function makeConfig(overrides?: {
   cloudKey?: string;
   cloudModel?: string;
   perMinute?: number;
+  active?: string;
+  reasoning?: 'default' | 'none' | 'low' | 'medium' | 'high';
 }) {
   const base = coreConfigSchema.parse({}).assistant;
   return {
@@ -29,10 +37,18 @@ function makeConfig(overrides?: {
     model: overrides?.model ?? 'local:local-model',
     cloud: {
       ...base.cloud,
-      url: overrides?.cloudUrl ?? CLOUD_URL,
-      apiKey: overrides?.cloudKey ?? SECRET_KEY,
-      model: overrides?.cloudModel ?? 'cloud-qwen',
-      perMinute: overrides?.perMinute ?? 30,
+      active: overrides?.active ?? 'primary',
+      profiles: [
+        {
+          id: 'primary',
+          name: 'Primary',
+          url: overrides?.cloudUrl ?? CLOUD_URL,
+          apiKey: overrides?.cloudKey ?? SECRET_KEY,
+          model: overrides?.cloudModel ?? 'cloud-qwen',
+          perMinute: overrides?.perMinute ?? 30,
+          reasoning: overrides?.reasoning ?? 'default',
+        },
+      ],
     },
   };
 }
@@ -419,4 +435,321 @@ void test('per-lane localTimeoutMs and cloudTimeoutMs override the lane defaults
   assert.equal(result.lane, 'local');
   assert.equal(result.text, 'from-local');
   assert.equal(localTimeout, 240_000);
+});
+
+void test('activeCloud resolves active profile or undefined and lanes().cloud follows it', () => {
+  const cfg = makeConfig();
+  assert.equal(activeCloud(cfg)?.id, 'primary');
+  assert.equal(activeCloud({ ...cfg, cloud: { ...cfg.cloud, active: '' } }), undefined);
+  assert.equal(activeCloud({ ...cfg, cloud: { ...cfg.cloud, active: 'missing' } }), undefined);
+
+  const emptyActive = createIaService({
+    config: makeConfig({ active: '' }),
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async () => openAiReply('ok'),
+  });
+  assert.deepEqual(emptyActive.capability.lanes(), { local: true, cloud: false });
+
+  const unknownActive = createIaService({
+    config: makeConfig({ active: 'missing' }),
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async () => openAiReply('ok'),
+  });
+  assert.deepEqual(unknownActive.capability.lanes(), { local: true, cloud: false });
+
+  const missingModel = createIaService({
+    config: makeConfig({ cloudModel: '' }),
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async () => openAiReply('ok'),
+  });
+  assert.deepEqual(missingModel.capability.lanes(), { local: true, cloud: false });
+});
+
+void test('local-first reads config once per request and keeps profile A on fallback if active changes mid-flight', async () => {
+  const twoProfiles = (active: 'alpha' | 'beta') =>
+    coreConfigSchema.shape.assistant.parse({
+      enabled: true,
+      model: 'local:model-a',
+      numCtx: 16384,
+      parallel: 1,
+      cloud: {
+        mode: 'fallback',
+        active,
+        profiles: [
+          {
+            id: 'alpha',
+            name: 'Alpha',
+            url: 'https://alpha.test/v1',
+            apiKey: 'sk-alpha',
+            model: 'model-alpha',
+            reasoning: 'low',
+            perMinute: 30,
+          },
+          {
+            id: 'beta',
+            name: 'Beta',
+            url: 'https://beta.test/v1',
+            apiKey: 'sk-beta',
+            model: 'model-beta',
+            reasoning: 'high',
+            perMinute: 30,
+          },
+        ],
+      },
+    });
+
+  let current = twoProfiles('alpha');
+  let configReads = 0;
+  const cloudRequests: Array<{ url: string; auth: string | null; model: unknown; reasoning: unknown }> = [];
+  const service = createIaService({
+    config: () => {
+      configReads += 1;
+      return current;
+    },
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === localUrl) {
+        current = twoProfiles('beta');
+        throw new Error('local down mid-request');
+      }
+      const parsed = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      const headers = new Headers(init?.headers);
+      cloudRequests.push({
+        url,
+        auth: headers.get('authorization'),
+        model: parsed.model,
+        reasoning: parsed.reasoning_effort,
+      });
+      return url.includes('/chat/completions') && parsed.stream ? openAiSse(['from-alpha']) : openAiReply('from-alpha');
+    },
+  });
+
+  configReads = 0;
+  const chatRes = await service.capability.chat(
+    { messages: [{ role: 'user', content: 'hi' }] },
+    { feature: 'brief', lane: 'local-first', reasoningEffort: 'high' },
+  );
+  assert.equal(configReads, 1);
+  assert.equal(chatRes.model, 'model-alpha');
+  assert.deepEqual(cloudRequests[0], {
+    url: 'https://alpha.test/v1/chat/completions',
+    auth: 'Bearer sk-alpha',
+    model: 'model-alpha',
+    reasoning: 'low',
+  });
+
+  current = twoProfiles('alpha');
+  configReads = 0;
+  const streamRes = await service.capability.chatStream(
+    { messages: [{ role: 'user', content: 'hi' }], onChunk() {} },
+    { feature: 'brief', lane: 'local-first', reasoningEffort: 'high' },
+  );
+  assert.equal(configReads, 1);
+  assert.equal(streamRes.model, 'model-alpha');
+  assert.deepEqual(cloudRequests[1], {
+    url: 'https://alpha.test/v1/chat/completions',
+    auth: 'Bearer sk-alpha',
+    model: 'model-alpha',
+    reasoning: 'low',
+  });
+});
+
+void test('cloud profile reasoning default omits reasoning_effort and explicit overrides caller option', async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const cfgDefault = coreConfigSchema.shape.assistant.parse({
+    enabled: true,
+    model: 'local:model-a',
+    numCtx: 16384,
+    parallel: 1,
+    cloud: {
+      mode: 'preferred',
+      active: 'custom',
+      profiles: [
+        {
+          id: 'custom',
+          name: 'Custom',
+          url: CLOUD_URL,
+          apiKey: SECRET_KEY,
+          model: 'cloud-m',
+          reasoning: 'default',
+          perMinute: 30,
+        },
+      ],
+    },
+  });
+
+  const service = createIaService({
+    config: cfgDefault,
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async (_input, init) => {
+      bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+      return openAiReply('ok');
+    },
+  });
+
+  await service.capability.chat(
+    { messages: [{ role: 'user', content: 'hi' }] },
+    { feature: 'brief', lane: 'cloud', reasoningEffort: 'high' },
+  );
+  assert.equal(Object.hasOwn(bodies[0] ?? {}, 'reasoning_effort'), false);
+});
+
+void test('saving cloud.active and profile edits applies immediately to the next llm call with no restart', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-ia-live-switch-'));
+  const configPath = join(dir, 'config.json');
+  const initialProfiles = [
+    {
+      id: 'alpha',
+      name: 'Alpha',
+      url: 'https://alpha.test/v1',
+      apiKey: 'sk-alpha-live',
+      model: 'alpha-1',
+      reasoning: 'low' as const,
+      perMinute: 30,
+    },
+    {
+      id: 'beta',
+      name: 'Beta',
+      url: 'https://beta.test/v1',
+      apiKey: 'sk-beta-live',
+      model: 'beta-1',
+      reasoning: 'medium' as const,
+      perMinute: 25,
+    },
+  ];
+  const initialJson = {
+    assistant: {
+      enabled: true,
+      model: 'local:m',
+      numCtx: 8192,
+      parallel: 1,
+      cloud: { mode: 'preferred' as const, active: 'alpha', profiles: initialProfiles },
+    },
+  };
+  await writeFile(configPath, JSON.stringify(initialJson, null, 2));
+
+  let restarts = 0;
+  let llm: LlmCapability | undefined;
+  const requests: Array<{ url: string; auth: string | null; model: unknown; reasoning: unknown }> = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse(initialJson),
+    moduleRoots: [],
+    exampleModules: false,
+    isLoopback: () => true,
+    settings: {
+      configPath,
+      onRestart: () => {
+        restarts += 1;
+      },
+    },
+    deps: {
+      run: async () => ({ code: 0, stdout: '', stderr: '' }),
+      fetch: async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+        requests.push({
+          url,
+          auth: new Headers(init?.headers).get('authorization'),
+          model: body.model,
+          reasoning: body.reasoning_effort,
+        });
+        return openAiReply(`reply:${String(body.model)}`);
+      },
+      testModules: [
+        {
+          name: 'llmProbe',
+          runsOn: 'any',
+          create({ capabilities }) {
+            llm = capabilities.get('llm');
+            return { router: router({}) };
+          },
+        },
+      ],
+    },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await app.ready();
+  assert.ok(llm);
+
+  const first = await llm.chat({ messages: [{ role: 'user', content: 'one' }] }, { feature: 'test', lane: 'cloud' });
+  assert.equal(first.text, 'reply:alpha-1');
+  assert.deepEqual(requests[0], {
+    url: 'https://alpha.test/v1/chat/completions',
+    auth: 'Bearer sk-alpha-live',
+    model: 'alpha-1',
+    reasoning: 'low',
+  });
+
+  // Switch active profile to beta (without re-sending apiKeys); must not ask for restart.
+  const switchRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/settings.save',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({
+      module: 'ia',
+      value: {
+        model: 'local:m',
+        numCtx: 8192,
+        parallel: 1,
+        cloud: {
+          mode: 'preferred',
+          active: 'beta',
+          profiles: initialProfiles.map(({ apiKey: _k, ...rest }) => rest),
+        },
+      },
+    }),
+  });
+  assert.equal(switchRes.statusCode, 200);
+  assert.deepEqual(switchRes.json().result.data, { ok: true, restarting: false });
+  assert.equal(restarts, 0);
+
+  const second = await llm.chat({ messages: [{ role: 'user', content: 'two' }] }, { feature: 'test', lane: 'cloud' });
+  assert.equal(second.text, 'reply:beta-1');
+  assert.deepEqual(requests[1], {
+    url: 'https://beta.test/v1/chat/completions',
+    auth: 'Bearer sk-beta-live',
+    model: 'beta-1',
+    reasoning: 'medium',
+  });
+
+  // Edit beta's model and reasoning to 'default' (which omits reasoning_effort); applies immediately too.
+  const editRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/settings.save',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({
+      module: 'ia',
+      value: {
+        model: 'local:m',
+        numCtx: 8192,
+        parallel: 1,
+        cloud: {
+          mode: 'preferred',
+          active: 'beta',
+          profiles: initialProfiles.map(({ apiKey: _k, ...rest }) =>
+            rest.id === 'beta' ? { ...rest, model: 'beta-2', reasoning: 'default' } : rest,
+          ),
+        },
+      },
+    }),
+  });
+  assert.equal(editRes.statusCode, 200);
+  assert.deepEqual(editRes.json().result.data, { ok: true, restarting: false });
+  assert.equal(restarts, 0);
+
+  const third = await llm.chat({ messages: [{ role: 'user', content: 'three' }] }, { feature: 'test', lane: 'cloud' });
+  assert.equal(third.text, 'reply:beta-2');
+  assert.equal(requests[2]?.model, 'beta-2');
+  assert.equal(requests[2]?.auth, 'Bearer sk-beta-live');
+  assert.equal(requests[2]?.reasoning, undefined);
 });

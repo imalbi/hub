@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { z } from 'zod';
 import {
   cloudChat,
+  cloudChatStream,
   LlmHttpError,
   localChat,
   localChatStream,
@@ -320,4 +321,46 @@ void test('cloudChat defaults reasoning_effort to low and honours an explicit va
     cloud,
   );
   assert.deepEqual(seen, ['low', 'high', 'medium', 'none']);
+});
+
+void test('cloud.reasoning default omits reasoning_effort and explicit values override input.reasoningEffort', async () => {
+  const seenBodies: Array<Record<string, unknown>> = [];
+  const sseBody = () =>
+    new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  const chatFetcher: typeof fetch = async (_url, init) => {
+    seenBodies.push(bodyOf(init));
+    return Response.json({ usage: { prompt_tokens: 10 }, choices: [{ message: { content: 'ok' } }] });
+  };
+  const streamFetcher: typeof fetch = async (_url, init) => {
+    seenBodies.push(bodyOf(init));
+    return sseBody();
+  };
+
+  await cloudChat(
+    chatFetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '1' }], reasoningEffort: 'high' },
+    { url: 'https://cloud.test/v1', apiKey: 'sk-test', reasoning: 'default' },
+  );
+  await cloudChat(
+    chatFetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '2' }], reasoningEffort: 'high' },
+    { url: 'https://cloud.test/v1', apiKey: 'sk-test', reasoning: 'low' },
+  );
+  await cloudChatStream(
+    streamFetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '3' }], reasoningEffort: 'high' },
+    { url: 'https://cloud.test/v1', apiKey: 'sk-test', reasoning: 'default' },
+  );
+  await cloudChatStream(
+    streamFetcher,
+    { model: 'qwen', numCtx: 4096, messages: [{ role: 'user', content: '4' }], reasoningEffort: 'high' },
+    { url: 'https://cloud.test/v1', apiKey: 'sk-test', reasoning: 'medium' },
+  );
+
+  assert.equal(Object.hasOwn(seenBodies[0] ?? {}, 'reasoning_effort'), false);
+  assert.equal(seenBodies[1]?.reasoning_effort, 'low');
+  assert.equal(Object.hasOwn(seenBodies[2] ?? {}, 'reasoning_effort'), false);
+  assert.equal(seenBodies[3]?.reasoning_effort, 'medium');
 });

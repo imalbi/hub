@@ -79,7 +79,7 @@ export function ModulePage({ name }: { name: string }) {
     });
 
   async function submit() {
-    const result = await save.mutateAsync({ module: name, enabled, value: schema ? value : undefined });
+    const result = await save.mutateAsync({ module: name, enabled, value: schema && !ownForm ? value : undefined });
     if (!result.ok) {
       setIssues(result.issues);
       throw new Error('invalid');
@@ -102,6 +102,7 @@ export function ModulePage({ name }: { name: string }) {
   const ui = moduleUIs.find((module) => module.name === name);
   const SettingsHeader = ui?.settingsHeader;
   const SettingsPanel = ui?.settingsPanel;
+  const ownForm = ui?.settingsOwnForm === true;
   const showAside = dirty || form.blocks.length > 0;
 
   return (
@@ -169,7 +170,7 @@ export function ModulePage({ name }: { name: string }) {
           </Suspense>
         </ContentBoundary>
       )}
-      {schema && (
+      {schema && !ownForm && (
         <div className="grid grid-cols-12 items-start gap-lg">
           <ModuleForm
             form={form}

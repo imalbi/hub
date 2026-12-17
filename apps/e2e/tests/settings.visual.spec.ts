@@ -14,23 +14,74 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(NOW);
   // Whether a `.bak` exists depends on which spec of this process saved before: the restore row is not under test here.
   await page.route('**/trpc/**', async (route) => {
-    const paths = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
-    if (!paths.includes('settings.config') && !paths.includes('settings.modules') && !paths.includes('health'))
+    const url = new URL(route.request().url());
+    const paths = url.pathname.replace('/trpc/', '').split(',');
+    if (
+      !paths.includes('settings.config') &&
+      !paths.includes('settings.modules') &&
+      !paths.includes('health') &&
+      !paths.includes('ia.status')
+    )
       return route.continue();
     const response = await route.fetch();
     const body: unknown = await response.json();
+    const decodedSearch = decodeURIComponent(url.search);
     if (Array.isArray(body))
       for (const [index, entry] of body.entries())
         if (paths[index] === 'health' && entry?.result) entry.result.data = { ok: true, uptime: 42 };
+        else if (paths[index] === 'ia.status' && entry?.result)
+          entry.result.data = {
+            lanes: { local: true, cloud: true },
+            cloud: { windowCount: 3, perMinute: 30, pausedUntil: null },
+          };
         else if (paths[index] === 'settings.config' && entry?.result?.data) {
           entry.result.data.hasBackup = false;
-          if (new URL(route.request().url()).search.includes('audio'))
+          if (decodedSearch.includes('"module":"audio"'))
             entry.result.data.value = {
               outputs: [
                 { label: 'Altoparlanti', match: 'Desktop Speakers' },
                 { label: 'Cuffie', match: 'USB Headphones' },
                 { label: 'Schermo', match: 'HDMI Output' },
               ],
+            };
+          else if (decodedSearch.includes('"module":"ia"'))
+            entry.result.data.value = {
+              model: 'local:qwen4-35b-a3b-compact',
+              numCtx: 16384,
+              parallel: 1,
+              cloud: {
+                mode: 'fallback',
+                active: 'nvidia',
+                profiles: [
+                  {
+                    id: 'nvidia',
+                    name: 'NVIDIA',
+                    url: 'https://integrate.api.nvidia.com/v1',
+                    apiKey: { set: true },
+                    model: 'z-ai/glm4.7',
+                    perMinute: 30,
+                    reasoning: 'default',
+                  },
+                  {
+                    id: 'groq',
+                    name: 'Groq',
+                    url: 'https://api.groq.com/openai/v1',
+                    apiKey: undefined,
+                    model: '',
+                    perMinute: 30,
+                    reasoning: 'default',
+                  },
+                  {
+                    id: 'gemini',
+                    name: 'Gemini',
+                    url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+                    apiKey: undefined,
+                    model: '',
+                    perMinute: 30,
+                    reasoning: 'default',
+                  },
+                ],
+              },
             };
         }
     return route.fulfill({ response, json: body });
@@ -44,6 +95,8 @@ const pages = [
   { path: '/desk/settings/appearance', ready: 'Vale per questo schermo', file: 'desk-settings-appearance-4k.png' },
   // The core config page: MCP and job limits, never `server`.
   { path: '/desk/settings/core', ready: 'Job simultanei', file: 'desk-settings-core-4k.png' },
+  // IA cloud profiles + model lane status + local engine.
+  { path: '/desk/settings/ia', ready: 'Profilo attivo', file: 'desk-settings-ia-4k.png' },
   // Calendario has no form: its page is the Persone panel (plan 196), with pinned people so test order cannot change it.
   { path: '/desk/settings/calendar', ready: 'Calendari di altri', file: 'desk-settings-calendar-4k.png' },
 ] as const;

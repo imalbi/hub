@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { buildServer } from './server.ts';
+import { activeCloud } from './modules/ia/service.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { assistantPrompt } from './core/assistant-prompt.ts';
 import { assistantTools } from './core/assistant-tools.ts';
@@ -144,15 +145,16 @@ async function main() {
   const config = loadConfig(configFilePath());
   const localModel = args.model ?? config.assistant.model;
   const numCtx = config.assistant.numCtx;
-  const cloudUrl = config.assistant.cloud.url || process.env.HUB_CLOUD_URL || '';
-  const cloudModel = config.assistant.cloud.model || process.env.HUB_CLOUD_MODEL || '';
-  const cloudApiKey = config.assistant.cloud.apiKey || process.env.HUB_CLOUD_API_KEY || '';
+  const cloud = activeCloud(config.assistant);
+  const cloudUrl = cloud?.url || process.env.HUB_CLOUD_URL || '';
+  const cloudModel = cloud?.model || process.env.HUB_CLOUD_MODEL || '';
+  const cloudApiKey = cloud?.apiKey || process.env.HUB_CLOUD_API_KEY || '';
   if (args.cloud && (!cloudUrl || !cloudModel || !cloudApiKey)) {
     throw new Error(
       'Cloud eval requires assistant.cloud.url, model, and apiKey (or HUB_CLOUD_URL, HUB_CLOUD_MODEL, HUB_CLOUD_API_KEY)',
     );
   }
-  const minIntervalMs = Math.ceil(60_000 / Math.max(1, config.assistant.cloud.perMinute));
+  const minIntervalMs = Math.ceil(60_000 / Math.max(1, cloud?.perMinute ?? 30));
   let nextCloudAt = 0;
 
   const candidate = args.promptPath !== undefined ? await readFile(args.promptPath, 'utf8') : undefined;

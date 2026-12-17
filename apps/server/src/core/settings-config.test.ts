@@ -62,3 +62,81 @@ void test('empty or whitespace secrets are treated as unset by redactSchema and 
     cloud: { apiKey: { set: true }, url: 'https://x' },
   });
 });
+
+void test('id-keyed array items match secrets by id when omitting, reordering, or deleting', async () => {
+  const { redactSchema, restoreSchemaSecrets } = await import('./settings-config.ts');
+  const schema = z.object({
+    profiles: z.array(
+      z.object({
+        id: z.string(),
+        url: z.string().meta({ manual: true }),
+        apiKey: z.string().optional().meta({ secret: true }),
+      }),
+    ),
+  });
+  const stored = {
+    profiles: [
+      { id: 'nvidia', url: 'https://nvidia.test/v1', apiKey: 'sk-nvidia-1' },
+      { id: 'groq', url: 'https://groq.test/v1', apiKey: 'sk-groq-2' },
+    ],
+  };
+
+  assert.deepEqual(redactSchema(schema, stored), {
+    profiles: [
+      { id: 'nvidia', url: 'https://nvidia.test/v1', apiKey: { set: true } },
+      { id: 'groq', url: 'https://groq.test/v1', apiKey: { set: true } },
+    ],
+  });
+
+  // Omitting apiKey or passing { set: true } keeps each item's own key even if reordered or first item removed.
+  assert.deepEqual(
+    restoreSchemaSecrets(
+      schema,
+      {
+        profiles: [
+          { id: 'groq', url: 'https://groq.test/v1' },
+          { id: 'custom', url: 'https://custom.test/v1' },
+        ],
+      },
+      stored,
+    ),
+    {
+      profiles: [
+        { id: 'groq', url: 'https://groq.test/v1', apiKey: 'sk-groq-2' },
+        { id: 'custom', url: 'https://custom.test/v1' },
+      ],
+    },
+  );
+
+  // Replacing one item's key leaves the other item's key untouched.
+  assert.deepEqual(
+    restoreSchemaSecrets(
+      schema,
+      {
+        profiles: [
+          { id: 'nvidia', url: 'https://nvidia.test/v1', apiKey: { set: true } },
+          { id: 'groq', url: 'https://groq.test/v1', apiKey: 'sk-groq-new' },
+        ],
+      },
+      stored,
+    ),
+    {
+      profiles: [
+        { id: 'nvidia', url: 'https://nvidia.test/v1', apiKey: 'sk-nvidia-1' },
+        { id: 'groq', url: 'https://groq.test/v1', apiKey: 'sk-groq-new' },
+      ],
+    },
+  );
+
+  // Changing url or apiKey is detected as manual by id, while reordering alone is not.
+  assert.equal(hasManualChanges(schema, stored, { profiles: [stored.profiles[1], stored.profiles[0]] }), false);
+  assert.equal(
+    hasManualChanges(schema, stored, {
+      profiles: [
+        { id: 'nvidia', url: 'https://evil.test/v1', apiKey: 'sk-nvidia-1' },
+        { id: 'groq', url: 'https://groq.test/v1', apiKey: 'sk-groq-2' },
+      ],
+    }),
+    true,
+  );
+});

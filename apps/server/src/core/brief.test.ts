@@ -640,7 +640,21 @@ void test('Brief answers through cloud lane when local engine is down', async (t
     db,
     config: {
       ...config.assistant,
-      cloud: { url: cloudUrl, apiKey: 'sk-test', model: 'cloud-model', mode: 'fallback', perMinute: 30 },
+      cloud: {
+        mode: 'fallback',
+        active: 'test',
+        profiles: [
+          {
+            id: 'test',
+            name: 'Test',
+            url: cloudUrl,
+            apiKey: 'sk-test',
+            model: 'cloud-model',
+            perMinute: 30,
+            reasoning: 'default',
+          },
+        ],
+      },
     },
     now: () => new Date(2026, 0, 5, 9),
     log: quiet,

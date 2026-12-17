@@ -107,6 +107,8 @@ export type ModuleUI = {
   settingsHeader?: ComponentType<{ onSelect: (value: unknown) => void }>;
   /** A panel on the module's settings page, below the switch; with no config form it replaces the "no settings" line. */
   settingsPanel?: ComponentType;
+  /** When true, `settingsPanel` owns the module's settings UI and the generic schema form is hidden. */
+  settingsOwnForm?: boolean;
   /** The post-its of a day in Oggi, in the shape the size asks for. One per app (the post-its). */
   todayColumn?: ComponentType<{ day: TodayDay; variant: TodayColumnVariant; max: number }>;
   /** Read-only items for the Calendario page, in module order while the module is on. Not named `use...` by the caller (see `activities`). */

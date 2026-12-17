@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openDb } from '../db/index.ts';
+import { fileURLToPath } from 'node:url';
+import { openDatabase, openDb } from '../db/index.ts';
 import { createCloudLimiterStore } from '../db/llm-usage.ts';
 import { CloudLimiterError, createCloudLimiter } from './cloud-limiter.ts';
 
@@ -203,4 +204,83 @@ void test('front places interactive callers ahead of queued background callers',
   release();
   await Promise.all([first, bg1, bg2, front1, front2]);
   assert.deepEqual(order, ['first', 'front-1', 'front-2', 'bg-1', 'bg-2']);
+});
+
+void test('429 pause is isolated per profile across profile switches and DB reopen', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-cloud-limiter-profiles-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, 'hub.db');
+  let clock = 3_000_000;
+
+  let db = openDb(dbPath);
+  const first = createCloudLimiter({ perMinute: 5, store: createCloudLimiterStore(db), now: () => clock });
+  await assert.rejects(
+    first.run(
+      async () => {
+        throw Object.assign(new Error('HTTP 429 rate limited'), { status: 429 });
+      },
+      { profile: 'nvidia', perMinute: 5 },
+    ),
+    (error: unknown) => error instanceof CloudLimiterError && error.kind === 'limit' && error.status === 429,
+  );
+  const nvidiaPausedUntil = first.status('nvidia', 5).pausedUntil;
+  assert.equal(typeof nvidiaPausedUntil, 'number');
+  assert.equal(first.status('groq', 10).pausedUntil, null);
+  assert.equal(await first.run(async () => 'groq-ok', { profile: 'groq', perMinute: 10 }), 'groq-ok');
+  assert.equal(first.status('groq', 10).windowCount, 1);
+  assert.equal(first.status('groq', 10).perMinute, 10);
+  db.$client.close();
+
+  db = openDb(dbPath);
+  t.after(() => db.$client.close());
+  const reopened = createCloudLimiter({ perMinute: 5, store: createCloudLimiterStore(db), now: () => clock });
+  assert.equal(reopened.status('nvidia', 5).pausedUntil, nvidiaPausedUntil);
+  assert.equal(reopened.status('groq', 10).pausedUntil, null);
+  assert.equal(reopened.status('groq', 10).windowCount, 1);
+  await assert.rejects(
+    reopened.run(async () => 'should-not-run', { profile: 'nvidia', perMinute: 5 }),
+    (error: unknown) => error instanceof CloudLimiterError && error.kind === 'paused',
+  );
+  assert.equal(await reopened.run(async () => 'groq-still-ok', { profile: 'groq', perMinute: 10 }), 'groq-still-ok');
+});
+
+void test('migrating pre-profile cloud_limiter DB moves id=1 row to profile default', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-cloud-limiter-migrate-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const preMigrationsDir = join(dir, 'pre-drizzle');
+  const realMigrationsDir = fileURLToPath(new URL('../../drizzle', import.meta.url));
+  const entries = await readdir(realMigrationsDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name <= '20261216203552_tricky_hiroim') {
+      await cp(join(realMigrationsDir, entry.name), join(preMigrationsDir, entry.name), { recursive: true });
+    }
+  }
+
+  const dbPath = join(dir, 'legacy.db');
+  const legacyClock = 4_000_000;
+  const legacyDb = openDatabase(dbPath, preMigrationsDir);
+  legacyDb.$client
+    .prepare(
+      'INSERT INTO cloud_limiter (id, calls_json, paused_until, next_pause_ms, updated_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run(1, JSON.stringify([legacyClock - 10_000]), legacyClock + 30_000, 60_000, legacyClock - 10_000);
+  legacyDb.$client.close();
+
+  const migratedDb = openDb(dbPath);
+  t.after(() => migratedDb.$client.close());
+  const limiter = createCloudLimiter({
+    perMinute: 5,
+    store: createCloudLimiterStore(migratedDb),
+    now: () => legacyClock,
+  });
+  assert.deepEqual(limiter.status('default', 5), {
+    windowCount: 1,
+    perMinute: 5,
+    pausedUntil: legacyClock + 30_000,
+  });
+  await assert.rejects(
+    limiter.run(async () => 'blocked', { profile: 'default', perMinute: 5 }),
+    (error: unknown) => error instanceof CloudLimiterError && error.kind === 'paused',
+  );
+  assert.equal(await limiter.run(async () => 'groq-ok', { profile: 'groq', perMinute: 5 }), 'groq-ok');
 });

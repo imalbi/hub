@@ -134,6 +134,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
   const parsedCore = coreConfigSchema.parse(config);
   let parallel = parsedCore.assistant.parallel;
+  let liveAssistant = parsedCore.assistant;
   if (gate === llmGate) gate.setConcurrency?.(() => parallel);
   const effectiveNodeHub = nodeHub ?? createNodeHub({ db: deps.db, role });
   const hasPeers = role === 'primary' && deps.db.select({ id: peers.id }).from(peers).limit(1).all().length > 0;
@@ -169,7 +170,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       const parsed = coreConfigSchema.shape.assistant.safeParse(raw);
       if (parsed.success) return parsed.data;
     }
-    return parsedCore.assistant;
+    return liveAssistant;
   };
   const moduleBaseDeps = {
     ...deps,
@@ -288,6 +289,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     configPath,
     onCoreSaved: (saved) => {
       parallel = saved.assistant.parallel;
+      liveAssistant = saved.assistant;
+      config.assistant = saved.assistant;
       if (gate === llmGate) gate.setConcurrency?.(() => parallel);
       onCoreSaved?.(saved);
     },

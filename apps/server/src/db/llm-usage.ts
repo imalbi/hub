@@ -2,7 +2,9 @@ import { eq, sql } from 'drizzle-orm';
 import type { Db } from './index.ts';
 import { cloudLimiter, llmUsage } from './schema.ts';
 import type { LlmUsageStore } from '../core/llm-gate.ts';
-import { CLOUD_WINDOW_MS, type CloudLimiterStore } from '../core/cloud-limiter.ts';
+import { CLOUD_WINDOW_MS, DEFAULT_CLOUD_PROFILE, type CloudLimiterStore } from '../core/cloud-limiter.ts';
+
+export { DEFAULT_CLOUD_PROFILE };
 
 export function createLlmUsageStore(db: Db): LlmUsageStore {
   return {
@@ -28,8 +30,8 @@ export function createLlmUsageStore(db: Db): LlmUsageStore {
 
 export function createCloudLimiterStore(db: Db, windowMs = CLOUD_WINDOW_MS): CloudLimiterStore {
   return {
-    read() {
-      const row = db.select().from(cloudLimiter).where(eq(cloudLimiter.id, 1)).get();
+    read(profile = DEFAULT_CLOUD_PROFILE) {
+      const row = db.select().from(cloudLimiter).where(eq(cloudLimiter.profile, profile)).get();
       if (!row) return null;
       const calls = Array.isArray(row.callsJson)
         ? row.callsJson.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
@@ -39,19 +41,19 @@ export function createCloudLimiterStore(db: Db, windowMs = CLOUD_WINDOW_MS): Clo
         pause: { until: row.pausedUntil, nextMs: row.nextPauseMs },
       };
     },
-    write(snapshot, now) {
+    write(snapshot, now, profile = DEFAULT_CLOUD_PROFILE) {
       const cutoff = now - windowMs;
       const pruned = snapshot.calls.filter((stamp) => stamp > cutoff);
       db.insert(cloudLimiter)
         .values({
-          id: 1,
+          profile,
           callsJson: pruned,
           pausedUntil: snapshot.pause.until,
           nextPauseMs: snapshot.pause.nextMs,
           updatedAt: new Date(now),
         })
         .onConflictDoUpdate({
-          target: cloudLimiter.id,
+          target: cloudLimiter.profile,
           set: {
             callsJson: pruned,
             pausedUntil: snapshot.pause.until,
