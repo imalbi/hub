@@ -24,8 +24,10 @@ async function briefFor(setup: (registry: CapabilityRegistry) => void) {
   const registry = createCapabilityRegistry();
   setup(registry);
   let sent: z.infer<typeof sentSchema> | undefined;
+  let system = '';
   const fetcher: typeof fetch = async (_url, init) => {
     const body = requestSchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : ''));
+    system = body.messages[0]?.content ?? '';
     sent = sentSchema.parse(JSON.parse(body.messages.at(-1)?.content ?? ''));
     return reply();
   };
@@ -41,7 +43,7 @@ async function briefFor(setup: (registry: CapabilityRegistry) => void) {
   const state = await brief.ensureToday();
   const row = db.select().from(briefState).get();
   db.$client.close();
-  return { sent, state, warns, itemsJson: row?.itemsJson ?? '' };
+  return { sent, system, state, warns, itemsJson: row?.itemsJson ?? '' };
 }
 
 void test('sources are appended after the Post-its, timed ones first, each with its own source name', async () => {
@@ -114,4 +116,10 @@ void test('source items are stored with the prepared items, so a change moves th
   });
   assert.match(itemsJson, /"source":"brief:weather"/);
   assert.match(itemsJson, /Neve/);
+});
+
+void test('the prompt tells the model that planned items are plans, never things already done', async () => {
+  const { system } = await briefFor(() => undefined);
+  assert.match(system, /pianificat/i);
+  assert.match(system, /non .*(già|gia).*(fatt|svolt)/i);
 });
