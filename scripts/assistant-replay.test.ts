@@ -51,4 +51,15 @@ void describe('findUngroundedFacts', () => {
     const missing = findUngroundedFacts('Alle 20 hai Palestra.', data);
     assert.ok(missing.some((item) => item.includes('20')));
   });
+  void it('does not flag a capitalised word that only opens a sentence, or an elided article', () => {
+    const data = 'Oggi e martedi 2026-12-15. Impegni oggi: nessuna voce trovata.';
+    const answer =
+      "Dimmi quale. L'unico impegno e libero. Qui non c'e altro. Sull'agenda niente. D'autobank non lo trovo.";
+    assert.deepEqual(findUngroundedFacts(answer, data), []);
+  });
+
+  void it('still flags a capitalised name in the middle of a sentence', () => {
+    const data = 'Oggi e martedi 2026-12-15. Impegni oggi: nessuna voce trovata.';
+    assert.deepEqual(findUngroundedFacts('Hai lezione di Algebra.', data), ['entity:Algebra']);
+  });
 });
