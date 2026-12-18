@@ -944,6 +944,101 @@ void test('B1: askStream streams read-tool reply chunks in order and emits singl
   assert.equal(unsupportedDone?.answer.text, 'Non so ancora farlo: fai il caffe');
 });
 
+void test('askStream streams the cloud read reply in pieces and asks the provider for a stream', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const confirmations = createConfirmations();
+  const encoder = new TextEncoder();
+  const secondPassStreams: Array<boolean | undefined> = [];
+  const testApp = router({
+    notes: router({
+      open: protectedProcedure
+        .meta({ label: 'Leggi note', description: 'Read notes', assistantRead: true })
+        .query(() => ({ notes: ['Latte', 'Pane'] })),
+    }),
+  });
+  const sse = (...parts: string[]) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const part of parts)
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`),
+          );
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+
+  const assistant = createAssistantRouter(
+    () => testApp,
+    confirmations,
+    async (_url, init) => {
+      const body = z
+        .object({
+          stream: z.boolean().optional(),
+          messages: z.array(z.object({ role: z.string() })),
+        })
+        .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+      if (!body.messages.some((msg) => msg.role === 'tool')) {
+        return Response.json({
+          usage: { prompt_tokens: 75 },
+          choices: [
+            { message: { content: null, tool_calls: [{ function: { name: 'notes_open', arguments: '{}' } }] } },
+          ],
+        });
+      }
+      secondPassStreams.push(body.stream);
+      if (body.stream === true)
+        return new Response(sse('Hai due ', 'note: Latte e Pane.'), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      return Response.json({
+        usage: { prompt_tokens: 90 },
+        choices: [{ message: { content: 'Hai due note: Latte e Pane.' } }],
+      });
+    },
+    { warn: () => {} },
+    createLlmGate(),
+    history,
+  );
+
+  const caller = assistant.createCaller({
+    db,
+    files,
+    jobs,
+    run: createFakeDesktop(),
+    config: configSchema.parse({
+      assistant: {
+        enabled: true,
+        cloud: { mode: 'preferred', url: 'https://cloud.example/v1', apiKey: 'test-key', model: 'qwen' },
+      },
+    }),
+    client: { kind: 'loopback' },
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  });
+
+  const events: AssistantStreamEvent[] = [];
+  for await (const event of await caller.askStream({ text: 'che note ho?', requestId: randomUUID() }))
+    events.push(event);
+  const chunks = events.flatMap((event) => (event.type === 'chunk' ? [event.text] : []));
+  const done = events.at(-1);
+  assert.deepEqual(secondPassStreams, [true]);
+  assert.deepEqual(chunks, ['Hai due ', 'note: Latte e Pane.']);
+  assert.equal(done?.type, 'done');
+  assert.equal(done?.answer.text, chunks.join(''));
+});
+
 void test('B4: askStream refuses deck devices and agents and stays hidden from registry and MCP', async (t) => {
   const db = openDb(':memory:');
   const files = createFiles();
