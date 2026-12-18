@@ -208,8 +208,13 @@ export function findUngroundedFacts(answer: string, data: string): string[] {
   const spanPattern = new RegExp(`\\b${capWord}(?:\\s+(?:${connector}\\s+)?${capWord})*\\b`, 'g');
   for (const match of answer.matchAll(spanPattern)) {
     const span = match[0].trim();
+    // shortcut: a lone capitalised word opening a sentence is not told apart from a name; revisit if replays miss invented names there
+    const opensSentence = /(?:^|[.!?:\n]\s*)$/.test(answer.slice(0, match.index));
+    if (opensSentence && !/\s/.test(span)) continue;
     const words = span
       .split(/\s+/)
+      .map((word) => word.replace(/^[a-zà-ù]{1,5}'/i, ''))
+      .filter((word) => /^[A-ZÀÈÉÌÒÙ]/.test(word))
       .filter((word) => !/^(di|del|della|dei|da|con|per)$/i.test(word))
       .filter((word) => !CAPITALIZED_STOPLIST.has(word.toLowerCase()));
     if (words.length === 0) continue;
@@ -378,6 +383,8 @@ async function callEndpoint(
   const body: Record<string, unknown> = {
     model,
     stream: false,
+    temperature: 0,
+    seed: 1,
     messages: messages.map((msg) => ({
       role: msg.role,
       ...(msg.content !== undefined ? { content: msg.content } : {}),
@@ -400,6 +407,7 @@ async function callEndpoint(
     method: 'POST',
     headers,
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(240_000),
   });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} from ${endpoint}`);
@@ -473,72 +481,78 @@ async function main(): Promise<void> {
   let ungroundedTurns = 0;
   let freeTextTurns = 0;
 
+  let failedTurns = 0;
   for (const turn of turns) {
-    const turnDate = new Date(turn.startedAtMs);
-    const summary = buildCoreContextSummary(db, turnDate);
-    const systemPrompt = assistantPrompt(turnDate, summary);
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: turn.request },
-    ];
-
-    const first = await callEndpoint(
-      values.endpoint,
-      values.model ?? 'default',
-      messages,
-      REPLAY_TOOLS,
-      'required',
-      values['api-key'],
-    );
-
-    const calledTools = first.toolCalls.map((call) => call.name);
-    const dataChunks = [systemPrompt];
-    let finalText = '';
-
-    const answerCall = first.toolCalls.find((call) => call.name === 'hub_answer');
-    const clarifCall = first.toolCalls.find((call) => call.name === 'hub_askClarification');
-    if (answerCall) {
-      const parsed = parseJsonObject(answerCall.argumentsText);
-      finalText = typeof parsed.text === 'string' ? extractFollowUp(parsed.text).text : '';
-    } else if (clarifCall) {
-      const parsed = parseJsonObject(clarifCall.argumentsText);
-      finalText = typeof parsed.question === 'string' ? parsed.question : '';
-    } else if (first.toolCalls.length === 0) {
-      freeTextTurns += 1;
-      finalText = extractFollowUp(first.content).text;
-    } else {
-      const toolMessages: ChatMessage[] = [
-        ...messages,
-        { role: 'assistant', content: first.content || null, tool_calls: first.toolCalls },
+    try {
+      const turnDate = new Date(turn.startedAtMs);
+      const summary = buildCoreContextSummary(db, turnDate);
+      const systemPrompt = assistantPrompt(turnDate, summary);
+      const messages: ChatMessage[] = [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: turn.request },
       ];
-      for (const call of first.toolCalls) {
-        const result = runReadOnlyTool(db, turnDate, call);
-        dataChunks.push(result);
-        toolMessages.push({ role: 'tool', tool_call_id: call.id, content: result });
-      }
-      const second = await callEndpoint(
+
+      const first = await callEndpoint(
         values.endpoint,
         values.model ?? 'default',
-        toolMessages,
+        messages,
         REPLAY_TOOLS,
-        'none',
+        'required',
         values['api-key'],
       );
-      finalText = extractFollowUp(second.content).text;
+
+      const calledTools = first.toolCalls.map((call) => call.name);
+      const dataChunks = [systemPrompt, turn.request];
+      let finalText = '';
+
+      const answerCall = first.toolCalls.find((call) => call.name === 'hub_answer');
+      const clarifCall = first.toolCalls.find((call) => call.name === 'hub_askClarification');
+      if (answerCall) {
+        const parsed = parseJsonObject(answerCall.argumentsText);
+        finalText = typeof parsed.text === 'string' ? extractFollowUp(parsed.text).text : '';
+      } else if (clarifCall) {
+        const parsed = parseJsonObject(clarifCall.argumentsText);
+        finalText = typeof parsed.question === 'string' ? parsed.question : '';
+      } else if (first.toolCalls.length === 0) {
+        freeTextTurns += 1;
+        finalText = extractFollowUp(first.content).text;
+      } else {
+        const toolMessages: ChatMessage[] = [
+          ...messages,
+          { role: 'assistant', content: first.content || null, tool_calls: first.toolCalls },
+        ];
+        for (const call of first.toolCalls) {
+          const result = runReadOnlyTool(db, turnDate, call);
+          dataChunks.push(result);
+          toolMessages.push({ role: 'tool', tool_call_id: call.id, content: result });
+        }
+        const second = await callEndpoint(
+          values.endpoint,
+          values.model ?? 'default',
+          toolMessages,
+          REPLAY_TOOLS,
+          'none',
+          values['api-key'],
+        );
+        finalText = extractFollowUp(second.content).text;
+      }
+
+      const ungrounded = findUngroundedFacts(finalText, dataChunks.join('\n'));
+      if (ungrounded.length > 0) ungroundedTurns += 1;
+
+      const toolsLabel = calledTools.length > 0 ? calledTools.join(',') : 'NONE(free-text)';
+      const flagsLabel = ungrounded.length > 0 ? ungrounded.join('; ') : 'ok';
+      process.stdout.write(
+        `#${turn.id} | tools=[${toolsLabel}] | ungrounded=[${flagsLabel}] | q=${JSON.stringify(turn.request)}\n`,
+      );
+    } catch (error) {
+      failedTurns += 1;
+      process.stdout.write(`#${turn.id} | ERROR=[${error instanceof Error ? error.message : String(error)}]\n`);
     }
-
-    const ungrounded = findUngroundedFacts(finalText, dataChunks.join('\n'));
-    if (ungrounded.length > 0) ungroundedTurns += 1;
-
-    const toolsLabel = calledTools.length > 0 ? calledTools.join(',') : 'NONE(free-text)';
-    const flagsLabel = ungrounded.length > 0 ? ungrounded.join('; ') : 'ok';
-    process.stdout.write(
-      `#${turn.id} | tools=[${toolsLabel}] | ungrounded=[${flagsLabel}] | q=${JSON.stringify(turn.request)}\n`,
-    );
   }
 
   process.stdout.write(
-    `Summary: turns=${turns.length}, freeText=${freeTextTurns}, ungroundedTurns=${ungroundedTurns}\n`,
+    `Summary: turns=${turns.length}, freeText=${freeTextTurns}, ungroundedTurns=${ungroundedTurns}, failedTurns=${failedTurns}\n`,
   );
 }
 
