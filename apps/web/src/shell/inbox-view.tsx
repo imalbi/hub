@@ -1,4 +1,4 @@
-import { CalendarBlankIcon, SparkleIcon, SunIcon } from '@phosphor-icons/react';
+import { CalendarBlankIcon, SparkleIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { AppRouter } from '@hub/server';
@@ -27,10 +27,10 @@ function formatRowTime(date: Date, now: Date): string {
   return dateFormatter.format(date);
 }
 
-/** Maps an inbox writer slug to its Italian display name. */
-export function writerDisplayName(writer: string): string {
-  if (writer === 'brief') return m.inbox_writer_brief();
-  if (writer === 'calendar') return m.inbox_writer_calendar();
+/** Maps an inbox writer slug to its Italian display name; a specialist's own label wins over the module label. */
+export function writerDisplayName(writer: string, specialists: readonly InboxSpecialistInfo[] = []): string {
+  const declared = specialists.find((s) => s.name === writer)?.label;
+  if (declared && declared !== writer) return declared;
   const widgetLabel = moduleUIs
     .find((u) => u.name === writer)
     ?.widgets?.find((w) => w.id === writer)
@@ -44,7 +44,6 @@ export function WriterAvatar({ writer, size = 18 }: { writer: string; size?: num
   // A module writer shows its own rail icon, so the shell names no module.
   const ZoneIcon = moduleUIs.find((u) => u.name === writer)?.zone?.icon;
   if (ZoneIcon) return <ZoneIcon size={size} weight="duotone" aria-hidden="true" />;
-  if (writer === 'brief') return <SunIcon size={size} weight="duotone" aria-hidden="true" />;
   if (writer === 'calendar') return <CalendarBlankIcon size={size} weight="duotone" aria-hidden="true" />;
   return <SparkleIcon size={size} weight="duotone" aria-hidden="true" />;
 }
@@ -82,11 +81,18 @@ export type InboxViewProps = {
   items: readonly InboxItem[];
   isLoading?: boolean;
   onSelectWriter: (writer: string) => void;
+  specialists?: readonly InboxSpecialistInfo[];
   insetBottom?: boolean;
 };
 
 /** Renders one row per inbox writer ordered newest-first, with unread badge and latest snippet. */
-export function InboxView({ items, isLoading = false, onSelectWriter, insetBottom = false }: InboxViewProps) {
+export function InboxView({
+  items,
+  isLoading = false,
+  onSelectWriter,
+  specialists = [],
+  insetBottom = false,
+}: InboxViewProps) {
   const trpc = useTRPC();
   const [now] = useState(() => new Date());
   const markWriterRead = useMutation(trpc.inbox.markWriterRead.mutationOptions());
@@ -124,7 +130,7 @@ export function InboxView({ items, isLoading = false, onSelectWriter, insetBotto
       }
     >
       {groups.map((group) => {
-        const label = writerDisplayName(group.writer);
+        const label = writerDisplayName(group.writer, specialists);
         const timeLabel = formatRowTime(new Date(group.latest.createdAt), now);
         const snippet = group.latest.summary || group.latest.title;
         return (

@@ -260,6 +260,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
         name: definition.name,
         description: definition.specialist.description,
         prompt: definition.specialist.prompt,
+        label: definition.specialist.label,
+        chat: definition.specialist.chat,
         ...(specContext ? { context: () => specContext(createdModuleDeps) } : {}),
       });
     }
@@ -411,7 +413,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     llm,
   );
   effectiveInbox.setSpecialists(
-    [...effectiveSpecialists.values()].map(({ name, description }) => ({ name, description })),
+    [...effectiveSpecialists.values()].map(({ name, description, label, chat }) => ({
+      name,
+      description,
+      label,
+      chat,
+    })),
   );
   const voice = createVoice(
     parsedCore,

@@ -119,6 +119,10 @@ export type ModuleSpecialistSpec<D = ModuleCreateDeps> = {
   description: string;
   prompt: string;
   context?: (deps: D) => string | Promise<string>;
+  /** Short display name for the inbox thread; defaults to the module name. */
+  label?: string;
+  /** False keeps the specialist out of the chat picker; defaults to true. */
+  chat?: boolean;
 };
 
 export type RegisteredSpecialist = {
@@ -126,6 +130,8 @@ export type RegisteredSpecialist = {
   description: string;
   prompt: string;
   context?: () => string | Promise<string>;
+  label?: string;
+  chat?: boolean;
 };
 
 /** What a discovered (private or example) module gets: never the core database. */
@@ -222,6 +228,8 @@ export function defineModule<
     ? {
         description: specialistDef.description,
         prompt: specialistDef.prompt,
+        label: specialistDef.label,
+        chat: specialistDef.chat,
         ...(specialistContext
           ? {
               context(deps: ModuleCreateDeps) {

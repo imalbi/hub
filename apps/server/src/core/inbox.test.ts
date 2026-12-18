@@ -490,7 +490,9 @@ void test('inbox.reply and inbox.undo execute module procedures through router a
   });
 
   const stateBefore = await caller.inbox.state();
-  assert.deepEqual(stateBefore.specialists, [{ name: 'notes', description: 'Appunti rapidi' }]);
+  assert.deepEqual(stateBefore.specialists, [
+    { name: 'notes', description: 'Appunti rapidi', label: 'notes', chat: true },
+  ]);
 
   const afterReply = await caller.inbox.reply({ id: seeded.id, replyIndex: 0 });
   assert.equal(afterReply.outcome, 'Archiviata alle 8:04');
@@ -500,4 +502,55 @@ void test('inbox.reply and inbox.undo execute module procedures through router a
   const afterUndo = await caller.inbox.undo({ id: seeded.id });
   assert.equal(afterUndo.outcome, null);
   assert.equal(afterUndo.undo, null);
+});
+
+void test('A1: the state counts unread per writer and carries each specialist label and chat flag', (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const inbox = createInbox({ db });
+  inbox.setSpecialists([
+    { name: 'lavoro', description: 'Ricerca', label: 'Ricerca lavoro' },
+    { name: 'calendar', description: 'Agenda', label: 'Calendario', chat: false },
+  ]);
+  inbox.write({ writer: 'lavoro', title: 'Uno', summary: 'a' });
+  inbox.write({ writer: 'lavoro', title: 'Due', summary: 'b' });
+  inbox.write({ writer: 'calendar', title: 'Tre', summary: 'c' });
+  const stranger = inbox.write({ writer: 'undeclared', title: 'Quattro', summary: 'd' });
+  assert.ok(stranger);
+
+  const state = inbox.state();
+  assert.deepEqual(state.unreadByWriter, { lavoro: 2, calendar: 1, undeclared: 1 });
+  assert.equal(state.unreadCount, 4);
+  assert.deepEqual(state.specialists, [
+    { name: 'lavoro', description: 'Ricerca', label: 'Ricerca lavoro', chat: true },
+    { name: 'calendar', description: 'Agenda', label: 'Calendario', chat: false },
+  ]);
+
+  inbox.markWriterRead('lavoro');
+  assert.deepEqual(inbox.state().unreadByWriter, { calendar: 1, undeclared: 1 });
+});
+
+void test('A3: the migration moves rows written by brief to the calendar writer and keeps the rest', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const folder = fileURLToPath(new URL('../../drizzle/', import.meta.url));
+  const name = readdirSync(folder).find((entry) => entry.endsWith('_brief_rows_to_calendar'));
+  assert.ok(name);
+  const sqlText = readFileSync(`${folder}${name}/migration.sql`, 'utf8');
+
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const inbox = createInbox({ db });
+  inbox.write({ writer: 'brief', title: 'Mattina', summary: 'x', dedupeKey: '2026-12-17' });
+  inbox.write({ writer: 'calendar', title: 'Visita', summary: 'y', dedupeKey: 'e1:2026-12-17:540' });
+  inbox.write({ writer: 'lavoro', title: 'Altro', summary: 'z' });
+  const raw: InstanceType<typeof DatabaseSync> = db.$client;
+  raw.exec(sqlText);
+  raw.exec(sqlText); // a second run changes nothing
+  const writers = inbox
+    .list()
+    .map((item) => item.writer)
+    .toSorted();
+  assert.deepEqual(writers, ['calendar', 'calendar', 'lavoro']);
 });

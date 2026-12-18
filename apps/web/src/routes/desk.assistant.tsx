@@ -88,6 +88,7 @@ function DeskAssistantPage() {
                   search: { tab: 'inbox', writer },
                 })
               }
+              specialists={specialists}
               insetBottom={narrow}
             />
           ) : undefined

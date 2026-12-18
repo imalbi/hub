@@ -59,7 +59,9 @@ export function PhonePill({
   const rawWriter = activeTab === 'inbox' ? searchParams.get('writer') : null;
   const activeWriter = rawWriter && rawWriter.trim().length > 0 ? rawWriter.trim() : null;
   const activeSpecialist =
-    activeWriter && inboxSpecialists.some((specialist) => specialist.name === activeWriter) ? activeWriter : null;
+    activeWriter && inboxSpecialists.some((specialist) => specialist.name === activeWriter && specialist.chat)
+      ? activeWriter
+      : null;
   const readOnlyThread = activeWriter !== null && activeSpecialist === null;
   const showComposer = onAssistantPage && !readOnlyThread;
   const specialistPending = activeSpecialist ? specialistThread.getState(activeSpecialist) : null;
@@ -67,7 +69,7 @@ export function PhonePill({
   const activeBusy = activeSpecialist ? (specialistPending?.busy ?? false) : assistant.busy;
   const activeDisabled = activeSpecialist ? false : assistant.composerDisabled;
   const activePlaceholder = activeSpecialist
-    ? m.inbox_ask_writer({ writer: writerDisplayName(activeSpecialist) })
+    ? m.inbox_ask_writer({ writer: writerDisplayName(activeSpecialist, inboxSpecialists) })
     : m.chat_placeholder();
 
   const calendarZone = zones.find((zone) => zone.id === 'calendar');

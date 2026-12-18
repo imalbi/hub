@@ -233,7 +233,7 @@ export function createBrief({
     (items.length > 0 ? items.map((item) => item.text).join('\n') : EMPTY_BRIEF_SUMMARY).slice(0, INBOX_SUMMARY_MAX);
 
   function deliver(day: string, summary: string) {
-    inbox?.write({ writer: 'brief', title: 'Brief del mattino', summary, link: '/desk', dedupeKey: day });
+    inbox?.write({ writer: 'calendar', title: 'Brief del mattino', summary, link: '/desk', dedupeKey: day });
   }
 
   async function generate(force: boolean) {

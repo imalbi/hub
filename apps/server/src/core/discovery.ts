@@ -64,6 +64,8 @@ const definitionSchema = z.object({
       context: z
         .custom<NonNullable<ModuleSpecialistSpec['context']>>((value) => typeof value === 'function')
         .optional(),
+      label: z.string().trim().min(1).max(160).optional(),
+      chat: z.boolean().optional(),
     })
     .optional(),
   // A relative path would resolve against the server's working directory.
@@ -318,6 +320,8 @@ export async function discoverModules({
           name: definition.name,
           description: definition.specialist.description,
           prompt: definition.specialist.prompt,
+          label: definition.specialist.label,
+          chat: definition.specialist.chat,
           ...(specContext ? { context: () => specContext(moduleDeps) } : {}),
         });
       }
