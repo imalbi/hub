@@ -174,7 +174,7 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
       mode: 'seed',
       items: [
         {
-          writer: 'calendar',
+          writer: 'backup',
           title: 'Brief del mattino',
           summary: 'Controllo scadenze e lavori in coda.',
           link: '/desk/system?tab=jobs',
@@ -211,10 +211,10 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
 
     await inboxTab.click();
     await expect(panel.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
-    await expect(panel.getByRole('button', { name: 'Calendario, Controllo scadenze e lavori in coda.' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Backup, Controllo scadenze e lavori in coda.' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Lavoro, Nessuna novità urgente.' })).toBeVisible();
 
-    await panel.getByRole('button', { name: 'Calendario, Controllo scadenze e lavori in coda.' }).click();
+    await panel.getByRole('button', { name: 'Backup, Controllo scadenze e lavori in coda.' }).click();
     await expect(panel.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
     await expect(panel.getByPlaceholder(/^Chiedi a /)).toHaveCount(0);
@@ -223,7 +223,7 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
     await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
     await panel.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
     await expect(inboxTab).not.toContainText('1');
-    await panel.getByRole('button', { name: 'Calendario, Controllo scadenze e lavori in coda.' }).click();
+    await panel.getByRole('button', { name: 'Backup, Controllo scadenze e lavori in coda.' }).click();
 
     await panel.getByRole('link', { name: 'Apri pagina' }).click();
     await expect(panel).toHaveCount(0);
