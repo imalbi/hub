@@ -1,5 +1,6 @@
 # Calendar (server)
 
+- `context.ts` holds `buildCoreContextLines` and `buildCoreContextSummary` (calendar plus open post-its for the assistant and the Brief); `core/assistant-context.ts` has no import from `modules` and takes the core context as a `coreContext` callback, because the specialist `context` hook returns only a string. `capLines` and `MAX_CONTEXT_SUMMARY_CHARS` stay exported from core: Lavoro imports them from there.
 - `series.ts` expands weekly rules only inside the requested range. Virtual ids include the series and day; `calendar.ts` merges them with stored events and returns the series rule for editing.
 - A single-occurrence edit writes a skip and an ordinary event in one transaction. Restoring removes both; removing a series leaves edited events visible as independent events until the series is restored.
 - A series is weekly (`every` null, `days[].weekday` ISO 1 to 7) or a cycle (`every` 2 to 28, `days[].offset` 0 to every-1 counted from `fromDay`, the anchor: changing `fromDay` moves the whole cycle). One `days` entry is one time pair; several entries with the same weekday or offset are a split day, in array order. Validate the merged rule on updates (`validateSeries`): kind, dates, rule shape, offsets in range, pairs on one day timed and not overlapping.

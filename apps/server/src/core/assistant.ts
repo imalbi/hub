@@ -32,6 +32,7 @@ import { llmGate } from './llm-gate.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 import { createIaService } from '../modules/ia/service.ts';
+import { buildCoreContextLines } from '../modules/calendar/context.ts';
 
 // These actions change access or setup, which a sentence must never change.
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
@@ -480,11 +481,10 @@ export function createAssistantRouter(
         systemPrompt = specialistAssistantPrompt(now, activeSpecialist.prompt, contextSummary);
       } else {
         contextSummary = await buildAssistantContextSummary({
-          db: ctx.db,
           router: app(),
           ctx,
           availablePaths: new Set(allActions.map((action) => action.path)),
-          now,
+          coreContext: () => buildCoreContextLines(ctx.db, now),
           signal: requestSignal,
         });
         systemPrompt = assistantPrompt(now, contextSummary);

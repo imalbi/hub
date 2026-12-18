@@ -1,9 +1,5 @@
 import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
-import type { Db } from '../db/index.ts';
-import { createCalendar, type Who } from '../modules/calendar/calendar.ts';
-import { collectCalendarItems, collectNoteItems } from '../modules/calendar/brief.ts';
-import { localDay } from './day.ts';
 import type { Context } from './trpc.ts';
 
 export const MAX_CONTEXT_SUMMARY_CHARS = 2400;
@@ -50,63 +46,21 @@ export function capLines(lines: readonly string[], maxChars: number): string {
   return kept.join('\n');
 }
 
-function buildCoreContextLines(db: Db, now: Date): { today: string; lines: string[] } {
-  const today = localDay(now);
-  const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
-  const to = localDay(endDate);
-  const todayPeople = createCalendar(db)
-    .people()
-    .filter((person) => person.showToday)
-    .map((person) => person.name);
-  const who: Who = todayPeople.length > 0 ? ['owner', ...todayPeople] : 'owner';
-  const calendarItems = collectCalendarItems(db, today, to, who, 40);
-  const noteItems = collectNoteItems(db, { limit: 20 });
-
-  const lines: string[] = [`Calendario (${today} .. ${to}, giorni non elencati = nessun impegno):`];
-  if (calendarItems.length === 0) {
-    lines.push('- Nessun impegno nei prossimi 7 giorni.');
-  } else {
-    for (const item of calendarItems) {
-      const time = item.start ? ` ${item.start}${item.end ? `-${item.end}` : ''}` : '';
-      const owner = item.person ? ` (${item.person})` : '';
-      lines.push(`- ${item.day}${time}: ${item.title}${owner}`);
-    }
-  }
-
-  lines.push('Post-it aperti:');
-  if (noteItems.length === 0) {
-    lines.push('- Nessun post-it aperto.');
-  } else {
-    for (const note of noteItems) {
-      lines.push(`- ${note.forDay}: ${note.text}`);
-    }
-  }
-
-  return { today, lines };
-}
-
-/** Builds the core calendar and open post-its summary from a database handle (used by offline replay). */
-export function buildCoreContextSummary(db: Db, now = new Date()): string {
-  return capLines(buildCoreContextLines(db, now).lines, MAX_CONTEXT_SUMMARY_CHARS);
-}
-
 /** Builds a dated, bounded summary of current Hub data for the assistant system message. */
 export async function buildAssistantContextSummary({
-  db,
   router,
   ctx,
   availablePaths,
-  now = new Date(),
+  coreContext,
   signal,
 }: {
-  db: Db;
   router: AnyRouter;
   ctx: Context;
   availablePaths: ReadonlySet<string>;
-  now?: Date;
+  coreContext: () => { today: string; lines: string[] };
   signal?: AbortSignal;
 }): Promise<string> {
-  const { today, lines } = buildCoreContextLines(db, now);
+  const { today, lines } = coreContext();
 
   if (availablePaths.has('study.today')) {
     try {

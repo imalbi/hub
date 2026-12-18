@@ -173,7 +173,6 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     ...deps,
     briefHours: parsedCore.brief,
     briefDelivery,
-    secretary: parsedCore.secretary,
     llmConfig: readLlmConfig,
     llmGate: gate,
     nodeRole: role,

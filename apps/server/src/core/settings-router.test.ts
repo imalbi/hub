@@ -162,10 +162,16 @@ void test('core settings allow bounded agent edits and preserve omitted fields',
     mcp: { ...saved.mcp, enabled: false },
     backup: { ...saved.backup, dir: '/tmp/manual-backups' },
   });
-  assert.equal((await human.saveCore({ secretary: { enabled: false, leadMinutes: 45 } })).ok, true);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 45 });
-  assert.equal((await human.saveCore({ secretary: { leadMinutes: 15 } })).ok, true);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).secretary, { enabled: false, leadMinutes: 15 });
+  assert.equal((await human.saveCore({ backup: { enabled: true } })).ok, true);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).backup, {
+    enabled: true,
+    dir: '/tmp/manual-backups',
+  });
+  assert.equal((await human.saveCore({ backup: { dir: '/tmp/moved-backups' } })).ok, true);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).backup, {
+    enabled: true,
+    dir: '/tmp/moved-backups',
+  });
 });
 
 void test('IA settings edit assistant model/cloud keys while preserving assistant.enabled and hiding them from settings.core', async (t) => {

@@ -29,7 +29,7 @@ void test('a missing config file is an empty config', () => {
     jobs: { maxConcurrent: 2 },
     mcp: { enabled: true, client: 'claude' },
     modulesOff: [],
-    secretary: { enabled: true, leadMinutes: 30 },
+    calendar: { secretary: { enabled: true, leadMinutes: 30 } },
     server: {
       role: 'standalone',
       deviceTokenTtlDays: 90,
@@ -206,15 +206,24 @@ void test('legacy assistant.decisionModel is ignored and dropped when parsing co
   assert.equal('decisionModel' in parsed.assistant, false);
 });
 
-void test('secretary defaults and enforces bounded integer leadMinutes', () => {
-  assert.deepEqual(loadConfig(configFile('{}')).secretary, { enabled: true, leadMinutes: 30 });
-  assert.deepEqual(loadConfig(configFile('{"secretary":{"enabled":false,"leadMinutes":5}}')).secretary, {
-    enabled: false,
-    leadMinutes: 5,
-  });
-  assert.equal(loadConfig(configFile('{"secretary":{"leadMinutes":180}}')).secretary.leadMinutes, 180);
+void test('calendar secretary defaults and enforces bounded integer leadMinutes', () => {
+  assert.deepEqual(loadConfig(configFile('{}')).calendar.secretary, { enabled: true, leadMinutes: 30 });
+  assert.deepEqual(
+    loadConfig(configFile('{"calendar":{"secretary":{"enabled":false,"leadMinutes":5}}}')).calendar.secretary,
+    {
+      enabled: false,
+      leadMinutes: 5,
+    },
+  );
+  assert.equal(
+    loadConfig(configFile('{"calendar":{"secretary":{"leadMinutes":180}}}')).calendar.secretary.leadMinutes,
+    180,
+  );
   for (const leadMinutes of [4, 181, 0, -5, 15.5]) {
-    assert.throws(() => loadConfig(configFile(JSON.stringify({ secretary: { leadMinutes } }))), /leadMinutes/);
+    assert.throws(
+      () => loadConfig(configFile(JSON.stringify({ calendar: { secretary: { leadMinutes } } }))),
+      /leadMinutes/,
+    );
   }
 });
 
