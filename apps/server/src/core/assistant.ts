@@ -26,7 +26,7 @@ import type { RegisteredSpecialist } from './module.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { LlmUnavailableError, type LlmCapability, type LlmChatInput } from './capabilities.ts';
+import { LlmUnavailableError, type LlmCapability, type LlmChatInput, type LlmOptions } from './capabilities.ts';
 import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
 import { llmGate } from './llm-gate.ts';
 import { listActions, validateActionInput } from './registry.ts';
@@ -793,26 +793,30 @@ export function createAssistantRouter(
             })),
           ];
           if (viaCloud) {
-            reply = await activeLlm
-              .chat(
-                {
-                  numCtx: config.numCtx,
-                  messages: readMessages,
-                  tools: cloudSource?.tools,
-                  toolChoice: 'none',
-                },
-                {
-                  feature: 'assistant',
-                  lane: 'cloud',
-                  front: true,
-                  timeoutMs: cloudChatTimeoutMs,
-                  signal: requestSignal,
-                },
-              )
-              .catch((error: unknown) => {
-                if (!requestSignal?.aborted) logCloudFailure(error);
-                throw error;
-              });
+            const cloudInput: LlmChatInput = {
+              numCtx: config.numCtx,
+              messages: readMessages,
+              tools: cloudSource?.tools,
+              toolChoice: 'none',
+            };
+            const cloudOptions: LlmOptions = {
+              feature: 'assistant',
+              lane: 'cloud',
+              front: true,
+              timeoutMs: cloudChatTimeoutMs,
+              signal: requestSignal,
+            };
+            // Only a streaming caller asks the provider for a stream; a plain `ask` keeps one whole reply.
+            const filter = onChunk ? createFollowUpStreamFilter(onChunk) : undefined;
+            reply = await (
+              filter
+                ? activeLlm.chatStream({ ...cloudInput, onChunk: filter.push }, cloudOptions)
+                : activeLlm.chat(cloudInput, cloudOptions)
+            ).catch((error: unknown) => {
+              if (!requestSignal?.aborted) logCloudFailure(error);
+              throw error;
+            });
+            filter?.flush();
           } else {
             const filter = onChunk ? createFollowUpStreamFilter(onChunk) : undefined;
             reply = await activeLlm.chatStream(
@@ -857,7 +861,6 @@ export function createAssistantRouter(
         const readBody = parsedRead.text.trim();
         answerText = readBody || 'Nessuna informazione trovata.';
         readFollowUp = readBody ? parsedRead.followUp : undefined;
-        if (viaCloud && readBody) onChunk?.(answerText);
       } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
         answerText = 'Non sono riuscito a leggere i dati richiesti.';
       } else if (proposed > 0 && !requestSignal?.aborted && !steps.some((step) => step.status === 'failed')) {
