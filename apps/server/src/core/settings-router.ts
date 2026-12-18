@@ -26,7 +26,6 @@ const editableCoreSchema = coreConfigSchema.pick({
   backup: true,
   assistant: true,
   brief: true,
-  secretary: true,
 });
 
 // Model and cloud entries live on the IA module page; Sistema e agenti keeps only the assistant switch.
@@ -209,8 +208,12 @@ export function createSettingsRouter({
         const paths = info.schema ? secretPaths(info.schema) : [];
         const file = await readConfigJson(path);
         const rawSlice = getAt(file, info.configPath);
-        const parsedIa = info.name === 'ia' && info.schema ? info.schema.safeParse(rawSlice ?? {}) : undefined;
-        const slice = parsedIa?.success ? parsedIa.data : rawSlice;
+        // Only these modules fill the schema defaults into the page (the rest keep unset fields unset: the example specs rely on it).
+        const parsedSlice =
+          info.schema && (info.name === 'ia' || info.name === 'calendar')
+            ? info.schema.safeParse(rawSlice ?? {})
+            : undefined;
+        const slice = parsedSlice?.success ? parsedSlice.data : rawSlice;
         return {
           schema: info.schema ? formSchema(info.schema) : null,
           // Without a schema nothing marks the secrets, so only the PC sees the raw slice.

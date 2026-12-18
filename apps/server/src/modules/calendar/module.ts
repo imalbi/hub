@@ -1,6 +1,7 @@
-import { buildCoreContextSummary } from '../../core/assistant-context.ts';
+import { buildCoreContextSummary } from './context.ts';
 import { defineModule } from '../../core/module.ts';
 import { coreConfigSchema } from '../../core/config-schema.ts';
+import { configSchema } from './config.ts';
 import { mergeRouters, router } from '../../core/trpc.ts';
 import { createBrief, createBriefRouter } from './brief.ts';
 import { createCalendar, createLinkedCalendar } from './calendar.ts';
@@ -24,6 +25,7 @@ export const calendarModule = defineModule({
     label: 'Calendario',
     context: ({ db }) => (db ? buildCoreContextSummary(db) : ''),
   },
+  config: configSchema,
   create({
     db,
     capabilities,
@@ -36,7 +38,7 @@ export const calendarModule = defineModule({
     onCapability,
     briefHours,
     briefDelivery = true,
-    secretary: secretaryConfig = { enabled: false, leadMinutes: 0 },
+    config,
   }) {
     const { calendar, capability } = createLinkedCalendar(db);
     capabilities.register('calendar', capability);
@@ -60,7 +62,7 @@ export const calendarModule = defineModule({
       calendar: createCalendar(db),
       inbox,
       // A secondary holds a replica of the primary's calendar: only one node may remind, or each reminder lands twice.
-      config: { ...secretaryConfig, enabled: secretaryConfig.enabled && nodeRole !== 'secondary' },
+      config: { ...config.secretary, enabled: config.secretary.enabled && nodeRole !== 'secondary' },
       log,
     });
     secretary.start();

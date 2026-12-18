@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { openDb, type Db } from '../db/index.ts';
-import { createCalendar } from '../modules/calendar/calendar.ts';
-import { createNotes } from '../modules/notes/notes.ts';
-import { buildServer } from '../server.ts';
-import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { createDeviceSockets } from './auth.ts';
-import { buildAssistantContextSummary, MAX_CONTEXT_SUMMARY_CHARS } from './assistant-context.ts';
-import { claimBlockedText, notCheckedText } from './assistant-guard.ts';
-import { configSchema } from './config.ts';
-import { createFiles } from './files.ts';
-import { createJobRunner } from './jobs.ts';
-import { localUrl } from './llm-http.ts';
-import { streamSpawn } from './exec.ts';
-import { protectedProcedure, router, type Context } from './trpc.ts';
+import { openDb, type Db } from '../../db/index.ts';
+import { buildCoreContextLines } from './context.ts';
+import { createCalendar } from './calendar.ts';
+import { createNotes } from '../notes/notes.ts';
+import { buildServer } from '../../server.ts';
+import { createFakeDesktop } from '../../testing/fake-desktop.ts';
+import { createDeviceSockets } from '../../core/auth.ts';
+import { buildAssistantContextSummary, MAX_CONTEXT_SUMMARY_CHARS } from '../../core/assistant-context.ts';
+import { claimBlockedText, notCheckedText } from '../../core/assistant-guard.ts';
+import { configSchema } from '../../core/config.ts';
+import { createFiles } from '../../core/files.ts';
+import { createJobRunner } from '../../core/jobs.ts';
+import { localUrl } from '../../core/llm-http.ts';
+import { streamSpawn } from '../../core/exec.ts';
+import { protectedProcedure, router, type Context } from '../../core/trpc.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -78,11 +79,10 @@ void test('buildAssistantContextSummary includes 7-day owner + showToday calenda
   });
 
   const summary = await buildAssistantContextSummary({
-    db,
     router: testRouter,
     ctx: makeContext(db),
     availablePaths: new Set(['study.today', 'lavoro.mailCheck.todos']),
-    now,
+    coreContext: () => buildCoreContextLines(db, now),
   });
 
   assert.match(summary, /2026-12-15 09:00-13:30: Turno Leti \(Leti\)/);
@@ -122,11 +122,10 @@ void test('buildAssistantContextSummary ignores failing optional module reads an
   });
 
   const summary = await buildAssistantContextSummary({
-    db,
     router: failingRouter,
     ctx: makeContext(db),
     availablePaths: new Set(['study.today']),
-    now,
+    coreContext: () => buildCoreContextLines(db, now),
   });
 
   assert.ok(summary.length > 0);

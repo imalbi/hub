@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { buildCoreContextSummary } from '../apps/server/src/core/assistant-context.ts';
+import { buildCoreContextSummary } from '../apps/server/src/modules/calendar/context.ts';
 import { extractFollowUp } from '../apps/server/src/core/assistant-followup.ts';
 import { assistantPrompt } from '../apps/server/src/core/assistant-prompt.ts';
 import { collectNoteItems } from '../apps/server/src/modules/calendar/brief.ts';

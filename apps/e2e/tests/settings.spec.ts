@@ -106,35 +106,31 @@ test('a module without custom settings controls keeps the schema draft and cance
 if (!example) {
   test('the calendar secretary section renders, saves and restores defaults at 4K', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
-    const core = data(await (await pc.get('/trpc/settings.core')).json());
-    if (!isRecord(core) || !isRecord(core.value)) throw new Error('Missing core config');
-    const original = core.value;
+    const defaults = { secretary: { enabled: true, leadMinutes: 30 } };
     try {
-      await page.goto('/desk/settings/core');
+      await page.goto('/desk/settings/calendar');
+      // The form paints its defaults before the stored value arrives: a click then starts from the minimum.
+      await page.waitForLoadState('networkidle');
       const section = page.getByRole('region', { name: 'Promemoria calendario' });
       const activeSwitch = section.getByRole('switch', { name: 'Attivo' });
       const leadGroup = section.getByRole('group', { name: 'Anticipo', exact: true });
       await expect(activeSwitch).toBeChecked();
-      await expect(leadGroup.getByRole('status')).toHaveText('30 minuti');
       await activeSwitch.uncheck();
+      // The status is an announcement that only speaks on a change, so it is read after a click, not on load.
       await section.getByRole('button', { name: 'Aumenta Anticipo' }).click();
+      await expect(leadGroup.getByRole('status')).toHaveText('31 minuti');
       await page.getByRole('button', { name: 'Salva e riavvia' }).click();
       await expect(page.getByText('Impostazioni salvate, Hub è di nuovo attivo')).toBeVisible(RESTARTED);
       await page.reload();
       await expect(activeSwitch).not.toBeChecked();
-      await expect(leadGroup.getByRole('status')).toHaveText('31 minuti');
+      await section.getByRole('button', { name: 'Aumenta Anticipo' }).click();
+      await expect(leadGroup.getByRole('status')).toHaveText('32 minuti');
     } finally {
-      await pc.post('/trpc/settings.saveCore', { data: original });
-      await expect
-        .poll(
-          async () =>
-            (await pc.get('/trpc/settings.core'))
-              .json()
-              .then(data)
-              .catch(() => null),
-          RESTARTED,
-        )
-        .toMatchObject({ value: original });
+      await pc.post('/trpc/settings.save', { data: { module: 'calendar', value: defaults } });
+      await page.goto('/desk/settings/calendar');
+      await expect(
+        page.getByRole('region', { name: 'Promemoria calendario' }).getByRole('switch', { name: 'Attivo' }),
+      ).toBeChecked(RESTARTED);
     }
   });
 

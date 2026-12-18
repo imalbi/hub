@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { CalendarStore } from './calendar.ts';
-import type { CoreConfig } from '../../core/config-schema.ts';
+import type { SecretaryConfig } from './config.ts';
 import { localDay } from '../../core/day.ts';
 import type { ModuleInboxWriter } from '../../core/inbox.ts';
 
@@ -46,7 +46,7 @@ export function createCalendarSecretary({
 }: {
   calendar: Pick<CalendarStore, 'range'>;
   inbox: ModuleInboxWriter;
-  config: CoreConfig['secretary'];
+  config: SecretaryConfig;
   log: Pick<FastifyBaseLogger, 'warn'>;
   now?: () => Date;
   intervalMs?: number;

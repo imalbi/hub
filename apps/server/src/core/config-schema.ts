@@ -259,23 +259,6 @@ export const coreConfigSchema = z.object({
     })
     .default({ monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 })
     .meta({ title: 'Brief del mattino', description: 'Ora in cui il Brief arriva nella Inbox, giorno per giorno.' }),
-  secretary: z
-    .object({
-      enabled: z.boolean().default(true).meta({
-        title: 'Attivo',
-        description: 'Scrive un promemoria in Inbox prima degli eventi in calendario.',
-      }),
-      leadMinutes: z.number().int().min(5).max(180).default(30).meta({
-        title: 'Anticipo',
-        description: 'Minuti prima di un evento in cui inviare il promemoria.',
-        unit: 'minuti',
-      }),
-    })
-    .default({ enabled: true, leadMinutes: 30 })
-    .meta({
-      title: 'Promemoria calendario',
-      description: 'Avvisa in Inbox prima degli appuntamenti in calendario.',
-    }),
   server: z
     .object({
       role: z
