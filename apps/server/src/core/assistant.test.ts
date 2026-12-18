@@ -1814,3 +1814,39 @@ void test('step 226 instant commands execute matched actions without model or cl
   assert.equal(specialistRes.statusCode, 200, specialistRes.body);
   assert.equal(fetchCalls, 4);
 });
+
+void test('A2: a specialist declared with chat false has a thread but refuses questions', async (t) => {
+  let fetchCalls = 0;
+  const quietModule = defineModule({
+    name: 'quietspec',
+    specialist: { description: 'Solo thread', prompt: '', label: 'Quieto', chat: false },
+    create() {
+      return { router: router({}) };
+    },
+  });
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      testModules: [quietModule],
+      run: createFakeDesktop(),
+      fetch: async () => {
+        fetchCalls += 1;
+        return Response.json({ choices: [{ message: { content: 'no', tool_calls: [] } }] });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'ci sei?', specialist: 'quietspec' },
+  });
+  assert.equal(res.statusCode, 404, res.body);
+  assert.equal(fetchCalls, 0);
+
+  const state = await app.inject({ method: 'GET', url: '/trpc/inbox.state' });
+  assert.equal(state.statusCode, 200, state.body);
+  assert.ok(state.body.includes('"label":"Quieto"') && state.body.includes('"chat":false'));
+});

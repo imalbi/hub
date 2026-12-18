@@ -98,7 +98,7 @@ export function InboxThread({ writer, items, specialists, mode, onBack, onClose 
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const specialistInfo = specialists.find((s) => s.name === writer) ?? null;
-  const isSpecialist = specialistInfo !== null;
+  const isSpecialist = specialistInfo?.chat === true;
   const specialistThread = useSpecialistThread();
   const pending = specialistThread.getState(writer);
 
@@ -162,7 +162,7 @@ export function InboxThread({ writer, items, specialists, mode, onBack, onClose 
     el.scrollTop = el.scrollHeight;
   }, [writer, writerItems.length, currentTurnCount, pending.streamedText, pending.busy]);
 
-  const label = writerDisplayName(writer);
+  const label = writerDisplayName(writer, specialists);
   const previousGroups = threadQuery.data?.previousGroups ?? [];
   const hasFoldedPrevious = isSpecialist && previousGroups.length > 0 && threadQuery.data?.dividerAt !== null;
   const dividerAt = threadQuery.data?.dividerAt ?? null;
@@ -392,7 +392,7 @@ export function InboxThread({ writer, items, specialists, mode, onBack, onClose 
           </div>
           <div className="inbox-tt-meta">
             <span className="inbox-tt-name">{label}</span>
-            {specialistInfo ? <span className="inbox-tt-desc">{specialistInfo.description}</span> : null}
+            {specialistInfo?.chat ? <span className="inbox-tt-desc">{specialistInfo.description}</span> : null}
           </div>
         </div>
 

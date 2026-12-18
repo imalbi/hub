@@ -317,7 +317,8 @@ export function createAssistantRouter(
   ): Promise<AssistantAnswer> {
     const config = ctx.config.assistant;
     if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
-    const activeSpecialist = input.specialist ? specialists?.get(input.specialist) : undefined;
+    const found = input.specialist ? specialists?.get(input.specialist) : undefined;
+    const activeSpecialist = found?.chat === false ? undefined : found;
     if (input.specialist && !activeSpecialist) {
       throw new TRPCError({ code: 'NOT_FOUND', message: `Unknown specialist: ${input.specialist}` });
     }

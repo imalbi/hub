@@ -729,7 +729,12 @@ function hooks(server: typeof app) {
         });
       }
       targetInbox.setSpecialists(
-        [...activeSpecialists.values()].map(({ name, description }) => ({ name, description })),
+        [...activeSpecialists.values()].map(({ name, description, label, chat }) => ({
+          name,
+          description,
+          label,
+          chat,
+        })),
       );
     }
     const items = seedBody.data.items.map((item) =>

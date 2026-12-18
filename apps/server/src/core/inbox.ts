@@ -38,6 +38,8 @@ export type InboxUndo = {
 export type InboxSpecialistInfo = {
   name: string;
   description: string;
+  label: string;
+  chat: boolean;
 };
 
 export type InboxItem = {
@@ -56,6 +58,7 @@ export type InboxItem = {
 
 export type InboxState = {
   unreadCount: number;
+  unreadByWriter: Record<string, number>;
   items: InboxItem[];
   specialists: InboxSpecialistInfo[];
 };
@@ -260,14 +263,36 @@ export function createInbox({
     return row?.count ?? 0;
   }
 
+  function unreadByWriter(): Record<string, number> {
+    const rows = db
+      .select({ writer: agentResults.writer, count: sql<number>`count(*)` })
+      .from(agentResults)
+      .where(isNull(agentResults.readAt))
+      .groupBy(agentResults.writer)
+      .all();
+    const counts: Record<string, number> = {};
+    for (const row of rows) counts[row.writer] = row.count;
+    return counts;
+  }
+
   function state(): InboxState {
-    return { unreadCount: unreadCount(), items: list(INBOX_DEFAULT_LIMIT), specialists };
+    return {
+      unreadCount: unreadCount(),
+      unreadByWriter: unreadByWriter(),
+      items: list(INBOX_DEFAULT_LIMIT),
+      specialists,
+    };
   }
 
   const live = createLiveHub<InboxState>(() => Promise.resolve(state()), null);
 
-  function setSpecialists(next: InboxSpecialistInfo[]): void {
-    specialists = next.map((item) => ({ name: item.name, description: item.description }));
+  function setSpecialists(next: { name: string; description: string; label?: string; chat?: boolean }[]): void {
+    specialists = next.map((item) => ({
+      name: item.name,
+      description: item.description,
+      label: item.label ?? item.name,
+      chat: item.chat ?? true,
+    }));
     void live.notify();
   }
 

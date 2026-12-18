@@ -359,7 +359,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
       mode: 'seed',
       items: [
         {
-          writer: 'brief',
+          writer: 'calendar',
           title: 'Brief del mattino',
           summary: 'Tre riunioni oggi e una risposta attesa su Lavoro.',
           link: '/desk',
@@ -407,13 +407,13 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     await expect(page.getByText('Oggi', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Ieri', { exact: true })).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Brief, Tre riunioni oggi e una risposta attesa su Lavoro.' }),
+      page.getByRole('button', { name: 'Calendario, Tre riunioni oggi e una risposta attesa su Lavoro.' }),
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Lavoro, Due annunci compatibili salvati in Ricerca.' }),
     ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Brief, Tre riunioni oggi e una risposta attesa su Lavoro.' }).click();
+    await page.getByRole('button', { name: 'Calendario, Tre riunioni oggi e una risposta attesa su Lavoro.' }).click();
     await expect(page.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
     await expect(page.locator('nav[aria-label="Zone"]').getByPlaceholder(/^Chiedi a /)).toHaveCount(0);

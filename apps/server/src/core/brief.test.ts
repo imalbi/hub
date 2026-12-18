@@ -373,7 +373,7 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
   assert.equal(afterEnsure.length, 1);
   const first = afterEnsure[0];
   assert.ok(first);
-  assert.equal(first.writer, 'brief');
+  assert.equal(first.writer, 'calendar');
   assert.equal(first.link, '/desk');
   assert.ok(first.summary.length <= 600);
   assert.ok(first.summary.endsWith('…'));

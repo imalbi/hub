@@ -74,7 +74,12 @@ export function DeskAssistantPanel({
           hideNewConversation={tab === 'inbox'}
           contentSlot={
             tab === 'inbox' ? (
-              <InboxView items={inboxItems} isLoading={inboxLoading} onSelectWriter={setSelectedWriter} />
+              <InboxView
+                items={inboxItems}
+                isLoading={inboxLoading}
+                onSelectWriter={setSelectedWriter}
+                specialists={inboxSpecialists}
+              />
             ) : undefined
           }
         />
