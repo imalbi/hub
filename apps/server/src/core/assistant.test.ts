@@ -1850,3 +1850,50 @@ void test('A2: a specialist declared with chat false has a thread but refuses qu
   assert.equal(state.statusCode, 200, state.body);
   assert.ok(state.body.includes('"label":"Quieto"') && state.body.includes('"chat":false'));
 });
+
+void test('A4: the Calendario specialist answers with its prompt and the calendar context, and offers calendar tools only', async (t) => {
+  const calls: Array<{ system: string; toolNames: string[] }> = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_input, init) => {
+        const body = z
+          .object({
+            messages: z.array(z.object({ role: z.string(), content: z.string() })),
+            tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+          })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        calls.push({
+          system: body.messages[0]?.content ?? '',
+          toolNames: (body.tools ?? []).map((tool) => tool.function.name),
+        });
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+              },
+            },
+          ],
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'cosa ho in agenda?', specialist: 'calendar' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]?.system.includes('specialista Calendario'));
+  assert.ok(calls[0]?.system.includes('Calendario ('), 'the calendar context is in the prompt');
+  assert.ok(calls[0]?.toolNames.includes('calendar_range'));
+  assert.equal(calls[0]?.toolNames.includes('notes_open'), false);
+});
