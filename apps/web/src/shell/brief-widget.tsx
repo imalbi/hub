@@ -11,12 +11,12 @@ const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digi
 export function BriefWidget() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const latest = useQuery(trpc.brief.latest.queryOptions());
+  const latest = useQuery(trpc.calendar.brief.latest.queryOptions());
   const lost = useConnectionLost();
   const options = {
     onSuccess: async (data: NonNullable<typeof latest.data>) => {
-      await queryClient.cancelQueries({ queryKey: trpc.brief.latest.queryKey() });
-      queryClient.setQueryData(trpc.brief.latest.queryKey(), data);
+      await queryClient.cancelQueries({ queryKey: trpc.calendar.brief.latest.queryKey() });
+      queryClient.setQueryData(trpc.calendar.brief.latest.queryKey(), data);
     },
   };
   const {
@@ -25,9 +25,9 @@ export function BriefWidget() {
     isError: prepareFailed,
     error: prepareError,
     reset: resetPreparation,
-  } = useMutation(trpc.brief.ensureToday.mutationOptions(options));
+  } = useMutation(trpc.calendar.brief.ensureToday.mutationOptions(options));
   const refresh = useMutation(
-    trpc.brief.refresh.mutationOptions({
+    trpc.calendar.brief.refresh.mutationOptions({
       onSuccess: async (data) => {
         await options.onSuccess(data);
         resetPreparation();

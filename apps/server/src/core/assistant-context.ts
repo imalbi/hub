@@ -2,7 +2,7 @@ import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { createCalendar, type Who } from '../modules/calendar/calendar.ts';
-import { collectCalendarItems, collectNoteItems } from './brief.ts';
+import { collectCalendarItems, collectNoteItems } from '../modules/calendar/brief.ts';
 import { localDay } from './day.ts';
 import type { Context } from './trpc.ts';
 

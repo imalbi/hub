@@ -3,22 +3,22 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { Db } from '../db/index.ts';
-import { briefPrepared, briefState, notes } from '../db/schema.ts';
-import { createCalendar, type Who } from '../modules/calendar/calendar.ts';
-import { localDay } from './day.ts';
-import { INBOX_SUMMARY_MAX, type InboxWriter } from './inbox.ts';
+import type { Db } from '../../db/index.ts';
+import { briefPrepared, briefState, notes } from '../../db/schema.ts';
+import { createCalendar, type Who } from './calendar.ts';
+import { localDay } from '../../core/day.ts';
+import { INBOX_SUMMARY_MAX, type ModuleInboxWriter } from '../../core/inbox.ts';
 import {
   LlmUnavailableError,
   type BriefSourceCapability,
   type CapabilityRegistry,
   type LlmCapability,
-} from './capabilities.ts';
-import { onDataChange } from './data-changes.ts';
-import type { CoreConfig } from './config-schema.ts';
-import { llmGate } from './llm-gate.ts';
-import { agentOrLoopbackProcedure, loopbackProcedure, router } from './trpc.ts';
-import { createIaService } from '../modules/ia/service.ts';
+} from '../../core/capabilities.ts';
+import { onDataChange } from '../../core/data-changes.ts';
+import type { CoreConfig } from '../../core/config-schema.ts';
+import { llmGate } from '../../core/llm-gate.ts';
+import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../core/trpc.ts';
+import { createIaService } from '../ia/service.ts';
 
 export type BriefCalendarItem = {
   day: string;
@@ -123,9 +123,9 @@ export function createBrief({
   fetcher: typeof fetch;
   log: Pick<FastifyBaseLogger, 'warn'>;
   gate?: typeof llmGate;
-  llm?: LlmCapability | null;
+  llm?: LlmCapability | null | (() => LlmCapability | null | undefined);
   now?: () => Date;
-  inbox?: InboxWriter;
+  inbox?: ModuleInboxWriter;
   onCapability?: (capability: string, listener: () => void) => () => void;
   /** Registry of module capabilities; `brief:` names add items to the collect. */
   capabilities?: CapabilityRegistry;
@@ -198,17 +198,21 @@ export function createBrief({
   const fingerprintOf = (items: z.infer<typeof itemsSchema>) =>
     createHash('sha256').update(JSON.stringify(items)).digest('hex');
 
-  const activeLlm: LlmCapability =
-    llm === null
-      ? {
-          lanes: () => ({ local: false, cloud: false }),
-          chat: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
-          chatStream: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
-        }
-      : (llm ?? createIaService({ config, fetch: fetcher, gate, log }).capability);
+  const unavailableLlm: LlmCapability = {
+    lanes: () => ({ local: false, cloud: false }),
+    chat: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
+    chatStream: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
+  };
+  // Looked up per call: the `ia` module may be created after the module that owns the Brief.
+  const fallbackLlm = () => createIaService({ config, fetch: fetcher, gate, log }).capability;
+  function activeLlm(): LlmCapability {
+    const resolved = typeof llm === 'function' ? llm() : llm;
+    if (resolved === null) return unavailableLlm;
+    return resolved ?? fallbackLlm();
+  }
 
   async function summarize(day: string, items: z.infer<typeof itemsSchema>) {
-    const answer = await activeLlm.chat(
+    const answer = await activeLlm().chat(
       {
         numCtx: config.numCtx,
         format: z.toJSONSchema(summarySchema),
@@ -233,7 +237,7 @@ export function createBrief({
     (items.length > 0 ? items.map((item) => item.text).join('\n') : EMPTY_BRIEF_SUMMARY).slice(0, INBOX_SUMMARY_MAX);
 
   function deliver(day: string, summary: string) {
-    inbox?.write({ writer: 'calendar', title: 'Brief del mattino', summary, link: '/desk', dedupeKey: day });
+    inbox?.write({ title: 'Brief del mattino', summary, link: '/desk', dedupeKey: day });
   }
 
   async function generate(force: boolean) {

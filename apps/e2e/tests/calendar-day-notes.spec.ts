@@ -15,7 +15,7 @@ test('selected day opens existing post-its, exact-day capture and only its store
   });
   expect(added.ok()).toBe(true);
   await answerQueries(page, {
-    'brief.latest': {
+    'calendar.brief.latest': {
       day: '2026-11-15',
       status: 'ready',
       generatedAt: 1,

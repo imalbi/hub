@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { checkRemotePolicy, DEFAULT_REMOTE_POLICY, HARD_DENIED_PREFIXES } from './remote-policy.ts';
 import { ownerProcedure, protectedProcedure, router } from './trpc.ts';
 
-void test('B10: HARD_DENIED_PREFIXES blocks all 16 reserved core modules even when allowModules includes them', () => {
+void test('B10: HARD_DENIED_PREFIXES blocks all 15 reserved core modules even when allowModules includes them', () => {
   const expectedHardDenied = [
     'settings',
     'catalog',
@@ -15,7 +15,6 @@ void test('B10: HARD_DENIED_PREFIXES blocks all 16 reserved core modules even wh
     'confirmations',
     'assistant',
     'voice',
-    'brief',
     'registry',
     'modules',
     'nodes',
@@ -33,6 +32,18 @@ void test('B10: HARD_DENIED_PREFIXES blocks all 16 reserved core modules even wh
     });
     assert.equal(res.allowed, false, `${name} should be denied`);
   }
+});
+
+void test('the Brief under Calendario stays primary-only for a remote caller while the calendar itself is allowed', () => {
+  const policy = { ...DEFAULT_REMOTE_POLICY, allowModules: ['calendar'] };
+  const brief = checkRemotePolicy({
+    path: 'calendar.brief.refresh',
+    kind: 'mutation',
+    router: router({}),
+    allowedModules: new Set(['calendar']),
+    policy,
+  });
+  assert.equal(brief.allowed, false);
 });
 
 void test('B10: checkRemotePolicy enforces capability modules, allowModules, denyActions, danger, pageOnly, job, and subscriptions', () => {

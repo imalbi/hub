@@ -147,6 +147,10 @@ export type DiscoveredDeps = {
   seedSchedule: SeedScheduleFn;
   inbox: ModuleInboxWriter;
   briefHours?: BriefHours;
+  /** False in the e2e fake: the Brief neither runs its timers nor writes Inbox rows, so unread badges stay put. */
+  briefDelivery?: boolean;
+  /** Calendar secretary: reminders on or off and how many minutes ahead. */
+  secretary?: { enabled: boolean; leadMinutes: number };
   llmConfig?: CoreConfig['assistant'] | (() => CoreConfig['assistant']);
   llmGate?: LlmGate;
   nodeRole?: NodeRole;

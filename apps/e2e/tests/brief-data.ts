@@ -17,8 +17,8 @@ export async function mockBrief(page: Page, beforeRefresh?: () => Promise<void>)
   let refreshes = 0;
   await page.route('**/trpc/*', async (route) => {
     const paths = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
-    if (!paths.some((path) => path.startsWith('brief.'))) return route.continue();
-    if (paths.includes('brief.refresh')) {
+    if (!paths.some((path) => path.startsWith('calendar.brief.'))) return route.continue();
+    if (paths.includes('calendar.brief.refresh')) {
       refreshes++;
       await beforeRefresh?.();
     }
@@ -26,7 +26,7 @@ export async function mockBrief(page: Page, beforeRefresh?: () => Promise<void>)
     const body: unknown = await response.json();
     if (Array.isArray(body)) {
       for (const [index, entry] of body.entries()) {
-        if (paths[index]?.startsWith('brief.') && entry?.result) {
+        if (paths[index]?.startsWith('calendar.brief.') && entry?.result) {
           entry.result.data = {
             day: '2026-11-27',
             status: 'ready',

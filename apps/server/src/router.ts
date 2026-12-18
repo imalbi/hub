@@ -5,9 +5,6 @@ import { createNodeHub, type NodeHub } from './core/node-hub.ts';
 import { createProxyRouter, trimCapabilityRouter, wrapCapabilityActions } from './core/node-proxy.ts';
 import { createNodesRouter } from './core/nodes-router.ts';
 import { peers } from './db/schema.ts';
-import { createBrief, createBriefRouter } from './core/brief.ts';
-import { createCalendarSecretary } from './core/secretary.ts';
-import { createCalendar } from './modules/calendar/calendar.ts';
 import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
 import type { Config } from './core/config.ts';
 import { llmGate } from './core/llm-gate.ts';
@@ -175,6 +172,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const moduleBaseDeps = {
     ...deps,
     briefHours: parsedCore.brief,
+    briefDelivery,
+    secretary: parsedCore.secretary,
     llmConfig: readLlmConfig,
     llmGate: gate,
     nodeRole: role,
@@ -312,41 +311,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     });
   if (!catalog) onClose(() => effectiveCatalog.close());
   const llm = deps.capabilities.get('llm') ?? null;
-  const brief = createBrief({
-    db: deps.db,
-    config: parsedCore.assistant,
-    fetcher: deps.fetch,
-    log: deps.log,
-    gate,
-    llm,
-    capabilities: deps.capabilities,
-    // The e2e fake seeds Inbox rows itself: a Brief row would change every page's unread badge by test order.
-    inbox: briefDelivery ? effectiveInbox.writer : undefined,
-    onCapability: effectiveNodeHub.onCapability,
-    hours: parsedCore.brief,
-  });
-  if (role !== 'secondary' && briefDelivery) brief.start();
-  onClose(() => brief.close());
-  const secretary = createCalendarSecretary({
-    calendar: createCalendar(deps.db),
-    inbox: effectiveInbox.writer,
-    config: {
-      // A secondary holds a replica of the primary's calendar: only one node may remind, or each reminder lands twice.
-      enabled: parsedCore.secretary.enabled && !off.includes('calendar') && role !== 'secondary',
-      leadMinutes: parsedCore.secretary.leadMinutes,
-    },
-    log: deps.log,
-  });
-  secretary.start();
-  onClose(() => secretary.close());
-  const briefRouter = createBriefRouter(brief);
   const registered = router({
     ...app._def.record,
     settings,
     agents: agentsRouter,
     confirmations: confirmationRouter,
     backup: backupRouter,
-    brief: briefRouter,
   });
   const extractionAdapter = createExtractionAdapter(deps.capabilities);
   const assistantConfig = parsedCore.assistant;
@@ -473,7 +443,6 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     agents: agentsRouter,
     confirmations: confirmationRouter,
     backup: backupRouter,
-    brief: briefRouter,
     modules: createEnabledRouter(states),
     // Mounted only outside `registered` so MCP agents, `registry.list`, palette, and assistant never see or call it.
     catalog: forwardOnPrimary(createCatalogRouter(effectiveCatalog), 'catalog', 180_000, undefined, true),

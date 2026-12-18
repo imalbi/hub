@@ -554,3 +554,28 @@ void test('A3: the migration moves rows written by brief to the calendar writer 
     .toSorted();
   assert.deepEqual(writers, ['calendar', 'calendar', 'lavoro']);
 });
+
+void test('A5: the migration renames a stored brief.refresh schedule and keeps other schedules', async (t) => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const folder = fileURLToPath(new URL('../../drizzle/', import.meta.url));
+  const name = readdirSync(folder).find((entry) => entry.endsWith('_brief_schedule_to_calendar'));
+  assert.ok(name);
+  const sqlText = readFileSync(`${folder}${name}/migration.sql`, 'utf8');
+
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  db.$client.exec(
+    "INSERT INTO job_schedules (id, action, kind, time) VALUES ('a', 'brief.refresh', 'daily', '08:00'), ('b', 'notes.sweep', 'daily', '09:00')",
+  );
+  db.$client.exec(sqlText);
+  db.$client.exec(sqlText);
+  const rows = db.$client
+    .prepare('SELECT id, action FROM job_schedules ORDER BY id')
+    .all()
+    .map((row) => ({ id: row['id'], action: row['action'] }));
+  assert.deepEqual(rows, [
+    { id: 'a', action: 'calendar.brief.refresh' },
+    { id: 'b', action: 'notes.sweep' },
+  ]);
+});
