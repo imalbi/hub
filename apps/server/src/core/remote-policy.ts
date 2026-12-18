@@ -5,6 +5,9 @@ import type { CoreConfig } from './config-schema.ts';
 
 export type RemotePolicy = CoreConfig['server']['remotePolicy'];
 
+/** Two-segment paths that never run for a remote caller (the Brief is the Calendario module's, but primary-only). */
+export const HARD_DENIED_PATHS: readonly string[] = ['calendar.brief.'];
+
 export const HARD_DENIED_PREFIXES: ReadonlySet<string> = new Set([
   'settings',
   'catalog',
@@ -16,7 +19,6 @@ export const HARD_DENIED_PREFIXES: ReadonlySet<string> = new Set([
   'confirmations',
   'assistant',
   'voice',
-  'brief',
   'registry',
   'modules',
   'nodes',
@@ -71,7 +73,11 @@ export function checkRemotePolicy({
       ? { allowed: true }
       : { allowed: false, reason: 'Action blocked by remote policy' };
   }
-  if (!firstSegment || HARD_DENIED_PREFIXES.has(firstSegment)) {
+  if (
+    !firstSegment ||
+    HARD_DENIED_PREFIXES.has(firstSegment) ||
+    HARD_DENIED_PATHS.some((prefix) => path.startsWith(prefix))
+  ) {
     return { allowed: false, reason: 'Action blocked by remote policy' };
   }
 

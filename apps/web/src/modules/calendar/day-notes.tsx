@@ -10,7 +10,7 @@ import { ActionButton } from '../../components/ui/action-button.tsx';
 export function DayNotes({ day }: { day: string }) {
   const trpc = useTRPC();
   const notes = (useNotes().data ?? []).filter((note) => note.forDay === day);
-  const brief = useQuery(trpc.brief.latest.queryOptions());
+  const brief = useQuery(trpc.calendar.brief.latest.queryOptions());
   const stored = brief.data?.status === 'ready' && brief.data.day === day ? brief.data : null;
   return (
     <section aria-label={m.notes_title()} className="flex flex-col gap-sm">

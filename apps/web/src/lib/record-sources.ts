@@ -10,7 +10,7 @@ export const RecordSourcesContext = createContext<RecordSource[]>([]);
 export function useBriefRecordSource(): RecordSource {
   const client = useTRPCClient();
   async function get(id: string, signal?: AbortSignal) {
-    const brief = await client.brief.latest.query(undefined, { signal });
+    const brief = await client.calendar.brief.latest.query(undefined, { signal });
     return brief?.status === 'ready' && brief.day === id
       ? { id, title: m.calendar_day_brief(), detail: id, href: `/desk/calendar?day=${encodeURIComponent(id)}` }
       : null;

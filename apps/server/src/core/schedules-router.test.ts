@@ -179,7 +179,7 @@ void test('A3: schedules.actions lists only schedulable actions and create refus
   const paths = actions.map((item) => item.path);
 
   assert.ok(paths.includes('backup.run'));
-  assert.ok(paths.includes('brief.refresh'));
+  assert.ok(paths.includes('calendar.brief.refresh'));
   assert.ok(paths.includes('demo.sched'));
   assert.ok(!paths.includes('demo.nonSched'));
   assert.ok(!paths.includes('agents.create'));

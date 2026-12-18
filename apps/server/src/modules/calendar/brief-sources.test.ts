@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { openDb } from '../db/index.ts';
-import { briefState } from '../db/schema.ts';
-import { createNotes } from '../modules/notes/notes.ts';
+import { openDb } from '../../db/index.ts';
+import { briefState } from '../../db/schema.ts';
+import { createNotes } from '../notes/notes.ts';
 import { createBrief } from './brief.ts';
-import { createCapabilityRegistry, type CapabilityRegistry } from './capabilities.ts';
-import { configSchema } from './config.ts';
+import { createCapabilityRegistry, type CapabilityRegistry } from '../../core/capabilities.ts';
+import { configSchema } from '../../core/config.ts';
 
 process.env.NODE_ENV = 'test';
 const config = configSchema.parse({ assistant: { enabled: true } });

@@ -78,6 +78,7 @@ const t = initTRPC
   });
 
 export const router = t.router;
+export const mergeRouters = t.mergeRouters;
 
 // Runs before input validation, so a missing confirmation is PRECONDITION_FAILED whatever else the input lacks. The
 // danger mutations also declare `confirmed: z.literal(true)`, which makes the web client pass it.

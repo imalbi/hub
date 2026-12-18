@@ -5,22 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { openDb } from '../db/index.ts';
-import { briefState } from '../db/schema.ts';
-import { createCalendar } from '../modules/calendar/calendar.ts';
-import { createNotes } from '../modules/notes/notes.ts';
-import { buildServer } from '../server.ts';
-import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { createDeviceSockets } from './auth.ts';
-import { createFiles } from './files.ts';
-import { createJobRunner } from './jobs.ts';
-import { streamSpawn } from './exec.ts';
+import { openDb } from '../../db/index.ts';
+import { briefState } from '../../db/schema.ts';
+import { createCalendar } from './calendar.ts';
+import { createNotes } from '../notes/notes.ts';
+import { buildServer } from '../../server.ts';
+import { createFakeDesktop } from '../../testing/fake-desktop.ts';
+import { createDeviceSockets } from '../../core/auth.ts';
+import { createFiles } from '../../core/files.ts';
+import { createJobRunner } from '../../core/jobs.ts';
+import { streamSpawn } from '../../core/exec.ts';
 import { createBrief, createBriefRouter } from './brief.ts';
-import { configSchema } from './config.ts';
-import { createInbox } from './inbox.ts';
-import { notifyDataChange } from './data-changes.ts';
-import { createLlmGate } from './llm-gate.ts';
-import { createLlmUsageStore } from '../db/llm-usage.ts';
+import { configSchema } from '../../core/config.ts';
+import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
+import { notifyDataChange } from '../../core/data-changes.ts';
+import { createLlmGate } from '../../core/llm-gate.ts';
+import { createLlmUsageStore } from '../../db/llm-usage.ts';
 
 process.env.NODE_ENV = 'test';
 const bullets = ['Un appuntamento in calendario.', 'Un post-it per oggi.', 'Il resto della giornata è libero.'];
@@ -241,7 +241,7 @@ void test('brief routes protect context and register only refresh; assistant cap
     (
       await app.inject({
         method: 'POST',
-        url: '/trpc/brief.ensureToday',
+        url: '/trpc/calendar.brief.ensureToday',
         headers: { 'content-type': 'application/json' },
         payload: 'null',
       })
@@ -249,8 +249,8 @@ void test('brief routes protect context and register only refresh; assistant cap
     200,
   );
   const actions = (await app.inject('/trpc/registry.list')).json().result.data;
-  assert.ok(actions.some((a: { path: string }) => a.path === 'brief.refresh'));
-  assert.ok(!actions.some((a: { path: string }) => a.path === 'brief.ensureToday'));
+  assert.ok(actions.some((a: { path: string }) => a.path === 'calendar.brief.refresh'));
+  assert.ok(!actions.some((a: { path: string }) => a.path === 'calendar.brief.ensureToday'));
   await gate(2, async () => 'counted');
   await app.close();
   app = make();
@@ -261,7 +261,7 @@ void test('brief routes protect context and register only refresh; assistant cap
   for (const route of ['latest', 'ensureToday', 'refresh']) {
     const result = await remote.inject({
       method: route === 'latest' ? 'GET' : 'POST',
-      url: `/trpc/brief.${route}`,
+      url: `/trpc/calendar.brief.${route}`,
       ...(route !== 'latest' && { headers: { 'content-type': 'application/json' }, payload: 'null' }),
     });
     assert.equal(result.statusCode, 401);
@@ -353,7 +353,7 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
     config: config.assistant,
     now: () => clock,
     log: quiet,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     fetcher: async () =>
       Response.json({
         choices: [
@@ -399,7 +399,7 @@ function prepared() {
     config: config.assistant,
     now: () => clock,
     log: quiet,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     schedule: (fn, ms) => {
       const timer = { fn, ms, live: true };
       timers.push(timer);
@@ -523,7 +523,7 @@ void test('delivery: the server sends the Brief at the hour of that weekday, and
       config: config.assistant,
       now: () => clock,
       log: quiet,
-      inbox: inbox.writer,
+      inbox: scopeInboxWriter(inbox.writer, 'calendar'),
       hours,
       schedule: (fn, ms) => {
         const timer = { fn, ms, live: true };
@@ -585,7 +585,7 @@ void test('empty day writes one-line Brief and makes zero model calls across ens
     config: config.assistant,
     now: () => clock,
     log: quiet,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     schedule: (fn, ms) => {
       const timer = { fn, ms, live: true };
       timers.push(timer);

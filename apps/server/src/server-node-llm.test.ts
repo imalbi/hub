@@ -74,7 +74,7 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   assert.equal(noteRes.ok, true);
 
   // brief.refresh on primary is answered by the fake engine on secondary.
-  const briefRes = await fx.primaryCall('POST', 'brief.refresh');
+  const briefRes = await fx.primaryCall('POST', 'calendar.brief.refresh');
   assert.equal(briefRes.ok, true);
   const brief = briefResultSchema.parse(briefRes.data);
   assert.equal(brief.status, 'ready');
@@ -204,7 +204,7 @@ void test('D1: primary without peer lists fixture mail while brief.refresh and e
   const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
   assert.equal(noteRes.ok, true);
 
-  const briefOffline = await fx.primaryCall('POST', 'brief.refresh');
+  const briefOffline = await fx.primaryCall('POST', 'calendar.brief.refresh');
   assert.equal(briefOffline.ok, false);
   if (!briefOffline.ok) {
     assert.equal(briefOffline.code, 'PRECONDITION_FAILED');

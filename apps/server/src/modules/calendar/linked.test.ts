@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDb } from '../../db/index.ts';
 import { createCalendar, createLinkedCalendar } from './calendar.ts';
-import { createBrief } from '../../core/brief.ts';
+import { createBrief } from './brief.ts';
 import { configSchema } from '../../core/config.ts';
-import { createInbox } from '../../core/inbox.ts';
-import { createCalendarSecretary } from '../../core/secretary.ts';
+import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
+import { createCalendarSecretary } from './secretary.ts';
 
 process.env.NODE_ENV = 'test';
 const fields = { title: 'Colloquio Giesse (Meet)', day: '2026-12-14', start: '11:15', end: null };
@@ -73,7 +73,7 @@ void test('C3: the Brief and the 30-minute reminder see a linked event', async (
   const inbox = createInbox({ db, now: () => at.getTime() });
   const secretary = createCalendarSecretary({
     calendar: createCalendar(db, () => at),
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: true, leadMinutes: 30 },
     log: { warn() {} },
     now: () => at,

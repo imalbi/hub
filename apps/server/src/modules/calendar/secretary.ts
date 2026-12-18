@@ -1,8 +1,8 @@
 import type { FastifyBaseLogger } from 'fastify';
-import type { CalendarStore } from '../modules/calendar/calendar.ts';
-import type { CoreConfig } from './config-schema.ts';
-import { localDay } from './day.ts';
-import type { InboxWriter } from './inbox.ts';
+import type { CalendarStore } from './calendar.ts';
+import type { CoreConfig } from '../../core/config-schema.ts';
+import { localDay } from '../../core/day.ts';
+import type { ModuleInboxWriter } from '../../core/inbox.ts';
 
 export const SECRETARY_INTERVAL_MS = 60_000;
 
@@ -45,7 +45,7 @@ export function createCalendarSecretary({
   intervalMs = SECRETARY_INTERVAL_MS,
 }: {
   calendar: Pick<CalendarStore, 'range'>;
-  inbox: InboxWriter;
+  inbox: ModuleInboxWriter;
   config: CoreConfig['secretary'];
   log: Pick<FastifyBaseLogger, 'warn'>;
   now?: () => Date;
@@ -71,7 +71,6 @@ export function createCalendarSecretary({
       if (remainingMs <= 0 || remainingMs > leadMs) continue;
       const minutesLeft = Math.max(1, Math.round(remainingMs / 60_000));
       const inserted = inbox.write({
-        writer: 'calendar',
         title: formatTitle(minutesLeft, event.title),
         summary: formatSummary(event.title, event.start, event.end),
         link: '/desk/calendar',

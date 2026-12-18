@@ -43,7 +43,7 @@ test('J5: manual refresh recovers from an initial preparation transport error', 
   await mockBrief(page);
   await page.route('**/trpc/*', async (route) => {
     const paths = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
-    if (paths.includes('brief.ensureToday')) return route.abort('failed');
+    if (paths.includes('calendar.brief.ensureToday')) return route.abort('failed');
     return route.fallback();
   });
   await placeBrief(pc);

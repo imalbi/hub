@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { buildCoreContextSummary } from '../apps/server/src/core/assistant-context.ts';
 import { extractFollowUp } from '../apps/server/src/core/assistant-followup.ts';
 import { assistantPrompt } from '../apps/server/src/core/assistant-prompt.ts';
-import { collectNoteItems } from '../apps/server/src/core/brief.ts';
+import { collectNoteItems } from '../apps/server/src/modules/calendar/brief.ts';
 import { openReadOnlyDb } from '../apps/server/src/db/index.ts';
 import { createCalendar } from '../apps/server/src/modules/calendar/calendar.ts';
 

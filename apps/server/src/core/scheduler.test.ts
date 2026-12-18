@@ -43,7 +43,7 @@ void test('A1: migration creates job_schedules table in SQLite', () => {
     db.insert(jobSchedules)
       .values({
         id: 'sched-1',
-        action: 'brief.refresh',
+        action: 'calendar.brief.refresh',
         kind: 'daily',
         time: '07:30',
         weekdays: null,
@@ -56,7 +56,7 @@ void test('A1: migration creates job_schedules table in SQLite', () => {
       .run();
     const rows = db.select().from(jobSchedules).all();
     assert.equal(rows.length, 1);
-    assert.equal(rows[0]?.action, 'brief.refresh');
+    assert.equal(rows[0]?.action, 'calendar.brief.refresh');
     assert.equal(rows[0]?.enabled, true);
   } finally {
     db.$client.close();
@@ -224,7 +224,7 @@ void test('A2: due daily run fires once at target time and records ok outcome', 
   db.insert(jobSchedules)
     .values({
       id: 'daily-1',
-      action: 'brief.refresh',
+      action: 'calendar.brief.refresh',
       kind: 'daily',
       time: '09:00',
       weekdays: null,
@@ -252,7 +252,7 @@ void test('A2: due daily run fires once at target time and records ok outcome', 
 
   await clock.advance(10 * 60_000);
   await scheduler.flush();
-  assert.deepEqual(calls, ['brief.refresh']);
+  assert.deepEqual(calls, ['calendar.brief.refresh']);
 
   const [row] = db.select().from(jobSchedules).all();
   assert.equal(row?.lastOutcome, 'ok');
@@ -262,7 +262,7 @@ void test('A2: due daily run fires once at target time and records ok outcome', 
   // Advancing 2 hours past the slot must not fire again on the same day.
   await clock.advance(2 * 60 * 60_000);
   await scheduler.flush();
-  assert.deepEqual(calls, ['brief.refresh']);
+  assert.deepEqual(calls, ['calendar.brief.refresh']);
 });
 
 void test('A2: overlapping fire for the same schedule is skipped until in-flight run settles', async (t) => {
@@ -403,7 +403,7 @@ void test('A2: catch-up at startup runs daily schedule missed by < 12h once and 
     .values([
       {
         id: 'missed-recent',
-        action: 'brief.refresh',
+        action: 'calendar.brief.refresh',
         kind: 'daily',
         time: '07:00', // 3h ago -> catch up
         weekdays: null,
@@ -454,7 +454,7 @@ void test('A2: catch-up at startup runs daily schedule missed by < 12h once and 
   scheduler.start();
   await clock.advance(30_000);
   await scheduler.flush();
-  assert.deepEqual(fired, ['brief.refresh']);
+  assert.deepEqual(fired, ['calendar.brief.refresh']);
 });
 
 void test('A2: re-arms hourly cap without premature execution for multi-hour wait', async (t) => {

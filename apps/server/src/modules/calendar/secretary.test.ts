@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openDb } from '../db/index.ts';
-import { createCalendar } from '../modules/calendar/calendar.ts';
-import { createInbox } from './inbox.ts';
+import { openDb } from '../../db/index.ts';
+import { createCalendar } from './calendar.ts';
+import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
 import { createCalendarSecretary } from './secretary.ts';
 
 function isoWeekday(day: string): number {
@@ -32,7 +32,7 @@ void test('C1 writes one inbox row per upcoming event across many ticks, never t
   const { log } = makeLogger();
   const secretary = createCalendarSecretary({
     calendar,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: true, leadMinutes: 30 },
     log,
     now,
@@ -96,7 +96,7 @@ void test('C1 includes series occurrences, respects skips and edited single occu
   const { log } = makeLogger();
   const secretary = createCalendarSecretary({
     calendar,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: true, leadMinutes: 30 },
     log,
     now,
@@ -186,7 +186,7 @@ void test('C1 skips all-day, already-started, shift and relative occurrences, an
 
   const disabledSecretary = createCalendarSecretary({
     calendar,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: false, leadMinutes: 30 },
     log,
     now,
@@ -198,7 +198,7 @@ void test('C1 skips all-day, already-started, shift and relative occurrences, an
 
   const activeSecretary = createCalendarSecretary({
     calendar,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: true, leadMinutes: 30 },
     log,
     now,
@@ -223,7 +223,7 @@ void test('respects custom leadMinutes across midnight rollover and cleans up ti
 
   const secretary = createCalendarSecretary({
     calendar,
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: true, leadMinutes: 60 },
     log,
     now,
@@ -244,7 +244,7 @@ void test('respects custom leadMinutes across midnight rollover and cleans up ti
         throw new Error('boom');
       },
     },
-    inbox: inbox.writer,
+    inbox: scopeInboxWriter(inbox.writer, 'calendar'),
     config: { enabled: true, leadMinutes: 30 },
     log,
     now,
