@@ -302,7 +302,11 @@ export function createBrief({
         log.warn({ reason: 'peer_offline' }, 'Brief unavailable');
         throw error;
       }
-      log.warn({ reason: 'provider' }, 'Brief unavailable');
+      // A summary the model returned but the schema refused never reaches ia.failed: the error name tells them apart.
+      log.warn(
+        { reason: 'provider', errorName: error instanceof Error ? error.name : typeof error },
+        'Brief unavailable',
+      );
     }
     return latest();
   }

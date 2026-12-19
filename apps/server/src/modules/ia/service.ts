@@ -195,7 +195,36 @@ export function createIaService({
     );
   }
 
+  // One payload-free warning per final failure, so no caller has to classify provider errors.
   async function dispatch(
+    snapshot: RequestSnapshot,
+    options: LlmOptions,
+    runOnLocal: () => Promise<LlmChatResult>,
+    runOnCloud: () => Promise<LlmChatResult>,
+    hasEmitted: () => boolean,
+  ): Promise<LlmChatResult> {
+    try {
+      return await route(snapshot, options, runOnLocal, runOnCloud, hasEmitted);
+    } catch (error) {
+      if (!options.signal?.aborted && !(error instanceof LlmUnavailableError)) {
+        const { kind, status } = classifyCloudFailure(error);
+        log.warn(
+          {
+            event: 'ia.failed',
+            feature: options.feature,
+            lane: options.lane,
+            errorName: error instanceof Error ? error.name : typeof error,
+            kind,
+            ...(status !== undefined ? { status } : {}),
+          },
+          'LLM call failed',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async function route(
     snapshot: RequestSnapshot,
     options: LlmOptions,
     runOnLocal: () => Promise<LlmChatResult>,

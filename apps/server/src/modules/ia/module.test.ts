@@ -753,3 +753,36 @@ void test('saving cloud.active and profile edits applies immediately to the next
   assert.equal(requests[2]?.auth, 'Bearer sk-beta-live');
   assert.equal(requests[2]?.reasoning, undefined);
 });
+
+void test('a final provider failure logs one ia.failed with feature, kind and status, never the body', async () => {
+  const warnings: unknown[] = [];
+  const service = createIaService({
+    config: makeConfig({}),
+    gate: createLlmGate(),
+    log: {
+      warn(obj: unknown) {
+        warnings.push(obj);
+      },
+    },
+    fetch: async () => new Response('private provider payload', { status: 500 }),
+  });
+  await assert.rejects(
+    service.capability.chat(
+      { messages: [{ role: 'user', content: 'uno' }] },
+      { feature: 'test.failure', lane: 'local' },
+    ),
+  );
+  const failed = warnings.filter(
+    (item) => typeof item === 'object' && item !== null && 'event' in item && item.event === 'ia.failed',
+  );
+  assert.equal(failed.length, 1);
+  assert.deepEqual(failed[0], {
+    event: 'ia.failed',
+    feature: 'test.failure',
+    lane: 'local',
+    errorName: 'LlmHttpError',
+    kind: 'http',
+    status: 500,
+  });
+  assert.equal(JSON.stringify(warnings).includes('private provider payload'), false);
+});
