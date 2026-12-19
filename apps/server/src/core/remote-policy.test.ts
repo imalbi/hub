@@ -34,16 +34,51 @@ void test('B10: HARD_DENIED_PREFIXES blocks all 15 reserved core modules even wh
   }
 });
 
-void test('the Brief under Calendario stays primary-only for a remote caller while the calendar itself is allowed', () => {
-  const policy = { ...DEFAULT_REMOTE_POLICY, allowModules: ['calendar'] };
-  const brief = checkRemotePolicy({
-    path: 'calendar.brief.refresh',
-    kind: 'mutation',
-    router: router({}),
-    allowedModules: new Set(['calendar']),
-    policy,
+void test('a primaryOnly procedure is denied to a remote caller while its module is allowed', () => {
+  const appRouter = router({
+    calendar: router({
+      events: protectedProcedure.query(() => []),
+      brief: router({
+        refresh: protectedProcedure
+          .meta({ label: 'Aggiorna', description: 'Refresh', primaryOnly: true })
+          .mutation(() => 'ok'),
+      }),
+    }),
   });
-  assert.equal(brief.allowed, false);
+  const input = { router: appRouter, allowedModules: new Set(['calendar']), policy: DEFAULT_REMOTE_POLICY };
+  assert.equal(checkRemotePolicy({ ...input, path: 'calendar.brief.refresh', kind: 'mutation' }).allowed, false);
+  assert.equal(checkRemotePolicy({ ...input, path: 'calendar.events', kind: 'query' }).allowed, true);
+});
+
+void test('B10: HARD_DENIED_PREFIXES blocks all 15 reserved core modules even when allowModules includes them', () => {
+  const expectedHardDenied = [
+    'settings',
+    'catalog',
+    'devices',
+    'pairing',
+    'agents',
+    'extraction',
+    'backup',
+    'confirmations',
+    'assistant',
+    'voice',
+    'registry',
+    'modules',
+    'nodes',
+    'jobs',
+    'schedules',
+  ];
+  for (const name of expectedHardDenied) {
+    assert.ok(HARD_DENIED_PREFIXES.has(name), `missing hard-denied prefix ${name}`);
+    const res = checkRemotePolicy({
+      path: `${name}.anything`,
+      kind: 'mutation',
+      router: router({}),
+      allowedModules: new Set([name, 'audio']),
+      policy: { ...DEFAULT_REMOTE_POLICY, allowDanger: true, allowModules: [name] },
+    });
+    assert.equal(res.allowed, false, `${name} should be denied`);
+  }
 });
 
 void test('B10: checkRemotePolicy enforces capability modules, allowModules, denyActions, danger, pageOnly, job, and subscriptions', () => {

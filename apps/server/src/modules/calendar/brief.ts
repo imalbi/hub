@@ -403,7 +403,11 @@ export function createBrief({
     refresh: () => run(true),
     /** Starts the triggers of the prepared Brief: data changes, the model coming back, the noon window. */
     start() {
-      stops.push(onDataChange(db, touch));
+      stops.push(
+        onDataChange(db, (path) => {
+          if (/^(calendar|notes)\./u.test(path)) touch();
+        }),
+      );
       if (onCapability) stops.push(onCapability('local-llm', kick));
       armNoon();
       armDelivery();
@@ -427,12 +431,13 @@ export function createBrief({
 
 export function createBriefRouter(brief: ReturnType<typeof createBrief>) {
   return router({
-    latest: agentOrLoopbackProcedure.query(() => brief.latest()),
+    latest: agentOrLoopbackProcedure.meta({ primaryOnly: true }).query(() => brief.latest()),
     ensureToday: loopbackProcedure
       .meta({
         label: 'Prepara brief',
         description: 'Prepare today’s cached morning brief',
         pageOnly: true,
+        primaryOnly: true,
       })
       .mutation(() => brief.ensureToday()),
     refresh: loopbackProcedure
@@ -440,6 +445,7 @@ export function createBriefRouter(brief: ReturnType<typeof createBrief>) {
         label: 'Aggiorna brief',
         description: 'Generate a fresh morning catch-up brief now',
         schedulable: true,
+        primaryOnly: true,
       })
       .mutation(() => brief.refresh()),
   });

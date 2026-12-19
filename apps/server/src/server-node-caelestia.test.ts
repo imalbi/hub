@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { parseCaelestiaScheme } from './modules/theme/caelestia.ts';
-import { themeValuesSchema } from './modules/theme/values.ts';
+import { themeValuesSchema } from './core/theme-values.ts';
 import { buildServer } from './server.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
 

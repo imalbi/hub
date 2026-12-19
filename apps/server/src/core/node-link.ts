@@ -21,7 +21,7 @@ import {
 import { readNodeTokenFile } from './node-token-file.ts';
 import { checkRemotePolicy, type RemotePolicy } from './remote-policy.ts';
 import type { Context } from './trpc.ts';
-import { themeValuesSchema } from '../modules/theme/values.ts';
+import { themeValuesSchema } from './theme-values.ts';
 
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const ASSISTANT_ASK_TIMEOUT_MS = 45_000;

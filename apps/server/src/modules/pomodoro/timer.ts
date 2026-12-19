@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { localMidnight } from '../../core/day.ts';
 import type { pomodoroDurationsSchema } from './config.ts';
 
 export type Durations = z.infer<typeof pomodoroDurationsSchema>;
@@ -19,11 +20,7 @@ export type Timer = (Active | Idle) & {
 };
 export type EndedPhase = { kind: 'focus' | 'break'; startedAt: number; endedAt: number; completed: boolean };
 
-export function localMidnight(now: number): number {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
-}
+export { localMidnight };
 
 export function nextMidnight(now: number): number {
   const day = new Date(localMidnight(now));

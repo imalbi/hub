@@ -8,7 +8,7 @@ import { parse as parseSemver } from 'semver';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
-import { themeValuesSchema, type ThemeValues } from '../modules/theme/values.ts';
+import { themeValuesSchema, type ThemeValues } from './theme-values.ts';
 import type { AssistantAnswer } from './assistant.ts';
 import type { NodeRole } from './config-schema.ts';
 import {

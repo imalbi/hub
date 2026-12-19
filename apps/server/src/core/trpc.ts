@@ -15,6 +15,8 @@ export type ActionMeta = {
   description: string;
   /** Refused unless the input carries `confirmed: true`, set only by a hold-to-confirm (see `confirmDanger`). */
   danger?: boolean;
+  /** Runs only on the node that owns the data: a remote caller (secondary, peer) is always refused (`core/remote-policy.ts`). */
+  primaryOnly?: boolean;
   /** Paired devices cannot execute or approve this action. */
   deviceForbidden?: boolean;
   /** Set by the owner and host-local base procedures: an agent is refused unless `desktopLauncher` and its `pc_access` allow it. */
@@ -93,10 +95,10 @@ const confirmDanger = t.middleware(async ({ ctx, meta, getRawInput, next }) => {
   return next();
 });
 
-// The prepared Brief reads the calendar and the notes: tell it when either one changes.
+// Modules that cache derived data (the Calendario's prepared Brief) filter these by path themselves.
 const announceChange = t.middleware(async ({ ctx, path, type, next }) => {
   const result = await next();
-  if (result.ok && type === 'mutation' && /^(calendar|notes)\./u.test(path)) notifyDataChange(ctx.db);
+  if (result.ok && type === 'mutation') notifyDataChange(ctx.db, path);
   return result;
 });
 

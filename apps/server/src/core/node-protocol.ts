@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { themeValuesSchema } from '../modules/theme/values.ts';
+import { themeValuesSchema } from './theme-values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
 export const NODE_PROTOCOL = 6;

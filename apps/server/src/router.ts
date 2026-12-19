@@ -15,6 +15,7 @@ import { createRegistryRouter, listActions } from './core/registry.ts';
 import { createScheduler, invokeScheduledAction, type Scheduler } from './core/scheduler.ts';
 import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
+import { buildCoreContextLines } from './modules/calendar/context.ts';
 import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
 import { createPush, createPushRouter, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
@@ -202,6 +203,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
           : undefined;
         const instance = definition.create({
           ...inertSecondaryDeps(deps),
+          // Guards like the Calendario's Brief and secretary read nodeRole to stay off on a replica.
+          nodeRole: role,
           ...(invokeAction ? { invokeAction } : {}),
           wakeTargets: parsedCore.server.wakeTargets,
           ...(ownDb && { db: ownDb }),
@@ -380,6 +383,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     undefined,
     effectiveSpecialists,
     llm,
+    buildCoreContextLines,
   );
   effectiveInbox.setSpecialists(
     [...effectiveSpecialists.values()].map(({ name, description, label, chat }) => ({

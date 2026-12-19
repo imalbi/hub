@@ -6,7 +6,7 @@ import { createLiveHub } from '../../core/live.ts';
 import { protectedProcedure, router } from '../../core/trpc.ts';
 import type { Db } from '../../db/index.ts';
 import { themes } from '../../db/schema.ts';
-import { themeValuesSchema } from './values.ts';
+import { themeValuesSchema } from '../../core/theme-values.ts';
 
 const name = z.string().trim().min(1).max(40);
 const id = z.number().int().positive();

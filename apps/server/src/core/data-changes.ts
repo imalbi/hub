@@ -1,10 +1,11 @@
 import type { Db } from '../db/index.ts';
 
-const listeners = new WeakMap<Db, Set<() => void>>();
+type Listener = (path: string) => void;
+const listeners = new WeakMap<Db, Set<Listener>>();
 
-/** Hears every successful calendar or notes mutation on this database, whoever made it (page, agent, assistant). */
-export function onDataChange(db: Db, listener: () => void) {
-  const set = listeners.get(db) ?? new Set<() => void>();
+/** Hears every successful mutation on this database with its procedure path, whoever made it (page, agent, assistant). */
+export function onDataChange(db: Db, listener: Listener) {
+  const set = listeners.get(db) ?? new Set<Listener>();
   set.add(listener);
   listeners.set(db, set);
   return () => {
@@ -12,6 +13,6 @@ export function onDataChange(db: Db, listener: () => void) {
   };
 }
 
-export function notifyDataChange(db: Db) {
-  for (const listener of listeners.get(db) ?? []) listener();
+export function notifyDataChange(db: Db, path: string) {
+  for (const listener of listeners.get(db) ?? []) listener(path);
 }

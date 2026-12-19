@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { createLiveHub } from '../../core/live.ts';
 import type { RemoteCaelestia } from '../../core/module.ts';
-import { themeColorsSchema, type ThemeValues } from './values.ts';
+import { themeColorsSchema, type ThemeValues } from '../../core/theme-values.ts';
 
 // Caelestia writes bare hex (`08080D`), one flat object of Material roles plus its own extras.
 const role = z

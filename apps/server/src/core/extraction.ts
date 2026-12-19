@@ -12,6 +12,7 @@ import { llmGate } from './llm-gate.ts';
 import { LlmHttpError } from './llm-http.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import type { Context } from './trpc.ts';
+// Test-only fallback: router.ts always passes the `llm` capability (or null), so production never builds this.
 import { createIaService } from '../modules/ia/service.ts';
 
 const refSchema = z.strictObject({ source: z.string().min(1).max(80), id: z.string().min(1).max(300) });

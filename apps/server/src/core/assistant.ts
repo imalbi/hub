@@ -31,8 +31,9 @@ import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
 import { llmGate } from './llm-gate.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
+import { localDay } from './day.ts';
+// Test-only fallback: router.ts always passes the `llm` capability (or null), so production never builds this.
 import { createIaService } from '../modules/ia/service.ts';
-import { buildCoreContextLines } from '../modules/calendar/context.ts';
 
 // These actions change access or setup, which a sentence must never change.
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
@@ -244,6 +245,8 @@ function clearRunTimers(run: StreamRun) {
   }
 }
 
+export type CoreContext = (db: Context['db'], now: Date) => { today: string; lines: string[] };
+
 export function createAssistantRouter(
   app: () => AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,
@@ -255,6 +258,8 @@ export function createAssistantRouter(
   streamOptions?: AssistantStreamOptions,
   specialists?: ReadonlyMap<string, RegisteredSpecialist>,
   llm?: LlmCapability | null,
+  // The dated calendar and notes lines come from the Calendario module, wired by router.ts.
+  coreContext: CoreContext = (_db, now) => ({ today: localDay(now), lines: [] }),
 ) {
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
@@ -484,7 +489,7 @@ export function createAssistantRouter(
           router: app(),
           ctx,
           availablePaths: new Set(allActions.map((action) => action.path)),
-          coreContext: () => buildCoreContextLines(ctx.db, now),
+          coreContext: () => coreContext(ctx.db, now),
           signal: requestSignal,
         });
         systemPrompt = assistantPrompt(now, contextSummary);
