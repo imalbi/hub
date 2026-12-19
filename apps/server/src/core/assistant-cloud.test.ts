@@ -148,7 +148,8 @@ function setup(options: {
   const warnSchema = z.record(z.string(), z.unknown());
   app.log.warn = (first: unknown) => {
     const parsed = warnSchema.safeParse(first);
-    if (parsed.success) warnings.push(parsed.data);
+    // The ia service's own ia.failed is covered in modules/ia; these tests count the assistant's events.
+    if (parsed.success && parsed.data.event !== 'ia.failed') warnings.push(parsed.data);
   };
   const unsubscribe = confirmations?.subscribe((items) => {
     pending = items;

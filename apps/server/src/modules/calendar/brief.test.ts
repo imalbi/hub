@@ -27,6 +27,11 @@ import { createLlmUsageStore } from '../../db/llm-usage.ts';
 process.env.NODE_ENV = 'test';
 const bullets = ['Un appuntamento in calendario.', 'Un post-it per oggi.', 'Il resto della giornata è libero.'];
 const response = () => Response.json({ choices: [{ message: { content: JSON.stringify({ bullets }) } }] });
+// The ia service shares the Brief's logger and warns once per failed call; these tests count the Brief's own warning.
+function briefWarnings(warnings: unknown[]) {
+  return warnings.filter((entry) => Array.isArray(entry) && entry[1] === 'Brief unavailable');
+}
+
 const config = configSchema.parse({ assistant: { enabled: true } });
 const quiet = { warn() {} };
 const at = new Date(2026, 0, 5, 8);
@@ -226,7 +231,7 @@ for (const failure of ['disabled', 'network', '500', 'invalid', 'timeout']) {
     brief = createBrief(args);
     await brief.ensureToday();
     assert.equal(calls, failure === 'disabled' ? 0 : 1);
-    assert.equal(warnings.length, 1);
+    assert.equal(briefWarnings(warnings).length, 1);
     assert.equal(JSON.stringify(warnings).includes('private provider payload'), false);
   });
 }
@@ -335,7 +340,7 @@ void test('brief propagates Peer node offline PRECONDITION_FAILED on ensureToday
     (error) =>
       error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline',
   );
-  assert.deepEqual(warnings, [
+  assert.deepEqual(briefWarnings(warnings), [
     [{ reason: 'peer_offline' }, 'Brief unavailable'],
     [{ reason: 'peer_offline' }, 'Brief unavailable'],
   ]);
