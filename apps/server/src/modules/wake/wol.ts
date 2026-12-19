@@ -4,9 +4,9 @@ export const WOL_PORT = 9;
 export const MAC_PATTERN = /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/;
 export const WAKE_TARGET_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 
-export type WakeTarget = { mac: string; broadcast: string };
-export type WakeTargets = Readonly<Record<string, WakeTarget>>;
-export type SendUdp = (packet: Uint8Array, port: number, address: string) => Promise<void>;
+import type { SendUdp, WakeTarget, WakeTargets } from '../../core/module.ts';
+
+export type { SendUdp, WakeTarget, WakeTargets };
 
 /** Build a 102-byte Wake-on-LAN magic packet (6x 0xFF followed by 16 repetitions of the 6-byte MAC). */
 export function buildMagicPacket(mac: string): Buffer {

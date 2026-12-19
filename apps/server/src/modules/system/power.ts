@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { createLiveHub } from '../../core/live.ts';
-import { localMidnight } from '../pomodoro/timer.ts';
+import { localMidnight } from '../../core/day.ts';
 
 // The owner's tracker (powerstat) writes `status.json` every couple of seconds and one row a minute to `samples.csv`.
 const statusSchema = z.object({ ts: z.number(), total_w: z.number().nonnegative() });

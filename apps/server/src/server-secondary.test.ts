@@ -442,3 +442,24 @@ void test('B-T5 & B-T6: standalone and primary behavior remain unchanged for all
     assert.equal(entry?.reason, 'other-node', name);
   }
 });
+
+// Plan 246: modules without runsOn are probed through inertSecondaryDeps; they must still see nodeRole, or the
+// Calendario's Brief timer and secretary (guarded by nodeRole !== 'secondary') would run on the replica too.
+void test('a module probed on a secondary receives nodeRole secondary', async (t) => {
+  let seenRole: string | undefined = 'unset';
+  const probe = defineModule({
+    name: 'roleprobe',
+    create: (deps) => {
+      seenRole = deps.nodeRole;
+      return { router: router({ ping: protectedProcedure.query(() => 'probe') }) };
+    },
+  });
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop(), testModules: [probe] },
+    config: { ...emptyConfig, server: secondaryServerConfig, theme: {} },
+  });
+  t.after(() => app.close());
+  await trpcGet<ModuleEntry[]>(app, 'settings.modules');
+  assert.equal(seenRole, 'secondary');
+});

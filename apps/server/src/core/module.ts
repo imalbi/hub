@@ -50,8 +50,7 @@ export const noopInbox: ModuleInboxWriter = {
 import type { CoreConfig, NodeRole } from './config-schema.ts';
 import type { LlmGate } from './llm-gate.ts';
 import type { DesktopNotification } from './node-protocol.ts';
-import type { SendUdp, WakeTargets } from '../modules/wake/wol.ts';
-import type { ThemeValues } from '../modules/theme/values.ts';
+import type { ThemeValues } from './theme-values.ts';
 export { CloudLimiterError } from './cloud-limiter.ts';
 export {
   LlmHttpError,
@@ -95,6 +94,10 @@ export function inertSecondaryDeps<
     inbox: noopInbox,
   };
 }
+
+export type WakeTarget = { mac: string; broadcast: string };
+export type WakeTargets = Readonly<Record<string, WakeTarget>>;
+export type SendUdp = (packet: Uint8Array, port: number, address: string) => Promise<void>;
 
 export type BriefHours = {
   sunday: number;

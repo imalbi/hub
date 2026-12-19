@@ -5,9 +5,6 @@ import type { CoreConfig } from './config-schema.ts';
 
 export type RemotePolicy = CoreConfig['server']['remotePolicy'];
 
-/** Two-segment paths that never run for a remote caller (the Brief is the Calendario module's, but primary-only). */
-export const HARD_DENIED_PATHS: readonly string[] = ['calendar.brief.'];
-
 export const HARD_DENIED_PREFIXES: ReadonlySet<string> = new Set([
   'settings',
   'catalog',
@@ -42,6 +39,7 @@ const remoteMetaSchema = z.object({
   job: z.boolean().optional(),
   deviceForbidden: z.boolean().optional(),
   runsOn: capabilityRunsOnSchema.optional(),
+  primaryOnly: z.boolean().optional(),
 });
 
 function isProcedure(value: unknown): value is AnyProcedure {
@@ -73,11 +71,7 @@ export function checkRemotePolicy({
       ? { allowed: true }
       : { allowed: false, reason: 'Action blocked by remote policy' };
   }
-  if (
-    !firstSegment ||
-    HARD_DENIED_PREFIXES.has(firstSegment) ||
-    HARD_DENIED_PATHS.some((prefix) => path.startsWith(prefix))
-  ) {
+  if (!firstSegment || HARD_DENIED_PREFIXES.has(firstSegment)) {
     return { allowed: false, reason: 'Action blocked by remote policy' };
   }
 
@@ -104,6 +98,7 @@ export function checkRemotePolicy({
 
   if (!isProcedure(procedure) || !meta?.success) return { allowed: true };
 
+  if (meta.data.primaryOnly) return { allowed: false, reason: 'Primary-only action denied remotely' };
   if (meta.data.pageOnly) return { allowed: false, reason: 'Page-only action denied remotely' };
   if (meta.data.job) return { allowed: false, reason: 'Job action denied remotely' };
   if (meta.data.danger && !policy.allowDanger) return { allowed: false, reason: 'Dangerous action denied remotely' };

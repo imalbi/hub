@@ -169,7 +169,7 @@ export function buildServer({
     testRouters?: Record<string, AnyRouter>;
     testModules?: readonly ModuleDefinition[];
     configureCapabilities?: (capabilities: CapabilityRegistry) => void;
-    sendUdp?: import('./modules/wake/wol.ts').SendUdp;
+    sendUdp?: import('./core/module.ts').SendUdp;
     buildId?: string;
     hubVersion?: string;
     exit?: (code: number) => void;

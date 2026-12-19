@@ -16,6 +16,8 @@ import { createFiles } from '../../core/files.ts';
 import { createJobRunner } from '../../core/jobs.ts';
 import { streamSpawn } from '../../core/exec.ts';
 import { createBrief, createBriefRouter } from './brief.ts';
+import { checkRemotePolicy, DEFAULT_REMOTE_POLICY } from '../../core/remote-policy.ts';
+import { router } from '../../core/trpc.ts';
 import { configSchema } from '../../core/config.ts';
 import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
 import { notifyDataChange } from '../../core/data-changes.ts';
@@ -431,7 +433,7 @@ function prepared() {
     setOnline: (value: boolean) => (online = value),
     notes: createNotes(db, () => clock),
     change: async () => {
-      notifyDataChange(db);
+      notifyDataChange(db, 'notes.add');
       for (const timer of quietTimers()) {
         timer.live = false;
         timer.fn();
@@ -476,7 +478,7 @@ void test('A3: several changes with the model on cost one rewrite after 10 minut
   t.after(() => f.db.$client.close());
   for (const text of ['Uno', 'Due', 'Tre']) {
     await f.notes.add({ text, forDay: '2026-01-06' }, 'desk');
-    notifyDataChange(f.db);
+    notifyDataChange(f.db, 'notes.add');
   }
   assert.equal(f.quietTimers().length, 1);
   assert.equal(f.calls(), 0);
@@ -601,7 +603,7 @@ void test('empty day writes one-line Brief and makes zero model calls across ens
   brief.start();
 
   // Trigger preparation on an empty tomorrow: 0 model calls.
-  notifyDataChange(db);
+  notifyDataChange(db, 'calendar.add');
   for (const timer of timers.filter((item) => item.live && item.ms === 10 * 60_000)) {
     timer.live = false;
     timer.fn();
@@ -677,4 +679,39 @@ void test('Brief answers through cloud lane when local engine is down', async (t
   assert.deepEqual(result.bullets, ['Comprare pane.']);
   assert.deepEqual({ localAttempts, cloudAttempts }, { localAttempts: 1, cloudAttempts: 1 });
   await brief.close();
+});
+
+// Plan 245 C: the core no longer names calendar.brief.*; every Brief procedure must carry primaryOnly itself.
+void test('every Brief procedure is denied to a remote caller', (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const appRouter = router({
+    calendar: router({
+      brief: createBriefRouter(createBrief({ db, config: config.assistant, fetcher: fetch, log: quiet })),
+    }),
+  });
+  // oxlint-disable-next-line no-underscore-dangle -- tRPC lists a router's procedures only through _def.
+  const paths = Object.keys(appRouter._def.procedures);
+  assert.ok(paths.length > 0);
+  for (const path of paths) {
+    const kind = path.endsWith('latest') ? 'query' : 'mutation';
+    const decision = checkRemotePolicy({
+      path,
+      kind,
+      router: appRouter,
+      allowedModules: new Set(['calendar']),
+      policy: DEFAULT_REMOTE_POLICY,
+    });
+    assert.equal(decision.allowed, false, path);
+  }
+});
+
+// Plan 245 C: the core announces every mutation; only calendar and notes changes re-arm the prepared Brief.
+void test('a mutation outside calendar and notes does not re-arm the prepared Brief', (t) => {
+  const f = prepared();
+  t.after(() => f.db.$client.close());
+  notifyDataChange(f.db, 'audio.setVolume');
+  assert.equal(f.quietTimers().length, 0);
+  notifyDataChange(f.db, 'calendar.add');
+  assert.equal(f.quietTimers().length, 1);
 });

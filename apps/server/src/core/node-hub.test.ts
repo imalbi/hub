@@ -7,7 +7,7 @@ import { afterEach, mock, test } from 'node:test';
 import { TRPCError } from '@trpc/server';
 import { openDb } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
-import type { ThemeValues } from '../modules/theme/values.ts';
+import type { ThemeValues } from './theme-values.ts';
 import { createNodeHub, resolveCaelestiaSchemePath, type NodeSocket } from './node-hub.ts';
 import { NODE_PROTOCOL, primaryFrameSchema } from './node-protocol.ts';
 import { protectedProcedure, router } from './trpc.ts';
