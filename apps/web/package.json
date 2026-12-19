@@ -18,7 +18,7 @@
     "@tanstack/react-router": "^1.170.46",
     "@trpc/client": "^11.23.0",
     "@trpc/server": "^11.23.0",
-    "@trpc/tanstack-react-query": "^11.23.0",
+    "@trpc/tanstack-react-query": "^11.36.15",
     "motion": "15.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
