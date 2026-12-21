@@ -60,7 +60,8 @@ export function useSheetDrag(side: 'right' | 'left' | 'bottom', close: () => voi
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    const target = e.target instanceof HTMLElement ? e.target : null;
+    // Match Element so clicking an SVG icon inside a header button skips drag capture.
+    const target = e.target instanceof Element ? e.target : null;
     if (e.button !== 0 || target?.closest('button, a, input, textarea, select')) return;
     const el = panel.current;
     if (!el) return;

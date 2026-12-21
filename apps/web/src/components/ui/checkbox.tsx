@@ -45,8 +45,10 @@ export function Checkbox({
   size = 'md',
   touch = false,
   disabled,
+  readOnly,
   className = '',
   onChange,
+  onClick,
   ref,
   id,
   ...props
@@ -72,7 +74,7 @@ export function Checkbox({
   return (
     <label
       htmlFor={inputId}
-      className={`group/cb inline-flex ${touch ? 'items-center' : 'items-start'} gap-xs select-none ${disabled ? 'cursor-default opacity-50' : 'cursor-pointer'} ${className}`}
+      className={`group/cb inline-flex ${touch ? 'items-center' : 'items-start'} gap-xs select-none ${disabled ? 'cursor-default opacity-50' : readOnly ? 'cursor-default' : 'cursor-pointer'} ${className}`}
     >
       <span className={`relative inline-flex shrink-0 ${cell}`}>
         <input
@@ -85,8 +87,18 @@ export function Checkbox({
           type="checkbox"
           checked={on}
           disabled={disabled}
+          readOnly={readOnly}
+          aria-readonly={readOnly || undefined}
           aria-checked={mixed ? 'mixed' : on}
+          onClick={(e) => {
+            if (readOnly) {
+              e.preventDefault();
+              return;
+            }
+            onClick?.(e);
+          }}
           onChange={(e) => {
+            if (readOnly) return;
             if (checked === undefined) setOwn(e.target.checked);
             onChange?.(e);
             onCheckedChange?.(e.target.checked);
@@ -97,7 +109,7 @@ export function Checkbox({
         {/* The box: a hairline that the fill grows over. */}
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 rounded-[inherit] ${touch ? `m-auto ${box}` : ''} bg-background shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,var(--border))] transition-[box-shadow,scale] duration-200 group-hover/cb:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_40%,var(--border))] group-active/cb:scale-[0.88] peer-focus-visible:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_color-mix(in_oklab,var(--ring)_20%,transparent)] motion-reduce:group-active/cb:scale-100`}
+          className={`pointer-events-none absolute inset-0 rounded-[inherit] ${touch ? `m-auto ${box}` : ''} bg-background shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,var(--border))] transition-[box-shadow,scale] duration-200 ${readOnly ? '' : 'group-hover/cb:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_40%,var(--border))] group-active/cb:scale-[0.88] motion-reduce:group-active/cb:scale-100'} peer-focus-visible:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_color-mix(in_oklab,var(--ring)_20%,transparent)]`}
         >
           <span
             className="absolute inset-0 rounded-[inherit] bg-primary"
