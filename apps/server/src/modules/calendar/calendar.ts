@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import type { Db } from '../../db/index.ts';
 import { calendarEvents, calendarPeople, calendarSeries, calendarSeriesSkips } from '../../db/schema.ts';
@@ -150,10 +150,33 @@ export function createCalendar(
       const keep = (id: string | null) =>
         who === 'all' ||
         (wanted ? wanted.has(id === null ? OWNER : (people.get(id) ?? '').toLowerCase()) : id === null);
-      const allSeries = db.select().from(calendarSeries).all();
-      const live = allSeries.filter((row) => !row.removedAt).map((row) => toSeries(row, people));
+      const allSeries = db
+        .select()
+        .from(calendarSeries)
+        // No date filter: an edited occurrence moved past its series' range still names that series.
+        .where(isNull(calendarSeries.removedAt))
+        .all();
+      const live = allSeries.map((row) => toSeries(row, people));
+      const seriesById = new Map(live.map((series) => [series.id, series]));
       const owners = new Map(allSeries.map((row) => [row.id, row.personId]));
-      const skips = db.select().from(calendarSeriesSkips).all();
+      const skipsById = new Map<string, string[]>();
+      if (live.length > 0) {
+        const rows = db
+          .select()
+          .from(calendarSeriesSkips)
+          .where(
+            inArray(
+              calendarSeriesSkips.seriesId,
+              live.map((series) => series.id),
+            ),
+          )
+          .all();
+        for (const row of rows) {
+          const days = skipsById.get(row.seriesId) ?? [];
+          days.push(row.day);
+          skipsById.set(row.seriesId, days);
+        }
+      }
       const events: CalendarEvent[] = db
         .select()
         .from(calendarEvents)
@@ -162,7 +185,7 @@ export function createCalendar(
         .all()
         .filter((row) => keep(row.personId))
         .map(({ id, title, day, start, end, kind, personId: owner, source, seriesId, seriesDay }) => {
-          const series = live.find((row) => row.id === seriesId) ?? null;
+          const series = seriesId === null ? null : (seriesById.get(seriesId) ?? null);
           const person = owner === null ? null : (people.get(owner) ?? null);
           return {
             id,
@@ -182,12 +205,11 @@ export function createCalendar(
       const expanded = live
         .filter((series) => keep(owners.get(series.id) ?? null))
         .flatMap((series) =>
-          expandSeries(
+          expandSeries(series, from, to, skipsById.get(series.id) ?? []).map((event) => ({
+            ...event,
+            whose: event.person ?? OWNER,
             series,
-            from,
-            to,
-            skips.filter((skip) => skip.seriesId === series.id).map((skip) => skip.day),
-          ).map((event) => ({ ...event, whose: event.person ?? OWNER, series })),
+          })),
         );
       return [...events, ...expanded].toSorted(
         (a, b) => a.day.localeCompare(b.day) || (a.start ?? '').localeCompare(b.start ?? ''),

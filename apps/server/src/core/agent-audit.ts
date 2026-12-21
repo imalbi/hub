@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { lt, sql } from 'drizzle-orm';
 import { scanContent } from '../../../../scripts/private-scanner.ts';
 import type { Db } from '../db/index.ts';
 import { agentCalls } from '../db/schema.ts';
@@ -32,5 +32,9 @@ export async function recordAgentCall(
     result: shortResult(call.result),
     createdAt: new Date(),
   });
+  // Mirror inbox prune(): drop audit rows past the 30-day retention before the row cap trims.
+  db.delete(agentCalls)
+    .where(lt(agentCalls.createdAt, new Date(Date.now() - 30 * 86_400_000)))
+    .run();
   db.run(sql`delete from agent_calls where id not in (select id from agent_calls order by id desc limit 500)`);
 }

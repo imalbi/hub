@@ -59,3 +59,42 @@ void test('a large result is stored as its first 2 KB and its full length', asyn
   });
   assert.equal((await db.select().from(agentCalls)).at(-1)?.result, '{"ok":true}');
 });
+
+void test('audit prunes rows older than 30 days on write while keeping recent ones', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const now = Date.now();
+  await db.insert(agentCalls).values([
+    {
+      agentId: 1,
+      name: 'Old',
+      action: 'old',
+      input: '{}',
+      result: '{}',
+      durationMs: 0,
+      createdAt: new Date(now - 31 * 86_400_000),
+    },
+    {
+      agentId: 1,
+      name: 'Recent',
+      action: 'recent',
+      input: '{}',
+      result: '{}',
+      durationMs: 0,
+      createdAt: new Date(now - 29 * 86_400_000),
+    },
+  ]);
+  await recordAgentCall(db, {
+    agentId: 1,
+    name: 'New',
+    action: 'new',
+    input: {},
+    result: { ok: true },
+    durationMs: 0,
+  });
+  const rows = await db.select().from(agentCalls).orderBy(agentCalls.id);
+  assert.deepEqual(
+    rows.map((row) => row.action),
+    ['recent', 'new'],
+  );
+});
