@@ -31,6 +31,8 @@ export interface CheckboxProps extends Omit<
   description?: React.ReactNode;
   /** 0.875rem or 1rem box. */
   size?: 'sm' | 'md';
+  /** A 44px hit area around the same visual box, for touch layouts. */
+  touch?: boolean;
   ref?: React.Ref<HTMLInputElement>;
 }
 
@@ -41,6 +43,7 @@ export function Checkbox({
   label,
   description,
   size = 'md',
+  touch = false,
   disabled,
   className = '',
   onChange,
@@ -62,14 +65,16 @@ export function Checkbox({
   }, [mixed]);
 
   const box = size === 'sm' ? 'size-[0.875rem] rounded-[0.25rem]' : 'size-icon-sm rounded-[0.3125rem]';
+  // Touch: the input fills a 44px cell and the drawn box sits centred in it, so the target is the input itself.
+  const cell = touch ? 'size-touch items-center justify-center' : `mt-3xs ${box}`;
   const t = (ms: number, delay = 0, ease = EASE_OUT) => (reduced ? 'none' : `${ms}ms ${ease} ${delay}ms`);
 
   return (
     <label
       htmlFor={inputId}
-      className={`group/cb inline-flex items-start gap-xs select-none ${disabled ? 'cursor-default opacity-50' : 'cursor-pointer'} ${className}`}
+      className={`group/cb inline-flex ${touch ? 'items-center' : 'items-start'} gap-xs select-none ${disabled ? 'cursor-default opacity-50' : 'cursor-pointer'} ${className}`}
     >
-      <span className={`relative mt-3xs inline-flex shrink-0 ${box}`}>
+      <span className={`relative inline-flex shrink-0 ${cell}`}>
         <input
           ref={(el) => {
             inner.current = el;
@@ -92,7 +97,7 @@ export function Checkbox({
         {/* The box: a hairline that the fill grows over. */}
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 rounded-[inherit] bg-background shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,var(--border))] transition-[box-shadow,scale] duration-200 group-hover/cb:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_40%,var(--border))] group-active/cb:scale-[0.88] peer-focus-visible:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_color-mix(in_oklab,var(--ring)_20%,transparent)] motion-reduce:group-active/cb:scale-100`}
+          className={`pointer-events-none absolute inset-0 rounded-[inherit] ${touch ? `m-auto ${box}` : ''} bg-background shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,var(--border))] transition-[box-shadow,scale] duration-200 group-hover/cb:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_40%,var(--border))] group-active/cb:scale-[0.88] peer-focus-visible:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_color-mix(in_oklab,var(--ring)_20%,transparent)] motion-reduce:group-active/cb:scale-100`}
         >
           <span
             className="absolute inset-0 rounded-[inherit] bg-primary"
