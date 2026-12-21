@@ -660,6 +660,7 @@
   "assistant_title": "Assistente",
   "assistant_open": "Apri l'Assistente",
   "assistant_close": "Chiudi",
+  "assistant_panel_width": "Larghezza del pannello",
   "assistant_unread_label": "{count} da leggere",
   "chat_tab": "Chat",
   "inbox_tab": "Inbox",

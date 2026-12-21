@@ -15,6 +15,7 @@ import { Readout } from '../components/readout.tsx';
 import { ProgressBar } from '../components/progress-bar.tsx';
 import { RegistryButton } from '../components/registry-button.tsx';
 import { Kbd } from '../components/ui/kbd.tsx';
+import { NumberRoll } from '../components/ui/number-roll.tsx';
 import { INTERACTION_PRESS, useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { useOptionalAssistantState, type AssistantBackgroundStatus } from './assistant-state.tsx';
 import { useIsOn } from '../lib/enabled-modules.ts';
@@ -106,7 +107,7 @@ function AssistantDockChip({
             assistantOpen ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'
           }`}
         >
-          {assistantUnreadCount}
+          <NumberRoll value={assistantUnreadCount} duration={300} />
         </span>
       )}
     </button>
@@ -255,9 +256,7 @@ export function DeskDock({
       <aside
         aria-label={name}
         data-desk-dock
-        className={`desk-dock-anchor pointer-events-none fixed bottom-dock-bottom left-desk-inset z-40 flex justify-center ${
-          assistantOpen ? 'right-dock-assistant-right' : 'right-xl'
-        }`}
+        className="pointer-events-none fixed right-xl bottom-dock-bottom left-desk-inset z-40 flex justify-center"
       >
         <motion.div
           ref={panel}
