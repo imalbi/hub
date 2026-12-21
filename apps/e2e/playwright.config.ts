@@ -117,6 +117,7 @@ export default defineConfig({
               'pomodoro.spec.ts',
               'zones.spec.ts',
               'design.spec.ts',
+              'scrollbar-edge.spec.ts',
               'activity.spec.ts',
               'themes.spec.ts',
               'widgets.spec.ts',

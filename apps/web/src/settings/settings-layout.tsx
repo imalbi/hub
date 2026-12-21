@@ -36,7 +36,7 @@ export function SettingsLayout() {
         <nav
           aria-label={m.zone_tabs()}
           data-panel=""
-          className="my-lg ml-lg flex w-library-col shrink-0 [scrollbar-gutter:stable] flex-col gap-3xs overflow-y-auto rounded-lg bg-muted p-xs [clip-path:inset(0_round_var(--radius-lg))]"
+          className="my-lg ml-lg flex w-library-col shrink-0 [scrollbar-gutter:stable] flex-col gap-3xs overflow-y-auto rounded-lg bg-muted p-xs clip-card"
         >
           <p className="px-md pt-xs text-label text-muted-foreground">{m.settings_general()}</p>
           <Link to="/desk/settings/appearance" className={rowClass} activeProps={rowActive}>

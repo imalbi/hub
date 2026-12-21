@@ -65,7 +65,6 @@
   --spacing-sheet: 28rem;
   /* Assistente desk drawer: 420 px at 1440 (16 px root) and 560 px from 1920 up (24 px root, overridden below). */
   --spacing-assistant-panel: 26.25rem;
-  --spacing-dock-assistant-right: calc(var(--spacing-assistant-panel) + 2 * var(--spacing-xl));
   /* Calendario's chosen-day panel: board A draws it 300 px wide at 1280, i.e. 450 px on the 1920 desk at 24 px a rem. */
   --spacing-day-panel: 18.75rem;
   /* Calendario's agenda rows: board C draws the day column 110 px, the kind tag 70 px and the side column 300 px at 1280 (x1.5 on the 1920 desk, 24 px a rem). */
@@ -528,6 +527,75 @@ html[data-backdrop='cover'] .desk-backdrop img {
   border-color: var(--glass-border);
   backdrop-filter: var(--glass-filter);
 }
+/* Plan 252 slices 1, 3, 4: solid surface while clip-path animates so 4K skips repainting backdrop blur every frame. */
+.desk-assistant-panel {
+  background: var(--surface);
+  border-color: var(--glass-border);
+  transition:
+    background var(--motion-standard) var(--ease-out),
+    bottom var(--motion-standard) var(--ease-out);
+}
+.desk-assistant-panel[data-glass='true'] {
+  background: var(--glass);
+  backdrop-filter: var(--glass-filter);
+}
+.desk-assistant-panel[data-resize-mode='step'] {
+  transition:
+    width 120ms var(--ease-out),
+    background var(--motion-standard) var(--ease-out),
+    bottom var(--motion-standard) var(--ease-out);
+}
+.desk-assistant-panel[data-resize-mode='reset'] {
+  transition:
+    width 240ms var(--ease-out),
+    background var(--motion-standard) var(--ease-out),
+    bottom var(--motion-standard) var(--ease-out);
+}
+.desk-assistant-panel[data-resize-mode='drag'] {
+  transition: none;
+}
+.desk-assistant-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  width: 1rem;
+  cursor: col-resize;
+  touch-action: none;
+  align-items: center;
+  justify-content: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  outline: none;
+}
+.desk-assistant-resize::before {
+  content: '';
+  display: block;
+  margin-left: 0.3125rem;
+  width: 0.25rem;
+  height: 3rem;
+  border-radius: 9999px;
+  background: var(--foreground);
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ease-out),
+    height 120ms var(--ease-out);
+}
+.desk-assistant-resize:hover::before {
+  opacity: 0.45;
+}
+.desk-assistant-resize:focus-visible::before {
+  opacity: 0.7;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.desk-assistant-resize[data-dragging='true']::before {
+  height: 4rem;
+  opacity: 1;
+}
 /* Dock (plan 162 E): the body's width and corners glide between pill and card on a spring; its height follows the
    content. Collapsed corners are half the resting height, so the radius eases instead of snapping from 9999px. */
 .desk-dock {
@@ -540,9 +608,6 @@ html[data-backdrop='cover'] .desk-backdrop img {
 }
 .desk-dock[data-expanded] {
   border-radius: var(--radius-xl);
-}
-.desk-dock-anchor {
-  transition: right var(--motion-standard) var(--ease-out);
 }
 /* The top island grows from a narrow pill when it appears, then keeps its width between pages. */
 .desk-island {
@@ -698,7 +763,6 @@ html[data-layout='desk'] {
 @media (min-width: 1920px) {
   html[data-layout='desk'] {
     --spacing-assistant-panel: 23.333333rem;
-    --spacing-dock-assistant-right: calc(var(--spacing-assistant-panel) + 2 * var(--spacing-xl));
   }
 }
 
@@ -942,6 +1006,10 @@ html {
  * W and kWh, counts, the day line's hours), Urbanist for everything else, labels and states included.
  * `text-readout` is a large figure, `text-figure` a small one, `text-caps` a small label in capitals.
  */
+/* A padded card whose inner scroller bleeds to its edge (plan 253): clip to the card's rounded corners. */
+@utility clip-card {
+  clip-path: inset(0 round var(--radius-lg));
+}
 @utility text-readout {
   font-family: var(--font-mono);
   font-size: 2.5rem;

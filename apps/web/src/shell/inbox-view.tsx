@@ -71,9 +71,11 @@ export function InboxView({
   const [now] = useState(() => new Date());
   const markWriterRead = useMutation(trpc.inbox.markWriterRead.mutationOptions());
 
+  const padClass = insetBottom ? '' : 'px-md';
+
   if (isLoading && items.length === 0) {
     return (
-      <div className="flex flex-1 flex-col gap-md pt-md" aria-busy="true" aria-label={m.inbox_loading()}>
+      <div className={`flex flex-1 flex-col gap-md pt-md ${padClass}`} aria-busy="true" aria-label={m.inbox_loading()}>
         <div className="h-14 animate-pulse rounded-md bg-muted" />
         <div className="h-14 animate-pulse rounded-md bg-muted" />
       </div>
@@ -82,7 +84,7 @@ export function InboxView({
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center py-lg">
+      <div className={`flex flex-1 items-center justify-center py-lg ${padClass}`}>
         <EmptyState scene="inbox" title={m.inbox_empty_title()} description={m.inbox_empty_description()} />
       </div>
     );
@@ -100,7 +102,7 @@ export function InboxView({
       className={
         insetBottom
           ? 'flex min-h-0 flex-1 flex-col overflow-y-auto pb-phone-clear'
-          : 'flex min-h-0 flex-1 flex-col overflow-y-auto'
+          : 'flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto px-md'
       }
     >
       {groups.map((group) => {

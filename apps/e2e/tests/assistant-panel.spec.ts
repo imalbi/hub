@@ -49,7 +49,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await phonePage.getByRole('button', { name: 'Invia' }).click();
     await addProposal(phonePage, 'Aggiungi post-it', 'compra il latte');
 
-    // 2. Open /desk at 4K: Assistente chip opens 560px glass panel with phone turn 1, dock shifts left, page stays mounted.
+    // 2. Open /desk at 4K: Assistente chip opens 560px glass panel with phone turn 1, dock stays put, panel stops above dock, page stays mounted.
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.goto('/desk');
     await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
@@ -57,6 +57,9 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     const dock = dockOf(page);
     const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
     await expect(chip).toBeVisible();
+    await settled(page);
+    const dockBox4kBefore = (await dock.boundingBox())!;
+    const dockPill4kBefore = (await dock.locator('> div').boundingBox())!;
     await chip.click();
 
     const panel = page.getByRole('complementary', { name: 'Assistente' });
@@ -76,8 +79,11 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     const dockBox4k = (await dock.boundingBox())!;
     const dockPill4k = (await dock.locator('> div').boundingBox())!;
     expect(Math.round(panelBox4k.width)).toBe(560);
-    expect(dockBox4k.x + dockBox4k.width).toBeLessThan(panelBox4k.x);
-    expect(dockPill4k.x + dockPill4k.width).toBeLessThan(panelBox4k.x);
+    expect(Math.abs(dockBox4k.x - dockBox4kBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockBox4k.width - dockBox4kBefore.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockPill4k.x - dockPill4kBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockPill4k.width - dockPill4kBefore.width)).toBeLessThanOrEqual(1);
+    expect(panelBox4k.y + panelBox4k.height).toBeLessThan(dockPill4k.y);
 
     // 3. Escape closes panel and returns focus to Assistente chip.
     await page.keyboard.press('Escape');
@@ -88,6 +94,9 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/desk/media');
     await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
+    await settled(page);
+    const dockBox1440Before = (await dock.boundingBox())!;
+    const dockPill1440Before = (await dock.locator('> div').boundingBox())!;
     await chip.click();
     await expect(panel).toBeVisible();
     await expect(panel.getByText('Ho preparato la proposta.')).toBeVisible();
@@ -96,8 +105,13 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await settled(page);
     const panelBox1440 = (await panel.boundingBox())!;
     const dockBox1440 = (await dock.boundingBox())!;
+    const dockPill1440 = (await dock.locator('> div').boundingBox())!;
     expect(Math.round(panelBox1440.width)).toBe(420);
-    expect(dockBox1440.x + dockBox1440.width).toBeLessThan(panelBox1440.x);
+    expect(Math.abs(dockBox1440.x - dockBox1440Before.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockBox1440.width - dockBox1440Before.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockPill1440.x - dockPill1440Before.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockPill1440.width - dockPill1440Before.width)).toBeLessThanOrEqual(1);
+    expect(panelBox1440.y + panelBox1440.height).toBeLessThan(dockPill1440.y);
 
     await panel.getByPlaceholder('Chiedi a Hub').fill('segna quanto ho chiesto prima');
     await panel.getByRole('button', { name: 'Invia' }).click();
@@ -533,4 +547,151 @@ test('Plan 237 A3: thread badge and markWriterRead use server unreadByWriter whe
   } finally {
     await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});
   }
+});
+
+test('Plan 252 slice 2: dock stays put and assistant panel stops above dock at 1440 and 2560', async ({ page }) => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 2560, height: 1440 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/desk');
+    await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+
+    const dock = dockOf(page);
+    const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
+    await expect(chip).toBeVisible();
+    await settled(page);
+    const dockBefore = (await dock.boundingBox())!;
+    const pillBefore = (await dock.locator('> div').boundingBox())!;
+    const toasterBefore = (await page.locator('[data-toast-region]').boundingBox())!;
+
+    await chip.click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    await settled(page);
+
+    const dockAfter = (await dock.boundingBox())!;
+    const pillAfter = (await dock.locator('> div').boundingBox())!;
+    const toasterAfter = (await page.locator('[data-toast-region]').boundingBox())!;
+    const panelBox = (await panel.boundingBox())!;
+
+    expect(Math.abs(dockAfter.x - dockBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockAfter.y - dockBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(dockAfter.width - dockBefore.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pillAfter.x - pillBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pillAfter.y - pillBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pillAfter.width - pillBefore.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(toasterAfter.x - toasterBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(toasterAfter.width - toasterBefore.width)).toBeLessThanOrEqual(1);
+    expect(panelBox.y + panelBox.height).toBeLessThan(pillAfter.y);
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+});
+
+test('Plan 252 slice 3: panel animates out before unmount and uses opacity only under reduced motion', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/desk');
+    await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+
+    const dock = dockOf(page);
+    const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
+    await chip.click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('data-glass', 'true');
+    await expect(panel.getByPlaceholder('Chiedi a Hub')).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    // Panel remains mounted while the 260ms clip-path close runs, then unmounts and returns focus to chip.
+    await expect(panel).toHaveCount(1);
+    const midCloseClip = await panel.evaluate((el) => getComputedStyle(el).clipPath);
+    expect(midCloseClip).not.toBe('none');
+    await expect(panel).toHaveCount(0);
+    await expect(chip).toBeFocused();
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await chip.click();
+    await expect(panel).toHaveCount(1);
+    const openSample = await panel.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { clipPath: style.clipPath, opacity: Number.parseFloat(style.opacity) };
+    });
+    expect(openSample.clipPath).toBe('none');
+    expect(openSample.opacity).toBeLessThanOrEqual(1);
+    await expect(panel.getByPlaceholder('Chiedi a Hub')).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(1);
+    const closeClip = await panel.evaluate((el) => getComputedStyle(el).clipPath);
+    expect(closeClip).toBe('none');
+    await expect(panel).toHaveCount(0);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
+
+test('Plan 252 slice 4: resize handle updates width by drag and keyboard, clamps, resets, and persists', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/desk');
+  await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+  await page.evaluate(() => window.localStorage.removeItem('hub.assistant.width'));
+
+  const chip = dockOf(page).getByRole('button', { name: 'Assistente', exact: true });
+  await chip.click();
+  const panel = page.getByRole('complementary', { name: 'Assistente' });
+  await expect(panel).toHaveAttribute('data-glass', 'true');
+  const separator = panel.getByRole('separator', { name: 'Larghezza del pannello' });
+  await expect(separator).toBeVisible();
+
+  const initialBox = (await panel.boundingBox())!;
+  expect(Math.round(initialBox.width)).toBe(420);
+
+  // Drag left by 80px (5rem at 1440/16px root) -> width ~500px (31.25rem -> rounded 31.3rem).
+  const handleBox = (await separator.boundingBox())!;
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX - 80, startY, { steps: 4 });
+  await page.mouse.up();
+
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeGreaterThanOrEqual(495);
+
+  // Keyboard: ArrowLeft (+1rem), Shift+ArrowRight (-4rem), Home (22rem = 352px), End (min(48, 45vw/16) = 40.5rem = 648px).
+  await separator.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeGreaterThanOrEqual(512);
+  const afterLeft = Math.round((await panel.boundingBox())!.width);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeLessThanOrEqual(afterLeft - 56);
+
+  await page.keyboard.press('Home');
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(352);
+
+  await page.keyboard.press('End');
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(648);
+
+  // Persist across reload.
+  await page.reload();
+  await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+  await expect(panel).toHaveAttribute('data-glass', 'true');
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(648);
+
+  // Enter resets to default 420px and clears localStorage.
+  await panel.getByRole('separator', { name: 'Larghezza del pannello' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(420);
+  const stored = await page.evaluate(() => window.localStorage.getItem('hub.assistant.width'));
+  expect(stored).toBeNull();
 });

@@ -161,10 +161,10 @@ export function MonthView({
       </section>
       <aside
         aria-label={dayTitle(selected)}
-        className="flex min-h-0 w-day-panel shrink-0 flex-col gap-sm rounded-lg bg-muted p-md"
+        className="flex min-h-0 w-day-panel shrink-0 flex-col gap-sm rounded-lg bg-muted p-md clip-card"
       >
         <h3 className="text-title">{dayTitle(selected)}</h3>
-        <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto">
+        <div className="-mr-md flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto pr-md">
           <ul className="flex flex-col gap-xs">
             {chosen
               .filter((entry) => entry.kind !== 'note')

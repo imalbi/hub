@@ -369,16 +369,17 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
     return entries.map((entry) => (entry.kind === 'item' ? renderInboxItem(entry.item) : renderTurn(entry.turn)));
   }
 
+  const padClass = mode === 'phone' ? '' : 'px-md';
   const rootPadding =
     mode === 'panel'
-      ? 'flex min-h-0 flex-1 flex-col gap-md px-md pt-md pb-md'
+      ? 'flex min-h-0 flex-1 flex-col gap-md pt-md pb-md'
       : mode === 'desk-page'
-        ? 'flex min-h-0 flex-1 flex-col gap-md px-md pt-xs pb-md'
+        ? 'flex min-h-0 flex-1 flex-col gap-md pt-xs pb-md'
         : 'flex min-h-0 flex-1 flex-col gap-md pt-xs';
 
   return (
     <div className={rootPadding}>
-      <div className="inbox-thd">
+      <div className={`inbox-thd ${padClass}`}>
         <button
           type="button"
           aria-label={m.inbox_back_label()}
@@ -429,7 +430,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
         className={
           mode === 'phone'
             ? 'flex min-h-0 flex-1 flex-col gap-md overflow-y-auto pb-phone-clear'
-            : 'flex min-h-0 flex-1 flex-col gap-md overflow-y-auto'
+            : 'flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col gap-md overflow-y-auto px-md'
         }
       >
         {isSpecialist && threadQuery.isLoading && currentEntries.length === 0 && writerItems.length === 0 ? (
@@ -493,7 +494,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
       </div>
 
       {isSpecialist && mode !== 'phone' ? (
-        <div className="shrink-0">
+        <div className={`shrink-0 ${padClass}`}>
           <PromptComposer
             value={draft}
             onValueChange={setDraft}

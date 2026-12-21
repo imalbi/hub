@@ -1,11 +1,12 @@
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { ThemeProvider } from '../theme/theme.tsx';
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
-import { DeskAssistantPanel } from './assistant-panel.tsx';
+import { DeskAssistantPanel, type AssistantOrigin } from './assistant-panel.tsx';
 import { AssistantStateProvider } from './assistant-state.tsx';
 import { SpecialistThreadProvider } from './specialist-thread-state.tsx';
 import { DeskRail } from './rail.tsx';
@@ -26,6 +27,29 @@ import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
 import { Toaster } from '../components/ui/toast-stack.tsx';
 
+function readCssLengthPx(value: string, rootFontSize: number): number | null {
+  const trimmed = value.trim();
+  if (trimmed.endsWith('rem')) return Number.parseFloat(trimmed) * rootFontSize;
+  if (trimmed.endsWith('px')) return Number.parseFloat(trimmed);
+  return null;
+}
+
+function measureAssistantOrigin(chip: HTMLButtonElement | null): AssistantOrigin {
+  const rootStyles = getComputedStyle(document.documentElement);
+  const rootFontSize = Number.parseFloat(rootStyles.fontSize) || 16;
+  const bodyStyles = getComputedStyle(document.body);
+  const xlPx = readCssLengthPx(rootStyles.getPropertyValue('--spacing-xl'), rootFontSize) ?? 2 * rootFontSize;
+  const radiusPx = readCssLengthPx(bodyStyles.getPropertyValue('--radius-xl'), rootFontSize) ?? 2 * rootFontSize;
+  const rect = chip?.getBoundingClientRect();
+  return {
+    chip: rect ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : null,
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    rootFontSize,
+    xlPx,
+    radiusPx,
+  };
+}
+
 /** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
 export function DeskShell() {
   const [island, setIsland] = useState<HTMLDivElement | null>(null);
@@ -33,6 +57,8 @@ export function DeskShell() {
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
   const [dockClearance, setDockClearance] = useState<number | undefined>(undefined);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOrigin, setAssistantOrigin] = useState<AssistantOrigin | null>(null);
+  const assistantOpenRef = useRef(false);
   const assistantChipRef = useRef<HTMLButtonElement>(null);
   const zones = useZones();
   const narrow = useNarrow();
@@ -51,12 +77,21 @@ export function DeskShell() {
   const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
 
   function openAssistant() {
+    setAssistantOrigin(measureAssistantOrigin(assistantChipRef.current));
+    assistantOpenRef.current = true;
     setAssistantOpen(true);
   }
 
   function closeAssistant() {
+    setAssistantOrigin(measureAssistantOrigin(assistantChipRef.current));
+    assistantOpenRef.current = false;
     setAssistantOpen(false);
-    requestAnimationFrame(() => assistantChipRef.current?.focus({ preventScroll: true }));
+  }
+
+  function handleAssistantExitComplete() {
+    if (!assistantOpenRef.current) {
+      assistantChipRef.current?.focus({ preventScroll: true });
+    }
   }
 
   function toggleAssistant() {
@@ -103,13 +138,7 @@ export function DeskShell() {
                   label={m.toast_region()}
                   dismissLabel={m.toast_dismiss()}
                   bottomOffset={narrow ? 98 : dockClearance}
-                  className={
-                    narrow
-                      ? 'desk-dock-anchor inset-x-md justify-center'
-                      : `desk-dock-anchor left-desk-inset justify-center ${
-                          assistantOpen ? 'right-dock-assistant-right' : 'right-xl'
-                        }`
-                  }
+                  className={narrow ? 'inset-x-md justify-center' : 'right-xl left-desk-inset justify-center'}
                 />
                 <DeskBackdrop media={location.pathname === '/desk/media'} />
                 {!narrow && <DeskRail pathname={location.pathname} />}
@@ -125,16 +154,23 @@ export function DeskShell() {
                     assistantChipRef={assistantChipRef}
                   />
                 )}
-                {!narrow && assistantOpen && (
-                  <DeskAssistantPanel
-                    onClose={closeAssistant}
-                    inboxItems={inboxItems}
-                    inboxUnreadCount={inboxUnreadCount}
-                    inboxUnreadByWriter={inboxState.data?.unreadByWriter}
-                    inboxLoading={inboxState.data === undefined}
-                    inboxSpecialists={inboxSpecialists}
-                  />
-                )}
+                <MotionConfig reducedMotion="user">
+                  <AnimatePresence onExitComplete={handleAssistantExitComplete}>
+                    {!narrow && assistantOpen && (
+                      <DeskAssistantPanel
+                        key="desk-assistant-panel"
+                        bottomOffset={dockClearance}
+                        origin={assistantOrigin}
+                        onClose={closeAssistant}
+                        inboxItems={inboxItems}
+                        inboxUnreadCount={inboxUnreadCount}
+                        inboxUnreadByWriter={inboxState.data?.unreadByWriter}
+                        inboxLoading={inboxState.data === undefined}
+                        inboxSpecialists={inboxSpecialists}
+                      />
+                    )}
+                  </AnimatePresence>
+                </MotionConfig>
                 {narrow && <PhonePill inboxUnreadCount={inboxUnreadCount} inboxSpecialists={inboxSpecialists} />}
                 <main
                   className={

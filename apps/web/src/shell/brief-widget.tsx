@@ -51,7 +51,7 @@ export function BriefWidget() {
   return (
     <Panel
       title={m.brief_title()}
-      className="h-full min-h-0"
+      className="h-full min-h-0 clip-card"
       action={
         <button
           type="button"
@@ -66,7 +66,7 @@ export function BriefWidget() {
       {pending ? (
         <LoadingSkeleton label={m.brief_loading()} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain">
+        <div className="-mr-lg flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pr-lg">
           {!failed && data?.status === 'ready' ? (
             <ul aria-label={m.brief_title()} className="flex list-disc flex-col gap-xs pl-md text-body">
               {data.bullets.map((bullet, index) => (

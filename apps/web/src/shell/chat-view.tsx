@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { AnimatedItem, AnimatedRows } from '../components/animated-list.tsx';
 import { PcOffNote } from '../components/pc-off-note.tsx';
 import { ChatNotice } from '../components/ui/chat-notice.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
@@ -21,12 +23,37 @@ import {
 export type ChatViewProps = {
   mode?: 'page' | 'panel' | 'desk-page';
   onClose?: () => void;
+  autoFocusReady?: boolean;
+  animateEntrance?: boolean;
+  tabKey?: string;
+  tabDirection?: 1 | -1;
   titleSlot?: ReactNode;
   headerSlot?: ReactNode;
   tabsSlot?: ReactNode;
   contentSlot?: ReactNode;
   hideNewConversation?: boolean;
 };
+
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+function TabBodyLayer({ direction, children }: { direction: 1 | -1; children: ReactNode }) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  return (
+    <motion.div
+      data-crossfade-layer=""
+      aria-hidden={!present || undefined}
+      inert={!present || undefined}
+      className="flex min-h-0 flex-1 flex-col [grid-area:1/1]"
+      initial={reduced ? { opacity: 0 } : { opacity: 0, x: direction * 8 }}
+      animate={reduced ? { opacity: 1 } : { opacity: 1, x: 0 }}
+      exit={reduced ? { opacity: 0 } : { opacity: 0, x: direction * -8 }}
+      transition={{ duration: reduced ? 0.15 : 0.22, ease: EASE_OUT }}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 export function ChatView(props: ChatViewProps = {}) {
   const shared = useOptionalAssistantState();
@@ -42,6 +69,10 @@ function StandaloneChatView(props: ChatViewProps) {
 function ChatViewContent({
   mode = 'page',
   onClose,
+  autoFocusReady = true,
+  animateEntrance = mode === 'panel',
+  tabKey,
+  tabDirection = 1,
   titleSlot,
   headerSlot,
   tabsSlot,
@@ -50,6 +81,7 @@ function ChatViewContent({
   state,
 }: ChatViewProps & { state: AssistantStateValue }) {
   const narrow = useNarrow();
+  const reduced = useReducedMotion();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
   const focusedPanelRef = useRef(false);
@@ -89,10 +121,10 @@ function ChatViewContent({
   const hideInlineComposer = isDeskPage && narrow;
 
   useEffect(() => {
-    if (mode !== 'panel' || composerDisabled || focusedPanelRef.current) return;
+    if (mode !== 'panel' || !autoFocusReady || composerDisabled || focusedPanelRef.current) return;
     focusedPanelRef.current = true;
     composerWrapRef.current?.querySelector('textarea')?.focus();
-  }, [mode, composerDisabled]);
+  }, [mode, autoFocusReady, composerDisabled]);
 
   const streamedText = pendingAsk?.streamedText ?? '';
   const latestTurn = turns.at(-1);
@@ -142,111 +174,121 @@ function ChatViewContent({
         ? `flex shrink-0 items-center justify-between gap-xs ${horizontalPad} pt-xs pb-xs`
         : 'flex shrink-0 items-center justify-between gap-xs px-md pt-chat-header-top pb-xs';
 
-  return (
-    <RootTag className={rootClassName}>
-      <header className={headerClassName}>
-        {mode === 'panel' ? (
-          (headerSlot ?? <h2 className="text-title text-foreground">{m.assistant_title()}</h2>)
-        ) : (
-          <>
-            {titleSlot ?? <h1 className="text-heading font-semibold text-foreground">{m.assistant_title()}</h1>}
-            {headerSlot}
-          </>
-        )}
-        <span className="flex items-center">
-          {hideNewConversation ? (
-            mode === 'page' || isDeskPage ? (
-              <span aria-hidden="true" className="size-touch shrink-0" />
-            ) : null
-          ) : (
-            <button
-              type="button"
-              aria-label={m.chat_new_conversation()}
-              disabled={newConversationPending}
-              onClick={handleNewConversation}
-              className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
-            >
-              <PencilSimpleIcon aria-hidden="true" className="size-icon" />
-            </button>
-          )}
-          {onClose ? (
-            <button
-              type="button"
-              aria-label={m.assistant_close()}
-              onClick={onClose}
-              className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-            >
-              <XIcon aria-hidden="true" className="size-icon" />
-            </button>
-          ) : null}
-        </span>
-      </header>
-
-      {tabsSlot ? <div className={`shrink-0 ${horizontalPad} pb-xs`}>{tabsSlot}</div> : null}
-
-      {contentSlot ? (
-        <div className={`flex min-h-0 flex-1 flex-col ${horizontalPad}`}>{contentSlot}</div>
+  const headerContent = (
+    <>
+      {mode === 'panel' ? (
+        (headerSlot ?? <h2 className="text-title text-foreground">{m.assistant_title()}</h2>)
       ) : (
         <>
-          <div
-            ref={scrollRef}
-            className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto ${horizontalPad} pt-sm ${
-              hideInlineComposer ? 'pb-phone-clear' : 'pb-sm'
-            }`}
+          {titleSlot ?? <h1 className="text-heading font-semibold text-foreground">{m.assistant_title()}</h1>}
+          {headerSlot}
+        </>
+      )}
+      <span className="flex items-center">
+        {hideNewConversation ? (
+          mode === 'page' || isDeskPage ? (
+            <span aria-hidden="true" className="size-touch shrink-0" />
+          ) : null
+        ) : (
+          <button
+            type="button"
+            aria-label={m.chat_new_conversation()}
+            disabled={newConversationPending}
+            onClick={handleNewConversation}
+            className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
           >
-            {conversationLoading ? (
-              <div className="flex flex-1 items-center justify-center">
-                <p className="text-caption text-muted-foreground">{m.chat_loading()}</p>
-              </div>
-            ) : null}
+            <PencilSimpleIcon aria-hidden="true" className="size-icon" />
+          </button>
+        )}
+        {onClose ? (
+          <button
+            type="button"
+            aria-label={m.assistant_close()}
+            onClick={onClose}
+            className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+          >
+            <XIcon aria-hidden="true" className="size-icon" />
+          </button>
+        ) : null}
+      </span>
+    </>
+  );
 
-            {conversationError ? (
-              <ChatNotice
-                kind={isPeerOfflineError(conversationError) ? 'offline' : 'error'}
-                title={isPeerOfflineError(conversationError) ? m.pc_off() : m.chat_error_title()}
-                description={formatPeerError(conversationError, m.pc_off(), m.chat_load_error())}
-                onRetry={() => void refetchConversation()}
-                labels={getChatNoticeLabels()}
-              />
-            ) : null}
+  const itemMotion = reduced
+    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.12, ease: EASE_OUT } }
+    : {
+        initial: { opacity: 0, y: 8 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.18, ease: EASE_OUT },
+      };
 
-            {!pcOff && assistantDisabled ? (
-              <ChatNotice
-                kind="error"
-                title={m.chat_disabled_title()}
-                description={m.chat_disabled()}
-                labels={getChatNoticeLabels()}
-              />
-            ) : null}
+  const chatBody = (
+    <>
+      <motion.div
+        ref={scrollRef}
+        initial={animateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
+        animate={animateEntrance ? { opacity: 1, y: 0 } : undefined}
+        transition={
+          animateEntrance ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.08, ease: EASE_OUT } : undefined
+        }
+        className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto ${horizontalPad} pt-sm ${
+          mode === 'panel' || (isDeskPage && !narrow) ? '[scrollbar-gutter:stable]' : ''
+        } ${hideInlineComposer ? 'pb-phone-clear' : 'pb-sm'}`}
+      >
+        {conversationLoading ? (
+          <div className="flex flex-1 items-center justify-center">
+            <p className="text-caption text-muted-foreground">{m.chat_loading()}</p>
+          </div>
+        ) : null}
 
-            {showEmpty ? (
-              <div className="flex flex-1 flex-col items-center justify-center py-lg">
-                <EmptyState
-                  scene="notes"
-                  title={m.chat_empty_title()}
-                  description={m.chat_empty_description()}
-                  action={
-                    <div className="flex flex-wrap justify-center gap-xs">
-                      {chips.map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          disabled={busy || composerDisabled}
-                          onClick={() => submitAsk(chip)}
-                          className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md py-xs text-caption text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
-                        >
-                          {chip}
-                        </button>
-                      ))}
-                    </div>
-                  }
-                />
-              </div>
-            ) : null}
+        {conversationError ? (
+          <ChatNotice
+            kind={isPeerOfflineError(conversationError) ? 'offline' : 'error'}
+            title={isPeerOfflineError(conversationError) ? m.pc_off() : m.chat_error_title()}
+            description={formatPeerError(conversationError, m.pc_off(), m.chat_load_error())}
+            onRetry={() => void refetchConversation()}
+            labels={getChatNoticeLabels()}
+          />
+        ) : null}
 
-            {turns.map((turn, index) => (
+        {!pcOff && assistantDisabled ? (
+          <ChatNotice
+            kind="error"
+            title={m.chat_disabled_title()}
+            description={m.chat_disabled()}
+            labels={getChatNoticeLabels()}
+          />
+        ) : null}
+
+        {showEmpty ? (
+          <div className="flex flex-1 flex-col items-center justify-center py-lg">
+            <EmptyState
+              scene="notes"
+              title={m.chat_empty_title()}
+              description={m.chat_empty_description()}
+              action={
+                <div className="flex flex-wrap justify-center gap-xs">
+                  {chips.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={busy || composerDisabled}
+                      onClick={() => submitAsk(chip)}
+                      className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md py-xs text-caption text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+          </div>
+        ) : null}
+
+        <AnimatedRows>
+          {turns.map((turn, index) => (
+            <AnimatedItem key={turn.id} {...itemMotion} className="flex flex-col gap-sm">
               <ChatTurnItem
-                key={turn.id}
                 turn={turn}
                 extras={extrasByTurnId[turn.id]}
                 registryByPath={registryByPath}
@@ -260,90 +302,135 @@ function ChatViewContent({
                 onDeny={handleDeny}
                 onExpire={handleExpire}
               />
-            ))}
+            </AnimatedItem>
+          ))}
 
-            {orphanApprovals.map((approval) => (
+          {orphanApprovals.map((approval) => (
+            <AnimatedItem key={approval.item.id} {...itemMotion} className="flex flex-col gap-sm">
               <ChatApprovalItem
-                key={approval.item.id}
                 approval={approval}
                 registryByPath={registryByPath}
                 onApprove={handleApprove}
                 onDeny={handleDeny}
                 onExpire={handleExpire}
               />
-            ))}
+            </AnimatedItem>
+          ))}
 
-            {showPendingAsk && pendingAsk ? (
-              <div className="flex flex-col gap-sm">
-                {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
-                {pendingAsk.streamedText ? (
-                  <AssistantText
-                    text={pendingAsk.streamedText}
-                    className="text-label leading-relaxed font-normal text-foreground"
-                  />
-                ) : (
-                  <ThinkingTrace
-                    variant="tools"
-                    status="running"
-                    label={m.chat_tool_running()}
-                    steps={[{ label: m.chat_tool_running(), status: 'running' }]}
-                    labels={getThinkingTraceLabels()}
-                  />
-                )}
-              </div>
-            ) : null}
-
-            {failedAsk ? (
-              <div className="flex flex-col gap-sm">
-                {turns[turns.length - 1]?.request !== failedAsk.text ? <UserBubble text={failedAsk.text} /> : null}
-                <ChatNotice
-                  kind={isPeerOfflineError(failedAsk.error) ? 'offline' : 'error'}
-                  title={isPeerOfflineError(failedAsk.error) ? m.pc_off() : m.chat_error_title()}
-                  description={formatPeerError(failedAsk.error, m.pc_off(), m.chat_error_generic())}
-                  onRetry={() => submitAsk(failedAsk.text, failedAsk.clarification)}
-                  labels={getChatNoticeLabels()}
+          {showPendingAsk && pendingAsk ? (
+            <AnimatedItem
+              key={`pending-${pendingAsk.reply ?? pendingAsk.text}`}
+              {...itemMotion}
+              layout={false}
+              exit={undefined}
+              className="flex flex-col gap-sm"
+            >
+              {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
+              {pendingAsk.streamedText ? (
+                <AssistantText
+                  text={pendingAsk.streamedText}
+                  className="text-label leading-relaxed font-normal text-foreground"
                 />
-              </div>
-            ) : null}
+              ) : (
+                <ThinkingTrace
+                  variant="tools"
+                  status="running"
+                  label={m.chat_tool_running()}
+                  steps={[{ label: m.chat_tool_running(), status: 'running' }]}
+                  labels={getThinkingTraceLabels()}
+                />
+              )}
+            </AnimatedItem>
+          ) : null}
+        </AnimatedRows>
 
-            {hideInlineComposer && pcOffline && !pcOff ? (
-              <p className="mt-auto px-2xs text-caption text-muted-foreground">{m.phone_voice_pc_off()}</p>
-            ) : null}
+        {failedAsk ? (
+          <div className="flex flex-col gap-sm">
+            {turns[turns.length - 1]?.request !== failedAsk.text ? <UserBubble text={failedAsk.text} /> : null}
+            <ChatNotice
+              kind={isPeerOfflineError(failedAsk.error) ? 'offline' : 'error'}
+              title={isPeerOfflineError(failedAsk.error) ? m.pc_off() : m.chat_error_title()}
+              description={formatPeerError(failedAsk.error, m.pc_off(), m.chat_error_generic())}
+              onRetry={() => submitAsk(failedAsk.text, failedAsk.clarification)}
+              labels={getChatNoticeLabels()}
+            />
+          </div>
+        ) : null}
 
-            {pcOff ? (
-              <div className="mt-auto flex flex-col gap-xs">
-                <PcOffNote compact />
-                {hideInlineComposer ? (
-                  <p className="px-2xs text-caption text-muted-foreground">{m.chat_pc_off_reason()}</p>
-                ) : null}
-              </div>
+        {hideInlineComposer && pcOffline && !pcOff ? (
+          <p className="mt-auto px-2xs text-caption text-muted-foreground">{m.phone_voice_pc_off()}</p>
+        ) : null}
+
+        {pcOff ? (
+          <div className="mt-auto flex flex-col gap-xs">
+            <PcOffNote compact />
+            {hideInlineComposer ? (
+              <p className="px-2xs text-caption text-muted-foreground">{m.chat_pc_off_reason()}</p>
             ) : null}
           </div>
+        ) : null}
+      </motion.div>
 
-          {!hideInlineComposer ? (
-            <div
-              ref={composerWrapRef}
-              className={`shrink-0 px-sm pt-xs ${mode === 'panel' || isDeskPage ? 'pb-md' : 'pb-chat-bottom'}`}
-            >
-              <PromptComposer
-                value={draft}
-                onValueChange={setDraft}
-                onSubmit={handleComposerSubmit}
-                onStop={handleStop}
-                status={busy ? 'streaming' : 'ready'}
-                placeholder={m.chat_placeholder()}
-                disabled={composerDisabled}
-                disabledReason={pcOff ? m.chat_pc_off_reason() : undefined}
-                maxLength={300}
-                labels={{
-                  send: m.chat_send(),
-                  stop: m.chat_stop(),
-                  sending: m.chat_sending(),
-                }}
-              />
-            </div>
-          ) : null}
-        </>
+      {!hideInlineComposer ? (
+        <motion.div
+          ref={composerWrapRef}
+          initial={animateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
+          animate={animateEntrance ? { opacity: 1, y: 0 } : undefined}
+          transition={
+            animateEntrance ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.12, ease: EASE_OUT } : undefined
+          }
+          className={`shrink-0 px-sm pt-xs ${mode === 'panel' || isDeskPage ? 'pb-md' : 'pb-chat-bottom'}`}
+        >
+          <PromptComposer
+            value={draft}
+            onValueChange={setDraft}
+            onSubmit={handleComposerSubmit}
+            onStop={handleStop}
+            status={busy ? 'streaming' : 'ready'}
+            placeholder={m.chat_placeholder()}
+            disabled={composerDisabled}
+            disabledReason={pcOff ? m.chat_pc_off_reason() : undefined}
+            maxLength={300}
+            labels={{
+              send: m.chat_send(),
+              stop: m.chat_stop(),
+              sending: m.chat_sending(),
+            }}
+          />
+        </motion.div>
+      ) : null}
+    </>
+  );
+
+  const activeBody = contentSlot ? <div className="flex min-h-0 flex-1 flex-col">{contentSlot}</div> : chatBody;
+
+  return (
+    <RootTag className={rootClassName}>
+      {mode === 'panel' ? (
+        <motion.header
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reduced ? 0.15 : 0.2, delay: reduced ? 0 : 0.04 }}
+          className={headerClassName}
+        >
+          {headerContent}
+        </motion.header>
+      ) : (
+        <header className={headerClassName}>{headerContent}</header>
+      )}
+
+      {tabsSlot ? <div className={`shrink-0 ${horizontalPad} pb-xs`}>{tabsSlot}</div> : null}
+
+      {tabKey ? (
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 overflow-hidden">
+          <AnimatePresence initial={false}>
+            <TabBodyLayer key={tabKey} direction={tabDirection}>
+              {activeBody}
+            </TabBodyLayer>
+          </AnimatePresence>
+        </div>
+      ) : (
+        activeBody
       )}
     </RootTag>
   );
