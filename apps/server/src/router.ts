@@ -313,8 +313,10 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     });
   if (!catalog) onClose(() => effectiveCatalog.close());
   const llm = deps.capabilities.get('llm') ?? null;
+  const inboxRouter = createInboxRouter(effectiveInbox, () => finalRouter);
   const registered = router({
     ...app._def.record,
+    inbox: inboxRouter,
     settings,
     agents: agentsRouter,
     confirmations: confirmationRouter,
@@ -433,7 +435,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const appRouter = router({
     ...app._def.record,
     assistant,
-    inbox: createInboxRouter(effectiveInbox, () => finalRouter),
+    inbox: inboxRouter,
     push: createPushRouter(effectivePush),
     voice: forwardOnPrimary(
       createVoiceRouter(voice, assistant, remoteAssistant, { nodeHub: effectiveNodeHub, role }),

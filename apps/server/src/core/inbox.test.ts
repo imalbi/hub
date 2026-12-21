@@ -264,14 +264,24 @@ void test('B2: inbox procedures allow loopback and owner-desk, refuse deck devic
   );
   assert.ok(marked.readAt);
 
-  // Inbox stays out of registry.list and MCP tools.
+  // Deck device is FORBIDDEN (403) on inbox.read too.
+  const deckReadRes = await app.inject({
+    method: 'GET',
+    url: '/trpc/inbox.read',
+    remoteAddress: '192.0.2.21',
+    headers: { authorization: `Bearer ${deckToken}` },
+  });
+  assert.equal(deckReadRes.statusCode, 403);
+  assert.equal(deckReadRes.json().error.data.code, 'FORBIDDEN');
+
+  // Only inbox.read is exposed in registry.list and MCP tools.
   const registry = trpcData(
     await app.inject({ method: 'GET', url: '/trpc/registry.list' }),
     z.array(z.object({ path: z.string() })),
   );
-  assert.equal(
-    registry.some((action) => action.path.startsWith('inbox.')),
-    false,
+  assert.deepEqual(
+    registry.filter((action) => action.path.startsWith('inbox.')).map((action) => action.path),
+    ['inbox.read'],
   );
   const mcpTools = await app.inject({
     method: 'POST',
@@ -280,7 +290,14 @@ void test('B2: inbox procedures allow loopback and owner-desk, refuse deck devic
     payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
   });
   assert.equal(mcpTools.statusCode, 200);
-  assert.equal(mcpTools.body.includes('inbox'), false);
+  const mcpToolNames = z
+    .object({ result: z.object({ tools: z.array(z.object({ name: z.string() })) }) })
+    .parse(mcpTools.json())
+    .result.tools.map((tool) => tool.name);
+  assert.deepEqual(
+    mcpToolNames.filter((name) => name.includes('inbox')),
+    ['inbox_read'],
+  );
 });
 
 void test('B2: direct agent caller and agentRequest context are forbidden on inbox procedures', async (t) => {
@@ -320,6 +337,100 @@ void test('B2: direct agent caller and agentRequest context are forbidden on inb
     await assert.rejects(caller.list(), { code: 'FORBIDDEN' });
     await assert.rejects(caller.markRead({ id: item.id }), { code: 'FORBIDDEN' });
   }
+  assert.equal((await agentCaller.read()).length, 1);
+});
+
+void test('249 B1/B2: inbox.read returns stripped items newest first, filters by writer, caps limit, and keeps unread counts unchanged', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  let clock = Date.UTC(2026, 11, 21, 9, 0, 0);
+  const inbox = createInbox({ db, now: () => clock });
+  inbox.write({
+    writer: 'calendar',
+    title: 'Brief mattina',
+    summary: 'Tre eventi oggi',
+    link: '/desk/calendar',
+    source: 'Agenda',
+    replies: [{ label: 'Apri', link: '/desk/calendar', primary: true }],
+  });
+  clock += 1000;
+  inbox.write({
+    writer: 'lavoro',
+    title: 'Nuova offerta',
+    summary: 'Acme cerca frontend',
+    link: '/desk/ricerca',
+    source: 'LinkedIn',
+    replies: [{ label: 'Già risposto', action: 'lavoro.markAnswered', input: { id: 1 } }],
+    outcome: 'Aperta',
+    undo: { action: 'lavoro.reopen', input: { id: 1 } },
+  });
+  clock += 1000;
+  inbox.write({
+    writer: 'lavoro',
+    title: 'Colloquio',
+    summary: 'Confermato alle 15:00',
+    readAt: new Date(clock),
+  });
+
+  const routes = createInboxRouter(inbox);
+  const baseCtx = {
+    db,
+    files,
+    jobs,
+    config: emptyConfig,
+    run: createFakeDesktop(),
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  };
+  const agentCaller = routes.createCaller({
+    ...baseCtx,
+    client: { kind: 'agent', agentId: 1, name: 'Test' },
+  });
+  const deckCaller = routes.createCaller({
+    ...baseCtx,
+    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000, scope: 'deck' },
+  });
+
+  const unreadBefore = inbox.state().unreadCount;
+  assert.equal(unreadBefore, 2);
+
+  const all = await agentCaller.read();
+  assert.equal(all.length, 3);
+  assert.deepEqual(
+    all.map((row) => row.title),
+    ['Colloquio', 'Nuova offerta', 'Brief mattina'],
+  );
+  for (const row of all) {
+    assert.deepEqual(Object.keys(row).toSorted(), ['createdAt', 'readAt', 'summary', 'title', 'writer']);
+  }
+  assert.equal(all[0]?.readAt, new Date(clock).toISOString());
+  assert.equal(all[1]?.readAt, null);
+
+  const lavoroOnly = await agentCaller.read({ writer: 'lavoro', limit: 1 });
+  assert.equal(lavoroOnly.length, 1);
+  assert.equal(lavoroOnly[0]?.writer, 'lavoro');
+  assert.equal(lavoroOnly[0]?.title, 'Colloquio');
+
+  assert.equal(inbox.state().unreadCount, unreadBefore);
+  assert.deepEqual(inbox.state().unreadByWriter, { calendar: 1, lavoro: 1 });
+
+  await assert.rejects(agentCaller.read({ limit: 51 }));
+  await assert.rejects(deckCaller.read(), { code: 'FORBIDDEN' });
+
+  for (let i = 0; i < 55; i += 1) {
+    clock += 1000;
+    inbox.write({ writer: 'jobs', title: `Row ${i}`, summary: `S ${i}` });
+  }
+  assert.equal((await agentCaller.read()).length, 20);
+  assert.equal((await agentCaller.read({ limit: 50 })).length, 50);
+  assert.equal(inbox.read({ limit: 99 }).length, 50);
 });
 
 void test('scopeInboxWriter fixes writer to the module name even when untyped payload passes writer', async (t) => {

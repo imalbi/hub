@@ -19,7 +19,6 @@ export function createNotesRouter(store: NotesStore) {
         label: 'Post-it aperti',
         description:
           'Read open Post-it notes and reminders (text and day). Use this to answer questions about reminders or today agenda.',
-        pageOnly: true,
         assistantRead: true,
       })
       .query(({ ctx }) => (isDeckDevice(ctx.client) ? stripAbout(store.open()) : store.open())),
