@@ -527,13 +527,35 @@ html[data-backdrop='cover'] .desk-backdrop img {
   border-color: var(--glass-border);
   backdrop-filter: var(--glass-filter);
 }
-/* Plan 252 slices 1, 3, 4: solid surface while clip-path animates so 4K skips repainting backdrop blur every frame. */
+/* Plan 252 slices 1, 4, 6: solid surface during drop flight/fade so 4K skips repainting backdrop blur every frame. */
 .desk-assistant-panel {
   background: var(--surface);
   border-color: var(--glass-border);
   transition:
     background var(--motion-standard) var(--ease-out),
     bottom var(--motion-standard) var(--ease-out);
+}
+.desk-assistant-goo {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: none;
+  pointer-events: none;
+  filter: url(#assistant-goo);
+}
+.desk-assistant-goo-part {
+  position: fixed;
+  background: var(--surface-raised);
+}
+.desk-assistant-standin {
+  position: fixed;
+  z-index: 40;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--surface-raised);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 0.75rem 2.5rem oklch(0 0 0 / 0.45);
 }
 .desk-assistant-panel[data-glass='true'] {
   background: var(--glass);

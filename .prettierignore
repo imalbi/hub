@@ -14,3 +14,5 @@ apps/server/src/modules/news/fixtures/
 **/node_modules/**
 # Locally installed agent skills are external tooling, not project source.
 .agents/
+# Local design-hook cache, ignored through .git/info/exclude, which Prettier does not read.
+.impeccable/

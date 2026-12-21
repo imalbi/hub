@@ -1,12 +1,13 @@
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { AnimatePresence, MotionConfig } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { MotionConfig } from 'motion/react';
+import { useEffect, useState } from 'react';
 import { ThemeProvider } from '../theme/theme.tsx';
 import { useZones, zoneAt } from './zones.ts';
 import { m } from '../paraglide/messages.js';
-import { DeskAssistantPanel, type AssistantOrigin } from './assistant-panel.tsx';
+import { DeskAssistantPanel } from './assistant-panel.tsx';
+import { useAssistantDrop } from './use-assistant-drop.tsx';
 import { AssistantStateProvider } from './assistant-state.tsx';
 import { SpecialistThreadProvider } from './specialist-thread-state.tsx';
 import { DeskRail } from './rail.tsx';
@@ -27,41 +28,15 @@ import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
 import { Toaster } from '../components/ui/toast-stack.tsx';
 
-function readCssLengthPx(value: string, rootFontSize: number): number | null {
-  const trimmed = value.trim();
-  if (trimmed.endsWith('rem')) return Number.parseFloat(trimmed) * rootFontSize;
-  if (trimmed.endsWith('px')) return Number.parseFloat(trimmed);
-  return null;
-}
-
-function measureAssistantOrigin(chip: HTMLButtonElement | null): AssistantOrigin {
-  const rootStyles = getComputedStyle(document.documentElement);
-  const rootFontSize = Number.parseFloat(rootStyles.fontSize) || 16;
-  const bodyStyles = getComputedStyle(document.body);
-  const xlPx = readCssLengthPx(rootStyles.getPropertyValue('--spacing-xl'), rootFontSize) ?? 2 * rootFontSize;
-  const radiusPx = readCssLengthPx(bodyStyles.getPropertyValue('--radius-xl'), rootFontSize) ?? 2 * rootFontSize;
-  const rect = chip?.getBoundingClientRect();
-  return {
-    chip: rect ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : null,
-    viewport: { width: window.innerWidth, height: window.innerHeight },
-    rootFontSize,
-    xlPx,
-    radiusPx,
-  };
-}
-
 /** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
 export function DeskShell() {
   const [island, setIsland] = useState<HTMLDivElement | null>(null);
   const [hasIsland, setHasIsland] = useState(false);
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
   const [dockClearance, setDockClearance] = useState<number | undefined>(undefined);
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const [assistantOrigin, setAssistantOrigin] = useState<AssistantOrigin | null>(null);
-  const assistantOpenRef = useRef(false);
-  const assistantChipRef = useRef<HTMLButtonElement>(null);
-  const zones = useZones();
   const narrow = useNarrow();
+  const drop = useAssistantDrop(narrow);
+  const zones = useZones();
   const location = useLocation();
   const navigate = useNavigate();
   const active = zoneAt(location.pathname, zones);
@@ -75,29 +50,6 @@ export function DeskShell() {
   const inboxSpecialists = inboxState.data?.specialists ?? [];
   const briefRecord = useBriefRecordSource();
   const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
-
-  function openAssistant() {
-    setAssistantOrigin(measureAssistantOrigin(assistantChipRef.current));
-    assistantOpenRef.current = true;
-    setAssistantOpen(true);
-  }
-
-  function closeAssistant() {
-    setAssistantOrigin(measureAssistantOrigin(assistantChipRef.current));
-    assistantOpenRef.current = false;
-    setAssistantOpen(false);
-  }
-
-  function handleAssistantExitComplete() {
-    if (!assistantOpenRef.current) {
-      assistantChipRef.current?.focus({ preventScroll: true });
-    }
-  }
-
-  function toggleAssistant() {
-    if (assistantOpen) closeAssistant();
-    else openAssistant();
-  }
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
@@ -127,11 +79,11 @@ export function DeskShell() {
     <RecordSourcesContext.Provider value={recordSources}>
       <ThemeProvider remote>
         <MediaProvider>
-          <AssistantStateProvider assistantOpen={assistantOpen}>
+          <AssistantStateProvider assistantOpen={drop.open}>
             <SpecialistThreadProvider>
               <MediaDockSlot value={mediaSlot}>
                 <RestartScreen />
-                {!assistantOpen && !onAssistantPage && <AgentConfirmation />}
+                {!drop.open && !onAssistantPage && <AgentConfirmation />}
                 {notesOn && <NoteCapture />}
                 <Toaster
                   position="bottom-center"
@@ -143,33 +95,36 @@ export function DeskShell() {
                 <DeskBackdrop media={location.pathname === '/desk/media'} />
                 {!narrow && <DeskRail pathname={location.pathname} />}
                 {!narrow && (
-                  <DeskDock
-                    mediaSlot={mediaSlot}
-                    onMediaSlot={setMediaSlot}
-                    onClearance={setDockClearance}
-                    assistantOpen={assistantOpen}
-                    assistantUnreadCount={inboxUnreadCount}
-                    onToggleAssistant={toggleAssistant}
-                    onOpenAssistant={openAssistant}
-                    assistantChipRef={assistantChipRef}
-                  />
+                  <>
+                    {drop.layer}
+                    <DeskDock
+                      mediaSlot={mediaSlot}
+                      onMediaSlot={setMediaSlot}
+                      onClearance={setDockClearance}
+                      assistantOpen={drop.open}
+                      assistantUnreadCount={inboxUnreadCount}
+                      onToggleAssistant={drop.toggleAssistant}
+                      onOpenAssistant={drop.openAssistant}
+                      assistantChipRef={drop.chipRef}
+                    />
+                  </>
                 )}
                 <MotionConfig reducedMotion="user">
-                  <AnimatePresence onExitComplete={handleAssistantExitComplete}>
-                    {!narrow && assistantOpen && (
-                      <DeskAssistantPanel
-                        key="desk-assistant-panel"
-                        bottomOffset={dockClearance}
-                        origin={assistantOrigin}
-                        onClose={closeAssistant}
-                        inboxItems={inboxItems}
-                        inboxUnreadCount={inboxUnreadCount}
-                        inboxUnreadByWriter={inboxState.data?.unreadByWriter}
-                        inboxLoading={inboxState.data === undefined}
-                        inboxSpecialists={inboxSpecialists}
-                      />
-                    )}
-                  </AnimatePresence>
+                  {!narrow && drop.phase !== 'closed' && (
+                    <DeskAssistantPanel
+                      key="desk-assistant-panel"
+                      panelRef={drop.panelRef}
+                      bottomOffset={dockClearance}
+                      openSettled={drop.settled}
+                      contentReady={drop.contentReady}
+                      onClose={drop.closeAssistant}
+                      inboxItems={inboxItems}
+                      inboxUnreadCount={inboxUnreadCount}
+                      inboxUnreadByWriter={inboxState.data?.unreadByWriter}
+                      inboxLoading={inboxState.data === undefined}
+                      inboxSpecialists={inboxSpecialists}
+                    />
+                  )}
                 </MotionConfig>
                 {narrow && <PhonePill inboxUnreadCount={inboxUnreadCount} inboxSpecialists={inboxSpecialists} />}
                 <main

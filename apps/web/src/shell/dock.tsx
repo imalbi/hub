@@ -87,7 +87,7 @@ function AssistantDockChip({
     <button
       ref={assistantChipRef}
       type="button"
-      className={`inline-flex h-touch shrink-0 cursor-pointer items-center justify-center rounded-full px-md text-label transition-colors focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
+      className={`inline-flex h-touch shrink-0 origin-bottom cursor-pointer items-center justify-center rounded-full px-md text-label transition-colors focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
         assistantOpen
           ? 'bg-primary text-primary-foreground'
           : 'text-muted-foreground hover:bg-muted hover:text-foreground'

@@ -595,6 +595,7 @@ test('Plan 252 slice 3: panel animates out before unmount and uses opacity only 
   page,
   pc,
 }) => {
+  test.setTimeout(30_000);
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -611,10 +612,8 @@ test('Plan 252 slice 3: panel animates out before unmount and uses opacity only 
     await expect(panel.getByPlaceholder('Chiedi a Hub')).toBeFocused();
 
     await page.keyboard.press('Escape');
-    // Panel remains mounted while the 260ms clip-path close runs, then unmounts and returns focus to chip.
+    // Panel remains mounted while the close sequence runs, then unmounts and returns focus to chip.
     await expect(panel).toHaveCount(1);
-    const midCloseClip = await panel.evaluate((el) => getComputedStyle(el).clipPath);
-    expect(midCloseClip).not.toBe('none');
     await expect(panel).toHaveCount(0);
     await expect(chip).toBeFocused();
 
@@ -634,6 +633,141 @@ test('Plan 252 slice 3: panel animates out before unmount and uses opacity only 
     const closeClip = await panel.evaluate((el) => getComputedStyle(el).clipPath);
     expect(closeClip).toBe('none');
     await expect(panel).toHaveCount(0);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
+
+test('Plan 252 slice 6: drop squeezes from chip top, flies to panel rect, stays mounted on close, and skips overlay on reduced motion', async ({
+  page,
+  pc,
+}) => {
+  test.setTimeout(30_000);
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/desk');
+    await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+
+    const dock = dockOf(page);
+    const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
+    await expect(chip).toBeVisible();
+    await settled(page);
+
+    const chipBox = (await chip.boundingBox())!;
+    const dockPillBox = (await dock.locator('> div').boundingBox())!;
+
+    const openProbe = await page.evaluateHandle(() => {
+      type RectSample = { top: number; bottom: number; left: number; width: number; height: number };
+      const standin = document.querySelector('[data-assistant-standin]');
+      const goo = document.querySelector('[data-assistant-goo]');
+      if (!standin || !goo) throw new Error('missing assistant drop overlay nodes');
+      const state: { firstStandin: RectSample | null; gooSeen: boolean } = {
+        firstStandin: null,
+        gooSeen: false,
+      };
+      const check = () => {
+        if (getComputedStyle(goo).display !== 'none') state.gooSeen = true;
+        if (!state.firstStandin && getComputedStyle(standin).display !== 'none') {
+          const r = standin.getBoundingClientRect();
+          if (r.height > 0 && r.width > 0) {
+            state.firstStandin = { top: r.top, bottom: r.bottom, left: r.left, width: r.width, height: r.height };
+          }
+        }
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(standin, { attributes: true, attributeFilter: ['style'] });
+      observer.observe(goo, { attributes: true, attributeFilter: ['style'] });
+      return { state, observer };
+    });
+
+    await chip.click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('data-glass', 'true');
+    await expect(panel.getByPlaceholder('Chiedi a Hub')).toBeFocused();
+    await settled(page);
+
+    const openResult = await openProbe.evaluate((probe) => {
+      probe.observer.disconnect();
+      return probe.state;
+    });
+    await openProbe.dispose();
+    expect(openResult.gooSeen).toBe(true);
+    expect(openResult.firstStandin).not.toBeNull();
+    expect(Math.abs(openResult.firstStandin!.bottom - chipBox.y)).toBeLessThanOrEqual(12);
+
+    const panelBox = (await panel.boundingBox())!;
+    expect(Math.round(panelBox.width)).toBe(420);
+    expect(Math.round(panelBox.y)).toBe(32);
+    expect(Math.round(panelBox.x + panelBox.width)).toBe(1440 - 32);
+    expect(panelBox.y + panelBox.height).toBeLessThan(dockPillBox.y);
+
+    await expect(page.locator('[data-assistant-standin]')).toBeHidden();
+    await expect(page.locator('[data-assistant-goo]')).toBeHidden();
+
+    const closeProbe = await page.evaluateHandle(() => {
+      const standin = document.querySelector('[data-assistant-standin]');
+      const goo = document.querySelector('[data-assistant-goo]');
+      if (!standin || !goo) throw new Error('missing assistant drop overlay nodes');
+      const state = { sawStandinWithPanel: false, sawGooWithPanel: false };
+      const check = () => {
+        const panelMounted = document.querySelector('[data-assistant-panel]') !== null;
+        if (panelMounted && getComputedStyle(standin).display !== 'none') state.sawStandinWithPanel = true;
+        if (panelMounted && getComputedStyle(goo).display !== 'none') state.sawGooWithPanel = true;
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(standin, { attributes: true, attributeFilter: ['style'] });
+      observer.observe(goo, { attributes: true, attributeFilter: ['style'] });
+      return { state, observer };
+    });
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(1);
+    await expect(panel).toHaveCount(0);
+    await expect(chip).toBeFocused();
+
+    const closeResult = await closeProbe.evaluate((probe) => {
+      probe.observer.disconnect();
+      return probe.state;
+    });
+    await closeProbe.dispose();
+    expect(closeResult.sawStandinWithPanel).toBe(true);
+    expect(closeResult.sawGooWithPanel).toBe(true);
+    await expect(page.locator('[data-assistant-standin]')).toBeHidden();
+    await expect(page.locator('[data-assistant-goo]')).toBeHidden();
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reducedProbe = await page.evaluateHandle(() => {
+      const standin = document.querySelector('[data-assistant-standin]');
+      const goo = document.querySelector('[data-assistant-goo]');
+      if (!standin || !goo) throw new Error('missing assistant drop overlay nodes');
+      const state = { overlayShown: false };
+      const check = () => {
+        if (getComputedStyle(standin).display !== 'none' || getComputedStyle(goo).display !== 'none') {
+          state.overlayShown = true;
+        }
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(standin, { attributes: true, attributeFilter: ['style'] });
+      observer.observe(goo, { attributes: true, attributeFilter: ['style'] });
+      return { state, observer };
+    });
+
+    await chip.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByPlaceholder('Chiedi a Hub')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(chip).toBeFocused();
+
+    const reducedResult = await reducedProbe.evaluate((probe) => {
+      probe.observer.disconnect();
+      return probe.state.overlayShown;
+    });
+    await reducedProbe.dispose();
+    expect(reducedResult).toBe(false);
   } finally {
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
