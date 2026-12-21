@@ -14,6 +14,7 @@ import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { ChatTurnItem, getThinkingTraceLabels, UserBubble, type ConversationTurn } from './chat-parts.tsx';
+import { writerUnreadCount } from './inbox-groups.ts';
 import { WriterAvatar, writerDisplayName, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
 
@@ -87,6 +88,7 @@ function mergeChronological(items: readonly InboxItem[], turns: readonly Convers
 export type InboxThreadProps = {
   writer: string;
   items: readonly InboxItem[];
+  unreadByWriter?: Readonly<Record<string, number>>;
   specialists: readonly InboxSpecialistInfo[];
   mode: 'panel' | 'desk-page' | 'phone';
   onBack: () => void;
@@ -94,7 +96,7 @@ export type InboxThreadProps = {
 };
 
 /** Thread view combining a writer's inbox items with specialist assistant turns oldest-to-newest. */
-export function InboxThread({ writer, items, specialists, mode, onBack, onClose }: InboxThreadProps) {
+export function InboxThread({ writer, items, unreadByWriter, specialists, mode, onBack, onClose }: InboxThreadProps) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const specialistInfo = specialists.find((s) => s.name === writer) ?? null;
@@ -111,7 +113,7 @@ export function InboxThread({ writer, items, specialists, mode, onBack, onClose 
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const writerItems = items.filter((item) => item.writer === writer);
-  const unreadCount = writerItems.filter((item) => item.readAt === null).length;
+  const unreadCount = writerUnreadCount(writer, writerItems, unreadByWriter);
 
   const { mutate: markRead } = useMutation(trpc.inbox.markWriterRead.mutationOptions());
   useEffect(() => {

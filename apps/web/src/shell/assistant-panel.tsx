@@ -9,6 +9,7 @@ export type DeskAssistantPanelProps = {
   onClose: () => void;
   inboxItems: readonly InboxItem[];
   inboxUnreadCount: number;
+  inboxUnreadByWriter?: Readonly<Record<string, number>>;
   inboxLoading?: boolean;
   inboxSpecialists?: readonly InboxSpecialistInfo[];
 };
@@ -18,6 +19,7 @@ export function DeskAssistantPanel({
   onClose,
   inboxItems,
   inboxUnreadCount,
+  inboxUnreadByWriter,
   inboxLoading = false,
   inboxSpecialists = [],
 }: DeskAssistantPanelProps) {
@@ -47,6 +49,7 @@ export function DeskAssistantPanel({
         <InboxThread
           writer={selectedWriter}
           items={inboxItems}
+          unreadByWriter={inboxUnreadByWriter}
           specialists={inboxSpecialists}
           mode="panel"
           onBack={() => setSelectedWriter(null)}
@@ -76,6 +79,7 @@ export function DeskAssistantPanel({
             tab === 'inbox' ? (
               <InboxView
                 items={inboxItems}
+                unreadByWriter={inboxUnreadByWriter}
                 isLoading={inboxLoading}
                 onSelectWriter={setSelectedWriter}
                 specialists={inboxSpecialists}

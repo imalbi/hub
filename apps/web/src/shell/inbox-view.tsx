@@ -8,6 +8,7 @@ import { moduleUIs } from '../lib/modules.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { moduleLabel } from '../settings/module-label.ts';
+import { groupInboxByWriter, type WriterThreadGroup } from './inbox-groups.ts';
 
 export type InboxItem = inferRouterOutputs<AppRouter>['inbox']['list'][number];
 export type InboxSpecialistInfo = inferRouterOutputs<AppRouter>['inbox']['state']['specialists'][number];
@@ -48,37 +49,9 @@ export function WriterAvatar({ writer, size = 18 }: { writer: string; size?: num
   return <SparkleIcon size={size} weight="duotone" aria-hidden="true" />;
 }
 
-export type WriterThreadGroup = {
-  writer: string;
-  latest: InboxItem;
-  latestMs: number;
-  unread: number;
-};
-
-/** Groups flat inbox items into one thread summary per writer sorted newest item first. */
-export function groupInboxByWriter(items: readonly InboxItem[]): WriterThreadGroup[] {
-  const byWriter = new Map<string, { latest: InboxItem; latestMs: number; unread: number }>();
-  for (const item of items) {
-    const ms = new Date(item.createdAt).getTime();
-    const existing = byWriter.get(item.writer);
-    const isUnread = item.readAt === null;
-    if (!existing) {
-      byWriter.set(item.writer, { latest: item, latestMs: ms, unread: isUnread ? 1 : 0 });
-      continue;
-    }
-    if (isUnread) existing.unread += 1;
-    if (ms > existing.latestMs || (ms === existing.latestMs && item.id > existing.latest.id)) {
-      existing.latest = item;
-      existing.latestMs = ms;
-    }
-  }
-  return [...byWriter.entries()]
-    .map(([writer, entry]) => ({ writer, ...entry }))
-    .toSorted((a, b) => b.latestMs - a.latestMs || b.latest.id - a.latest.id);
-}
-
 export type InboxViewProps = {
   items: readonly InboxItem[];
+  unreadByWriter?: Readonly<Record<string, number>>;
   isLoading?: boolean;
   onSelectWriter: (writer: string) => void;
   specialists?: readonly InboxSpecialistInfo[];
@@ -88,6 +61,7 @@ export type InboxViewProps = {
 /** Renders one row per inbox writer ordered newest-first, with unread badge and latest snippet. */
 export function InboxView({
   items,
+  unreadByWriter,
   isLoading = false,
   onSelectWriter,
   specialists = [],
@@ -114,9 +88,9 @@ export function InboxView({
     );
   }
 
-  const groups = groupInboxByWriter(items);
+  const groups = groupInboxByWriter(items, unreadByWriter);
 
-  function openWriter(group: WriterThreadGroup) {
+  function openWriter(group: WriterThreadGroup<InboxItem>) {
     if (group.unread > 0) markWriterRead.mutate({ writer: group.writer });
     onSelectWriter(group.writer);
   }

@@ -30,6 +30,7 @@ function DeskAssistantPage() {
   const trpc = useTRPC();
   const inboxState = useSubscription(trpc.inbox.onState.subscriptionOptions());
   const unreadCount = inboxState.data?.unreadCount ?? 0;
+  const unreadByWriter = inboxState.data?.unreadByWriter;
   const items = inboxState.data?.items ?? [];
   const specialists = inboxState.data?.specialists ?? [];
 
@@ -39,6 +40,7 @@ function DeskAssistantPage() {
         <InboxThread
           writer={selectedWriter}
           items={items}
+          unreadByWriter={unreadByWriter}
           specialists={specialists}
           mode={narrow ? 'phone' : 'desk-page'}
           onBack={() =>
@@ -81,6 +83,7 @@ function DeskAssistantPage() {
           tab === 'inbox' ? (
             <InboxView
               items={items}
+              unreadByWriter={unreadByWriter}
               isLoading={inboxState.data === undefined}
               onSelectWriter={(writer) =>
                 void navigate({

@@ -34,6 +34,8 @@ export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 
   icon?: React.ReactNode;
   /** 20px or 24px tall. */
   size?: 'sm' | 'md';
+  /** Free text that may outgrow its row: the badge stops at the row's width and ends in an ellipsis. */
+  truncate?: boolean;
 }
 
 const FILL: Record<BadgeTone, string> = {
@@ -68,6 +70,7 @@ export function Badge({
   showZero,
   icon,
   size = 'md',
+  truncate,
   className = '',
   ...props
 }: BadgeProps) {
@@ -80,7 +83,7 @@ export function Badge({
     <span
       className={`inline-flex shrink-0 items-center rounded-full font-medium whitespace-nowrap tabular-nums transition-[background-color,color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] [&_svg]:size-sm ${
         sm ? 'h-md gap-2xs px-2xs text-caption' : 'h-lg gap-2xs px-xs text-caption'
-      } ${isCount ? (sm ? 'min-w-md justify-center' : 'min-w-lg justify-center') : ''} ${outline ? LINE[tone] : FILL[tone]} ${className}`}
+      } ${isCount ? (sm ? 'min-w-md justify-center' : 'min-w-lg justify-center') : ''} ${outline ? LINE[tone] : FILL[tone]} ${truncate ? 'max-w-full' : ''} ${className}`}
       {...props}
     >
       {dot && (
@@ -103,7 +106,9 @@ export function Badge({
           <NumberRoll value={Math.max(0, count)} />
         )
       ) : (
-        children && <TextMorph>{children}</TextMorph>
+        children && (
+          <TextMorph className={truncate ? 'min-w-0 overflow-hidden text-ellipsis' : ''}>{children}</TextMorph>
+        )
       )}
     </span>
   );
