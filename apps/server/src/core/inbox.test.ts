@@ -528,6 +528,19 @@ void test('A1: the state counts unread per writer and carries each specialist la
 
   inbox.markWriterRead('lavoro');
   assert.deepEqual(inbox.state().unreadByWriter, { calendar: 1, undeclared: 1 });
+
+  // Writing with readAt already set keeps the item visible without bumping unread counters.
+  const readAt = new Date(Date.UTC(2026, 11, 15, 9, 0, 0));
+  const preRead = scopeInboxWriter(inbox.writer, 'lavoro').write({
+    title: 'Aggiornamento posta',
+    summary: 'Già letto',
+    createdAt: readAt,
+    readAt,
+  });
+  assert.ok(preRead);
+  assert.equal(preRead.readAt, readAt.toISOString());
+  assert.equal(inbox.state().unreadCount, 2);
+  assert.deepEqual(inbox.state().unreadByWriter, { calendar: 1, undeclared: 1 });
 });
 
 void test('A3: the migration moves rows written by brief to the calendar writer and keeps the rest', async (t) => {

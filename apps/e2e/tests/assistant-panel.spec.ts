@@ -460,3 +460,77 @@ test('decision 6: Assistente composer textarea does not clip its placeholder on 
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('Plan 237 A3: thread badge and markWriterRead use server unreadByWriter when unread items are not loaded', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
+  const base = Date.now() - 200_000;
+  const runId = Date.now();
+  const makeBatch = (items: Array<Record<string, unknown>>) =>
+    pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'seed', items } });
+
+  try {
+    // 1 older unread lavoro item (will fall outside the 100-item loaded window).
+    const r1 = await makeBatch([
+      {
+        writer: 'lavoro',
+        title: 'Vecchia non letta',
+        summary: 'Fuori finestra',
+        dedupeKey: `e2e-237a3-old-${runId}`,
+        createdAtMs: base,
+      },
+    ]);
+    expect(r1.ok()).toBe(true);
+
+    // 100 newer read backup items (two batches of 50 due to __fake/inbox cap).
+    for (const offset of [0, 50]) {
+      const batch = Array.from({ length: 50 }, (_, i) => ({
+        writer: 'backup',
+        title: `Backup ${offset + i}`,
+        summary: `Controllo ${offset + i}`,
+        dedupeKey: `e2e-237a3-b-${runId}-${offset + i}`,
+        createdAtMs: base + (offset + i + 1) * 1000,
+        readAtMs: base + (offset + i + 1) * 1000,
+      }));
+      const r = await makeBatch(batch);
+      expect(r.ok()).toBe(true);
+    }
+
+    // 1 newest read lavoro item (so the thread row appears, with 0 loaded unread items).
+    const r3 = await makeBatch([
+      {
+        writer: 'lavoro',
+        title: 'Ultima letta',
+        summary: 'Tutto letto in finestra.',
+        dedupeKey: `e2e-237a3-new-${runId}`,
+        createdAtMs: base + 101_000,
+        readAtMs: base + 101_000,
+      },
+    ]);
+    expect(r3.ok()).toBe(true);
+
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk/assistant?tab=inbox');
+
+    const lavoroRow = page.getByRole('button', { name: 'Lavoro, Tutto letto in finestra.' });
+    await expect(lavoroRow).toBeVisible();
+    await expect(lavoroRow.getByLabel('1 non letto')).toBeVisible();
+
+    // Direct navigation to the thread verifies InboxThread triggers markWriterRead from unreadByWriter.
+    await page.goto('/desk/assistant?tab=inbox&writer=lavoro');
+    await expect(page.getByText('Tutto letto in finestra.')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const res = await pc.get('/trpc/inbox.state');
+        const body: unknown = await res.json();
+        return isRecord(body) && isRecord(body.result) && isRecord(body.result.data)
+          ? body.result.data.unreadCount
+          : -1;
+      })
+      .toBe(0);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});
+  }
+});

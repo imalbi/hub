@@ -130,6 +130,7 @@ export function DeskShell() {
                     onClose={closeAssistant}
                     inboxItems={inboxItems}
                     inboxUnreadCount={inboxUnreadCount}
+                    inboxUnreadByWriter={inboxState.data?.unreadByWriter}
                     inboxLoading={inboxState.data === undefined}
                     inboxSpecialists={inboxSpecialists}
                   />
