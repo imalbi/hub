@@ -5,7 +5,7 @@ import type { Db } from '../db/index.ts';
 import { agentResults } from '../db/schema.ts';
 import { createLiveHub } from './live.ts';
 import { callActionAt } from './scheduler.ts';
-import { ownerProcedure, router } from './trpc.ts';
+import { agentOrOwnerProcedure, ownerProcedure, router } from './trpc.ts';
 
 export const INBOX_TITLE_MAX = 120;
 export const INBOX_SUMMARY_MAX = 600;
@@ -18,6 +18,8 @@ export const INBOX_MAX_REPLIES = 3;
 export const INBOX_MAX_ROWS = 500;
 export const INBOX_RETENTION_DAYS = 30;
 export const INBOX_DEFAULT_LIMIT = 100;
+export const INBOX_READ_DEFAULT_LIMIT = 20;
+export const INBOX_READ_MAX_LIMIT = 50;
 
 export type InboxReply = {
   label: string;
@@ -54,6 +56,14 @@ export type InboxItem = {
   replies: InboxReply[] | null;
   outcome: string | null;
   undo: InboxUndo | null;
+};
+
+export type InboxReadItem = {
+  writer: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  readAt: string | null;
 };
 
 export type InboxState = {
@@ -247,6 +257,31 @@ export function createInbox({
       .limit(bounded)
       .all()
       .map(toInboxItem);
+  }
+
+  function read(input?: { writer?: string; limit?: number }): InboxReadItem[] {
+    const bounded = Math.max(1, Math.min(input?.limit ?? INBOX_READ_DEFAULT_LIMIT, INBOX_READ_MAX_LIMIT));
+    const writer = input?.writer?.trim() ? normalizeWriter(input.writer) : null;
+    return db
+      .select({
+        writer: agentResults.writer,
+        title: agentResults.title,
+        summary: agentResults.summary,
+        createdAt: agentResults.createdAt,
+        readAt: agentResults.readAt,
+      })
+      .from(agentResults)
+      .where(writer ? eq(agentResults.writer, writer) : undefined)
+      .orderBy(desc(agentResults.createdAt), desc(agentResults.id))
+      .limit(bounded)
+      .all()
+      .map((row) => ({
+        writer: row.writer,
+        title: row.title,
+        summary: row.summary,
+        createdAt: row.createdAt.toISOString(),
+        readAt: row.readAt ? row.readAt.toISOString() : null,
+      }));
   }
 
   function getById(id: number): InboxItem | null {
@@ -458,6 +493,7 @@ export function createInbox({
     writer: { write, resolveByDedupeKey, reopenByDedupeKey } satisfies InboxWriter,
     write,
     list,
+    read,
     getById,
     state,
     unreadCount,
@@ -484,6 +520,21 @@ export function createInboxRouter(inbox: Inbox, getRouter?: () => AnyRouter | un
   });
 
   return router({
+    read: agentOrOwnerProcedure
+      .meta({
+        label: 'Leggi inbox',
+        description:
+          'Read recent inbox items (writer, title, summary, createdAt, readAt), newest first, optionally filtered by writer (default 20, max 50). Never returns actions, links or payloads, and never marks anything as read.',
+      })
+      .input(
+        z
+          .object({
+            writer: z.string().trim().min(1).max(INBOX_WRITER_MAX).optional(),
+            limit: z.number().int().min(1).max(INBOX_READ_MAX_LIMIT).optional(),
+          })
+          .optional(),
+      )
+      .query(({ input }) => inbox.read(input)),
     list: inboxProcedure
       .meta({ pageOnly: true })
       .input(z.object({ limit: z.number().int().min(1).max(INBOX_MAX_ROWS).optional() }).optional())

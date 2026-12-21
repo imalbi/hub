@@ -112,6 +112,34 @@ void test('SDK client sees the registry tools and can call a safe action', async
   );
   assert.ok(resources.resources.some(({ uri }) => uri === 'hub://audio'));
   assert.ok(resources.resources.some(({ uri }) => uri === 'hub://system/power'));
+  assert.ok(resources.resources.some(({ uri }) => uri === 'hub://notes/open'));
+  assert.ok(tools.some((tool) => tool.name === 'inbox_read'));
+  const noteAbout = { source: 'hello-greetings', id: '1', title: 'Greeting' };
+  const addedNote = await app.inject({
+    method: 'POST',
+    url: '/trpc/notes.add',
+    payload: { text: 'Controlla posta', forDay: '2026-12-21', about: noteAbout },
+  });
+  assert.equal(addedNote.statusCode, 200);
+  const notesResource = await client.readResource({ uri: 'hub://notes/open' });
+  const notesContent = notesResource.contents[0];
+  assert.ok(notesContent && 'text' in notesContent);
+  const readNotes = z
+    .array(
+      z.object({
+        text: z.string(),
+        forDay: z.string(),
+        about: z.object({ source: z.string(), id: z.string(), title: z.string() }).nullable(),
+      }),
+    )
+    .parse(JSON.parse(notesContent.text));
+  assert.equal(readNotes.length, 1);
+  assert.equal(readNotes[0]?.text, 'Controlla posta');
+  assert.equal(readNotes[0]?.forDay, '2026-12-21');
+  assert.deepEqual(readNotes[0]?.about, noteAbout);
+  const inboxCall = await client.callTool({ name: 'inbox_read', arguments: {} });
+  assert.notEqual(inboxCall.isError, true);
+  assert.deepEqual(JSON.parse(z.array(z.object({ text: z.string() })).parse(inboxCall.content)[0]?.text ?? 'null'), []);
   for (const resource of resources.resources) {
     const name = resource.uri.slice('hub://'.length);
     const query = name.includes('/') ? name.replace('/', '.') : `${name}.state`;
