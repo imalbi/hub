@@ -12,24 +12,19 @@ import {
 } from '@phosphor-icons/react';
 import { HoldTile } from '../../components/hold-tile.tsx';
 import { Tile } from '../../components/tile.tsx';
-import { useModuleOffline } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { powerText } from './power-text.ts';
 
-function noop() {}
-
 export function LockTile() {
   const trpc = useTRPC();
-  const offline = useModuleOffline('system');
   const stale = useConnectionLost();
   const lock = useMutation(trpc.system.lock.mutationOptions());
   return (
     <Tile
       icon={LockIcon}
       label={m.system_lock()}
-      state={offline ? m.pc_off() : m.system_lock_state()}
-      disabled={offline}
+      state={m.system_lock_state()}
       pending={lock.isPending}
       error={lock.isError}
       stale={stale}
@@ -40,15 +35,13 @@ export function LockTile() {
 
 function WorkspaceTile({ name }: { name: 'communication' | 'music' | 'hub' }) {
   const trpc = useTRPC();
-  const offline = useModuleOffline('system');
   const stale = useConnectionLost();
   const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions());
   return (
     <Tile
       icon={name === 'hub' ? SquaresFourIcon : name === 'music' ? MusicNotesIcon : ChatCircleIcon}
       label={name === 'hub' ? m.system_hub() : name === 'music' ? m.system_music_app() : m.system_communication()}
-      state={offline ? m.pc_off() : m.system_toggle_state()}
-      disabled={offline}
+      state={m.system_toggle_state()}
       pending={toggle.isPending}
       error={toggle.isError}
       stale={stale}
@@ -64,12 +57,8 @@ export const MusicAppTile = () => <WorkspaceTile name="music" />;
 /** Not a button: there is nothing to do with a reading. */
 export function PowerTile() {
   const trpc = useTRPC();
-  const offline = useModuleOffline('system');
-  const power = useSubscription(trpc.system.onPower.subscriptionOptions(undefined, { enabled: !offline }));
+  const power = useSubscription(trpc.system.onPower.subscriptionOptions());
   const stale = useConnectionLost();
-  if (offline) {
-    return <Tile icon={GaugeIcon} label={m.power_title()} state={m.pc_off()} disabled stale={stale} />;
-  }
   const { figure, today } = powerText(power.data);
   return (
     <div
@@ -87,11 +76,7 @@ export function PowerTile() {
 
 export function SuspendTile() {
   const trpc = useTRPC();
-  const offline = useModuleOffline('system');
   const suspend = useMutation(trpc.system.suspend.mutationOptions());
-  if (offline) {
-    return <Tile startRow icon={MoonIcon} label={m.system_suspend()} state={m.pc_off()} disabled onPress={noop} />;
-  }
   return (
     <HoldTile
       startRow
@@ -105,13 +90,7 @@ export function SuspendTile() {
 
 export function RebootTile() {
   const trpc = useTRPC();
-  const offline = useModuleOffline('system');
   const reboot = useMutation(trpc.system.reboot.mutationOptions());
-  if (offline) {
-    return (
-      <Tile icon={ArrowCounterClockwiseIcon} label={m.system_reboot()} state={m.pc_off()} disabled onPress={noop} />
-    );
-  }
   return (
     <HoldTile
       icon={ArrowCounterClockwiseIcon}
@@ -124,11 +103,7 @@ export function RebootTile() {
 
 export function PowerOffTile() {
   const trpc = useTRPC();
-  const offline = useModuleOffline('system');
   const powerOff = useMutation(trpc.system.powerOff.mutationOptions());
-  if (offline) {
-    return <Tile icon={PowerIcon} label={m.system_power_off()} state={m.pc_off()} disabled onPress={noop} />;
-  }
   return (
     <HoldTile
       icon={PowerIcon}

@@ -126,7 +126,7 @@ test.describe('node-link UI degradation', () => {
     await setNode(pc, { reset: true });
   });
 
-  test('C1: Deck PC tiles degrade to PC spento while Pomodoro and Accendi PC stay enabled and live-recover', async ({
+  test('C1: Deck PC tiles leave with the PC while Pomodoro and Accendi PC stay enabled, and come back live', async ({
     pc,
     browser,
   }) => {
@@ -143,22 +143,16 @@ test.describe('node-link UI degradation', () => {
       const wakeTile = page.getByRole('button', { name: /^Accendi PC:/ });
 
       await expect(audioTile).toBeEnabled();
-      await expect(audioTile).not.toHaveAccessibleName(/PC spento/);
       await expect(pomodoroTile).toBeEnabled();
       await expect(wakeTile).toBeEnabled();
 
-      // Secondary drops offline: tiles keep their slots, become disabled with "PC spento", and local tiles stay active.
+      // The PC goes off: nothing the owner cannot press stays on the deck.
       await setNode(pc, { online: false });
-      await expect(page.getByRole('button', { name: 'Audio: PC spento' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Microfono: PC spento' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Hub: PC spento' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Blocca: PC spento' })).toBeDisabled();
-      await expect(audioTile).toBeDisabled();
-      await expect(micTile).toBeDisabled();
-      await expect(hubTile).toBeDisabled();
-      await expect(lockTile).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Chat: PC spento' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Lettore: PC spento' })).toBeDisabled();
+      const deskPage = page.getByRole('region', { name: 'Scrivania', exact: true });
+      await expect(audioTile).toHaveCount(0);
+      for (const tile of [micTile, hubTile, lockTile]) await expect(tile).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^(Chat|Lettore):/ })).toHaveCount(0);
+      await expect(deskPage.getByRole('button')).toHaveCount(2);
 
       // Local Pomodoro and Accendi PC stay enabled and working.
       await expect(pomodoroTile).toBeEnabled();
@@ -169,14 +163,13 @@ test.describe('node-link UI degradation', () => {
       // Reconnecting restores interactive controls live without reloading the page.
       await setNode(pc, { online: true });
       await expect(audioTile).toBeEnabled();
-      await expect(audioTile).not.toHaveAccessibleName(/PC spento/);
-      await expect(page.getByText('PC spento')).toHaveCount(0);
+      for (const tile of [micTile, hubTile, lockTile]) await expect(tile).toBeEnabled();
     } finally {
       await context.close();
     }
   });
 
-  test('C2: Deck now-playing hides offline and Sistema Sospendi/Riavvia/Spegni/Consumo degrade to PC spento', async ({
+  test('C2: with the PC off the deck hides now-playing and the Sistema tiles but keeps theme and tile order, also when opened that way', async ({
     pc,
     browser,
   }) => {
@@ -194,15 +187,16 @@ test.describe('node-link UI degradation', () => {
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per spegnere il PC' })).toBeEnabled();
       await expect(systemPage.getByRole('button', { name: /^Monitor verticale:/ })).toBeEnabled();
 
-      // Negative & offline check: now-playing bar disappears and Sistema power/monitor tiles become disabled PC spento tiles.
       await setNode(pc, { online: false });
       await expect(nowPlaying).toHaveCount(0);
-      await expect(systemPage.getByRole('button', { name: 'Monitor verticale: PC spento' })).toBeDisabled();
-      await expect(systemPage.getByRole('button', { name: 'Sospendi: PC spento' })).toBeDisabled();
-      await expect(systemPage.getByRole('button', { name: 'Riavvia: PC spento' })).toBeDisabled();
-      await expect(systemPage.getByRole('button', { name: 'Spegni: PC spento' })).toBeDisabled();
-      await expect(systemPage.getByText('Consumo')).toBeVisible();
-      await expect(systemPage.getByText('PC spento').first()).toBeVisible();
+      const pcTiles = systemPage.getByRole('button', { name: /Monitor verticale|sospendere|riavviare|spegnere/ });
+      for (const open of ['while the deck is open', 'from the start']) {
+        if (open === 'from the start') await page.reload();
+        await expect(systemPage, open).toBeVisible();
+        await expect(pcTiles, open).toHaveCount(0);
+        await expect(systemPage.getByText('Consumo'), open).toHaveCount(0);
+        await expect(systemPage.getByRole('button', { name: 'Ordine dei comandi' }), open).toBeEnabled();
+      }
 
       // Live recovery brings back now-playing bar and enabled Sistema actions.
       await setNode(pc, { online: true });

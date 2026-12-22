@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
+import { useModuleOffline } from '../lib/node-state.ts';
 import type { ComponentType } from 'react';
 import { AudioControlTile, MicMuteTile } from '../modules/audio/deck-tile.tsx';
 import { PomodoroTile } from '../modules/pomodoro/deck-tile.tsx';
@@ -107,11 +108,19 @@ for (const module of moduleUIs) {
   });
 }
 
-/** The deck's pages with the tiles of modules that are off left out; a page left with nothing to show is dropped. */
+/**
+ * The deck's pages with only the tiles that can be pressed: those of modules that are off, or that run on a PC that is
+ * off, are left out. A page left with nothing to show is dropped.
+ */
 export function useDeckPages() {
   const isOn = useIsOn();
   const trpc = useTRPC();
-  const monitors = useSubscription(trpc.system.onMonitors.subscriptionOptions(undefined, { enabled: isOn('system') }));
+  // Only these run on the PC alone. The PC also reports modules the server runs itself, such as `wake`: those stay.
+  const pcOff: Record<string, boolean> = { audio: useModuleOffline('audio'), system: useModuleOffline('system') };
+  const isShown = (name: string) => isOn(name) && !pcOff[name];
+  const monitors = useSubscription(
+    trpc.system.onMonitors.subscriptionOptions(undefined, { enabled: isShown('system') }),
+  );
   const wakeTargets = useQuery(trpc.wake.targets.queryOptions(undefined, { enabled: isOn('wake') }));
   const hasWakeTargets = (wakeTargets.data?.length ?? 0) > 0;
   let result = pages.map((page) => ({ ...page, tiles: [...page.tiles] }));
@@ -127,7 +136,7 @@ export function useDeckPages() {
     result.find((page) => page.id === 'desk')?.tiles.push(WakeTile);
   }
   let counted: (Page & { count: number; tail?: number })[] = result.map((page) => {
-    const tiles = page.tiles.filter((tile) => isOn(tileOwner.get(tile) ?? ''));
+    const tiles = page.tiles.filter((tile) => isShown(tileOwner.get(tile) ?? ''));
     return {
       ...page,
       tiles,
@@ -140,16 +149,19 @@ export function useDeckPages() {
       counted = placeDeckTiles(counted, module.deck);
     }
   }
-  return counted
-    .filter((page) => page.tiles.length > 0 || page.extra)
-    .map((page) => ({
-      ...page,
-      tiles: page.tiles.map((Tile) => ({
-        Tile,
-        id: tileIds.get(Tile) ?? 'unknown',
-        label: tileLabels.get(Tile) ?? page.label,
-        count: Tile === MonitorTiles ? (monitors.data?.length ?? 0) : 1,
-        locked: Tile === MonitorTiles,
-      })),
-    }));
+  return (
+    counted
+      // Sistema also holds the theme and the tile order, which work with the PC off.
+      .filter((page) => page.tiles.length > 0 || page.extra || (page.id === 'system' && isOn('system')))
+      .map((page) => ({
+        ...page,
+        tiles: page.tiles.map((Tile) => ({
+          Tile,
+          id: tileIds.get(Tile) ?? 'unknown',
+          label: tileLabels.get(Tile) ?? page.label,
+          count: Tile === MonitorTiles ? (monitors.data?.length ?? 0) : 1,
+          locked: Tile === MonitorTiles,
+        })),
+      }))
+  );
 }

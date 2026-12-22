@@ -111,8 +111,8 @@ test.describe('node-link visual baselines', () => {
     const page = await context.newPage();
     try {
       await page.goto('/deck');
-      await expect(page.getByRole('button', { name: 'Audio: PC spento' })).toBeDisabled();
       await expect(page.getByRole('button', { name: /^Accendi PC:/ })).toBeEnabled();
+      await expect(page.getByRole('button', { name: /^Audio:/ })).toHaveCount(0);
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
