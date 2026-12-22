@@ -9,8 +9,8 @@ import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
 
 // Each e2e process owns a fake desktop, two free ports and a temp folder (`apps/e2e/tests/hosts.ts`), so running the
 // suite as N shards in parallel is N independent runs: no worker shares audio, media, pairing or a scheme file.
-// Four processes at once is the owner's approved hard cap; each process still runs one Playwright worker.
-export const WORKERS = 4;
+// Five processes at once (4 until 2026-12-22) is the owner's approved hard cap; each process still runs one Playwright worker.
+export const WORKERS = 5;
 
 /** Caps concurrent e2e processes via `HUB_E2E_WORKERS` (clamped to `1..WORKERS`) for constrained CI runners. */
 export function resolveWorkers(raw = process.env.HUB_E2E_WORKERS): number {

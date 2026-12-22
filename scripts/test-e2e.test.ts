@@ -55,7 +55,7 @@ void test('the queue starts jobs in order, never more than the slots at once, an
   assert.equal(code, 0);
   assert.equal(peak, 4);
   assert.deepEqual(started, ['a', 'b', 'c', 'd', 'e', 'f']);
-  assert.ok(WORKERS <= 4, 'never more than the 4 processes the owner approved');
+  assert.ok(WORKERS <= 5, 'never more than the 5 processes the owner approved');
 });
 
 void test('a failing job stops new jobs, lets the running ones finish and the exit code is 1', async () => {
@@ -291,7 +291,13 @@ void test('a red job keeps the stamps of the variants whose jobs all passed', as
     examples: false,
     shards: 1,
   }));
-  // Four slots: the first four jobs run, the second one fails, `private-b 2/2` never starts.
+  // Four slots, whatever the cap: the first four jobs run, the second one fails, `private-a` and `private-b 2/2` never start.
+  const configured = process.env.HUB_E2E_WORKERS;
+  process.env.HUB_E2E_WORKERS = '4';
+  t.after(() => {
+    if (configured === undefined) delete process.env.HUB_E2E_WORKERS;
+    else process.env.HUB_E2E_WORKERS = configured;
+  });
   const labels = ['public 1/1', 'example 1/2', 'example 2/2', 'private-b 1/2', 'private-a', 'private-b 2/2'];
   let release = () => {};
   const gate = new Promise<void>((done) => (release = done));
