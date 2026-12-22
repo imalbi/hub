@@ -335,7 +335,8 @@ void test('B-T4 & B-T6: secondary skips scheduler.start() even with overdue sche
       runsOn: 'any',
       create: () => ({
         router: router({
-          tick: protectedProcedure.mutation(() => {
+          tick: protectedProcedure.mutation(({ ctx }) => {
+            assert.equal(ctx.scheduled, true, 'an action can tell a scheduled run from a press');
             onTick();
             return { ok: true };
           }),

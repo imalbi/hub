@@ -359,7 +359,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       log: deps.log,
       invoke: (action) =>
         voiceContext
-          ? invokeScheduledAction(registered, voiceContext, action, states)
+          ? invokeScheduledAction(registered, { ...voiceContext, scheduled: true }, action, states)
           : Promise.reject(new Error('Scheduler invoke unavailable')),
     });
   if (!scheduler) onClose(() => effectiveScheduler.close());

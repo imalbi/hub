@@ -432,15 +432,15 @@ export function buildServer({
       restart: () => false,
     };
     let scheduledRouter: AnyRouter | undefined;
-    const invokeAction = (action: string, input?: unknown) => {
+    const invokeAction = (action: string, input?: unknown, context: Context = ownerContext) => {
       if (!scheduledRouter) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Router not ready' });
-      return invokeScheduledAction(scheduledRouter, ownerContext, action, states, input);
+      return invokeScheduledAction(scheduledRouter, context, action, states, input);
     };
     const scheduler = createScheduler({
       db,
       log: app.log,
       now: deps.schedulerNow,
-      invoke: (action) => invokeAction(action),
+      invoke: (action) => invokeAction(action, undefined, { ...ownerContext, scheduled: true }),
     });
     deps.onScheduler?.({ scheduler, db });
     const effectiveFetch =

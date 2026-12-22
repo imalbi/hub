@@ -51,6 +51,8 @@ export type Context = {
   client: Client;
   /** A human approved a pending agent action; settings still enforce the agent's limits. */
   agentRequest?: boolean;
+  /** Set by the scheduler only: nobody is waiting for the run, so an action may keep it out of the Job history. */
+  scheduled?: boolean;
   /** The request carried the per-boot host token (a script on the host), not the desk or deck chat. */
   viaHostToken?: boolean;
   /** Internal voice-to-assistant association, never accepted from request input. */
