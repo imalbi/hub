@@ -6,6 +6,8 @@ import { assistantAnswerSchema } from './assistant.ts';
 export const NODE_PROTOCOL = 6;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
+/** The receiver closes the whole link on a larger frame, so each sender must refuse it first. */
+export const MAX_FRAME_BYTES = 1 << 20;
 export const NODE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 
 const SKEW_OK_MS = 5_000;

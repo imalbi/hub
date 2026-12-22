@@ -89,8 +89,11 @@ void test('missing files, unsupported schemes and failed fetches return null', a
   }
 });
 
+// A real signature, so only the size refuses it.
+const pngOverCap = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(700 * 1024)]);
+
 void test('non-images and oversized streamed or declared images return null', async () => {
-  const bodies = [Buffer.from('<svg>untrusted</svg>'), Buffer.alloc(2 * 1024 * 1024 + 1)];
+  const bodies = [Buffer.from('<svg>untrusted</svg>'), pngOverCap];
   for (const body of bodies) {
     const fakeFetch: typeof fetch = () => Promise.resolve(new Response(body));
     assert.equal(await createMediaArt(metadata('https://example.com/art'), { fetch: fakeFetch })(), null);

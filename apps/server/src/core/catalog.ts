@@ -705,14 +705,16 @@ export function createCatalogService({
       return 'skipped';
     }
     const buildId = jobs.start('catalog.build', buildCommand.bin, buildCommand.args, buildTimeoutMs);
-    watchBuildJob(buildId, () => {
+    // The notice stays until the deploy ends well: a failed one leaves the change to apply.
+    watchJob(buildId, () => {
+      if (closed) return;
       const deployId = jobs.start(
         'catalog.deploy',
         deploy.command.bin,
         deploy.command.args,
         deploy.timeoutMs ?? 900_000,
       );
-      watchJob(deployId, () => onRestart?.());
+      restartAfter(deployId);
     });
     return 'started';
   }
@@ -738,10 +740,11 @@ export function createCatalogService({
     })();
   }
 
-  function watchBuildJob(jobId: string, afterBuild: () => void = () => onRestart?.()) {
+  /** The last job of a change: once it ends well there is nothing left to apply. */
+  function restartAfter(jobId: string) {
     watchJob(jobId, async () => {
       await setPendingApply(false);
-      if (!closed) afterBuild();
+      if (!closed) onRestart?.();
     });
   }
 
@@ -751,7 +754,7 @@ export function createCatalogService({
         throw new TRPCError({ code: 'CONFLICT', message: 'A catalog build is already running' });
       }
       const jobId = jobs.start('catalog.build', buildCommand.bin, buildCommand.args, buildTimeoutMs);
-      watchBuildJob(jobId);
+      restartAfter(jobId);
       return { jobId, restarting: Boolean(onRestart) };
     });
   }

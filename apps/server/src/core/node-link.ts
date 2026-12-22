@@ -9,6 +9,7 @@ import type { NodeHubLog } from './node-hub.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
+  MAX_FRAME_BYTES,
   NODE_PROTOCOL,
   parsePrimaryFrame,
   toTrpcErrorCode,
@@ -29,7 +30,6 @@ const DEFAULT_RECONNECT_MS = 5_000;
 // At boot the hub can start before the local LLM engine answers; keep probing so the link can announce local-llm later.
 const DEFAULT_PROBE_RETRY_MS = 15_000;
 const CALLER_TTL_MS = 60_000;
-const MAX_FRAME_BYTES = 1 << 20;
 const MAX_LLM_CHUNK_CHARS = 256 * 1024;
 const WS_OPEN = 1;
 const DESKTOP_CAPABILITY_MODULES = new Set(['audio', 'media', 'system']);
@@ -242,10 +242,17 @@ export function createNodeLink({
     abortCaelestia();
   }
 
-  function sendFrame(ws: NodeClientSocket, frame: unknown): boolean {
+  function sendFrame(ws: NodeClientSocket, frame: { t: string; reqId?: string; [key: string]: unknown }): boolean {
     if (stopped || socket !== ws || ws.readyState !== WS_OPEN) return false;
     try {
-      ws.send(JSON.stringify(frame));
+      const text = JSON.stringify(frame);
+      if (Buffer.byteLength(text) > MAX_FRAME_BYTES) {
+        log.warn({ nodeId, frame: frame.t }, 'Node link frame too large; not sent');
+        if (frame.t !== 'res' && frame.t !== 'llm-res') return false;
+        const { t: type, reqId } = frame;
+        return sendFrame(ws, { t: type, reqId, ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Response too large' });
+      }
+      ws.send(text);
       return true;
     } catch (error) {
       log.warn({ err: error, nodeId }, 'Failed to send node link frame');

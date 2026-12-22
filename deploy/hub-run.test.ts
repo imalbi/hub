@@ -56,19 +56,45 @@ void test('hub-run.sh restarts once on exit 75, exits 0 on second run, and write
   assert.equal(readFileSync(pidFile, 'utf8').trim(), lines[1]);
 });
 
-void test('hub-run.sh runs once and propagates non-75 exit code', async (t) => {
+const runs = (log: string) => readFileSync(log, 'utf8').trim().split('\n').length;
+const fast = { ...process.env, HUB_RUN_PAUSE: '1' };
+
+void test('hub-run.sh starts Hub again after a crash or a kill, and stays off after a clean exit', async (t) => {
   const { scriptPath, pidFile, runsLog } = makeFakeCmd(t, (log) =>
-    [`printf '%s\\n' "$$" >> "${log}"`, 'exit 3'].join('\n'),
+    [
+      `printf '%s\\n' "$$" >> "${log}"`,
+      `COUNT="$(wc -l < "${log}" | tr -d ' ')"`,
+      'if [ "$COUNT" = "1" ]; then exit 1; fi',
+      'if [ "$COUNT" = "2" ]; then kill -9 $$; fi',
+      'exit 0',
+    ].join('\n'),
   );
+  const result = await runHubRun([pidFile, 'sh', scriptPath], fast);
+  assert.equal(result.code, 0);
+  assert.equal(runs(runsLog), 3);
+  assert.match(result.stderr, /exited with code 1/);
+});
 
-  const result = await runHubRun([pidFile, 'sh', scriptPath]);
-  assert.equal(result.code, 3);
+void test('hub-run.sh stays off when deploy asked this very process to stop, even if it had to be killed', async (t) => {
+  const { scriptPath, pidFile, runsLog } = makeFakeCmd(t, (log) =>
+    [`printf '%s\\n' "$$" >> "${log}"`, `printf '%s\\n' "$$" > "$(dirname "${log}")/hub.pid.stop"`, 'kill -9 $$'].join(
+      '\n',
+    ),
+  );
+  const result = await runHubRun([pidFile, 'sh', scriptPath], fast);
+  assert.equal(result.code, 137);
+  assert.equal(runs(runsLog), 1);
+});
 
-  const lines = readFileSync(runsLog, 'utf8')
-    .trim()
-    .split('\n')
-    .filter((line) => line.length > 0);
-  assert.equal(lines.length, 1);
+void test('hub-run.sh gives way when another supervisor took the pid file during its pause', async (t) => {
+  const { scriptPath, pidFile, runsLog } = makeFakeCmd(t, (log) =>
+    [`printf '%s\\n' "$$" >> "${log}"`, `(sleep 0.3; echo 999999 > "$(dirname "${log}")/hub.pid") &`, 'exit 1'].join(
+      '\n',
+    ),
+  );
+  await runHubRun([pidFile, 'sh', scriptPath], fast);
+  assert.equal(runs(runsLog), 1);
+  assert.equal(readFileSync(pidFile, 'utf8').trim(), '999999');
 });
 
 void test('hub-run.sh exports HUB_SUPERVISED=1 to child command', async (t) => {

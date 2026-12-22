@@ -27,6 +27,7 @@ import type { Context } from './core/trpc.ts';
 import { createInbox, type Inbox } from './core/inbox.ts';
 import { createPush, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
+import { eq } from 'drizzle-orm';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
@@ -66,7 +67,8 @@ import {
   type FallbackNotice,
   type FallbackRuntime,
 } from './core/replica-boot.ts';
-import { createFallbackEnterWatcher, createFallbackReturnWatcher } from './core/replica-fallback.ts';
+import { linkRefused, nodeTokenExpiring, tokenRefusedInFallback } from './core/node-copy.ts';
+import { createFallbackEnterWatcher, createFallbackReturnWatcher, primaryIsUp } from './core/replica-fallback.ts';
 import { createReplicaPrimary, StageRestoreError } from './core/replica-primary.ts';
 import { createReplicaSecondary, startReplicaSchedule } from './core/replica-secondary.ts';
 import { RESTART_EXIT_CODE } from './core/settings-router.ts';
@@ -85,6 +87,7 @@ const defaultHubVersion = pkgVersionSchema.parse(
   JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')),
 ).version;
 
+const NODE_EXPIRY_NOTICE_MS = 14 * 86_400_000;
 const stripQuery = (url: string | undefined) => (url ?? '').split('?')[0] ?? '';
 /** The node token travels only in `Authorization: Bearer`, never in the query string. */
 const bearerToken = (authorization: string | undefined) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1] ?? null;
@@ -332,6 +335,15 @@ export function buildServer({
       nodeHub.setBuildId(await readBuildId(repoRoot));
     });
   }
+  async function runNotifyCmd(bin: string, args: string[]) {
+    const result = await run(bin, args);
+    if (result.code !== 0) {
+      app.log.warn({ bin, code: result.code, stderr: result.stderr }, 'Desktop notification command failed');
+    }
+  }
+  const notifyThisPc = ({ title, body }: { title: string; body: string }) =>
+    runNotifyCmd('notify-send', ['--app-name', 'Hub', '--', title, body]);
+  let warnBeforeExpiry: (peer: NonNullable<Awaited<ReturnType<typeof resolveNode>>>) => void = () => {};
   const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
   const confirmations = createConfirmations(Date.now, ({ name }) => {
     push.notify({ title: `Conferma richiesta: ${name}`, url: '/chat' });
@@ -398,6 +410,7 @@ export function buildServer({
       verifiedPeers.delete(request.raw);
       nodeSockets.track(verified.peerId, socket);
       nodeHub.attach(verified, socket);
+      warnBeforeExpiry(verified);
     });
   });
   // Registered after @fastify/websocket on purpose: the tRPC plugin's WebSocket route needs it.
@@ -438,6 +451,17 @@ export function buildServer({
       now: deps.schedulerNow,
       onInsert: (item) => push.notify({ title: item.title, url: item.link ?? '/chat' }),
     });
+    // Once per token: the Inbox keeps one item per key, and the item also reaches the phone as a push.
+    warnBeforeExpiry = ({ peerId, nodeId, expiresAt }) => {
+      if (expiresAt - Date.now() > NODE_EXPIRY_NOTICE_MS) return;
+      const name = db.select({ name: peers.name }).from(peers).where(eq(peers.id, peerId)).get()?.name ?? nodeId;
+      inbox.write({
+        writer: 'devices',
+        ...nodeTokenExpiring(name, expiresAt),
+        link: '/desk/devices',
+        dedupeKey: `node-token:${peerId}:${expiresAt}`,
+      });
+    };
     const discoveredDeps = {
       run,
       fetch: effectiveFetch,
@@ -708,6 +732,7 @@ export function buildServer({
         fetchFn: baseFetch,
         now: deps.replicaNow,
         log: app.log,
+        onRefused: () => void notifyThisPc(tokenRefusedInFallback),
         onExit: () => deps.exit?.(RESTART_EXIT_CODE),
       });
       returnWatcher.start();
@@ -717,12 +742,15 @@ export function buildServer({
     onClose(() => backup.close());
     if (replicaSecondary) onClose(() => replicaSecondary.close());
     if (config.server.role === 'secondary' && config.server.primary) {
+      const primaryUrl = config.server.primary.url;
       let replicaSchedule: ReturnType<typeof startReplicaSchedule> | undefined;
       const enterWatcher = replicaSecondary
         ? createFallbackEnterWatcher({
             dbPath,
             afterMs: config.server.fallbackAfterMs,
             latestReplica: () => replicaSecondary.latestReplica(),
+            primaryAnswers: () => primaryIsUp(primaryUrl, baseFetch),
+            onRefused: () => void notifyThisPc(linkRefused),
             onEnter: () => deps.exit?.(RESTART_EXIT_CODE),
             now: deps.replicaNow,
             log: app.log,
@@ -783,14 +811,8 @@ export function buildServer({
           restart: () => false,
         },
         onNotify: async ({ title, body, sound }) => {
-          const runNotifyCmd = async (bin: string, args: string[]) => {
-            const result = await run(bin, args);
-            if (result.code !== 0) {
-              app.log.warn({ bin, code: result.code, stderr: result.stderr }, 'Desktop notification command failed');
-            }
-          };
           await Promise.all([
-            runNotifyCmd('notify-send', ['--app-name', 'Hub', '--', title, body]),
+            notifyThisPc({ title, body }),
             ...(sound ? [runNotifyCmd('pw-play', [pomodoroChimePath])] : []),
           ]);
         },

@@ -14,6 +14,7 @@ import type { NodeRole } from './config-schema.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
+  MAX_FRAME_BYTES,
   NODE_PROTOCOL,
   parseSecondaryFrame,
   skewFor,
@@ -26,7 +27,6 @@ import {
 } from './node-protocol.ts';
 
 const MAX_MANIFEST_BYTES = 8192;
-const MAX_FRAME_BYTES = 1 << 20;
 const WS_OPEN = 1;
 
 export type NodeHubLog = {
@@ -236,6 +236,18 @@ function loadInitialCaelestia(filePath: string | undefined, log: NodeHubLog): Th
     return null;
   }
 }
+
+function requestText(frame: object) {
+  const text = JSON.stringify(frame);
+  if (Buffer.byteLength(text) > MAX_FRAME_BYTES)
+    throw new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Request too large for the peer node' });
+  return text;
+}
+
+const sendError = (error: unknown) =>
+  error instanceof TRPCError
+    ? error
+    : new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline', cause: error });
 
 /** Manages paired secondary WebSocket sessions, `hello` validation, clock skew, build drift, and heartbeat liveness. */
 export function createNodeHub({
@@ -902,7 +914,7 @@ export function createNodeHub({
       conn.pendingLlm.set(reqId, { resolve, reject, onChunk, cleanupSignal });
       try {
         conn.socket.send(
-          JSON.stringify({
+          requestText({
             t: 'llm-fetch',
             reqId,
             url,
@@ -914,7 +926,7 @@ export function createNodeHub({
       } catch (error) {
         conn.pendingLlm.delete(reqId);
         cleanupSignal?.();
-        reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline', cause: error }));
+        reject(sendError(error));
       }
     });
   }
@@ -1017,12 +1029,12 @@ export function createNodeHub({
       try {
         // shortcut: primaryFrameSchema uses strictObject so omitted undefined input fails parse; upgrade if optional later.
         conn.socket.send(
-          JSON.stringify({ t: 'req', reqId, path, kind, input: input === undefined ? null : input, caller, timeoutMs }),
+          requestText({ t: 'req', reqId, path, kind, input: input === undefined ? null : input, caller, timeoutMs }),
         );
       } catch (error) {
         clearTimeout(timer);
         conn.pending.delete(reqId);
-        reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline', cause: error }));
+        reject(sendError(error));
       }
     });
   }

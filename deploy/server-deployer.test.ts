@@ -385,6 +385,10 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
   assert.ok(11 < restartIdx);
   assert.match(restartCmd, /hub\.pid/);
   assert.match(restartCmd, /setsid/);
+  // The supervisor restarts whatever dies, so it is told which process is meant to stay down before the kill.
+  assert.ok(restartCmd.indexOf('"$PID_FILE.stop"') > 0);
+  assert.ok(restartCmd.indexOf('"$PID_FILE.stop"') < restartCmd.indexOf('kill "$OLD_PID"'));
+  assert.match(changed.getBootContent(), /> "\$PID_FILE\.stop"/);
   assert.match(restartCmd, /hub-run\.sh/);
   assert.match(restartCmd, /exec "\$@"/);
   assert.match(restartCmd, /< \/dev\/null/);

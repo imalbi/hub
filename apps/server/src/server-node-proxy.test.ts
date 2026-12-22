@@ -886,3 +886,23 @@ export default defineModule({
   );
   assert.equal(fx.primaryRunCalls.filter(({ cmd }) => cmd === 'mirror-tool').length, 0);
 });
+
+void test('an answer too large for one frame is refused alone: the PC link and the other calls stay up', async (t) => {
+  const bulky = defineModule({
+    name: 'bulky',
+    create: () => ({
+      router: router({
+        read: protectedProcedure
+          .meta({ label: 'Leggi', description: 'Read a large value', runsOn: 'capability:desktop' })
+          .query(() => 'x'.repeat(1 << 20)),
+      }),
+    }),
+  });
+  const fx = await startNodePairFixture(t, { testModules: [bulky], captureFrames: true });
+  const big = await fx.primaryCall('GET', 'bulky.read');
+  assert.equal(big.ok, false);
+  assert.equal(big.code, 'PAYLOAD_TOO_LARGE');
+  assert.equal((await fx.primaryCall('GET', 'audio.state')).ok, true);
+  const hellos = fx.capturedFrames.filter(({ frame }) => z.object({ t: z.literal('hello') }).safeParse(frame).success);
+  assert.equal(hellos.length, 1);
+});

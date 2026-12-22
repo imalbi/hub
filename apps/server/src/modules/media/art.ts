@@ -3,7 +3,8 @@ import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { readMediaMetadata } from './live.ts';
 
-const MAX_BYTES = 2 * 1024 * 1024;
+// The base64 answer crosses the node link in one frame of at most 1 MiB.
+const MAX_BYTES = 700 * 1024;
 const TIMEOUT_MS = 3000;
 
 function imageMime(bytes: Buffer) {

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, mock, test } from 'node:test';
 import { z } from 'zod';
 import { emptyConfig } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { buildServer } from '../server.ts';
+import { startNodePairFixture } from '../testing/node-pair-fixture.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -163,4 +165,29 @@ void test('A7: the trpc WebSocket keeps refusing a missing Origin', async () => 
     req.end();
   });
   assert.equal(status, 403);
+});
+
+void test('a node whose token ends within two weeks leaves one Inbox notice, a fresh one none', async (t) => {
+  for (const [days, notices] of [
+    [10, 1],
+    [100, 0],
+  ] as const) {
+    const fx = await startNodePairFixture(t);
+    await fx.stopSecondary();
+    await fx.waitForPeerOnline(false);
+    const db = new DatabaseSync(fx.primaryDb);
+    db.prepare('UPDATE peers SET expires_at = ?').run(Date.now() + days * 86_400_000);
+    db.close();
+    for (let i = 0; i < 2; i++) {
+      await fx.startSecondary();
+      await fx.waitForPeerOnline(true);
+      await fx.stopSecondary();
+      await fx.waitForPeerOnline(false);
+    }
+    const state = await fx.primaryCall('GET', 'inbox.state');
+    const items = z.object({ items: z.array(z.object({ writer: z.string(), title: z.string(), link: z.string() })) });
+    const found = items.parse(state.data).items.filter((item) => item.writer === 'devices');
+    assert.equal(found.length, notices, `${days} days`);
+    if (notices) assert.match(found[0]?.title ?? '', /^Il collegamento con PC scade il /);
+  }
 });
