@@ -105,12 +105,8 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset(process.env.HUB_COMPILER_LOG ? { logger: compilerLogger } : undefined)] }),
     tailwindcss(),
     extraLicenses(),
-    paraglideVitePlugin({
-      project: './project.inlang',
-      outdir: './src/paraglide',
-      // Italian only; Paraglide is here to keep copy out of components, not for translation.
-      strategy: ['baseLocale'],
-    }),
+    // The other options are in `project.inlang/paraglide.config.js`, shared with `pnpm i18n`.
+    paraglideVitePlugin({ project: './project.inlang', outdir: './src/paraglide' }),
   ],
   // `ws: true` forwards the WebSocket upgrade of the tRPC subscriptions along with the Origin header the server checks.
   server: {
