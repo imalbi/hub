@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { activeTab, tabParam } from '../lib/zone-search.ts';
 import { m } from '../paraglide/messages.js';
-import { TabBarRowSlot, TabBarSlot } from '../shell/header-slot.tsx';
+import { TabBarHide, TabBarRowSlot, TabBarSlot } from '../shell/header-slot.tsx';
 import { useSlotContent } from '../shell/media-dock-slot.tsx';
 import { PageSurface } from '../shell/page-surface.tsx';
 import { LiquidTabs } from './ui/liquid-tabs.tsx';
@@ -33,6 +33,7 @@ export function ZoneTabs({
   const [row, setRow] = useState<HTMLElement | null>(null);
   const hasRow = useSlotContent(row);
   const hasSlot = useSlotContent(slot);
+  const [hidden, setHidden] = useState(false);
   const pendingFocus = useRef<string | null>(null);
   const navigate = useNavigate();
   const { tab } = useSearch({ strict: false });
@@ -92,14 +93,17 @@ export function ZoneTabs({
           <div ref={setSlot} className="ml-auto flex min-w-0 flex-1 items-center gap-sm empty:hidden" />
         </>
       }
+      islandEmpty={hidden}
       barVisible={hasRow}
       bar={<div ref={setRow} className="empty:hidden" />}
     >
       <TabBarSlot value={slot}>
         <TabBarRowSlot value={row}>
-          <Crossfade subject={active.id} className="min-h-0 flex-1">
-            {active.content}
-          </Crossfade>
+          <TabBarHide value={setHidden}>
+            <Crossfade subject={active.id} className="min-h-0 flex-1">
+              {active.content}
+            </Crossfade>
+          </TabBarHide>
         </TabBarRowSlot>
       </TabBarSlot>
     </PageSurface>

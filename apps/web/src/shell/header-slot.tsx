@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, type ReactNode } from 'react';
 import { useIsPresent } from 'motion/react';
 import { createPortal } from 'react-dom';
 
@@ -17,4 +17,16 @@ export function TabBarRow({ children }: { children: ReactNode }) {
   const slot = useContext(TabBarRowSlot);
   const present = useIsPresent();
   return slot && present ? createPortal(children, slot) : null;
+}
+
+export const TabBarHide = createContext<((hidden: boolean) => void) | null>(null);
+
+/** While mounted the zone's tabs are hidden: on the phone an open record has its own way back and takes the whole page. */
+export function HideTabBar() {
+  const hide = useContext(TabBarHide);
+  useLayoutEffect(() => {
+    hide?.(true);
+    return () => hide?.(false);
+  }, [hide]);
+  return null;
 }

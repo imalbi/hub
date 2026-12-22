@@ -19,6 +19,7 @@ import { useAssistantState } from './assistant-state.tsx';
 import { writerDisplayName, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { PhoneVoiceButton } from './phone-voice.tsx';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
+import { phoneMenuZones } from './phone-menu.ts';
 import { useZones, zoneAt } from './zones.ts';
 
 interface PrimaryNavItem {
@@ -139,9 +140,7 @@ export function PhonePill({
     },
   ];
 
-  const primaryIds = new Set(['overview', 'calendar', 'messages']);
-  // Sistema is a desk page: the phone menu leaves it out (owner, 2026-12-22).
-  const secondaryZones = zones.filter((zone) => !primaryIds.has(zone.id) && zone.id !== 'system');
+  const secondaryZones = phoneMenuZones(zones);
 
   // Auto-grow the pill input upward up to 4 lines, then scroll inside the field.
   useLayoutEffect(() => {
@@ -311,7 +310,7 @@ export function PhonePill({
         )}
       </nav>
 
-      <Sheet open={navOpen} onOpenChange={setNavOpen} side="bottom" title={m.phone_nav_title()}>
+      <Sheet open={navOpen} onOpenChange={setNavOpen} side="bottom" ariaLabel={m.phone_nav_title()}>
         <div className="flex flex-col gap-2xs">
           {primaryItems.map((item) => {
             const Icon = item.icon;
@@ -334,40 +333,35 @@ export function PhonePill({
             );
           })}
 
-          {secondaryZones.length > 0 && (
-            <>
-              <div aria-hidden="true" className="my-xs border-t border-border" />
-              {secondaryZones.map((zone) => {
-                const Icon = zone.icon;
-                const active = currentZone?.id === zone.id && !onAssistantPage;
-                return (
-                  <Link
-                    key={zone.id}
-                    to={zone.path}
-                    params={zone.params}
-                    onClick={() => setNavOpen(false)}
-                    className={`flex min-h-touch items-center gap-md rounded-lg px-md text-body transition-colors focus-visible:outline focus-visible:outline-accent ${
-                      active
-                        ? 'bg-muted font-semibold text-foreground'
-                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                    }`}
-                  >
-                    <Icon aria-hidden="true" className="size-icon shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{zone.label()}</span>
-                  </Link>
-                );
-              })}
-            </>
-          )}
           <div aria-hidden="true" className="my-xs border-t border-border" />
-          <Link
-            to="/deck"
-            onClick={() => setNavOpen(false)}
-            className="flex min-h-touch items-center gap-md rounded-lg px-md text-body text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-          >
-            <GridNineIcon aria-hidden="true" className="size-icon shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{m.phone_nav_deck()}</span>
-          </Link>
+          <div className="grid grid-cols-2 gap-2xs">
+            {secondaryZones.map((zone) => {
+              const Icon = zone.icon;
+              const active = currentZone?.id === zone.id && !onAssistantPage;
+              return (
+                <Link
+                  key={zone.id}
+                  to={zone.path}
+                  params={zone.params}
+                  onClick={() => setNavOpen(false)}
+                  className={`flex min-h-touch items-center gap-md rounded-lg px-md text-body transition-colors focus-visible:outline focus-visible:outline-accent ${
+                    active ? 'bg-muted font-semibold text-foreground' : 'text-foreground hover:bg-muted/60'
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="size-icon shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{zone.label()}</span>
+                </Link>
+              );
+            })}
+            <Link
+              to="/deck"
+              onClick={() => setNavOpen(false)}
+              className="flex min-h-touch items-center gap-md rounded-lg px-md text-body text-foreground transition-colors hover:bg-muted/60 focus-visible:outline focus-visible:outline-accent"
+            >
+              <GridNineIcon aria-hidden="true" className="size-icon shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{m.phone_nav_deck()}</span>
+            </Link>
+          </div>
         </div>
       </Sheet>
     </>
