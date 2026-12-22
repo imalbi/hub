@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet } from '@tanstack/react-router';
 import { m } from '../paraglide/messages.js';
+import { useNarrow } from '../lib/use-narrow.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { useTheme } from '../theme/theme.tsx';
 import { builtInThemes } from '../theme/themes.ts';
 import { PageSurface } from '../shell/page-surface.tsx';
 import { moduleLabel } from './module-label.ts';
+import { PhoneSettings } from './phone-settings.tsx';
 
 const states = { on: m.settings_state_on, off: m.settings_state_off, failed: m.settings_state_failed } as const;
 // `on` only has a dot when the module carries a note (not set up yet): muted, not the old green.
@@ -16,8 +18,21 @@ const rowClass =
 // The list is an inner panel (`bg-muted`), so the open row and the hover are one step lighter, `bg-surface`.
 const rowActive = { className: 'bg-surface' };
 
-/** One page surface (step 47b): the list is an inner panel on the left, the page of the chosen entry opens beside it, scrolling on its own. */
+/** The list with the chosen page beside it; on a phone every settings address shows the one reduced page. */
 export function SettingsLayout() {
+  const narrow = useNarrow();
+  if (!narrow) return <DeskSettings />;
+  return (
+    <div data-fill className="col-span-12 flex h-full min-h-0 flex-col">
+      <PageSurface fill>
+        <PhoneSettings />
+      </PageSurface>
+    </div>
+  );
+}
+
+/** One page surface (step 47b): the list is an inner panel on the left, the page of the chosen entry opens beside it, scrolling on its own. */
+function DeskSettings() {
   const trpc = useTRPC();
   const modules = useQuery(trpc.settings.modules.queryOptions());
   const catalog = useQuery(trpc.catalog.state.queryOptions());

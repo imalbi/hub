@@ -909,6 +909,29 @@ void test('an answer too large for one frame is refused alone: the PC link and t
   assert.equal(hellos.length, 1);
 });
 
+void test('a subscription value too large for one frame ends that subscription with an error, not in silence', async (t) => {
+  const bulky = defineModule({
+    name: 'bulky',
+    create: () => ({
+      router: router({
+        onRead: protectedProcedure.meta({ runsOn: 'capability:desktop' }).subscription(async function* () {
+          yield 'x'.repeat(1 << 20);
+        }),
+      }),
+    }),
+  });
+  const fx = await startNodePairFixture(t, { testModules: [bulky] });
+  const addr = fx.primary.server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const sub = connectTrpcWs(addr.port);
+  t.after(() => sub.close());
+  await sub.subscribe('bulky.onRead');
+  assert.deepEqual(await sub.next(), { id: 1, result: { type: 'started' } });
+  const answer = z.object({ error: z.object({ data: z.object({ code: z.string() }) }) }).parse(await sub.next());
+  assert.equal(answer.error.data.code, 'PAYLOAD_TOO_LARGE');
+  assert.equal((await fx.primaryCall('GET', 'audio.state')).ok, true);
+});
+
 void test('a WebSocket subscription error for peerOffline carries data.reason, including via sub-end', async (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());

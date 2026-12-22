@@ -675,11 +675,12 @@ export function createNodeLink({
           controller.signal,
           () => stopped || socket !== ws || ws.readyState !== WS_OPEN,
           (value) => {
-            sendFrame(ws, {
-              t: 'sub-data',
-              subId: frame.subId,
-              data: value === undefined ? null : value,
-            });
+            const data = value === undefined ? null : value;
+            if (sendFrame(ws, { t: 'sub-data', subId: frame.subId, data })) return;
+            // Too large to send: say so and stop, or whoever is listening waits forever. On a closed socket this is a no-op.
+            const message = 'Response too large';
+            sendFrame(ws, { t: 'sub-end', subId: frame.subId, code: 'PAYLOAD_TOO_LARGE', message });
+            controller.abort();
           },
           (error) => {
             const trpcError = getTRPCErrorFromUnknown(error);

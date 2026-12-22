@@ -192,3 +192,82 @@ test('phone Oggi lists each today Post-it once, keeps empty-state false, and kee
   const upcomingSection = page.locator('section', { has: page.getByRole('heading', { name: 'Prossimi giorni' }) });
   await expect(upcomingSection.getByText('Nota domani telefono')).toHaveCount(1);
 });
+
+test('Impostazioni on the phone is one reduced page: this phone, the PC and the modules to check', async ({ page }) => {
+  await page.route(/\/trpc\/[^?]*(settings\.modules|wake\.targets|push\.status)/, async (route) => {
+    const names = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
+    const response = await route.fetch();
+    const body: unknown[] = await response.json();
+    const row = (name: string, status: string, reason?: string) => ({ name, kind: 'public', status, reason });
+    const fakes: Record<string, unknown> = {
+      'settings.modules': [
+        row('calendar', 'on'),
+        row('jobs', 'off'),
+        row('audio', 'off', 'other-node'),
+        row('system', 'failed'),
+      ],
+      'wake.targets': ['pc-main'],
+      'push.status': { device: true, subscribed: false },
+    };
+    const json = body.map((reply, i) => {
+      const name = names[i] ?? '';
+      return name in fakes ? { result: { data: fakes[name] } } : reply;
+    });
+    await route.fulfill({ response, json });
+  });
+  // Any settings address lands here on a phone.
+  await page.goto('/desk/settings/core');
+  await expect(page.getByRole('heading', { level: 1, name: 'Impostazioni' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sezioni' })).toHaveCount(0);
+
+  const phone = page.getByRole('region', { name: 'Questo telefono' });
+  await expect(phone.getByRole('switch', { name: 'Notifiche' })).not.toBeChecked();
+  const look = phone.getByRole('button', { name: /^Aspetto/ });
+  await look.click();
+  await page.getByRole('option', { name: 'Chiaro', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  await look.click();
+  await page.getByRole('option', { name: 'Scuro', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'dark');
+
+  const pc = page.getByRole('region', { name: 'PC', exact: true });
+  await expect(pc.getByText('Spento')).toBeVisible();
+  await expect(pc.getByRole('button', { name: 'Invia segnale' })).toBeVisible();
+
+  // What did not start comes first; what runs on the other machine is not a problem.
+  const rows = page.getByRole('region', { name: 'Moduli da guardare' }).getByRole('listitem');
+  await expect(rows).toHaveText([/Non avviato$/, /Spento$/]);
+  await expect(page.getByText('Moduli, Catalogo, IA e chiavi si cambiano dal PC.')).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/settings');
+  if (process.env.HUB_E2E_SHOTS) await page.screenshot({ path: `${process.env.HUB_E2E_SHOTS}/ImpostazioniTel.png` });
+
+  // The desk keeps its list.
+  await page.setViewportSize(DESKTOP);
+  await expect(page.getByRole('navigation', { name: 'Sezioni' })).toBeVisible();
+});
+
+test('Impostazioni on the phone still offers this phone and a retry when the modules cannot be read', async ({
+  page,
+}) => {
+  let broken = true;
+  await page.route(/\/trpc\/[^?]*settings\.modules/, async (route) => {
+    if (!broken) return route.continue();
+    const names = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
+    const error = {
+      error: { message: 'down', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } },
+    };
+    const response = await route.fetch();
+    const body: unknown[] = await response.json();
+    return route.fulfill({
+      status: 207,
+      json: body.map((reply, i) => (names[i] === 'settings.modules' ? error : reply)),
+    });
+  });
+  await page.goto('/desk/settings');
+  const modules = page.getByRole('region', { name: 'Moduli da guardare' });
+  await expect(modules.getByText('Impostazioni non disponibili')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('region', { name: 'Questo telefono' })).toBeVisible();
+  broken = false;
+  await modules.getByRole('button', { name: 'Riprova' }).click();
+  await expect(page.getByText('Impostazioni non disponibili')).toHaveCount(0);
+});
