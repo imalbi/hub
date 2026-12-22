@@ -6,7 +6,6 @@ import { DeviceRow } from '../../components/device-row.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { Tile } from '../../components/tile.tsx';
 import { Dialog } from '../../components/ui/dialog.tsx';
-import { useModuleOffline } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 
@@ -20,9 +19,9 @@ const stateText = {
 } satisfies Record<Monitor['state'], () => string>;
 
 /** The configured monitors, live. An empty list (nothing configured) shows nothing anywhere; no data yet is the same. */
-function useMonitors(enabled = true) {
+function useMonitors() {
   const trpc = useTRPC();
-  const state = useSubscription(trpc.system.onMonitors.subscriptionOptions(undefined, { enabled }));
+  const state = useSubscription(trpc.system.onMonitors.subscriptionOptions());
   return { monitors: state.data ?? [], stale: useConnectionLost() };
 }
 
@@ -81,8 +80,7 @@ export function MonitorRows() {
 
 /** One deck tile per configured monitor, opening the same controls as the desk row. */
 export function MonitorTiles() {
-  const offline = useModuleOffline('system');
-  const { monitors, stale } = useMonitors(!offline);
+  const { monitors, stale } = useMonitors();
   const [selected, setSelected] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const selectedMonitor = monitors.find((monitor) => monitor.output === selected);
@@ -92,10 +90,10 @@ export function MonitorTiles() {
         <Tile
           key={monitor.output}
           icon={MonitorIcon}
-          iconWeight={!offline && monitor.state === 'on' ? 'fill' : 'regular'}
+          iconWeight={monitor.state === 'on' ? 'fill' : 'regular'}
           label={monitor.label}
-          state={offline ? m.pc_off() : monitorText(monitor)}
-          disabled={offline || monitor.state === 'absent' || monitor.state === 'unknown'}
+          state={monitorText(monitor)}
+          disabled={monitor.state === 'absent' || monitor.state === 'unknown'}
           stale={stale}
           onPress={() => {
             setSelected(monitor.output);

@@ -7,15 +7,13 @@ import { RegistryButton } from '../../components/registry-button.tsx';
 import { Dialog } from '../../components/ui/dialog.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { m } from '../../paraglide/messages.js';
-import { useModuleOffline } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { OutputSwitch } from './output-switch.tsx';
 
 export function AudioControlTile() {
   const trpc = useTRPC();
   const stale = useConnectionLost();
-  const offline = useModuleOffline('audio');
-  const audio = useSubscription(trpc.audio.onState.subscriptionOptions(undefined, { enabled: !offline }));
+  const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
   const volume = useMutation(trpc.audio.setVolume.mutationOptions());
   const mute = useMutation(trpc.audio.toggleMute.mutationOptions());
   const [open, setOpen] = useState(false);
@@ -26,24 +24,22 @@ export function AudioControlTile() {
     audio.data?.volume === undefined || audio.data.volume === null
       ? null
       : (draft ?? Math.round(audio.data.volume * 100));
-  const disabled = offline || !audio.data || stale;
+  const disabled = !audio.data || stale;
   const output = audio.data?.current?.label ?? m.audio_output_none();
-  const state = offline
-    ? m.pc_off()
-    : stale
-      ? m.tile_unavailable()
-      : !audio.data
-        ? m.tile_loading()
-        : audio.data.volume === null || audio.data.muted === null
-          ? m.tile_unavailable()
-          : audio.data.muted
-            ? m.audio_output_off()
-            : `${output} · ${Math.round(audio.data.volume * 100)}%`;
+  const state = stale
+    ? m.tile_unavailable()
+    : !audio.data
+      ? m.tile_loading()
+      : audio.data.volume === null || audio.data.muted === null
+        ? m.tile_unavailable()
+        : audio.data.muted
+          ? m.audio_output_off()
+          : `${output} · ${Math.round(audio.data.volume * 100)}%`;
 
   return (
     <>
       <Tile
-        icon={!offline && audio.data?.muted ? SpeakerSlashIcon : SpeakerHighIcon}
+        icon={audio.data?.muted ? SpeakerSlashIcon : SpeakerHighIcon}
         label={m.audio_control()}
         state={state}
         disabled={disabled}
@@ -98,28 +94,25 @@ export function AudioControlTile() {
 
 export function MicMuteTile() {
   const trpc = useTRPC();
-  const offline = useModuleOffline('audio');
-  const audio = useSubscription(trpc.audio.onState.subscriptionOptions(undefined, { enabled: !offline }));
+  const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
   const mute = useMutation(trpc.audio.toggleMicMute.mutationOptions());
   const stale = useConnectionLost();
   return (
     <Tile
-      icon={!offline && audio.data?.micMuted ? MicrophoneSlashIcon : MicrophoneIcon}
+      icon={audio.data?.micMuted ? MicrophoneSlashIcon : MicrophoneIcon}
       label={m.audio_microphone()}
       state={
-        offline
-          ? m.pc_off()
-          : audio.data?.micMuted === null
-            ? m.tile_unavailable()
-            : audio.data
-              ? audio.data.micMuted
-                ? m.audio_muted()
-                : m.audio_unmuted()
-              : m.tile_loading()
+        audio.data?.micMuted === null
+          ? m.tile_unavailable()
+          : audio.data
+            ? audio.data.micMuted
+              ? m.audio_muted()
+              : m.audio_unmuted()
+            : m.tile_loading()
       }
       pending={mute.isPending}
       error={mute.isError}
-      disabled={offline || !audio.data || stale || audio.data.micMuted === null}
+      disabled={!audio.data || stale || audio.data.micMuted === null}
       stale={stale}
       onPress={() => mute.mutate()}
     />
