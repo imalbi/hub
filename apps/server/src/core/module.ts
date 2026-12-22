@@ -121,6 +121,9 @@ export type ModuleCreateDeps = Omit<DiscoveredDeps, 'capabilities' | 'trackJob' 
   config: unknown;
 };
 
+export const MAX_SPECIALIST_CONTEXT_CHARS = 40_000;
+const specialistMaxContextCharsSchema = z.number().int().positive().max(MAX_SPECIALIST_CONTEXT_CHARS);
+
 export type ModuleSpecialistSpec<D = ModuleCreateDeps> = {
   description: string;
   prompt: string;
@@ -129,6 +132,8 @@ export type ModuleSpecialistSpec<D = ModuleCreateDeps> = {
   label?: string;
   /** False keeps the specialist out of the chat picker; defaults to true. */
   chat?: boolean;
+  /** Optional ceiling for the specialist context summary, at most 40,000 characters. */
+  maxContextChars?: number;
 };
 
 export type RegisteredSpecialist = {
@@ -138,6 +143,7 @@ export type RegisteredSpecialist = {
   context?: () => string | Promise<string>;
   label?: string;
   chat?: boolean;
+  maxContextChars?: number;
 };
 
 /** What a discovered (private or example) module gets: never the core database. */
@@ -235,6 +241,9 @@ export function defineModule<
 }) {
   if (definition.tools !== undefined) z.array(toolNameSchema).parse(definition.tools);
   const specialistDef = definition.specialist;
+  if (specialistDef?.maxContextChars !== undefined) {
+    specialistMaxContextCharsSchema.parse(specialistDef.maxContextChars);
+  }
   const specialistContext = specialistDef?.context;
   const specialist: ModuleSpecialistSpec | undefined = specialistDef
     ? {
@@ -242,6 +251,7 @@ export function defineModule<
         prompt: specialistDef.prompt,
         label: specialistDef.label,
         chat: specialistDef.chat,
+        ...(specialistDef.maxContextChars !== undefined ? { maxContextChars: specialistDef.maxContextChars } : {}),
         ...(specialistContext
           ? {
               context(deps: ModuleCreateDeps) {

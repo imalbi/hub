@@ -15,7 +15,7 @@ export function ServerWidget({ size }: { size: WidgetSize }) {
 /** Phone-widget shape: active state in header, uptime figure large bottom-left with "dall'ultimo avvio". */
 function SmallServer() {
   const trpc = useTRPC();
-  const health = useQuery(trpc.health.queryOptions());
+  const health = useQuery(trpc.health.queryOptions(undefined, { meta: { inlineError: true } }));
   const headerState = health.data ? (
     <span className="inline-flex items-center gap-xs text-muted-foreground">
       <span aria-hidden className="size-2xs rounded-full bg-success" />

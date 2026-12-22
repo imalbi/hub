@@ -16,7 +16,7 @@ import { beginRestart } from './restart.ts';
 export function CatalogPage() {
   const trpc = useTRPC();
   const queries = useQueryClient();
-  const catalog = useQuery(trpc.catalog.state.queryOptions());
+  const catalog = useQuery(trpc.catalog.state.queryOptions(undefined, { meta: { inlineError: true } }));
   const jobs = useSubscription({
     ...trpc.jobs.onUpdate.subscriptionOptions(),
     onData: () => void queries.invalidateQueries({ queryKey: trpc.catalog.state.queryKey() }),

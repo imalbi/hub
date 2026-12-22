@@ -152,7 +152,7 @@ export function DeskCommandPalette({
   const answer = useRef<Awaited<ReturnType<typeof client.assistant.ask.mutate>> | null>(null);
   const [recent, setRecent] = useState(recentPaths);
   const zones = useZones();
-  const registry = useQuery(trpc.registry.list.queryOptions(undefined, { enabled: open }));
+  const registry = useQuery(trpc.registry.list.queryOptions(undefined, { enabled: open, meta: { inlineError: true } }));
   useEffect(() => {
     try {
       localStorage.setItem('hub.palette.recent', JSON.stringify(recent));

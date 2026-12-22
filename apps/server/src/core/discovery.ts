@@ -16,6 +16,7 @@ import {
   type ModuleSpecialistSpec,
   type RegisteredSpecialist,
   type SeedScheduleFn,
+  MAX_SPECIALIST_CONTEXT_CHARS,
 } from './module.ts';
 import { scopeInboxWriter, type InboxWriter } from './inbox.ts';
 import { createCapabilityRegistry } from './capabilities.ts';
@@ -69,6 +70,7 @@ const definitionSchema = z.object({
         .optional(),
       label: z.string().trim().min(1).max(160).optional(),
       chat: z.boolean().optional(),
+      maxContextChars: z.number().int().positive().max(MAX_SPECIALIST_CONTEXT_CHARS).optional(),
     })
     .optional(),
   // A relative path would resolve against the server's working directory.
@@ -327,6 +329,7 @@ export async function discoverModules({
           prompt: definition.specialist.prompt,
           label: definition.specialist.label,
           chat: definition.specialist.chat,
+          maxContextChars: definition.specialist.maxContextChars,
           ...(specContext ? { context: () => specContext(moduleDeps) } : {}),
         });
       }

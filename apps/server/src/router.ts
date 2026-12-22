@@ -266,6 +266,9 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
         prompt: definition.specialist.prompt,
         label: definition.specialist.label,
         chat: definition.specialist.chat,
+        ...(definition.specialist.maxContextChars !== undefined
+          ? { maxContextChars: definition.specialist.maxContextChars }
+          : {}),
         ...(specContext ? { context: () => specContext(createdModuleDeps) } : {}),
       });
     }

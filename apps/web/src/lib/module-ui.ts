@@ -64,6 +64,8 @@ export type TodayLine = {
   value?: string;
   href?: string;
   dismiss?: { label: string; run: () => void };
+  /** A button beside the text, also on a row with `href`. Oggi compares rows without functions: put what `run` depends on in `id`. */
+  action?: { label: string; run: () => Promise<unknown> };
 };
 /** A hook Oggi calls per day it shows; null or [] when the module has nothing to say about that day. */
 export type TodayLinesHook = (day: TodayDay) => TodayLine[] | null;

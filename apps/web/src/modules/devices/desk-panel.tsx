@@ -24,7 +24,11 @@ export function usePairing() {
   const now = useNow(createCode.data?.expiresAt ?? 'clock');
   const remaining = createCode.data ? Math.max(0, Math.ceil((createCode.data.expiresAt - now) / 1000)) : 0;
   // The list changes only when someone pairs, so it refreshes while a code is on screen instead of by push.
-  const devices = useQuery({ ...trpc.devices.list.queryOptions(), refetchInterval: remaining > 0 ? 2000 : false });
+  const devices = useQuery({
+    ...trpc.devices.list.queryOptions(),
+    refetchInterval: remaining > 0 ? 2000 : false,
+    meta: { inlineError: true },
+  });
   const revoke = useMutation(
     trpc.devices.revoke.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.devices.list.queryKey() }),

@@ -34,7 +34,7 @@ export function ExtractionRecord({ reference, day }: { reference: Reference; day
   );
 }
 function CalendarRecord({ id, day }: { id: string; day: string }) {
-  const events = useEvents({ from: day, to: day });
+  const events = useEvents({ from: day, to: day }, 'calendar', true);
   const event = events.data?.find((item) => item.id === id);
   if (event)
     return (
@@ -50,7 +50,7 @@ function SourceRecord({ reference }: { reference: Reference }) {
   const record = useQuery(
     trpc.extraction.source.queryOptions(
       { source: reference.source, id: reference.id, kind: reference.kind ?? 'note' },
-      { retry: false, staleTime: 0 },
+      { retry: false, staleTime: 0, meta: { inlineError: true } },
     ),
   );
   if (record.data) return <p className="break-words whitespace-pre-wrap">{record.data.text}</p>;

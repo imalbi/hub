@@ -11,7 +11,7 @@ const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digi
 export function BriefWidget() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const latest = useQuery(trpc.calendar.brief.latest.queryOptions());
+  const latest = useQuery(trpc.calendar.brief.latest.queryOptions(undefined, { meta: { inlineError: true } }));
   const lost = useConnectionLost();
   const options = {
     onSuccess: async (data: NonNullable<typeof latest.data>) => {

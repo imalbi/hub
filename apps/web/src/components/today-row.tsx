@@ -1,6 +1,7 @@
 import { useRouter } from '@tanstack/react-router';
 import { XIcon } from '@phosphor-icons/react';
 import type { TodayLine } from '../lib/module-ui.ts';
+import { ActionButton } from './ui/action-button.tsx';
 import { TextMorph } from './ui/text-morph.tsx';
 import { FadingLine } from './ui/fading-line.tsx';
 import { Badge } from './ui/badge.tsx';
@@ -23,7 +24,7 @@ export function TodayRow({ line }: { line: TodayLine }) {
         {line.text}
         {line.muted && <span className="text-muted-foreground"> {line.muted}</span>}
       </FadingLine>
-      {(line.value ?? (line.href ? m.today_open() : undefined)) && (
+      {(line.value ?? (line.href && !line.action ? m.today_open() : undefined)) && (
         <span
           className={
             line.value ? 'shrink-0 text-caps text-muted-foreground' : 'shrink-0 text-caption text-muted-foreground'
@@ -34,9 +35,24 @@ export function TodayRow({ line }: { line: TodayLine }) {
       )}
     </>
   );
+  const action = line.action && (
+    <ActionButton
+      size="sm"
+      variant="outline"
+      label={line.action.label}
+      labels={{
+        idle: line.action.label,
+        pending: m.action_pending(),
+        success: m.action_done(),
+        error: m.tile_error(),
+      }}
+      action={line.action.run}
+      className="shrink-0"
+    />
+  );
   const row = 'flex min-h-0 min-w-0 items-center gap-sm text-body';
   return (
-    <li className="min-w-0">
+    <li className={line.action ? 'flex min-w-0 items-center gap-sm' : 'min-w-0'}>
       {line.href ? (
         // A plain anchor pushed through the router: hrefs carry search params (Lavoro's `?segment=`), which `Link`'s typed `to` does not take as a string.
         <a
@@ -46,12 +62,12 @@ export function TodayRow({ line }: { line: TodayLine }) {
             event.preventDefault();
             if (line.href) router.history.push(line.href);
           }}
-          className={`${row} rounded-sm hover:text-foreground focus-visible:outline focus-visible:outline-accent`}
+          className={`${row} ${line.action ? 'flex-1' : ''} rounded-sm hover:text-foreground focus-visible:outline focus-visible:outline-accent`}
         >
           {body}
         </a>
       ) : (
-        <div className={row}>
+        <div className={`${row} ${line.action ? 'flex-1' : ''}`}>
           {body}
           {line.dismiss && (
             <button
@@ -65,6 +81,7 @@ export function TodayRow({ line }: { line: TodayLine }) {
           )}
         </div>
       )}
+      {action}
     </li>
   );
 }

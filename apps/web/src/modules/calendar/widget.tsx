@@ -19,7 +19,7 @@ export function CalendarWidget({ size }: { size: WidgetSize }) {
   const today = localDay(nowDate);
   const nowTime = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
   const range = { from: today, to: addDays(today, WIDGET_DAYS - 1) };
-  const events = useEvents(range, 'overview');
+  const events = useEvents(range, 'overview', true);
   const { items, sources } = useContributions(range);
   const title = size === 'small' ? m.calendar_widget_next() : m.calendar_upcoming();
 

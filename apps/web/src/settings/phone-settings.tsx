@@ -69,7 +69,7 @@ function Pc() {
 /** Modules someone switched off or that did not start. One that runs on the other machine is where it belongs. */
 function ModulesToCheck() {
   const trpc = useTRPC();
-  const modules = useQuery(trpc.settings.modules.queryOptions());
+  const modules = useQuery(trpc.settings.modules.queryOptions(undefined, { meta: { inlineError: true } }));
   const rows = modules.data
     ?.filter(({ status, reason }) => status === 'failed' || (status === 'off' && !reason?.endsWith('-node')))
     .map(({ name, status }) => ({ name, label: moduleLabel(name), failed: status === 'failed' }))

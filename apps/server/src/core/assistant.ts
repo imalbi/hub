@@ -510,7 +510,9 @@ export function createAssistantRouter(
       let systemPrompt: string;
       if (activeSpecialist) {
         const rawContext = activeSpecialist.context ? await activeSpecialist.context() : '';
-        contextSummary = rawContext ? capLines(rawContext.split('\n'), MAX_CONTEXT_SUMMARY_CHARS) : '';
+        contextSummary = rawContext
+          ? capLines(rawContext.split('\n'), activeSpecialist.maxContextChars ?? MAX_CONTEXT_SUMMARY_CHARS)
+          : '';
         systemPrompt = specialistAssistantPrompt(now, activeSpecialist.prompt, contextSummary);
       } else {
         contextSummary = await buildAssistantContextSummary({

@@ -44,6 +44,8 @@ In `docs/agents/web-routing.md`: read it before adding or changing a route, a se
 
 In `docs/agents/web-data.md`: read it before touching tRPC queries or mutations, subscriptions, the auth token, the socket or the connection-lost state.
 
+- **Query error safety net (`QueryCache.onError` in `src/main.tsx`, `src/lib/query-error.ts`):** a first-load query failure raises one shared error toast (`id: 'query-error'`), skipping refreshes over existing data, `peer_offline`, `UNAUTHORIZED`, `FORBIDDEN` and transport failures without a tRPC code. Pass `meta: { inlineError: true }` (typed via TanStack's `Register`) on any query whose component already renders its own error UI; leave silent queries unmarked so they get the toast.
+
 ## Styling: Tailwind v4 + design tokens
 
 - **One rule for the two faces (owner, 2026-11-17):** JetBrains Mono only for figures that change: `text-readout` (a large figure: clock, timer, percentages, counts) and `text-figure` (a small one: a unit, the day line's hours, the status line, Studio's step numbers). Every label, title and state, machine ones included, is Urbanist: `text-caps` (small capitals) or the type roles. Code the owner reads or copies (a command, a JSON setting) is `text-code`. `lint:tokens` fails on a hand-written `font-mono` outside `components/ui/`. The boards of step 68 drew labels in mono; the owner found the mix incoherent once built ("robe slegate"), so the rule replaced them. `Ticks` represents discrete counts, not continuous progress.

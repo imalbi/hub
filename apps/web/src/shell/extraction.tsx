@@ -17,6 +17,7 @@ export function usePendingProposals() {
       enabled: !!enabled,
       refetchInterval: 15_000,
       retry: false,
+      meta: { inlineError: true },
     }),
   );
   useSubscription(
@@ -152,7 +153,7 @@ function FullProposalReviews({ ids }: { ids: string[] }) {
 function ReviewedProposal({ id: initialId, refresh }: { id: string; refresh: () => void }) {
   const trpc = useTRPC();
   const [id, setId] = useState(initialId);
-  const reviews = useQuery(trpc.extraction.reviews.queryOptions({ ids: [id] }));
+  const reviews = useQuery(trpc.extraction.reviews.queryOptions({ ids: [id] }, { meta: { inlineError: true } }));
   return (
     <>
       {reviews.data?.map((item) => (

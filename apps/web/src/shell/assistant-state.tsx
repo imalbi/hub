@@ -85,7 +85,9 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const nodesState = useNodeState();
 
   const stateQuery = useQuery(trpc.assistant.state.queryOptions());
-  const conversationQuery = useQuery(trpc.assistant.conversation.queryOptions());
+  const conversationQuery = useQuery(
+    trpc.assistant.conversation.queryOptions(undefined, { meta: { inlineError: true } }),
+  );
   const registryQuery = useQuery(trpc.registry.list.queryOptions());
   const pendingConfirmations = useSubscription(trpc.confirmations.onPending.subscriptionOptions());
 

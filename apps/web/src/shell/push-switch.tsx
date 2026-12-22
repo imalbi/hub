@@ -48,7 +48,9 @@ export function usePushNotifications() {
   const [denied, setDenied] = useState(() => isWebPushSupported() && Notification.permission === 'denied');
   const supported = useSyncExternalStore(noopSubscribe, isWebPushSupported, () => false);
 
-  const statusQuery = useQuery(trpc.push.status.queryOptions(undefined, { enabled: supported }));
+  const statusQuery = useQuery(
+    trpc.push.status.queryOptions(undefined, { enabled: supported, meta: { inlineError: true } }),
+  );
   const publicKeyQuery = useQuery(
     trpc.push.publicKey.queryOptions(undefined, {
       enabled: supported && Boolean(statusQuery.data?.device),

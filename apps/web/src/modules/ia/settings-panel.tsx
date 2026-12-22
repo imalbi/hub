@@ -681,8 +681,8 @@ function CloudProfilesPanel({
 export function IaSettingsPanel() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const configQuery = useQuery(trpc.settings.config.queryOptions({ module: 'ia' }));
-  const statusQuery = useQuery(trpc.ia.status.queryOptions());
+  const configQuery = useQuery(trpc.settings.config.queryOptions({ module: 'ia' }, { meta: { inlineError: true } }));
+  const statusQuery = useQuery(trpc.ia.status.queryOptions(undefined, { meta: { inlineError: true } }));
   const save = useMutation(trpc.settings.save.mutationOptions());
 
   async function saveIaValue(value: Record<string, unknown>): Promise<string | null> {

@@ -16,13 +16,16 @@ const ownerOnlyQuery = {
 };
 
 /** Every calendar's events in the range, cut to the people the owner shows in this view (Impostazioni > Calendario). */
-export function useEvents(range: Range, where: Where = 'calendar') {
+export function useEvents(range: Range, where: Where = 'calendar', inlineError = false) {
   const trpc = useTRPC();
   const people = useQuery(trpc.calendar.people.queryOptions());
   return useQuery(
     trpc.calendar.range.queryOptions(
       { ...range, who: 'all' },
-      { select: (events) => visibleEvents(events, people.data, where) },
+      {
+        select: (events) => visibleEvents(events, people.data, where),
+        ...(inlineError ? { meta: { inlineError: true } } : {}),
+      },
     ),
   );
 }
@@ -46,7 +49,7 @@ export function useEventPeople(range: Range, enabled = true) {
 export function useCalendarPeople() {
   const trpc = useTRPC();
   const cache = useQueryClient();
-  const people = useQuery(trpc.calendar.people.queryOptions());
+  const people = useQuery(trpc.calendar.people.queryOptions(undefined, { meta: { inlineError: true } }));
   const update = useMutation(
     // Returned, so a Switch waits for the fresh list before it settles.
     trpc.calendar.updatePerson.mutationOptions({

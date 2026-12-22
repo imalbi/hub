@@ -1,6 +1,6 @@
 import { ModuleAvailabilityProvider } from './lib/enabled-modules.ts';
 import { NodeStateProvider } from './lib/node-state.ts';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTRPCClient, httpBatchLink, httpLink, splitLink, wsLink } from '@trpc/client';
 import type { AppRouter } from '@hub/server';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
@@ -8,14 +8,34 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getToken } from './lib/auth.ts';
 import { routeTree } from './routeTree.gen.ts';
+import { toast } from './components/ui/toast-stack.tsx';
+import { shouldToastQueryError, type QueryErrorMeta } from './lib/query-error.ts';
+import { m } from './paraglide/messages.js';
 import { TRPCProvider, authLink, wsClient } from './lib/trpc.ts';
 import './index.css';
 import { trackKeyboardInset } from './lib/keyboard-inset.ts';
 import { trackStandaloneGap } from './lib/standalone-gap.ts';
 
+declare module '@tanstack/react-query' {
+  interface Register {
+    queryMeta: QueryErrorMeta;
+  }
+}
+
+const QUERY_ERROR_TOAST_ID = 'query-error';
+
 trackStandaloneGap();
 trackKeyboardInset();
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      const { data, errorUpdateCount } = query.state;
+      if (shouldToastQueryError(error, { hasData: data !== undefined, failures: errorUpdateCount, meta: query.meta })) {
+        toast.error(m.query_load_error(), { id: QUERY_ERROR_TOAST_ID });
+      }
+    },
+  }),
+});
 const authHeaders = () => {
   const token = getToken();
   return token ? { authorization: `Bearer ${token}` } : {};

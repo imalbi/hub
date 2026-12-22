@@ -1897,3 +1897,56 @@ void test('A4: the Calendario specialist answers with its prompt and the calenda
   assert.ok(calls[0]?.toolNames.includes('calendar_range'));
   assert.equal(calls[0]?.toolNames.includes('notes_open'), false);
 });
+
+void test('a specialist may declare a larger context; without it the 2,400 characters stay, and 40,000 is the ceiling', async (t) => {
+  const systems: string[] = [];
+  const spec = (name: string, maxContextChars?: number) =>
+    defineModule({
+      name,
+      specialist: {
+        description: 'Test',
+        prompt: 'Sei uno specialista di test.',
+        ...(maxContextChars === undefined ? {} : { maxContextChars }),
+        context: () => Array.from({ length: 100 }, (_, index) => `riga-${index} ${'x'.repeat(90)}`).join('\n'),
+      },
+      create: () => ({ router: router({}) }),
+    });
+  assert.throws(() => spec('toolarge', 40_001));
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testModules: [spec('widespec', 20_000), spec('plainspec')],
+      fetch: async (_input, init) => {
+        const body = z
+          .object({ messages: z.array(z.object({ content: z.string() })) })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        systems.push(body.messages[0]?.content ?? '');
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Ecco.' } } }],
+              },
+            },
+          ],
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+  for (const specialist of ['widespec', 'plainspec']) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'che cosa dice?', specialist },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+  }
+  assert.ok(systems[0]?.includes('riga-99'));
+  assert.equal(systems[1]?.includes('riga-99'), false);
+  assert.ok(systems[1]?.includes('riga-0'));
+});

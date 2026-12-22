@@ -114,6 +114,7 @@ export function AssistantHistory() {
     ...trpc.assistant.history.queryOptions(),
     enabled: open,
     refetchInterval: open ? 15000 : false,
+    meta: { inlineError: true },
   });
   const refresh = () => client.invalidateQueries({ queryKey: trpc.assistant.history.queryKey() });
   const remove = useMutation(trpc.assistant.removeHistory.mutationOptions({ onSuccess: refresh }));

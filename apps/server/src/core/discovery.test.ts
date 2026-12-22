@@ -417,6 +417,60 @@ void test('trusted definitions remain available off while runtime actions, route
   }
 });
 
+void test('a discovered specialist keeps its context ceiling, and one above the shared limit fails to load', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-discovery-specialist-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const trpc = JSON.stringify(new URL('./trpc.ts', import.meta.url).href);
+  for (const [name, maxContextChars] of [
+    ['tutor', 40_000],
+    ['greedy', 40_001],
+  ] as const) {
+    await mkdir(join(root, name));
+    // A plain object: defineModule would refuse the number before discovery reads it.
+    await writeFile(
+      join(root, name, 'server.ts'),
+      `import { router } from ${trpc};
+      export default {
+        name: '${name}',
+        specialist: { description: 'd', prompt: 'p', maxContextChars: ${maxContextChars} },
+        create: () => ({ router: router({}) }),
+      };`,
+    );
+  }
+  const states = createModuleStates();
+  const specialists: Array<{ name: string; maxContextChars?: number }> = [];
+  const log: FastifyBaseLogger = {
+    level: 'info',
+    info: noop,
+    error: noop,
+    debug: noop,
+    fatal: noop,
+    trace: noop,
+    silent: noop,
+    warn: noop,
+    child: () => log,
+  };
+  await discoverModules({
+    roots: [root],
+    reserved: [],
+    deps: {
+      run: createFakeDesktop(),
+      fetch,
+      log,
+      zones: new Set(),
+      focusHistory: createFocusHistory(openDb(':memory:')),
+      capabilities: createCapabilityRegistry(),
+      desktopNotify: () => false,
+    },
+    dbPath: ':memory:',
+    config: {},
+    onClose: noop,
+    states,
+    onSpecialist: ({ name, maxContextChars }) => specialists.push({ name, maxContextChars }),
+  });
+  assert.deepEqual(specialists, [{ name: 'tutor', maxContextChars: 40_000 }]);
+});
+
 void test('module inbox writer fixes the writer name to the module name for discovered and public modules', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'hub-discovery-inbox-'));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -155,6 +155,7 @@ export default defineConfig({
               'chat-cloud.spec.ts',
               'phone-desk.spec.ts',
               'proposal.spec.ts',
+              'query-error.spec.ts',
               'loading.spec.ts',
               'settings.visual.spec.ts',
             ],
