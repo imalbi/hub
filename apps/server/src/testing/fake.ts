@@ -426,6 +426,7 @@ function build() {
     moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],
     deps: {
       run,
+      hasTool: () => true,
       voice: voice.deps,
       fetch: fakeFetch,
       sendUdp: async (packet, port, address) => {
@@ -1121,7 +1122,13 @@ async function startSecondaryNode() {
   secondaryApp = buildServer({
     dbPath: secondaryDbPath,
     moduleRoots: process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : [],
-    deps: { run: secondaryRun, fetch: secondaryFetch, voice: voice.deps, probeLocalLlm: async () => secondaryLocalLlm },
+    deps: {
+      run: secondaryRun,
+      hasTool: () => true,
+      fetch: secondaryFetch,
+      voice: voice.deps,
+      probeLocalLlm: async () => secondaryLocalLlm,
+    },
     config: secondaryConfig,
     isLoopback,
     ...(webRoot && { webRoot }),

@@ -479,3 +479,108 @@ void test('module inbox writer fixes the writer name to the module name for disc
     ],
   );
 });
+
+void test('declared tools warn and appear in settings.modules when missing, skip off and proxied modules, and refuse invalid names', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-discovery-tools-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const api = JSON.stringify(new URL('./module.ts', import.meta.url).href);
+  const trpc = JSON.stringify(new URL('./trpc.ts', import.meta.url).href);
+  const fixtures = {
+    needsmissing: `tools: ['pdftotext', 'presenttool'], create: () => ({ router: router({ ping: protectedProcedure.query(() => 'ok') }) })`,
+    needspresent: `tools: ['presenttool'], create: () => ({ router: router({ ping: protectedProcedure.query(() => 'ok') }) })`,
+    needsoff: `tools: ['pdftotext'], create: () => ({ router: router({}) })`,
+    needsdesktop: `runsOn: 'capability:desktop', tools: ['pdftotext'], create: () => ({ router: router({ ping: protectedProcedure.query(() => 'ok') }) })`,
+    badtool: `tools: ['../bin/sh'], create: () => ({ router: router({}) })`,
+  };
+  for (const [name, definition] of Object.entries(fixtures)) {
+    await mkdir(join(root, name));
+    await writeFile(
+      join(root, name, 'server.ts'),
+      `import { defineModule } from ${api}; import { router, protectedProcedure } from ${trpc};
+       export default defineModule({ name: '${name}', ${definition} });`,
+    );
+  }
+  await mkdir(join(root, 'rawbadtool'));
+  await writeFile(
+    join(root, 'rawbadtool', 'server.ts'),
+    `import { router } from ${trpc};
+     export default { name: 'rawbadtool', tools: ['bad name'], create: () => ({ router: router({}) }) };`,
+  );
+
+  const warnings: unknown[] = [];
+  const log: FastifyBaseLogger = {
+    level: 'info',
+    fatal: noop,
+    error: noop,
+    warn: (...args: unknown[]) => void warnings.push(args),
+    info: noop,
+    debug: noop,
+    trace: noop,
+    silent: noop,
+    child: () => log,
+  };
+  const checked: string[] = [];
+  const hasTool = (name: string) => {
+    checked.push(name);
+    return name === 'presenttool';
+  };
+  const states = createModuleStates();
+  const routers = await discoverModules({
+    roots: [root],
+    reserved: [],
+    deps: {
+      run: createFakeDesktop(),
+      fetch,
+      log,
+      zones: new Set(),
+      focusHistory: createFocusHistory(openDb(':memory:')),
+      capabilities: createCapabilityRegistry(),
+      desktopNotify: () => false,
+    },
+    dbPath: ':memory:',
+    config: {},
+    onClose: () => {},
+    states,
+    off: ['needsoff'],
+    role: 'primary',
+    hasTool,
+  });
+
+  // Missing tool warns and reports on the state, but the module stays on.
+  assert.equal(typeof routers.needsmissing, 'object');
+  assert.equal(states.get('needsmissing')?.status, 'on');
+  assert.deepEqual(states.get('needsmissing')?.missingTools, ['pdftotext']);
+  assert.equal(states.get('needspresent')?.status, 'on');
+  assert.equal(states.get('needspresent')?.missingTools, undefined);
+  assert.equal(states.get('needsoff')?.status, 'off');
+  assert.equal(states.get('needsoff')?.missingTools, undefined);
+  assert.equal(states.get('needsdesktop')?.status, 'off');
+  assert.equal(states.get('needsdesktop')?.missingTools, undefined);
+  assert.equal(states.get('badtool')?.status, 'failed');
+  assert.equal(states.get('rawbadtool')?.status, 'failed');
+  assert.deepEqual(checked, ['pdftotext', 'presenttool', 'presenttool']);
+  assert.equal(
+    warnings.some(
+      (entry) => JSON.stringify(entry).includes('needsmissing') && JSON.stringify(entry).includes('pdftotext'),
+    ),
+    true,
+  );
+  assert.throws(() => defineModule({ name: 'badinline', tools: ['a;b'], create: () => ({ router: router({}) }) }));
+
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop(), hasTool: (name) => name === 'presenttool' },
+    moduleRoots: [root],
+    onlyModules: ['needsmissing', 'needspresent', 'needsoff'],
+    config: { ...emptyConfig, modulesOff: ['needsoff'] },
+  });
+  t.after(() => app.close());
+  assert.equal((await app.inject('/trpc/needsmissing.ping')).statusCode, 200);
+  const listed: Array<{ name: string; status: string; missingTools?: string[] }> = (
+    await app.inject('/trpc/settings.modules')
+  ).json().result.data;
+  assert.deepEqual(listed.find((m) => m.name === 'needsmissing')?.missingTools, ['pdftotext']);
+  assert.equal(listed.find((m) => m.name === 'needspresent')?.missingTools, undefined);
+  assert.equal(Object.hasOwn(listed.find((m) => m.name === 'needspresent') ?? {}, 'missingTools'), false);
+  assert.equal(listed.find((m) => m.name === 'needsoff')?.missingTools, undefined);
+});

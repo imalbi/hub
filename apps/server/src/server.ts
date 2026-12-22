@@ -20,7 +20,6 @@ import { createConfirmations } from './core/confirmations.ts';
 import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { extname, join, relative } from 'node:path';
@@ -61,6 +60,7 @@ import { discoverModules, hubRoot, installedRoot, privateRoot, reposRoot } from 
 import { createCatalogService } from './core/catalog.ts';
 import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts';
 import { createModuleStates } from './core/module-states.ts';
+import type { ToolLookup } from './core/module-tools.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
 import { DEFAULT_MAX_ARCHIVE_BYTES } from './core/replica-archive.ts';
 import {
@@ -71,7 +71,8 @@ import {
 } from './core/replica-boot.ts';
 import { linkRefused, nodeTokenExpiring, tokenRefusedInFallback } from './core/node-copy.ts';
 import { createFallbackEnterWatcher, createFallbackReturnWatcher, primaryIsUp } from './core/replica-fallback.ts';
-import { createReplicaPrimary, StageRestoreError } from './core/replica-primary.ts';
+import { createReplicaPrimary } from './core/replica-primary.ts';
+import { registerReplicaBackupRoutes } from './core/replica-routes.ts';
 import { createReplicaSecondary, startReplicaSchedule } from './core/replica-secondary.ts';
 import { RESTART_EXIT_CODE } from './core/settings-router.ts';
 import { readBuildId } from './core/build-id.ts';
@@ -93,23 +94,6 @@ const NODE_EXPIRY_NOTICE_MS = 14 * 86_400_000;
 const stripQuery = (url: string | undefined) => (url ?? '').split('?')[0] ?? '';
 /** The node token travels only in `Authorization: Bearer`, never in the query string. */
 const bearerToken = (authorization: string | undefined) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1] ?? null;
-
-function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
-  return value !== null && typeof value === 'object' && Symbol.asyncIterator in value;
-}
-
-async function* limitArchiveStream(source: AsyncIterable<unknown>, maxBytes: number): AsyncGenerator<Uint8Array> {
-  let received = 0;
-  for await (const chunk of source) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : chunk instanceof Uint8Array ? chunk : null;
-    if (!bytes) throw new StageRestoreError(400, 'Invalid restore stream chunk');
-    received += bytes.byteLength;
-    if (received > maxBytes) {
-      throw new StageRestoreError(413, 'Restore archive exceeds size limit');
-    }
-    yield bytes;
-  }
-}
 
 /** Fastify request log serializer that removes query strings so input payloads never reach journal logs. */
 export function serializeRequest(req: {
@@ -156,6 +140,7 @@ export function buildServer({
   deps?: {
     voice?: import('./core/voice.ts').VoiceDeps;
     run?: Run;
+    hasTool?: ToolLookup;
     llmGate?: ReturnType<typeof createLlmGate>;
     fetch?: typeof fetch;
     readLocalEngineMemory?: LocalEngineMemoryReader;
@@ -557,6 +542,7 @@ export function buildServer({
       onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
       inbox: inbox.writer,
       onSpecialist: (specialist) => specialists.set(specialist.name, specialist),
+      hasTool: deps.hasTool,
       ...(config.server.role === 'primary' && db.select({ id: peers.id }).from(peers).limit(1).all().length > 0
         ? { remoteNodes: nodeHub }
         : {}),
@@ -643,6 +629,7 @@ export function buildServer({
         onInbox: deps.onInbox,
         push,
         specialists,
+        hasTool: deps.hasTool,
         onCoreSaved: (saved) => {
           parallel = saved.assistant.parallel;
           if (!deps.llmGate || deps.llmGate === llmGate) gate.setConcurrency?.(() => parallel);
@@ -664,63 +651,15 @@ export function buildServer({
         maxRestoreBytes,
       });
       onClose(() => replicaPrimary.close());
-      scope.register(
-        async (backupScope) => {
-          backupScope.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
-            done(null, payload);
-          });
-          backupScope.addHook('onRequest', async (req, reply) => {
-            if (req.headers.origin !== undefined) {
-              app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: origin not allowed');
-              return reply.code(403).send({ error: 'Origin not allowed' });
-            }
-            const peer = await resolveNodeHeader(req.headers.authorization);
-            if (!peer) {
-              app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: forbidden');
-              return reply.code(403).send({ error: 'Forbidden' });
-            }
-            return undefined;
-          });
-          backupScope.get('/manifest', async (_req, reply) => {
-            reply.header('Cache-Control', 'no-store');
-            return replicaPrimary.getManifest();
-          });
-          backupScope.get('/latest', async (_req, reply) => {
-            const { stream } = await replicaPrimary.openArchive();
-            reply.header('Content-Type', 'application/octet-stream');
-            reply.header('Cache-Control', 'no-store');
-            return reply.send(stream);
-          });
-          backupScope.post('/restore', { bodyLimit: maxRestoreBytes }, async (req, reply) => {
-            const contentType = req.headers['content-type'];
-            const mediaType = typeof contentType === 'string' ? contentType.split(';')[0]?.trim().toLowerCase() : '';
-            if (mediaType !== 'application/octet-stream') {
-              return reply.code(415).send({ error: 'Content-Type must be application/octet-stream' });
-            }
-            if (!isAsyncIterable(req.body)) {
-              return reply.code(400).send({ error: 'Missing archive body' });
-            }
-            try {
-              const staged = await replicaPrimary.stageRestore(
-                Readable.from(limitArchiveStream(req.body, maxRestoreBytes)),
-                {
-                  maxBytes: maxRestoreBytes,
-                },
-              );
-              if (deps.exit) {
-                reply.raw.once('finish', () => deps.exit?.(RESTART_EXIT_CODE));
-              }
-              return { ok: true, files: staged.files, bytes: staged.bytes };
-            } catch (error) {
-              if (error instanceof StageRestoreError) {
-                return reply.code(error.status).send({ error: error.message });
-              }
-              throw error;
-            }
-          });
-        },
-        { prefix: '/node/backup' },
-      );
+      registerReplicaBackupRoutes({
+        scope,
+        app,
+        replicaPrimary,
+        maxRestoreBytes,
+        resolveNodeHeader,
+        stripQuery,
+        deps,
+      });
     }
     if (fallback) {
       const returnWatcher = createFallbackReturnWatcher({

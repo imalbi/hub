@@ -58,6 +58,7 @@ export const endsAfterStart = (start: string | null | undefined, end: string | n
   !end || (!!start && end > start);
 
 export { isDay };
+export const MAX_PARTICIPANTS = 20;
 
 export const KIND_RULE =
   'An event ends after it starts; a shift needs a person, a start and an end (an end not after the start means the next day)';
@@ -128,6 +129,29 @@ export function createCalendar(
     return id;
   }
 
+  function participantNames(kind: string, people: readonly string[]) {
+    const byKey = new Map<string, string>();
+    for (const raw of people) {
+      const trimmed = raw.trim();
+      const key = trimmed.toLowerCase();
+      if (!trimmed || key === OWNER)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'owner is not a person name' });
+      if (!byKey.has(key)) byKey.set(key, trimmed);
+    }
+    if (kind === 'shift' && byKey.size > 0)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'A shift cannot have participants' });
+    return [...byKey.values()];
+  }
+  function unknownNames(names: readonly string[]) {
+    const known = new Set(
+      db
+        .select({ name: calendarPeople.name })
+        .from(calendarPeople)
+        .all()
+        .map(({ name }) => name.toLowerCase()),
+    );
+    return names.filter((name) => !known.has(name.toLowerCase()));
+  }
   return {
     /** People who hold at least one event or series (removed ones included, so Annulla keeps their flags), by name. */
     people() {
@@ -201,6 +225,9 @@ export function createCalendar(
       const rows = db
         .select({
           eventId: calendarEventPeople.eventId,
+          title: calendarEvents.title,
+          day: calendarEvents.day,
+          start: calendarEvents.start,
           id: calendarPeople.id,
           name: calendarPeople.name,
         })
@@ -210,30 +237,20 @@ export function createCalendar(
         .where(and(isNull(calendarEvents.removedAt), gte(calendarEvents.day, from), lte(calendarEvents.day, to)))
         .orderBy(asc(calendarEventPeople.eventId), asc(calendarEventPeople.position))
         .all();
-      const byEvent = new Map<string, { id: string; name: string }[]>();
-      for (const row of rows) {
-        const list = byEvent.get(row.eventId) ?? [];
-        list.push({ id: row.id, name: row.name });
-        byEvent.set(row.eventId, list);
+      const byEvent = new Map<
+        string,
+        { eventId: string; title: string; day: string; start: string | null; people: { id: string; name: string }[] }
+      >();
+      for (const { eventId, title, day, start, id, name } of rows) {
+        const event = byEvent.get(eventId) ?? { eventId, title, day, start, people: [] };
+        event.people.push({ id, name });
+        byEvent.set(eventId, event);
       }
-      return [...byEvent.entries()].map(([eventId, people]) => ({ eventId, people }));
+      return [...byEvent.values()];
     },
     /** Replaces the participants of an event in one transaction; validates every name before writing or creating anyone. */
     setWith(id: string, people: string[]) {
-      const row = existing(id);
-      const unique: string[] = [];
-      const seen = new Set<string>();
-      for (const raw of people) {
-        const trimmed = raw.trim();
-        const key = trimmed.toLowerCase();
-        if (!trimmed || key === OWNER)
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'owner is not a person name' });
-        if (seen.has(key)) continue;
-        seen.add(key);
-        unique.push(trimmed);
-      }
-      if (row.kind === 'shift' && unique.length > 0)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'A shift cannot have participants' });
+      const unique = participantNames(existing(id).kind, people);
       db.transaction((tx) => {
         tx.delete(calendarEventPeople).where(eq(calendarEventPeople.eventId, id)).run();
         unique.forEach((name, position) => {
@@ -241,6 +258,17 @@ export function createCalendar(
           if (resolved) tx.insert(calendarEventPeople).values({ eventId: id, personId: resolved, position }).run();
         });
       });
+    },
+    /** Adds participants and keeps the ones already there; `newPeople` are the names Hub did not know. */
+    addPeople(id: string, people: string[]) {
+      const row = existing(id);
+      const present = this.withPeople(row.day, row.day).find((entry) => entry.eventId === id)?.people ?? [];
+      const all = participantNames(row.kind, [...present.map(({ name }) => name), ...people]);
+      if (all.length > MAX_PARTICIPANTS)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `At most ${MAX_PARTICIPANTS} participants` });
+      const newPeople = unknownNames(all);
+      this.setWith(id, all);
+      return { id, newPeople };
     },
     /** Changes only the flags that are sent. */
     updatePerson(id: string, flags: PersonFlags) {
@@ -402,7 +430,9 @@ export function createCalendar(
           .run();
       });
     },
-    add(input: Fields, source: string) {
+    add(input: Fields & { with?: string[] }, source: string) {
+      const people = participantNames(input.kind ?? 'event', input.with ?? []);
+      const newPeople = unknownNames(people);
       const at = now();
       const id = randomUUID();
       db.insert(calendarEvents)
@@ -420,7 +450,9 @@ export function createCalendar(
           updatedAt: at,
         })
         .run();
-      return { id };
+      if (people.length === 0) return { id };
+      this.setWith(id, people);
+      return { id, newPeople };
     },
     update(id: string, input: Fields) {
       const row = existing(id);

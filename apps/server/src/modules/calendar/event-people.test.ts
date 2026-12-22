@@ -10,7 +10,17 @@ const LAN = '192.0.2.7';
 const DAY = '2026-12-26';
 const TIMEOUT = { timeout: 20_000 };
 const contactList = z.array(z.object({ id: z.string(), name: z.string() }).strict());
-const withList = z.array(z.object({ eventId: z.string(), people: contactList }).strict());
+const withList = z.array(
+  z
+    .object({
+      eventId: z.string(),
+      title: z.string(),
+      day: z.string(),
+      start: z.string().nullable(),
+      people: contactList,
+    })
+    .strict(),
+);
 const events = z.array(z.looseObject({ id: z.string(), title: z.string(), place: z.string().nullable() }));
 
 function open() {
@@ -196,7 +206,9 @@ void test(
     });
     assert.equal(listed.statusCode, 200);
     assert.equal(listed.body.includes('calendar_add'), true);
-    for (const name of ['calendar_contacts', 'calendar_withPeople', 'calendar_setWith'])
-      assert.equal(listed.body.includes(name), false, name);
+    for (const name of ['calendar_contacts', 'calendar_setWith']) assert.equal(listed.body.includes(name), false, name);
+    for (const name of ['calendar_withPeople', 'calendar_addPeople'])
+      assert.equal(listed.body.includes(name), true, name);
+    assert.equal((await hub.call('calendar.addPeople', { id, people: ['Fosca'] }, phone)).statusCode, 403);
   },
 );

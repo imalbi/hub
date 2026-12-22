@@ -110,3 +110,10 @@ void test('overnight and sent-mail questions offer the Plan 210 reads', () => {
   assert.ok(offersPath(requestedModules('Sono arrivati pareri?'), 'lavoro.activity'));
   assert.ok(offersPath(requestedModules('Guarda nelle inviate se ho la conferma'), 'mail.find'));
 });
+
+void test('what a person said names Relazioni; an order that says "detto" keeps the everyday controls', () => {
+  assert.ok(requestedModules('Cosa mi aveva detto Nives?').has('relazioni'));
+  assert.ok(requestedModules('aggiungi Ottone ai contatti').has('relazioni'));
+  assert.equal(requestedModules('ti ho detto di mettere la musica').size, 0);
+  assert.ok(offersPath(requestedModules('venerdì cena con Nives e Ottone'), 'calendar.add'));
+});

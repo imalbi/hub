@@ -690,6 +690,56 @@ void test('apply fails when a deployed module is failed, allows off other-node m
     }),
     /settings\.modules/,
   );
+
+  // Missing system programs warn and still finish with success
+  const warnOutput = await runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: baseConfig,
+    apply: true,
+    pollAttempts: 1,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run: makeStateHarness(
+      JSON.stringify({
+        result: {
+          data: [
+            { name: 'alpha', kind: 'private', status: 'on', missingTools: ['pdftotext'] },
+            { name: 'beta', kind: 'private', status: 'on' },
+            { name: 'audio', kind: 'public', status: 'on', missingTools: ['pw-dump'] },
+            { name: 'other', kind: 'private', status: 'on', missingTools: ['ignored-tool'] },
+          ],
+        },
+      }),
+    ),
+  });
+  assert.match(warnOutput, /alpha: missing program pdftotext/);
+  assert.match(warnOutput, /audio: missing program pw-dump/);
+  assert.doesNotMatch(warnOutput, /ignored-tool/);
+  assert.match(warnOutput, /Modules state: OK \(alpha, beta\)/);
+
+  // Malformed missingTools -> explicit error
+  await assert.rejects(
+    runServerDeploy({
+      repo,
+      moduleRoots,
+      bootTemplate,
+      deployConfig: baseConfig,
+      apply: true,
+      pollAttempts: 1,
+      pollDelayMs: 0,
+      sleep: async () => {},
+      run: makeStateHarness(
+        JSON.stringify({
+          result: {
+            data: [{ name: 'alpha', kind: 'private', status: 'on', missingTools: [123] }],
+          },
+        }),
+      ),
+    }),
+    /settings\.modules/,
+  );
 });
 
 void test('a failing rsync or install stops the deploy before the server restarts', async (t) => {

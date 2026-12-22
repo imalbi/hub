@@ -267,8 +267,9 @@ test('phone 403 hides Con chi and participant names with no error or retry loop,
   await expect(edit.getByRole('button', { name: 'Con chi' })).toHaveCount(0);
   await expect(edit.getByRole('combobox', { name: 'Con chi' })).toHaveCount(0);
   await expect(edit.getByRole('alert')).toHaveCount(0);
+  // The dialog can be drawn before its request leaves.
+  await expect.poll(() => contactsCalls).toBe(1);
   expect(withPeopleCalls).toBe(1);
-  expect(contactsCalls).toBe(1);
 });
 
 test('turning an event into a shift clears place and participants; a series occurrence hides both', async ({

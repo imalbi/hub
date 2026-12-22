@@ -5,6 +5,7 @@ import { configSchema } from './config.ts';
 export const audioModule = defineModule({
   name: 'audio',
   runsOn: 'capability:desktop',
+  tools: ['pw-dump', 'wpctl'],
   config: configSchema,
   create({ run, config }) {
     const live = createAudioLive(run, { audio: config });

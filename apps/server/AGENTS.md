@@ -61,7 +61,7 @@ In `docs/agents/server-live-state.md`: read it before touching live hubs, `onSta
 
 `HUB_PORT` moves both the server and the Vite proxy target, so a second dev stack can run next to one that is already on 4180. `server.host` (default `127.0.0.1`) is where `src/index.ts` listens; `assertCanListen(config)` refuses to start on a host the LAN can reach while `server.allowedOrigins` is empty, because every page would be refused, and its message says which origin to add (for example `http://<pc-name>.local:4180`).
 
-- `core/public-host.ts` holds shared public-host and IP checks; import it directly in server code, because `core/module.ts` also reaches the browser. `pinnedRequest` keeps GET/body defaults; `method` and `statusOnly` let status monitors use HEAD or GET without downloading bodies.
+- `core/public-host.ts` holds shared public-host and IP checks; import it directly in server code, because `core/module.ts` also reaches the browser. For the same reason nothing `module.ts` imports may touch `node:*`: `core/tool-name.ts` is apart from `core/module-tools.ts` (one import of the latter left Lavoro's page blank). `pinnedRequest` keeps GET/body defaults; `method` and `statusOnly` let status monitors use HEAD or GET without downloading bodies.
 
 ## Settings (Impostazioni)
 

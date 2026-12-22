@@ -9,6 +9,7 @@ import { useIsOn, useLiveModuleUIs } from '../../lib/enabled-modules.ts';
 import { useModuleOffline, useNodeState } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
+import { moduleLabel } from '../../settings/module-label.ts';
 import { AudioRows } from '../audio/system-rows.tsx';
 import { BackupRow } from './backup-row.tsx';
 import { MonitorRows } from './monitor-rows.tsx';
@@ -58,6 +59,22 @@ function LocalEngineRow() {
   const localEngine = useSubscription(trpc.system.onLocalEngine.subscriptionOptions());
   if (!localEngine.data?.spilled) return null;
   return <DeviceRow label={m.system_local_engine()} state={m.system_local_engine_spilled()} />;
+}
+
+function MissingToolsRows() {
+  const trpc = useTRPC();
+  const modules = useQuery(trpc.settings.modules.queryOptions(undefined, { retry: false }));
+  const missing = modules.data?.filter((entry) => entry.status === 'on' && (entry.missingTools?.length ?? 0) > 0) ?? [];
+  if (missing.length === 0) return null;
+  return missing.map((entry) => {
+    const label = moduleLabel(entry.name);
+    const tools = entry.missingTools ?? [];
+    const state =
+      tools.length === 1
+        ? m.system_missing_tool({ tool: tools[0] ?? '', module: label })
+        : m.system_missing_tools({ tools: tools.join(', '), module: label });
+    return <DeviceRow key={entry.name} label={label} state={state} />;
+  });
 }
 
 /** The three power actions, each only by holding; equal widths on one line. */
@@ -148,6 +165,7 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
       <div className="flex min-w-0 flex-col gap-lg">
         <Panel title={m.server_panel_title()} className="gap-sm">
           <div className={rows}>
+            <MissingToolsRows />
             <ModuleRows />
             <BackupRow />
             <NodeRows />
@@ -199,6 +217,7 @@ export function SystemTab() {
       <div className="grid flex-1 grid-cols-1 gap-lg">
         <Panel title={m.server_panel_title()} className="gap-sm">
           <div className={rows}>
+            <MissingToolsRows />
             <ModuleRows />
             <BackupRow />
             <NodeRows />
@@ -219,6 +238,7 @@ export function SystemTab() {
             <WebcamRow />
             <MonitorRows />
             <LocalEngineRow />
+            <MissingToolsRows />
             <ModuleRows />
             <BackupRow />
             <NodeRows />
@@ -229,6 +249,7 @@ export function SystemTab() {
       {audioOn ? (
         <Panel title={m.audio_panel_title()} className="gap-sm">
           <div className={rows}>
+            {!systemOn && <MissingToolsRows />}
             {!systemOn && <ModuleRows />}
             {!systemOn && <BackupRow />}
             {!systemOn && <NodeRows />}

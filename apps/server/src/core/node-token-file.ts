@@ -18,7 +18,7 @@ export async function writeNodeTokenFile(path: string, token: string): Promise<v
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const tmpPath = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   try {
-    await writeFile(tmpPath, token, { encoding: 'utf8', mode: 0o600 });
+    await writeFile(tmpPath, token, { encoding: 'utf8', mode: 0o600, flush: true });
     // Enforce 0600 explicitly so a permissive process umask cannot widen the temp file.
     await chmod(tmpPath, 0o600);
     await rename(tmpPath, path);

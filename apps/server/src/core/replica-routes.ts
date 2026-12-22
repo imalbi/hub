@@ -1,0 +1,99 @@
+import { Readable } from 'node:stream';
+import type { FastifyInstance } from 'fastify';
+import type { resolveNode } from './auth.ts';
+import { StageRestoreError, type ReplicaPrimary } from './replica-primary.ts';
+import { RESTART_EXIT_CODE } from './settings-router.ts';
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return value !== null && typeof value === 'object' && Symbol.asyncIterator in value;
+}
+
+async function* limitArchiveStream(source: AsyncIterable<unknown>, maxBytes: number): AsyncGenerator<Uint8Array> {
+  let received = 0;
+  for await (const chunk of source) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : chunk instanceof Uint8Array ? chunk : null;
+    if (!bytes) throw new StageRestoreError(400, 'Invalid restore stream chunk');
+    received += bytes.byteLength;
+    if (received > maxBytes) {
+      throw new StageRestoreError(413, 'Restore archive exceeds size limit');
+    }
+    yield bytes;
+  }
+}
+
+/** The `/node/backup` scope, mounted only on primary: node token and origin checks stay exactly as in server.ts. */
+export function registerReplicaBackupRoutes({
+  scope,
+  app,
+  replicaPrimary,
+  maxRestoreBytes,
+  resolveNodeHeader,
+  stripQuery,
+  deps,
+}: {
+  scope: FastifyInstance;
+  app: FastifyInstance;
+  replicaPrimary: ReplicaPrimary;
+  maxRestoreBytes: number;
+  resolveNodeHeader: (authorization: string | undefined) => ReturnType<typeof resolveNode>;
+  stripQuery: (url: string | undefined) => string;
+  deps: { exit?: (code: number) => void };
+}) {
+  scope.register(
+    async (backupScope) => {
+      backupScope.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
+        done(null, payload);
+      });
+      backupScope.addHook('onRequest', async (req, reply) => {
+        if (req.headers.origin !== undefined) {
+          app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: origin not allowed');
+          return reply.code(403).send({ error: 'Origin not allowed' });
+        }
+        const peer = await resolveNodeHeader(req.headers.authorization);
+        if (!peer) {
+          app.log.warn({ url: stripQuery(req.url) }, 'Node backup request refused: forbidden');
+          return reply.code(403).send({ error: 'Forbidden' });
+        }
+        return undefined;
+      });
+      backupScope.get('/manifest', async (_req, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        return replicaPrimary.getManifest();
+      });
+      backupScope.get('/latest', async (_req, reply) => {
+        const { stream } = await replicaPrimary.openArchive();
+        reply.header('Content-Type', 'application/octet-stream');
+        reply.header('Cache-Control', 'no-store');
+        return reply.send(stream);
+      });
+      backupScope.post('/restore', { bodyLimit: maxRestoreBytes }, async (req, reply) => {
+        const contentType = req.headers['content-type'];
+        const mediaType = typeof contentType === 'string' ? contentType.split(';')[0]?.trim().toLowerCase() : '';
+        if (mediaType !== 'application/octet-stream') {
+          return reply.code(415).send({ error: 'Content-Type must be application/octet-stream' });
+        }
+        if (!isAsyncIterable(req.body)) {
+          return reply.code(400).send({ error: 'Missing archive body' });
+        }
+        try {
+          const staged = await replicaPrimary.stageRestore(
+            Readable.from(limitArchiveStream(req.body, maxRestoreBytes)),
+            {
+              maxBytes: maxRestoreBytes,
+            },
+          );
+          if (deps.exit) {
+            reply.raw.once('finish', () => deps.exit?.(RESTART_EXIT_CODE));
+          }
+          return { ok: true, files: staged.files, bytes: staged.bytes };
+        } catch (error) {
+          if (error instanceof StageRestoreError) {
+            return reply.code(error.status).send({ error: error.message });
+          }
+          throw error;
+        }
+      });
+    },
+    { prefix: '/node/backup' },
+  );
+}

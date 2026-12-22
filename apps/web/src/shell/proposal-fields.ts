@@ -6,7 +6,7 @@ type Property = NonNullable<Schema['properties']>[string];
 /** A field of a proposal that the owner may edit; anything else stays in the input as it came. */
 export type ProposalField = {
   name: string;
-  kind: 'text' | 'time' | 'number' | 'datetime' | 'choice';
+  kind: 'text' | 'time' | 'number' | 'datetime' | 'choice' | 'list';
   required: boolean;
   nullable: boolean;
   options: string[];
@@ -23,7 +23,7 @@ function unwrap(property: Property): { schema: Exclude<Property, boolean>; nulla
   return { schema: only, nullable: rest.length !== property.anyOf.length };
 }
 
-const HIDDEN = new Set(['id', 'key', 'seriesId', 'confirmed']);
+const HIDDEN = new Set(['id', 'key', 'seriesId', 'personId', 'eventId', 'confirmed']);
 
 export function proposalFields(schema: RegistryAction['schema']): ProposalField[] {
   if (!schema || schema.type !== 'object' || !schema.properties) return [];
@@ -44,6 +44,14 @@ export function proposalFields(schema: RegistryAction['schema']): ProposalField[
     else if (type === 'string') fields.push({ ...base, kind: /^(start|end|time)$/.test(name) ? 'time' : 'text' });
     // An integer named `...At` is a millisecond timestamp (Lavoro's `scheduledAt`): edited as a date and time.
     else if (type === 'integer' && name.endsWith('At')) fields.push({ ...base, kind: 'datetime' });
+    // Names ("Con chi"): shown and edited as one line with commas.
+    else if (
+      type === 'array' &&
+      typeof field.items === 'object' &&
+      'type' in field.items &&
+      field.items.type === 'string'
+    )
+      fields.push({ ...base, kind: 'list', maxLength: undefined });
     else if (type === 'integer' || type === 'number') fields.push({ ...base, kind: 'number' });
   }
   return fields;
@@ -62,6 +70,7 @@ export function fieldText(field: ProposalField, value: unknown): string {
     const date = new Date(value);
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
+  if (field.kind === 'list' && Array.isArray(value)) return value.map(scalarText).join(', ');
   return scalarText(value);
 }
 
@@ -78,6 +87,11 @@ export function applyEdits(
       if (field.nullable) edited[field.name] = null;
       else delete edited[field.name];
     } else if (field.kind === 'number') edited[field.name] = Number(text);
+    else if (field.kind === 'list')
+      edited[field.name] = text
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
     else if (field.kind === 'datetime') edited[field.name] = new Date(text).getTime();
     else edited[field.name] = text;
   }
@@ -99,5 +113,6 @@ export function displayValue(field: ProposalField | undefined, value: unknown): 
   }
   if (field?.kind === 'datetime' && typeof value === 'number')
     return new Intl.DateTimeFormat('it-IT', { dateStyle: 'full', timeStyle: 'short' }).format(value);
+  if (field?.kind === 'list') return fieldText(field, value);
   return typeof value === 'object' ? JSON.stringify(value) : scalarText(value);
 }

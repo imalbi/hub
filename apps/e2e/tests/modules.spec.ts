@@ -236,7 +236,7 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
     await expect(page.locator('[data-widget="hello"]')).toHaveCount(0);
   });
 
-  test('the Lavoro zone appears because the example adds a section, and Messaggi does not', async ({ page }) => {
+  test('the Lavoro zone appears because the example adds a section, and Contatti does not', async ({ page }) => {
     await page.goto('/desk');
     await rail(page).getByRole('link', { name: 'Lavoro', exact: true }).click();
     await expect(page).toHaveURL(/\/desk\/lavoro$/);
@@ -244,7 +244,7 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
     await expect(page.getByText('Ciao dal modulo di esempio', { exact: true })).toBeVisible();
     // Its page is only the sections modules add: one section, so no tab bar.
     await expect(page.getByRole('tablist')).toHaveCount(0);
-    await expect(rail(page).getByRole('link', { name: 'Messaggi', exact: true })).toHaveCount(0);
+    await expect(rail(page).getByRole('link', { name: 'Contatti', exact: true })).toHaveCount(0);
     await page.goto('/desk/messaggi');
     await expect(page.getByText('Pagina non trovata')).toBeVisible();
   });
@@ -257,10 +257,10 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
     expect((await request.get('/trpc/hello.state')).status()).toBe(404);
   });
 
-  test('without sections Lavoro and Messaggi have no rail entry and no page', async ({ page }) => {
+  test('without sections Lavoro and Contatti have no rail entry and no page', async ({ page }) => {
     await page.goto('/desk');
     await expect(rail(page).getByRole('link', { name: 'Panoramica', exact: true })).toBeVisible();
-    for (const name of ['Lavoro', 'Messaggi'])
+    for (const name of ['Lavoro', 'Contatti'])
       await expect(rail(page).getByRole('link', { name, exact: true })).toHaveCount(0);
     for (const path of ['/desk/lavoro', '/desk/messaggi']) {
       await page.goto(path);

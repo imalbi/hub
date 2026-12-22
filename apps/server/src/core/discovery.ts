@@ -24,6 +24,8 @@ import { proxyModuleRouter, trimCapabilityRouter } from './node-proxy.ts';
 import { router } from './trpc.ts';
 import type { DiscoveredDeps, ModuleInstance } from './module.ts';
 import { configSchemaOf, type ModuleInfo, type ModuleStates } from './module-states.ts';
+import { findMissingTools, hasToolInPath, type ToolLookup } from './module-tools.ts';
+import { toolNameSchema } from './tool-name.ts';
 
 // Only this server discovery point may load private or installed module source paths.
 export const hubRoot = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\/$/, '');
@@ -47,6 +49,7 @@ const definitionSchema = z.object({
   provides: z.array(moduleNameSchema).optional(),
   requires: z.array(moduleNameSchema).optional(),
   optional: z.record(moduleNameSchema, z.string().min(1)).optional(),
+  tools: z.array(toolNameSchema).optional(),
   runsOn: z
     .union([
       z.literal('any'),
@@ -102,6 +105,7 @@ export async function discoverModules({
   onRunsOn,
   inbox,
   onSpecialist,
+  hasTool = hasToolInPath,
 }: {
   roots?: readonly string[];
   examples?: boolean;
@@ -130,6 +134,7 @@ export async function discoverModules({
   onRunsOn?: (name: string, runsOn: ModuleRunsOn) => void;
   inbox?: InboxWriter;
   onSpecialist?: (specialist: RegisteredSpecialist) => void;
+  hasTool?: ToolLookup;
 }) {
   const routers: Record<string, ModuleInstance['router']> = {};
   const names = new Set(reserved);
@@ -326,7 +331,11 @@ export async function discoverModules({
         });
       }
       live.add(definition.name);
-      states?.set({ ...info, status: 'on' });
+      const missingTools = findMissingTools(definition.tools, hasTool);
+      for (const tool of missingTools) {
+        deps.log.warn({ module: definition.name, tool }, 'Module missing system program');
+      }
+      states?.set({ ...info, status: 'on', ...(missingTools.length > 0 ? { missingTools } : {}) });
       for (const zone of definition.zones ?? []) deps.zones.add(zone);
       // Fastify runs onClose hooks last in, first out: the database goes first in so it closes after the module's
       // own cleanup, which may still write.

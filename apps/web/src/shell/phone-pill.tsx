@@ -140,7 +140,8 @@ export function PhonePill({
   ];
 
   const primaryIds = new Set(['overview', 'calendar', 'messages']);
-  const secondaryZones = zones.filter((zone) => !primaryIds.has(zone.id));
+  // Sistema is a desk page: the phone menu leaves it out (owner, 2026-12-22).
+  const secondaryZones = zones.filter((zone) => !primaryIds.has(zone.id) && zone.id !== 'system');
 
   // Auto-grow the pill input upward up to 4 lines, then scroll inside the field.
   useLayoutEffect(() => {

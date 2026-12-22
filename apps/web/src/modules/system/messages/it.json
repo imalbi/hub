@@ -82,5 +82,7 @@
   "system_peer_online": "Acceso",
   "system_peer_online_duration": "Acceso · da {duration}",
   "system_peer_offline": "Spento",
-  "system_peer_offline_last_seen": "Spento · ultimo contatto alle {time}"
+  "system_peer_offline_last_seen": "Spento · ultimo contatto alle {time}",
+  "system_missing_tool": "Manca {tool}: serve a {module}",
+  "system_missing_tools": "Mancano {tools}: servono a {module}"
 }

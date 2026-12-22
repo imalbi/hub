@@ -6,6 +6,7 @@ import {
   fitsKind,
   isDay,
   KIND_RULE,
+  MAX_PARTICIPANTS,
   MAX_RANGE_DAYS,
   validateSeries,
   type CalendarStore,
@@ -49,6 +50,7 @@ const fields = z.object({
       'Optional place of the event, one line of free text, 1 to 120 characters; an update without it keeps it, null clears it',
     ),
 });
+const participants = z.array(z.string().trim().min(1).max(60)).max(MAX_PARTICIPANTS);
 const daySpan = z
   .object({ from: day, to: day })
   .refine((value) => value.from <= value.to, 'from is after to')
@@ -109,13 +111,31 @@ export function createCalendarRouter(store: CalendarStore) {
   return router({
     people: owner.query(() => store.people()),
     contacts: owner.query(() => store.contacts()),
-    withPeople: owner.input(daySpan).query(({ input }) => store.withPeople(input.from, input.to)),
+    // Owner, 2026-12-22: agents and the assistant read and add participants. The deck stays out: `range` carries none.
+    withPeople: agentOrLoopbackProcedure
+      .meta({
+        label: 'Con chi',
+        description:
+          'Read who the owner is with ("Con chi") on the events between two local dates (from and to, YYYY-MM-DD, inclusive); only events with someone on them',
+        assistantRead: true,
+      })
+      .input(daySpan)
+      .query(({ input }) => store.withPeople(input.from, input.to)),
+    addPeople: agentOrLoopbackProcedure
+      .meta({
+        propose: true,
+        label: 'Aggiungi a "Con chi"',
+        description:
+          'Add people to an existing event by its id, keeping the ones already there. Names as the owner says them; newPeople in the answer lists names Hub did not know, so check them for typos',
+      })
+      .input(z.object({ id, people: participants.min(1) }))
+      .mutation(({ input }) => store.addPeople(input.id, input.people)),
     setWith: owner
       .meta({
         label: 'Partecipanti evento',
         description: 'Replace the people linked to an event',
       })
-      .input(z.object({ id, people: z.array(z.string().trim().min(1).max(60)).max(20) }))
+      .input(z.object({ id, people: participants }))
       .mutation(({ input }) => store.setWith(input.id, input.people)),
     updatePerson: owner
       .meta({
@@ -195,9 +215,19 @@ export function createCalendarRouter(store: CalendarStore) {
         propose: true,
         label: 'Aggiungi evento',
         description:
-          'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it) and a place (1 to 120 characters). Use it for an appointment the owner mentions; add person (the name of a relative) only for an event on that relative calendar.',
+          'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it) and a place (1 to 120 characters). Use it for an appointment the owner mentions; add with (names) for the people the owner is with, person (the name of a relative) only for an event on that relative calendar.',
       })
-      .input(fields.refine((value) => fitsKind({ ...value, kind: value.kind ?? 'event' }), KIND_RULE))
+      .input(
+        fields
+          .extend({
+            with: participants
+              .optional()
+              .describe(
+                'Names of the people the owner is with, such as ["Nives", "Ottone"] for "cena con Nives e Ottone"',
+              ),
+          })
+          .refine((value) => fitsKind({ ...value, kind: value.kind ?? 'event' }), KIND_RULE),
+      )
       .mutation(({ input, ctx }) =>
         store.add(input, ctx.client.kind === 'agent' ? `agent:${ctx.client.name}` : 'desk'),
       ),

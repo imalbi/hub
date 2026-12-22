@@ -25,9 +25,22 @@ const fieldLabels: Record<string, () => string> = {
   scheduledAt: m.proposal_field_when,
   person: m.proposal_field_who,
   kind: m.proposal_field_kind,
+  place: m.proposal_field_place,
+  with: m.proposal_field_with,
+  people: m.proposal_field_with,
+  name: m.proposal_field_name,
+  role: m.proposal_field_role,
+  aliases: m.proposal_field_aliases,
 };
+const choiceLabels: Record<string, () => string> = {
+  event: m.proposal_choice_event,
+  shift: m.proposal_choice_shift,
+  said: m.proposal_choice_said,
+  did: m.proposal_choice_did,
+};
+const choiceLabel = (option: string) => choiceLabels[option]?.() ?? option;
 const fieldLabel = (name: string) => fieldLabels[name]?.() ?? name;
-const inputTypes = { text: 'text', time: 'time', number: 'number', datetime: 'datetime-local' } as const;
+const inputTypes = { text: 'text', time: 'time', number: 'number', datetime: 'datetime-local', list: 'text' } as const;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
@@ -60,7 +73,8 @@ function ProposalForm({
     >
       <div className="grid grid-cols-2 gap-x-sm gap-y-sm">
         {fields.map((field) => {
-          const half = field.kind !== 'text' || field.name === 'day' || field.name === 'forDay';
+          const half =
+            (field.kind !== 'text' && field.kind !== 'list') || field.name === 'day' || field.name === 'forDay';
           const span = half ? '' : 'col-span-2';
           const change = (value: string) => setValues({ ...values, [field.name]: value });
           return field.kind === 'choice' ? (
@@ -68,7 +82,7 @@ function ProposalForm({
               key={field.name}
               label={fieldLabel(field.name)}
               className={span}
-              options={field.options.map((option) => ({ value: option, label: option }))}
+              options={field.options.map((option) => ({ value: option, label: choiceLabel(option) }))}
               value={values[field.name] ?? null}
               onValueChange={change}
               disabled={pending}
@@ -168,7 +182,11 @@ export function ProposalCard({
 
   const details = Object.entries(input)
     .filter(([name, value]) => fieldByName.has(name) && value !== null && value !== undefined && value !== '')
-    .map(([name, value]) => ({ label: fieldLabel(name), value: displayValue(fieldByName.get(name), value) }));
+    .map(([name, value]) => {
+      const field = fieldByName.get(name);
+      const text = displayValue(field, value);
+      return { label: fieldLabel(name), value: field?.kind === 'choice' ? choiceLabel(text) : text };
+    });
 
   const title = status === 'pending' ? item.label : summarize(input, fieldByName, item.label);
 

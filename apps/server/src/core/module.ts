@@ -54,6 +54,7 @@ import type { CoreConfig, NodeRole } from './config-schema.ts';
 import type { LlmGate } from './llm-gate.ts';
 import type { DesktopNotification } from './node-protocol.ts';
 import type { ThemeValues } from './theme-values.ts';
+import { toolNameSchema } from './tool-name.ts';
 export { CloudLimiterError } from './cloud-limiter.ts';
 export {
   LlmHttpError,
@@ -181,6 +182,7 @@ export type ModuleDefinition = {
   provides?: readonly string[];
   requires?: readonly string[];
   optional?: Record<string, string>;
+  tools?: readonly string[];
   runsOn?: ModuleRunsOn;
   setupNote?: (config: unknown) => string | undefined;
   specialist?: ModuleSpecialistSpec;
@@ -211,6 +213,8 @@ export function defineModule<
   provides?: readonly string[];
   requires?: readonly string[];
   optional?: Record<string, string>;
+  /** Plain program names this module expects in PATH on the node where it runs. */
+  tools?: readonly string[];
   runsOn?: ModuleRunsOn;
   /** Impostazioni shows this note in the module's row while it is on and still unusable (Italian text, like a schema `title`). */
   setupNote?: (config: unknown) => string | undefined;
@@ -229,6 +233,7 @@ export function defineModule<
       },
   ) => R;
 }) {
+  if (definition.tools !== undefined) z.array(toolNameSchema).parse(definition.tools);
   const specialistDef = definition.specialist;
   const specialistContext = specialistDef?.context;
   const specialist: ModuleSpecialistSpec | undefined = specialistDef

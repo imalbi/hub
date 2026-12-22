@@ -31,7 +31,7 @@ export const FALLBACK_RETURN_INTERVAL_MS = 60_000;
 async function writeAtomicJson(path: string, data: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const temp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(temp, JSON.stringify(data), { mode: 0o600 });
+  await writeFile(temp, JSON.stringify(data), { mode: 0o600, flush: true });
   await rename(temp, path);
 }
 

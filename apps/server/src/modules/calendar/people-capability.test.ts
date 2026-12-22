@@ -62,3 +62,29 @@ void test('an update keeps the times it leaves out, null clears them, and a new 
   store.update(id, { title: 'Cena da Nives', day, start: null, end: null });
   assert.deepEqual(times(), ['Cena da Nives', null, null]);
 });
+
+void test('an event is added with its people in one call; names Hub did not know come back', () => {
+  const store = createCalendar(openDb(':memory:'));
+  store.ensurePerson('Nives');
+  const saved = store.add({ title: 'Cena', day, with: ['nives', 'Ottone', ' ottone '] }, 'agent:test');
+  assert.deepEqual('newPeople' in saved && saved.newPeople, ['Ottone']);
+  const [event] = store.withPeople(day, day);
+  assert.deepEqual([event?.title, event?.people.map(({ name }) => name)], ['Cena', ['Nives', 'Ottone']]);
+  const shift = { title: 'Turno', day, kind: 'shift' as const, person: 'Nives', start: '08:00', end: '14:00' };
+  assert.throws(() => store.add({ ...shift, with: ['Fosca'] }, 'desk'), { code: 'BAD_REQUEST' });
+  // A refused event leaves neither the event nor the person behind.
+  assert.equal(store.range(day, day, 'all').length, 1);
+  assert.equal(store.contacts().length, 2);
+});
+
+void test('addPeople keeps who was there, reports new names and refuses more than twenty', () => {
+  const store = createCalendar(openDb(':memory:'));
+  const { id } = store.add({ title: 'Cena', day, with: ['Nives'] }, 'desk');
+  assert.deepEqual(store.addPeople(id, ['NIVES', 'Ottone']), { id, newPeople: ['Ottone'] });
+  const crowd = Array.from({ length: 20 }, (_, index) => `Ospite ${index}`);
+  assert.throws(() => store.addPeople(id, crowd), { code: 'BAD_REQUEST' });
+  assert.deepEqual(
+    store.withPeople(day, day)[0]?.people.map(({ name }) => name),
+    ['Nives', 'Ottone'],
+  );
+});

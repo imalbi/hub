@@ -94,6 +94,9 @@ test('Nav D: the page Sheet ends with Deck, which opens the deck layout', async 
   await expect(sheet).toBeVisible();
   const links = sheet.getByRole('link');
   await expect(links.last()).toHaveText('Deck');
+  // Sistema stays a desk page: on the phone the menu leaves it out (owner, 2026-12-22).
+  await expect(sheet.getByRole('link', { name: 'Impostazioni' })).toBeVisible();
+  await expect(sheet.getByRole('link', { name: 'Sistema' })).toHaveCount(0);
   await expect(links.last()).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('sheet.png') });
   await links.last().click();

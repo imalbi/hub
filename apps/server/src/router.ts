@@ -47,6 +47,7 @@ import {
 } from './core/module.ts';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
+import { findMissingTools, hasToolInPath, type ToolLookup } from './core/module-tools.ts';
 import type { publicModules } from './modules.ts';
 
 /** Returns module names mounted remotely on primary whose known peer status is offline (`online === false`). */
@@ -100,6 +101,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     push,
     specialists,
     onCoreSaved,
+    hasTool = hasToolInPath,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
     states?: ModuleStates;
@@ -127,6 +129,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     push?: PushService;
     specialists?: Map<string, RegisteredSpecialist>;
     onCoreSaved?: (config: Config) => void;
+    hasTool?: ToolLookup;
   } = {},
 ) {
   type Entries = { [M in T[number] as M['name']]: ReturnType<M['create']>['router'] };
@@ -268,7 +271,11 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     }
     if (instance.close) onClose(instance.close);
     if (instance.routes) onRoutes?.(definition.name, instance.routes);
-    states.set({ ...info, status: 'on' });
+    const missingTools = findMissingTools(definition.tools, hasTool);
+    for (const tool of missingTools) {
+      deps.log.warn({ module: definition.name, tool }, 'Module missing system program');
+    }
+    states.set({ ...info, status: 'on', ...(missingTools.length > 0 ? { missingTools } : {}) });
     const modRouter =
       role === 'primary' ? wrapCapabilityActions(definition.name, instance.router, effectiveNodeHub) : instance.router;
     return [definition.name, modRouter];

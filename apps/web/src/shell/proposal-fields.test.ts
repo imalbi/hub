@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RegistryAction } from './palette-input.ts';
-import { applyEdits, proposalFields } from './proposal-fields.ts';
+import { applyEdits, displayValue, proposalFields } from './proposal-fields.ts';
 
 type Schema = NonNullable<RegistryAction['schema']>;
 
@@ -69,4 +69,20 @@ void test('a millisecond timestamp named ...At is edited as a local date and tim
   });
   assert.equal(edited.scheduledAt, new Date('2026-12-14T11:15').getTime());
   assert.equal(edited.key, 'k');
+});
+
+void test('a list of names is shown and edited as one line, never dropped from the card', () => {
+  const fields = proposalFields({
+    type: 'object',
+    properties: { title: { type: 'string' }, with: { type: 'array', items: { type: 'string' } } },
+    required: ['title'],
+  });
+  const names = fields.find((field) => field.name === 'with');
+  assert.equal(names?.kind, 'list');
+  assert.equal(displayValue(names, ['Nives', 'Ottone']), 'Nives, Ottone');
+  const edited = applyEdits({ title: 'Cena', with: ['Nives', 'Ottone'] }, fields, {
+    title: 'Cena',
+    with: 'Nives, , Fosca ',
+  });
+  assert.deepEqual(edited.with, ['Nives', 'Fosca']);
 });

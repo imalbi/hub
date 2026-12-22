@@ -364,7 +364,14 @@ export function buildModuleInstallCommand(remoteDir: string, mod: Pick<Discovere
   );
 }
 
-export function parseRemoteModuleStates(stdout: string): Array<{ name: string; status: string }> {
+export type RemoteModuleState = {
+  name: string;
+  kind?: string;
+  status: string;
+  missingTools?: string[];
+};
+
+export function parseRemoteModuleStates(stdout: string): RemoteModuleState[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -378,7 +385,23 @@ export function parseRemoteModuleStates(stdout: string): Array<{ name: string; s
     if (!isRecord(entry) || typeof entry.name !== 'string' || typeof entry.status !== 'string') {
       throw new Error('Unexpected module entry in remote /trpc/settings.modules');
     }
-    return { name: entry.name, status: entry.status };
+    if (entry.kind !== undefined && typeof entry.kind !== 'string') {
+      throw new Error('Unexpected module entry in remote /trpc/settings.modules');
+    }
+    if (
+      entry.missingTools !== undefined &&
+      (!Array.isArray(entry.missingTools) || entry.missingTools.some((tool) => typeof tool !== 'string'))
+    ) {
+      throw new Error('Unexpected module entry in remote /trpc/settings.modules');
+    }
+    return {
+      name: entry.name,
+      ...(typeof entry.kind === 'string' ? { kind: entry.kind } : {}),
+      status: entry.status,
+      ...(Array.isArray(entry.missingTools) && entry.missingTools.length > 0
+        ? { missingTools: entry.missingTools }
+        : {}),
+    };
   });
 }
 
@@ -392,8 +415,8 @@ export async function checkRemoteModuleStates({
   target: ParsedTarget;
   healthPort: number;
   deployedModules: readonly Pick<DiscoveredModule, 'name'>[];
-}): Promise<void> {
-  if (deployedModules.length === 0) return;
+}): Promise<string[]> {
+  if (deployedModules.length === 0) return [];
   const result = await execOrThrow(
     run,
     'ssh',
@@ -406,6 +429,11 @@ export async function checkRemoteModuleStates({
   if (failed.length > 0) {
     throw new Error(`Deployed module(s) failed to load on server: ${failed.map((mod) => mod.name).join(', ')}`);
   }
+  return states.flatMap((entry) =>
+    entry.status === 'on' && (deployedNames.has(entry.name) || entry.kind === 'public') && entry.missingTools?.length
+      ? entry.missingTools.map((tool) => `${entry.name}: missing program ${tool}`)
+      : [],
+  );
 }
 
 export async function execOrThrow(
@@ -718,12 +746,13 @@ export async function runServerDeploy({
   await execOrThrow(run, 'ssh', sshArgs(restartCmd), 'ssh restart hub');
 
   const attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
-  await checkRemoteModuleStates({ run, target, healthPort, deployedModules: modules });
+  const toolWarnings = await checkRemoteModuleStates({ run, target, healthPort, deployedModules: modules });
   return [
     ...lines,
     lockChanged ? 'Install: ran pnpm install (lockfile changed)' : 'Install: skipped pnpm install (lockfile unchanged)',
     ...moduleInstallSummary,
     `Health: OK on attempt ${attempt}`,
     ...(modules.length > 0 ? [`Modules state: OK (${modules.map((mod) => mod.name).join(', ')})`] : []),
+    ...toolWarnings,
   ].join('\n');
 }

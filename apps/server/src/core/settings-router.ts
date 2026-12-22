@@ -91,7 +91,7 @@ async function writeConfigSafely(path: string, text: string) {
   if (current) await copyFile(path, `${path}.bak`);
   const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`;
   // Secrets live in this file: keep its permissions, or owner-only for a new one.
-  await writeFile(temporary, text, { mode: current?.mode ?? 0o600 });
+  await writeFile(temporary, text, { mode: current?.mode ?? 0o600, flush: true });
   if (current) await chmod(temporary, current.mode);
   await rename(temporary, path);
 }
@@ -187,7 +187,7 @@ export function createSettingsRouter({
           configPath && list.some(({ setupNote }) => setupNote)
             ? await readConfigJson(configPath).catch(() => ({}))
             : {};
-        return list.map(({ name, kind, status, reason, schema, setupNote, configPath: at, remote }) => ({
+        return list.map(({ name, kind, status, reason, schema, setupNote, configPath: at, remote, missingTools }) => ({
           name,
           kind,
           status,
@@ -195,6 +195,7 @@ export function createSettingsRouter({
           ...(remote ? { remote: true } : {}),
           hasConfig: schema !== undefined && !remote,
           note: status === 'on' ? noteOf(setupNote, getAt(file, at)) : undefined,
+          ...(status === 'on' && missingTools && missingTools.length > 0 ? { missingTools: [...missingTools] } : {}),
         }));
       }),
 

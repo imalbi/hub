@@ -386,3 +386,34 @@ test('local engine row stays hidden when healthy and warns when GTT spills to RA
   await expect(row).toBeVisible();
   await expect(row.getByText('Il motore locale usa la RAM: più lento')).toBeVisible();
 });
+
+test('missing program rows stay hidden when all tools exist and warn per module when missing', async ({ page }) => {
+  await expect(thisPc(page).getByText(/Manca pdftotext/)).toHaveCount(0);
+
+  await page.route('**/trpc/*settings.modules*', async (route) => {
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const paths = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
+    if (Array.isArray(body)) {
+      for (let index = 0; index < paths.length; index++) {
+        if (paths[index] !== 'settings.modules') continue;
+        const data = body[index]?.result?.data;
+        if (Array.isArray(data)) {
+          data.push({
+            name: 'studio',
+            kind: 'private',
+            status: 'on',
+            hasConfig: false,
+            missingTools: ['pdftotext'],
+          });
+        }
+      }
+    }
+    await route.fulfill({ response, json: body });
+  });
+
+  await page.reload();
+  const row = thisPc(page).getByRole('group', { name: 'Studio', exact: true });
+  await expect(row).toBeVisible();
+  await expect(row.getByText('Manca pdftotext: serve a Studio')).toBeVisible();
+});

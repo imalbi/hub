@@ -297,7 +297,7 @@ export function createNodeHub({
     const tmpPath = `${caelestiaPath}.tmp`;
     try {
       mkdirSync(dirname(caelestiaPath), { recursive: true });
-      writeFileSync(tmpPath, json, 'utf8');
+      writeFileSync(tmpPath, json, { encoding: 'utf8', flush: true });
       renameSync(tmpPath, caelestiaPath);
     } catch (error) {
       log.warn({ err: error, caelestiaPath }, 'Failed to persist Caelestia scheme');
