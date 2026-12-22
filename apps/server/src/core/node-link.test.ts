@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, mock, test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { z } from 'zod';
 import { openDb } from '../db/index.ts';
 import { peers } from '../db/schema.ts';
@@ -16,7 +18,7 @@ import { hostLocalProcedure, protectedProcedure, router } from './trpc.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { buildServer } from '../server.ts';
 import { emptyConfig, type Config } from './config.ts';
-import { createNodeLink, type NodeClientSocket } from './node-link.ts';
+import { consumeAsyncIterable, createNodeLink, type NodeClientSocket } from './node-link.ts';
 import { NODE_PROTOCOL } from './node-protocol.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
 import { localChatStream, localUrl } from './llm-http.ts';
@@ -1435,4 +1437,44 @@ void test('A2: a forged pc caller reaches only voice and catalog paths, as the P
   ws.receive({ t: 'sub-start', subId: 's2', path: 'voice.onState' });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(seen, ['loopback', 'sub:loopback']);
+});
+
+void test('a long subscription keeps no value it already forwarded, and abort still ends a silent one', async () => {
+  setFlagsFromString('--expose-gc');
+  const collectGarbage = z.function().parse(runInNewContext('gc'));
+  const seen: WeakRef<object>[] = [];
+  let returned = 0;
+  const iterator: AsyncIterator<unknown> = {
+    next: () => {
+      // After 200 values the source goes silent, like a module with nothing new to say.
+      if (seen.length === 200) return new Promise(() => {});
+      const value = { size: seen.length };
+      seen.push(new WeakRef(value));
+      return Promise.resolve({ done: false, value });
+    },
+    return: () => {
+      returned += 1;
+      return Promise.resolve({ done: true, value: undefined });
+    },
+  };
+  const controller = new AbortController();
+  let forwarded = 0;
+  const running = consumeAsyncIterable(
+    iterator,
+    controller.signal,
+    () => false,
+    () => {
+      forwarded += 1;
+    },
+    () => assert.fail('no error expected'),
+    () => assert.fail('no end expected'),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(forwarded, 200);
+  collectGarbage();
+  const kept = seen.filter((ref) => ref.deref() !== undefined).length;
+  assert.ok(kept <= 5, `${kept} of 200 values still in memory`);
+  controller.abort();
+  await running;
+  assert.equal(returned, 1);
 });
