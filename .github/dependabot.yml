@@ -8,3 +8,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # One at a time their types do not match and the typecheck always fails.
+      trpc:
+        patterns: ['@trpc/*']
