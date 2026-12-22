@@ -53,6 +53,13 @@ const TARGET_PROFILES = {
 const MODULE_NAME = /^[a-z][a-z\d-]{0,39}$/;
 const TARGET_PATTERN = /^([A-Za-z0-9._-]+)@([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(?::(\d{1,5}))?$/;
 const REMOTE_DIR_PATTERN = /^[A-Za-z0-9._/-]+$/;
+// The hash of the lockfile last installed lives inside node_modules and is written only when the install succeeds. The
+// lockfile itself says nothing: rsync copies it before the install, so after a failed one it would look up to date.
+const installedLock = (dir: string) => `"${dir}/node_modules/.hub-installed-lock"`;
+const readInstalled = (dir: string) => `(cat ${installedLock(dir)} 2>/dev/null || true)`;
+const recorded = (dir: string, install: string) =>
+  `rm -f ${installedLock(dir)} && ${install} && sha256sum < "${dir}/pnpm-lock.yaml" > ${installedLock(dir)}`;
+
 const MODULE_RSYNC_EXCLUDES = [
   '--exclude=node_modules',
   '--exclude=.git',
@@ -350,7 +357,11 @@ export function moduleHasDependencies(mod: Pick<DiscoveredModule, 'name' | 'loca
 }
 
 export function buildModuleInstallCommand(remoteDir: string, mod: Pick<DiscoveredModule, 'rootName' | 'name'>): string {
-  return `pnpm install --dir "$HOME/${remoteDir}/${mod.rootName}/${mod.name}" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false`;
+  const dir = `$HOME/${remoteDir}/${mod.rootName}/${mod.name}`;
+  return recorded(
+    dir,
+    `pnpm install --dir "${dir}" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false`,
+  );
 }
 
 export function parseRemoteModuleStates(stdout: string): Array<{ name: string; status: string }> {
@@ -491,7 +502,10 @@ export async function runServerDeploy({
   );
   const rootFiles = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.base.json', ...memberManifests];
   const moduleSummary = modules.length > 0 ? modules.map((mod) => mod.name).join(', ') : 'none';
-  const installCmd = `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`;
+  const installCmd = recorded(
+    `$HOME/${remoteDir}`,
+    `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`,
+  );
   const restartCmd = buildRemoteRestartCommand(remoteDir);
   const healthCmd = buildRemoteHealthCommand(healthPort);
   const modulesWithDeps = modules.filter((mod) => moduleHasDependencies(mod));
@@ -502,7 +516,7 @@ export async function runServerDeploy({
   const moduleStatesCmd = buildRemoteModuleStatesCommand(healthPort);
 
   const commandSteps = [
-    'Check remote pnpm-lock.yaml sha256 and ensure target directories exist',
+    'Check the lockfile sha256 of the last finished install and ensure target directories exist',
     'Sync server sources, root workspace files, web dist, scripts, module folders, boot script, and supervisor script via rsync',
     `If pnpm-lock.yaml changed: ${installCmd}`,
     ...moduleInstallCommands.map(
@@ -540,7 +554,7 @@ export async function runServerDeploy({
     run,
     'ssh',
     sshArgs(
-      `mkdir -p "$HOME/${remoteDir}/apps/server" "$HOME/${remoteDir}/apps/web/dist" && (sha256sum "$HOME/${remoteDir}/pnpm-lock.yaml" 2>/dev/null || true)`,
+      `mkdir -p "$HOME/${remoteDir}/apps/server" "$HOME/${remoteDir}/apps/web/dist" && ${readInstalled(`$HOME/${remoteDir}`)}`,
     ),
     'ssh preflight',
   );
@@ -619,13 +633,10 @@ export async function runServerDeploy({
   for (const mod of modules) {
     const remoteModuleDir = `$HOME/${remoteDir}/${mod.rootName}/${mod.name}`;
     if (modulesWithDepsSet.has(mod.name)) {
-      // Read the existing remote lockfile hash before rsync overwrites it; missing node_modules always triggers install.
       const modPrep = await execOrThrow(
         run,
         'ssh',
-        sshArgs(
-          `mkdir -p "${remoteModuleDir}" && ([ -d "${remoteModuleDir}/node_modules" ] && sha256sum "${remoteModuleDir}/pnpm-lock.yaml" 2>/dev/null || true)`,
-        ),
+        sshArgs(`mkdir -p "${remoteModuleDir}" && ${readInstalled(remoteModuleDir)}`),
         `ssh mkdir ${mod.name}`,
       );
       remoteModuleLockHashes.set(mod.name, modPrep.stdout.trim().split(/\s+/)[0] ?? '');

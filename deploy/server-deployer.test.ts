@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -229,7 +230,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       }
       if (bin === 'ssh') {
         const cmd = args.at(-1) ?? '';
-        if (cmd.includes('sha256sum')) {
+        if (cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"')) {
           return { stdout: opts.remoteLockHash ? `${opts.remoteLockHash}  pnpm-lock.yaml\n` : '', stderr: '', code: 0 };
         }
         if (cmd.includes('/trpc/health')) {
@@ -533,13 +534,13 @@ void test('apply runs module pnpm install only when module lock hash differs and
     }
     if (bin === 'ssh') {
       const cmd = args.at(-1) ?? '';
-      if (cmd.includes('extra-one/alpha/pnpm-lock.yaml')) {
+      if (cmd.includes('cat "$HOME/hub/extra-one/alpha/node_modules/.hub-installed-lock"')) {
         return { stdout: `${alphaLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
       }
-      if (cmd.includes('extra-two/gamma/pnpm-lock.yaml')) {
+      if (cmd.includes('cat "$HOME/hub/extra-two/gamma/node_modules/.hub-installed-lock"')) {
         return { stdout: '', stderr: '', code: 0 };
       }
-      if (cmd.includes('sha256sum')) {
+      if (cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"')) {
         return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
       }
       if (cmd.includes('/trpc/health')) {
@@ -582,17 +583,16 @@ void test('apply runs module pnpm install only when module lock hash differs and
   });
 
   const alphaPrepIdx = calls.findIndex(
-    (c) => c.bin === 'ssh' && (c.args.at(-1) ?? '').includes('extra-one/alpha/pnpm-lock.yaml'),
+    (c) => c.bin === 'ssh' && (c.args.at(-1) ?? '').includes('extra-one/alpha/node_modules/.hub-installed-lock'),
   );
   const alphaRsyncIdx = calls.findIndex((c) => c.bin === 'rsync' && c.args.some((a) => a.includes('extra-one/alpha/')));
   assert.ok(alphaPrepIdx >= 0 && alphaRsyncIdx > alphaPrepIdx);
-  assert.match(calls[alphaPrepIdx]?.args.at(-1) ?? '', /\[ -d "\$HOME\/hub\/extra-one\/alpha\/node_modules" \]/);
 
   const installCalls = calls.filter((c) => c.bin === 'ssh' && (c.args.at(-1) ?? '').includes('pnpm install'));
   assert.equal(installCalls.length, 1);
   assert.equal(
     installCalls[0]?.args.at(-1),
-    'pnpm install --dir "$HOME/hub/extra-two/gamma" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false',
+    'rm -f "$HOME/hub/extra-two/gamma/node_modules/.hub-installed-lock" && pnpm install --dir "$HOME/hub/extra-two/gamma" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false && sha256sum < "$HOME/hub/extra-two/gamma/pnpm-lock.yaml" > "$HOME/hub/extra-two/gamma/node_modules/.hub-installed-lock"',
   );
   assert.match(output, /Module install \(alpha\): skipped pnpm install/);
   assert.match(output, /Module install \(gamma\): ran pnpm install/);
@@ -609,7 +609,8 @@ void test('apply fails when a deployed module is failed, allows off other-node m
       if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
       if (bin === 'ssh') {
         const cmd = args.at(-1) ?? '';
-        if (cmd.includes('sha256sum')) return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
+        if (cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"'))
+          return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
         if (cmd.includes('/trpc/health')) return { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
         if (cmd.includes('/trpc/settings.modules')) return { stdout: stateResult, stderr: '', code: 0 };
       }
@@ -699,7 +700,7 @@ void test('a failing rsync or install stops the deploy before the server restart
       const cmd = args.at(-1) ?? '';
       calls.push(bin === 'ssh' ? cmd : bin);
       if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
-      if (bin === 'ssh' && cmd.includes('sha256sum'))
+      if (bin === 'ssh' && cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"'))
         return { stdout: `${'0'.repeat(64)}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
       if (failing === 'rsync' && bin === 'rsync') return { stdout: '', stderr: 'rsync: connection lost', code: 12 };
       if (failing === 'install' && bin === 'ssh' && cmd.includes('pnpm install'))
@@ -731,4 +732,84 @@ void test('a failing rsync or install stops the deploy before the server restart
       `${failing}: the server must not restart`,
     );
   }
+});
+
+void test('after a failed install the next deploy installs again, and the one after that skips', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  writeFileSync(join(moduleRoots[0], 'alpha/package.json'), '{"dependencies":{"linkedom":"^0.18.0"}}\n');
+  writeFileSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'), 'lockfileVersion: 9.0\n# alpha\n');
+  const newer = new Date(Date.now() + 10_000);
+  utimesSync(join(repo, 'apps/web/dist/index.html'), newer, newer);
+
+  // A phone in a temp folder: the check and install commands really run there, with a fake pnpm.
+  const phone = mkdtempSync(join(tmpdir(), 'hub-deploy-phone-'));
+  t.after(() => rmSync(phone, { recursive: true, force: true }));
+  mkdirSync(join(phone, 'bin'));
+  writeFileSync(
+    join(phone, 'bin/pnpm'),
+    '#!/bin/sh\necho "$*" >> "$HOME/installs"\n[ ! -e "$HOME/offline" ] || exit 1\n[ "$2" != --dir ] || cd "$3"\nmkdir -p node_modules\n',
+    { mode: 0o755 },
+  );
+  const env = { HOME: phone, PATH: `${join(phone, 'bin')}:${process.env.PATH}` };
+  const run: DeployRun = async (bin, args): Promise<DeployRunResult> => {
+    const cmd = args.at(-1) ?? '';
+    if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
+    if (bin === 'rsync' && cmd.endsWith(':hub/'))
+      copyFileSync(join(repo, 'pnpm-lock.yaml'), join(phone, 'hub/pnpm-lock.yaml'));
+    if (bin === 'rsync' && cmd.endsWith('/alpha/'))
+      copyFileSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'), join(phone, 'hub/extra-one/alpha/pnpm-lock.yaml'));
+    if (bin === 'ssh' && cmd.includes('/trpc/settings.modules'))
+      return {
+        stdout: JSON.stringify({ result: { data: [{ name: 'alpha', kind: 'private', status: 'on' }] } }),
+        stderr: '',
+        code: 0,
+      };
+    if (bin === 'ssh' && cmd.includes('/trpc/health'))
+      return { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
+    if (bin === 'ssh' && !cmd.includes('hub.pid')) {
+      const result = spawnSync('sh', ['-c', cmd], { env, encoding: 'utf8' });
+      return { stdout: result.stdout, stderr: result.stderr, code: result.status ?? 1 };
+    }
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const deploy = () =>
+    runServerDeploy({
+      repo,
+      moduleRoots,
+      bootTemplate,
+      deployConfig: {
+        kind: 'termux',
+        target: 'hub@192.0.2.10:8022',
+        remoteDir: 'hub',
+        modules: ['alpha'],
+        healthPort: 4180,
+      },
+      apply: true,
+      pollAttempts: 1,
+      pollDelayMs: 0,
+      sleep: async () => {},
+      run,
+    });
+  writeFileSync(join(phone, 'offline'), '');
+  await assert.rejects(deploy());
+  rmSync(join(phone, 'offline'));
+
+  const second = await deploy();
+  assert.match(second, /Install: ran pnpm install/);
+  assert.match(second, /Module install \(alpha\): ran pnpm install/);
+  const third = await deploy();
+  assert.match(third, /Install: skipped pnpm install/);
+  assert.match(third, /Module install \(alpha\): skipped pnpm install/);
+  const installs = () => readFileSync(join(phone, 'installs'), 'utf8').trim().split('\n').length;
+  assert.equal(installs(), 3);
+
+  // An install that fails halfway spoils node_modules, so going back to the old lockfile installs too.
+  const lock = readFileSync(join(repo, 'pnpm-lock.yaml'), 'utf8');
+  writeFileSync(join(repo, 'pnpm-lock.yaml'), `${lock}# changed\n`);
+  writeFileSync(join(phone, 'offline'), '');
+  await assert.rejects(deploy());
+  rmSync(join(phone, 'offline'));
+  writeFileSync(join(repo, 'pnpm-lock.yaml'), lock);
+  assert.match(await deploy(), /Install: ran pnpm install/);
+  assert.equal(installs(), 5);
 });

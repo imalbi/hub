@@ -89,7 +89,7 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   );
 }
 
-async function consumeAsyncIterable(
+export async function consumeAsyncIterable(
   iterator: AsyncIterator<unknown>,
   signal: AbortSignal,
   shouldStop: () => boolean,
@@ -97,20 +97,20 @@ async function consumeAsyncIterable(
   onError: (error: unknown) => void,
   onDone: () => void,
 ) {
-  const abortPromise = new Promise<{ kind: 'abort' }>((resolve) => {
-    if (signal.aborted) {
-      resolve({ kind: 'abort' });
-      return;
-    }
-    signal.addEventListener('abort', () => resolve({ kind: 'abort' }), { once: true });
-  });
-
   while (true) {
+    // One abort promise per step: racing against a single long-lived one keeps every value until the subscription ends.
+    let onAbort = () => {};
+    const aborted = new Promise<{ kind: 'abort' }>((resolve) => {
+      onAbort = () => resolve({ kind: 'abort' });
+    });
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
     const nextPromise = iterator.next().then(
       (step) => ({ kind: 'step' as const, step }),
       (error: unknown) => ({ kind: 'error' as const, error }),
     );
-    const outcome = await Promise.race([nextPromise, abortPromise]);
+    const outcome = await Promise.race([nextPromise, aborted]);
+    signal.removeEventListener('abort', onAbort);
     if (outcome.kind === 'abort' || signal.aborted || shouldStop()) {
       await iterator.return?.();
       return;
