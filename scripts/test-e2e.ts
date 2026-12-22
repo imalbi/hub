@@ -54,11 +54,16 @@ export function balance(files: { file: string; weight: number }[], bins: number)
 interface ReportSuite {
   file?: string;
   suites?: ReportSuite[];
-  specs?: { tests: { results: { duration: number }[] }[] }[];
+  specs?: { title?: string; tests: { status?: string; results: { duration: number }[] }[] }[];
+}
+
+interface Report {
+  suites?: ReportSuite[];
+  errors?: { message?: string }[];
 }
 
 /** Per spec file: test count and total duration in ms, from a Playwright JSON report (`--list` gives 0 ms). */
-export function fileStats(report: { suites?: ReportSuite[] }) {
+export function fileStats(report: Report) {
   const stats = new Map<string, { tests: number; ms: number }>();
   function walk(suite: ReportSuite, file: string) {
     const entry = stats.get(file) ?? { tests: 0, ms: 0 };
@@ -72,6 +77,18 @@ export function fileStats(report: { suites?: ReportSuite[] }) {
   }
   for (const suite of report.suites ?? []) if (suite.file) walk(suite, suite.file);
   return stats;
+}
+
+/** `<file>: <title>` of every test that failed and then passed on its retry. */
+export function flakyTests(report: Report) {
+  const names: string[] = [];
+  function walk(suite: ReportSuite, file: string) {
+    for (const spec of suite.specs ?? [])
+      if (spec.tests.some((test) => test.status === 'flaky')) names.push(`${file}: ${spec.title ?? ''}`);
+    for (const child of suite.suites ?? []) walk(child, file);
+  }
+  for (const suite of report.suites ?? []) if (suite.file) walk(suite, suite.file);
+  return names;
 }
 
 /**
@@ -194,19 +211,28 @@ function readDurations(path: string): Record<string, number> {
   }
 }
 
-function readStats(file: string) {
+function readReport(file: string): Report {
   const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-  return fileStats(typeof parsed === 'object' && parsed !== null ? parsed : {});
+  return typeof parsed === 'object' && parsed !== null ? parsed : {};
+}
+
+/** One spec that fails to load empties Playwright's whole list: that must stop the run, not turn it into zero jobs. */
+export function listedFiles(name: string, status: number | null, report: Report) {
+  const files = [...fileStats(report)].filter(([file]) => !file.endsWith('.setup.ts'));
+  if (status !== 0 || !files.length)
+    throw new Error(
+      [`e2e: could not list the specs of ${name}`, ...(report.errors ?? []).map((e) => e.message ?? '')].join('\n'),
+    );
+  return files;
 }
 
 function listFiles(v: Variant, reports: string) {
   const out = join(reports, `list-${v.name}.json`);
-  spawnSync('pnpm', [...playwright, '--list', '--reporter=json'], {
+  const { status } = spawnSync('pnpm', [...playwright, '--list', '--reporter=json'], {
     env: { ...process.env, ...variantEnv(v), HUB_E2E_DIST: distDir(v.name), PLAYWRIGHT_JSON_OUTPUT_FILE: out },
     stdio: 'ignore',
   });
-  if (!existsSync(out)) throw new Error(`e2e: could not list the specs of ${v.name}`);
-  return [...readStats(out)].filter(([file]) => !file.endsWith('.setup.ts'));
+  return listedFiles(v.name, status, existsSync(out) ? readReport(out) : {});
 }
 
 export function planJobs(all: Variant[], reports: string, durations: Record<string, number>) {
@@ -217,17 +243,22 @@ export function planJobs(all: Variant[], reports: string, durations: Record<stri
     if (v.privateFolder) {
       // Keep private jobs first until measured job times are available.
       const shards = privateShards(v.privateFolder);
-      for (const [i, files] of shards.entries())
+      for (const [i, files] of shards.entries()) {
+        const label = shards.length > 1 ? `${v.name} ${i + 1}/${shards.length}` : v.name;
+        const report = join(reports, `${v.name}-${i + 1}.json`);
+        reportOf[label] = report;
         jobs.unshift({
-          label: shards.length > 1 ? `${v.name} ${i + 1}/${shards.length}` : v.name,
+          label,
           command: 'node',
           args: ['scripts/test-e2e-private.ts'],
           env: {
             ...env,
             HUB_E2E_PRIVATE: v.privateFolder,
+            PLAYWRIGHT_JSON_OUTPUT_FILE: report,
             ...(shards.length > 1 ? { HUB_E2E_PRIVATE_FILES: files.join(',') } : {}),
           },
         });
+      }
       continue;
     }
     const listed = listFiles(v, reports);
@@ -235,7 +266,7 @@ export function planJobs(all: Variant[], reports: string, durations: Record<stri
     const onDev = devServerSpecs.filter((spec) => listed.some(([file]) => file === spec));
     if (onDev.length)
       jobs.unshift({
-        label: `${v.name}-dev 1/1`,
+        label: `${v.name} dev`,
         command: 'pnpm',
         args: [...playwright, ...onDev.map((f) => `tests/${f}`)],
         env: { ...variantEnv(v) },
@@ -296,11 +327,28 @@ function recordDurations(path: string, reportOf: Record<string, string>, elapsed
   for (const [label, report] of Object.entries(reportOf)) {
     if (!existsSync(report)) continue;
     const variant = label.split(' ')[0];
-    for (const [file, { ms }] of readStats(report))
+    for (const [file, { ms }] of fileStats(readReport(report)))
       if (!file.endsWith('.setup.ts')) durations[`${variant}:${file}`] = ms / 1000;
   }
   writeFileSync(path, JSON.stringify(durations));
 }
+
+/** Closes the run with how many tests really ran and which ones needed a retry. */
+function printSummary(reportOf: Record<string, string>) {
+  let tests = 0;
+  const flaky: string[] = [];
+  for (const [label, path] of Object.entries(reportOf)) {
+    if (!existsSync(path)) continue;
+    const report = readReport(path);
+    for (const { tests: count } of fileStats(report).values()) tests += count;
+    for (const name of flakyTests(report)) flaky.push(`${label} ${name}`);
+  }
+  process.stdout.write(`e2e: ${tests} tests ran, ${flaky.length} flaky\n`);
+  for (const name of flaky) process.stdout.write(`e2e: flaky: ${name}\n`);
+}
+
+/** Labels are `<variant>` or `<variant> <part>`, so the first word says whose job it is. */
+const jobsOf = (v: Variant, jobs: Job[]) => jobs.filter((job) => job.label.split(' ')[0] === v.name);
 
 export function variantStampKey(v: Variant, skipVisual: boolean) {
   return v.privateFolder
@@ -347,6 +395,12 @@ export async function runVariants(
   const { reportOf } = planned;
   // Start long jobs first to avoid leaving a long tail while the other slots are idle.
   const jobs = planned.jobs.toSorted((a, b) => (durations[`job:${b.label}`] ?? 0) - (durations[`job:${a.label}`] ?? 0));
+  const empty = all.filter((v) => !jobsOf(v, jobs).length);
+  if (empty.length) {
+    process.stderr.write(`e2e: no job for ${empty.map((v) => v.name).join(', ')}; nothing would be tested\n`);
+    return 1;
+  }
+  const passed = new Set<Job>();
   const elapsed: Record<string, number> = {};
   const workers = resolveWorkers();
   process.stdout.write(`e2e: ${jobs.length} jobs, ${workers} slots: ${jobs.map((j) => j.label).join(', ')}\n`);
@@ -354,14 +408,19 @@ export async function runVariants(
   const code = await runQueue(jobs, workers, async (job) => {
     const t = Date.now();
     const result = await runJob(job);
-    if (result === 0) elapsed[`job:${job.label}`] = (Date.now() - t) / 1000;
+    if (result === 0) {
+      passed.add(job);
+      elapsed[`job:${job.label}`] = (Date.now() - t) / 1000;
+    }
     process.stdout.write(`e2e: ${job.label} exit ${result} after ${Math.round((Date.now() - t) / 1000)}s\n`);
     return result;
   });
   process.stdout.write(`e2e: queue done in ${Math.round((Date.now() - started) / 1000)}s\n`);
   recordDurations(durationsPath, reportOf, elapsed);
-  if (code === 0 && stamps) {
-    for (const v of all) {
+  printSummary(reportOf);
+  if (stamps) {
+    // A red job costs only its own variant the stamp: the others are not run again.
+    for (const v of all.filter((entry) => jobsOf(entry, jobs).every((job) => passed.has(job)))) {
       const startHash = starts.get(v);
       if (startHash && inputHash(v, skipVisual) === startHash)
         writePassStamp(stamps, variantStampKey(v, skipVisual), startHash);

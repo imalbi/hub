@@ -78,6 +78,8 @@ export function runPrivateE2e(folder: string, files: string[] = []) {
       '@hub/e2e',
       'e2e',
       '--project=private',
+      // The queue reads the report for its test count and flaky names; a run by hand keeps the plain list.
+      ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? ['--reporter=list,json'] : []),
       ...(update ? [`--update-snapshots=${update}`] : []),
       ...files.map((name) => `/e2e/${name}`),
     ],

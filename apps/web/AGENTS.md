@@ -95,7 +95,7 @@ In `docs/agents/web-deck-tiles.md`: read it before touching the deck or its tile
 - `project.inlang/settings.json` has the single locale `it`; messages live in `messages/it.json`. Every user-facing string goes through `m.key()` from `src/paraglide/messages.js`, never hardcoded.
 - Keys are snake_case English (`server_up`), values Italian, parameters in braces (`{seconds}`). Code, identifiers and comments stay English.
 - Private modules keep Italian copy next to them as a plain object (the approved step 11 design); public module message files join Paraglide through individual paths listed by hand in `project.inlang/settings.json`.
-- `src/paraglide/` is generated (Vite plugin in dev, `pnpm --filter @hub/web i18n` before typecheck) and gitignored: never edit it.
+- `src/paraglide/` is generated (Vite plugin in dev, `pnpm --filter @hub/web i18n` before typecheck) and gitignored: never edit it. Its options live in `project.inlang/paraglide.config.js`, read by both writers: keep an `outputStructure` Node can load (`src/paraglide-output.test.ts`), or a dev server or e2e run turns `pnpm check` red.
 
 ## No magic values
 

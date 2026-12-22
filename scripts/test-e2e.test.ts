@@ -7,6 +7,9 @@ import {
   acquireLock,
   balance,
   fileStats,
+  flakyTests,
+  listedFiles,
+  planJobs,
   resolveWorkers,
   runQueue,
   runVariants,
@@ -220,20 +223,139 @@ void test('measured jobs start longest first, unknown jobs keep their order, and
   const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-order-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const durations = join(dir, 'durations');
-  writeFileSync(durations, JSON.stringify({ 'job:slow': 445, 'job:fast': 26, 'public:x.spec.ts': 10 }));
+  writeFileSync(durations, JSON.stringify({ 'job:public slow': 445, 'job:public fast': 26, 'public:x.spec.ts': 10 }));
   const seen: string[] = [];
   const code = await runVariants([{ name: 'public', moduleRoot: dir, examples: false, shards: 1 }], dir, durations, {
     stamps: join(dir, 'passes'),
     inputHash: () => 'order-test',
-    jobsFor: () => ({ jobs: ['fast', 'unknown-a', 'slow', 'unknown-b'].map(job), reportOf: {} }),
+    jobsFor: () => ({
+      jobs: ['fast', 'unknown-a', 'slow', 'unknown-b'].map((name) => job(`public ${name}`)),
+      reportOf: {},
+    }),
     runJob: async (entry) => {
       if (!entry.label.startsWith('build ')) seen.push(entry.label);
       return 0;
     },
   });
   assert.equal(code, 0);
-  assert.deepEqual(seen, ['slow', 'fast', 'unknown-a', 'unknown-b']);
+  assert.deepEqual(seen, ['public slow', 'public fast', 'public unknown-a', 'public unknown-b']);
   const saved = JSON.parse(readFileSync(durations, 'utf8'));
   assert.equal(saved['public:x.spec.ts'], 10);
   for (const label of seen) assert.equal(typeof saved[`job:${label}`], 'number');
+});
+
+void test('a listing that failed or came back empty is an error, never an empty suite', () => {
+  // What Playwright writes when one spec has a duplicate title: exit 1 and no file at all.
+  const broken = { suites: [], errors: [{ message: 'Error: duplicate test title "b"' }] };
+  assert.throws(() => listedFiles('public', 1, broken), /could not list the specs of public.*duplicate test title/s);
+  assert.throws(() => listedFiles('public', 0, { suites: [] }), /could not list the specs of public/);
+  const good = {
+    suites: [{ file: 'pair.setup.ts' }, { file: 'a.spec.ts', specs: [{ title: 'a', tests: [{ results: [] }] }] }],
+  };
+  assert.deepEqual(
+    listedFiles('public', 0, good).map(([file]) => file),
+    ['a.spec.ts'],
+  );
+});
+
+void test('a variant with no job fails the run and gets no stamp', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-empty-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stamps = join(dir, 'passes');
+  const all: Variant[] = [
+    { name: 'public', moduleRoot: dir, examples: false, shards: 3 },
+    { name: 'example', moduleRoot: dir, examples: true, shards: 1 },
+  ];
+  const seen: string[] = [];
+  const code = await runVariants(all, dir, join(dir, 'durations'), {
+    stamps,
+    inputHash: () => 'same',
+    runJob: async (j) => {
+      if (!j.label.startsWith('build ')) seen.push(j.label);
+      return 0;
+    },
+    jobsFor: () => ({ jobs: [job('example 1/1')], reportOf: {} }),
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(readPassStamps(stamps), {});
+});
+
+void test('a red job keeps the stamps of the variants whose jobs all passed', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-partial-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stamps = join(dir, 'passes');
+  const all: Variant[] = ['public', 'example', 'private-a', 'private-b'].map((name) => ({
+    name,
+    moduleRoot: dir,
+    examples: false,
+    shards: 1,
+  }));
+  // Four slots: the first four jobs run, the second one fails, `private-b 2/2` never starts.
+  const labels = ['public 1/1', 'example 1/2', 'example 2/2', 'private-b 1/2', 'private-a', 'private-b 2/2'];
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  const code = await runVariants(all, dir, join(dir, 'durations'), {
+    stamps,
+    inputHash: () => 'same',
+    runJob: async (j) => {
+      if (j.label === 'example 1/2') {
+        setImmediate(release);
+        return 1;
+      }
+      if (!j.label.startsWith('build ')) await gate;
+      return 0;
+    },
+    jobsFor: () => ({ jobs: labels.map(job), reportOf: {} }),
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(readPassStamps(stamps), { 'e2e:public': 'same' });
+});
+
+void test('flakyTests names the tests that passed only on a retry, nested describes included', () => {
+  const entry = (title: string, status: string) => ({ title, tests: [{ status, results: [] }] });
+  const report = {
+    suites: [
+      {
+        file: 'a.spec.ts',
+        specs: [entry('steady', 'expected'), entry('wobbly', 'flaky')],
+        suites: [{ specs: [entry('inner', 'flaky'), entry('red', 'unexpected')] }],
+      },
+    ],
+  };
+  assert.deepEqual(flakyTests(report), ['a.spec.ts: wobbly', 'a.spec.ts: inner']);
+});
+
+void test('the run ends by counting its tests and naming the flaky ones', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-flaky-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const report = join(dir, 'public-1.json');
+  const spec = (title: string, status: string) => ({ title, tests: [{ status, results: [{ duration: 5 }] }] });
+  writeFileSync(
+    report,
+    JSON.stringify({ suites: [{ file: 'a.spec.ts', specs: [spec('steady', 'expected'), spec('wobbly', 'flaky')] }] }),
+  );
+  const write = t.mock.method(process.stdout, 'write', () => true);
+  await runVariants([{ name: 'public', moduleRoot: dir, examples: false, shards: 1 }], dir, join(dir, 'durations'), {
+    stamps: join(dir, 'passes'),
+    inputHash: () => 'same',
+    runJob: async () => 0,
+    jobsFor: () => ({ jobs: [job('public 1/1')], reportOf: { 'public 1/1': report } }),
+  });
+  const printed = write.mock.calls.map((call) => String(call.arguments[0])).join('');
+  write.mock.restore();
+  assert.match(printed, /e2e: 2 tests ran, 1 flaky\n/);
+  assert.match(printed, /e2e: flaky: public 1\/1 a\.spec\.ts: wobbly\n/);
+});
+
+void test('private jobs write a report too, one file per job', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-private-report-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['a.spec.ts', 'b.spec.ts']) writeFileSync(join(dir, name), '');
+  writeFileSync(join(dir, 'shards.json'), JSON.stringify([['a.spec.ts']]));
+  const v: Variant = { name: 'private-x', moduleRoot: dir, examples: false, shards: 1, privateFolder: dir };
+  const { jobs, reportOf } = planJobs([v], dir, {});
+  assert.deepEqual(Object.keys(reportOf).toSorted(), ['private-x 1/2', 'private-x 2/2']);
+  assert.equal(new Set(Object.values(reportOf)).size, 2);
+  for (const j of jobs) assert.equal(j.env.PLAYWRIGHT_JSON_OUTPUT_FILE, reportOf[j.label]);
 });
