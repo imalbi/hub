@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Panel } from '../components/panel.tsx';
 import { Readout } from '../components/readout.tsx';
 import { TodayRow } from '../components/today-row.tsx';
 import { useLiveModuleUIs } from '../lib/enabled-modules.ts';
-import type { TodayDay, TodayLine, TodayLinesHook } from '../lib/module-ui.ts';
+import type { TodayDay, TodayLine } from '../lib/module-ui.ts';
 import type { WidgetSize } from '../lib/widget-size.ts';
 import { useNow } from '../lib/use-now.ts';
 import { addDays, dayDate, localDay } from '../lib/day.ts';
+import { useTodayLines } from './today-lines.tsx';
 import { m } from '../paraglide/messages.js';
 
 const weekday = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric' });
@@ -18,23 +19,12 @@ const LINES: Partial<Record<WidgetSize, number>> = { medium: 2, wide: 3, large: 
 // Grande keeps one row of two: with four lines, "e altre N" and two rows of cards it overflowed its cell (step 64 review).
 const CARDS: Partial<Record<WidgetSize, number>> = { wide: 2, large: 2, full: 2 };
 
-type Reported = Record<string, TodayLine[] | null>;
-
 /** Oggi in four sizes (step 66, board P2): the time, the modules' lines, the post-its and an optional module header. */
 export function TodayWidget({ size }: { size: WidgetSize }) {
   const now = useNow('clock');
   const modules = useLiveModuleUIs();
   const days: TodayDay[] = size === 'full' ? ['today', 'tomorrow'] : ['today'];
-  const hooks = modules.flatMap((module) =>
-    [module.todayItems ?? []].flat().map((hook, index) => ({ hook, id: `${module.name}-${index}` })),
-  );
-  const [reported, setReported] = useState<Reported>({});
-  const report = useCallback((id: string, lines: TodayLine[] | null) => {
-    setReported((previous) =>
-      JSON.stringify(previous[id] ?? null) === JSON.stringify(lines) ? previous : { ...previous, [id]: lines },
-    );
-  }, []);
-  const linesOf = (day: TodayDay) => hooks.flatMap(({ id }) => reported[`${id}:${day}`] ?? []);
+  const { probes, linesOf } = useTodayLines(modules, days);
   const Column = modules.find((module) => module.todayColumn)?.todayColumn;
   const Header = modules.find((module) => module.todayHeader)?.todayHeader;
   const max = LINES[size] ?? 3;
@@ -46,11 +36,6 @@ export function TodayWidget({ size }: { size: WidgetSize }) {
         <Readout>{time.format(now)}</Readout>
       </p>
     </div>
-  );
-  const probes = days.flatMap((day) =>
-    hooks.map(({ hook, id }) => (
-      <LinesProbe key={`${id}:${day}`} id={`${id}:${day}`} useLines={hook} day={day} report={report} />
-    )),
   );
   return (
     <Panel title={m.today_title()} className="h-full">
@@ -150,26 +135,3 @@ function Lines({ lines, max, label }: { lines: TodayLine[]; max: number; label: 
 }
 
 /** Calls one module's hook for one day and reports its lines up, so Oggi can count all of them before cutting. */
-function LinesProbe({
-  id,
-  useLines,
-  day,
-  report,
-}: {
-  id: string;
-  useLines: TodayLinesHook;
-  day: TodayDay;
-  report: (id: string, lines: TodayLine[] | null) => void;
-}) {
-  // `useLines`, not `hook` or `use`: the React Compiler skips a call it does not see as a hook (the hooks inside then
-  // ran on some renders only: "Cannot set properties of undefined (setting 'destroy')"), and treats a bare `use` as React's.
-  const lines = useLines(day);
-  const key = JSON.stringify(lines);
-  useEffect(() => {
-    report(id, lines);
-    // The serialised value is the dependency: a hook may return fresh objects on every render.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, key, report]);
-  useEffect(() => () => report(id, null), [id, report]);
-  return null;
-}

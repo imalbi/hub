@@ -3,7 +3,9 @@ import { Link } from '@tanstack/react-router';
 import { PlusIcon } from '@phosphor-icons/react';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { addDays, localDay } from '../lib/day.ts';
-import { useIsOn } from '../lib/enabled-modules.ts';
+import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
+import { TodayLineAction, TodayLineLink } from '../components/today-row.tsx';
+import type { TodayDay } from '../lib/module-ui.ts';
 import { useNow } from '../lib/use-now.ts';
 import { useContributions } from '../modules/calendar/contributions.tsx';
 import { agendaDays, dayTitle, entriesByDay, weekdayName } from '../modules/calendar/days.ts';
@@ -14,8 +16,10 @@ import { useEvents } from '../modules/calendar/use-calendar.tsx';
 import { splitNotes } from '../modules/notes/days.ts';
 import { openCapture } from '../modules/notes/store.ts';
 import { useNotes } from '../modules/notes/use-notes.ts';
+import { useTodayLines } from './today-lines.tsx';
 import { m } from '../paraglide/messages.js';
 
+const TODAY: TodayDay[] = ['today'];
 const UPCOMING_DAYS = 7;
 const MAX_UPCOMING_ROWS = 5;
 
@@ -32,6 +36,10 @@ export function PhoneToday() {
   const openEntry = useOpenEntry(setDraft);
   const showUndo = useEventUndo();
 
+  const { probes, linesOf } = useTodayLines(useLiveModuleUIs(), TODAY);
+  // Only lines with something to do: the others repeat the events above or belong to their module's own page.
+  const actionLines = linesOf('today').filter((line) => line.action);
+
   const byDay = entriesByDay(eventsQuery.data ?? [], contributions.items);
   // Today's post-its are rendered via `dueNotes` below (which also includes older undone notes).
   const todayEntries = (byDay.get(today) ?? []).filter((entry) => entry.kind !== 'note');
@@ -44,6 +52,7 @@ export function PhoneToday() {
   return (
     <div className="flex min-w-0 flex-col gap-md">
       {contributions.sources}
+      {probes}
       <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
         <div className="min-w-0">
           <h1 className="text-heading font-semibold text-foreground">{m.today_title()}</h1>
@@ -67,7 +76,7 @@ export function PhoneToday() {
         </h2>
         {eventsQuery.isPending ? (
           <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />
-        ) : todayEntries.length === 0 && dueNotes.length === 0 ? (
+        ) : todayEntries.length === 0 && actionLines.length === 0 && dueNotes.length === 0 ? (
           <p className="py-sm text-label text-muted-foreground">{m.phone_today_empty()}</p>
         ) : (
           <ul className="flex flex-col divide-y divide-dashed divide-border">
@@ -76,6 +85,30 @@ export function PhoneToday() {
                 <PhoneEntryRow entry={entry} lead={entry.time ?? m.phone_calendar_all_day()} onOpen={openEntry} />
               </li>
             ))}
+            {actionLines.map((line) => {
+              const text = (
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-label font-medium text-foreground">{line.text}</span>
+                  {line.chip && <span className="block truncate text-caption text-muted-foreground">{line.chip}</span>}
+                </span>
+              );
+              return (
+                <li key={line.id} className="flex min-w-0 items-center gap-sm">
+                  <span style={{ width: '2.75rem' }} aria-hidden="true" className="shrink-0" />
+                  {line.href ? (
+                    <TodayLineLink
+                      href={line.href}
+                      className="flex min-h-touch min-w-0 flex-1 items-center py-xs focus-visible:outline focus-visible:outline-accent"
+                    >
+                      {text}
+                    </TodayLineLink>
+                  ) : (
+                    text
+                  )}
+                  {line.action && <TodayLineAction action={line.action} />}
+                </li>
+              );
+            })}
             {dueNotes.map((note) => (
               <li key={note.id} className="min-w-0">
                 <div className="flex min-h-touch min-w-0 items-center gap-sm py-xs">

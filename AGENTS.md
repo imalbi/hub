@@ -14,7 +14,7 @@ pnpm format       # prettier --write (format:check to verify)
 pnpm check        # guard + typecheck + private-module checks + lint + format:check + test: fast, run while working
 pnpm check:modules [name]  # Prettier, tests, tsc, and oxlint (--deny-warnings) for private modules
 pnpm verify       # check + e2e + web build: the completion gate also refreshes the served UI
-pnpm test:e2e     # Playwright against the fake server (apps/e2e): builds each variant once, then a queue of public (3 shards), example (2) and private jobs on 3 slots (cap 4); lock between sessions; ends with an EXIT line
+pnpm test:e2e     # Playwright against the fake server (apps/e2e): builds each variant once, then a queue of public (3 shards), example (2) and private jobs on 4 slots (the cap); lock between sessions; ends with an EXIT line
 pnpm test:e2e:private [name] # Playwright against private module e2e with fake desktop (already part of test:e2e; this one runs it alone, one module or all)
 pnpm test:e2e:update  # rewrite screenshot baselines: only for an intended visual change
 pnpm smoke        # read-only check that the real audio/media tools and notify-send help still parse

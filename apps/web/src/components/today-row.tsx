@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useRouter } from '@tanstack/react-router';
 import { XIcon } from '@phosphor-icons/react';
 import type { TodayLine } from '../lib/module-ui.ts';
@@ -7,9 +8,46 @@ import { FadingLine } from './ui/fading-line.tsx';
 import { Badge } from './ui/badge.tsx';
 import { m } from '../paraglide/messages.js';
 
+/** The link of an Oggi line, shared with the phone. */
+export function TodayLineLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  const router = useRouter();
+  return (
+    // A plain anchor pushed through the router: hrefs carry search params (Lavoro's `?segment=`), which `Link`'s typed `to` does not take as a string.
+    <a
+      href={href}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        router.history.push(href);
+      }}
+      className={className}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** The one button of an Oggi line, shared with the phone. */
+export function TodayLineAction({ action }: { action: NonNullable<TodayLine['action']> }) {
+  return (
+    <ActionButton
+      size="sm"
+      variant="outline"
+      label={action.label}
+      labels={{
+        idle: action.label,
+        pending: m.action_pending(),
+        success: m.action_done(),
+        error: m.tile_error(),
+      }}
+      action={action.run}
+      className="shrink-0"
+    />
+  );
+}
+
 /** One line of Oggi (step 66): chip, text, and a value or "Apri" on the right; the whole row is the link when there is one. */
 export function TodayRow({ line }: { line: TodayLine }) {
-  const router = useRouter();
   const body = (
     <>
       {line.chip && (
@@ -35,37 +73,16 @@ export function TodayRow({ line }: { line: TodayLine }) {
       )}
     </>
   );
-  const action = line.action && (
-    <ActionButton
-      size="sm"
-      variant="outline"
-      label={line.action.label}
-      labels={{
-        idle: line.action.label,
-        pending: m.action_pending(),
-        success: m.action_done(),
-        error: m.tile_error(),
-      }}
-      action={line.action.run}
-      className="shrink-0"
-    />
-  );
   const row = 'flex min-h-0 min-w-0 items-center gap-sm text-body';
   return (
     <li className={line.action ? 'flex min-w-0 items-center gap-sm' : 'min-w-0'}>
       {line.href ? (
-        // A plain anchor pushed through the router: hrefs carry search params (Lavoro's `?segment=`), which `Link`'s typed `to` does not take as a string.
-        <a
+        <TodayLineLink
           href={line.href}
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-            event.preventDefault();
-            if (line.href) router.history.push(line.href);
-          }}
           className={`${row} ${line.action ? 'flex-1' : ''} rounded-sm hover:text-foreground focus-visible:outline focus-visible:outline-accent`}
         >
           {body}
-        </a>
+        </TodayLineLink>
       ) : (
         <div className={`${row} ${line.action ? 'flex-1' : ''}`}>
           {body}
@@ -81,7 +98,7 @@ export function TodayRow({ line }: { line: TodayLine }) {
           )}
         </div>
       )}
-      {action}
+      {line.action && <TodayLineAction action={line.action} />}
     </li>
   );
 }

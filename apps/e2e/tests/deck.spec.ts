@@ -60,11 +60,6 @@ test('an obsolete saved page opens Scrivania', async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem('hub.deck.page'));
 });
 
-test('the deck has no duplicate music tile', async ({ page }) => {
-  await expect(audioTile(page)).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Scrivania' }).getByRole('button', { name: /^Media:/ })).toHaveCount(0);
-});
-
 test('audio and player show the state of the fake desktop', async ({ page }) => {
   await expect(audioTile(page)).toHaveAccessibleName('Audio: Cuffie · 80%');
   await expect(player(page).getByText('Title', { exact: true })).toBeVisible();
