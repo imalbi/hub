@@ -93,6 +93,8 @@
   --spacing-safe-top: env(safe-area-inset-top);
   --spacing-safe-right: env(safe-area-inset-right);
   --spacing-safe-bottom: env(safe-area-inset-bottom);
+  /* Top of a phone page: the notch, plus iOS's status-bar blur band when Hub runs from the home screen (`:root` below). */
+  --spacing-phone-top: env(safe-area-inset-top);
   /* Above the phone chat header: 16 px lower than pt-sm (12 px -> 28 px) to clear iOS's home-screen status-bar blur band. */
   --spacing-chat-header-top: calc(var(--spacing-sm) + var(--spacing-md));
   /* Under the phone chat composer: the home indicator inset already is the gap, never inset plus page padding. */
@@ -1442,4 +1444,11 @@ html {
   font-size: 0.75rem;
   color: var(--muted-foreground);
   cursor: pointer;
+}
+
+/* Launched from the iPhone's home screen, iOS blurs a band under the status bar: phone pages start below it. */
+@media (display-mode: standalone) and (width < 48rem) {
+  :root {
+    --spacing-phone-top: calc(env(safe-area-inset-top) + 1.25rem);
+  }
 }

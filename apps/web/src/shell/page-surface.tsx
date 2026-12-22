@@ -100,7 +100,7 @@ export function PageSurface({
     return (
       <SurfaceContext value>
         <SurfaceScroller value={surface}>
-          <div className="relative flex min-h-0 flex-1 flex-col pt-safe-top">
+          <div className="relative flex min-h-0 flex-1 flex-col pt-phone-top">
             {island && (
               <div
                 hidden={islandEmpty}
