@@ -35,7 +35,7 @@ export const SHEET_BOTTOM_OUTER_CLASS =
   'pointer-events-none absolute inset-x-0 bottom-[var(--keyboard-inset,0px)] flex justify-center';
 export const SHEET_BOTTOM_SLIDE_WRAPPER_CLASS = 'pointer-events-auto flex w-full justify-center will-change-transform';
 export const SHEET_BOTTOM_PANEL_CLASS =
-  'flex max-h-[calc(88dvh-var(--keyboard-inset,0px))] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[max(var(--spacing-md),calc(env(safe-area-inset-bottom)-var(--keyboard-inset,0px)))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
+  'flex max-h-[calc(88dvh-var(--keyboard-inset,0px))] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[max(var(--spacing-md),calc(env(safe-area-inset-bottom)-var(--standalone-gap,0px)-var(--keyboard-inset,0px)))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
 
 export function useSheetDrag(side: 'right' | 'left' | 'bottom', close: () => void) {
   const panel = React.useRef<HTMLDivElement>(null);

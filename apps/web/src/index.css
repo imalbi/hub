@@ -1449,6 +1449,6 @@ html {
 /* Launched from the iPhone's home screen, iOS blurs a band under the status bar: phone pages start below it. */
 @media (display-mode: standalone) and (width < 48rem) {
   :root {
-    --spacing-phone-top: calc(env(safe-area-inset-top) + 1.25rem);
+    --spacing-phone-top: calc(env(safe-area-inset-top) + 1.75rem);
   }
 }

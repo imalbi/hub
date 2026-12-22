@@ -64,6 +64,7 @@ export function Slider({
   const [active, setActive] = React.useState<number | null>(null);
   const [mode, setMode] = React.useState<'rest' | 'throw' | 'drag'>('rest');
   const [bubble, setBubble] = React.useState<number | null>(null);
+  const drag = React.useRef<{ index: number; x: number; moved: boolean } | null>(null);
   const latest = React.useRef(values);
   React.useLayoutEffect(() => {
     latest.current = values;
@@ -113,19 +114,38 @@ export function Slider({
     e.currentTarget.setPointerCapture(e.pointerId);
     setActive(index);
     setBubble(index);
+    // A finger may be starting a page scroll: nothing moves until it goes sideways or lifts.
+    const touch = e.pointerType === 'touch';
+    drag.current = { index, x: e.clientX, moved: !touch };
+    if (touch) return;
     setMode('throw');
     commit(index, raw);
-    const thumbs = trackRef.current?.parentElement?.querySelectorAll<HTMLElement>('[role=slider]');
+    const thumbs = trackRef.current?.parentElement?.querySelectorAll<HTMLElement>('input, [role=slider]');
     thumbs?.[index]?.focus({ preventScroll: true });
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (active === null) return;
-    if (mode !== 'drag') setMode('drag');
-    commit(active, fromPointer(e.clientX));
+    const g = drag.current;
+    if (!g || (!g.moved && Math.abs(e.clientX - g.x) < 4)) return;
+    g.moved = true;
+    setMode('drag');
+    commit(g.index, fromPointer(e.clientX));
   };
 
-  const end = () => {
+  const release = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = drag.current;
+    if (!g) return;
+    drag.current = null;
+    setActive(null);
+    setMode('rest');
+    if (!g.moved) {
+      if (e.type !== 'pointerup') return; // the browser took the touch for a scroll
+      commit(g.index, fromPointer(e.clientX));
+    }
+    onValueCommit?.(latest.current);
+  };
+
+  const endKeys = () => {
     if (active === null) return;
     setActive(null);
     setMode('rest');
@@ -167,12 +187,15 @@ export function Slider({
       <div className="relative">
         <div
           ref={trackRef}
-          onPointerDown={isSingle ? undefined : onPointerDown}
-          onPointerMove={isSingle ? undefined : onPointerMove}
-          onPointerUp={isSingle ? undefined : end}
-          onPointerCancel={isSingle ? undefined : end}
-          onLostPointerCapture={isSingle ? undefined : end}
-          className={`relative h-icon [touch-action:pan-y] ${disabled ? '' : 'cursor-pointer'}`}
+          role="presentation"
+          // Keeps the focus the press gave the thumb, so the arrows go on from there.
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onLostPointerCapture={release}
+          className={`relative h-icon [touch-action:pan-y] before:absolute before:inset-x-0 pointer-coarse:before:-inset-y-sm ${disabled ? '' : 'cursor-pointer'}`}
         >
           <div
             className={`absolute inset-x-0 top-1/2 ${thin ? 'h-2xs' : 'h-[0.375rem]'} -translate-y-1/2 overflow-hidden rounded-full bg-muted shadow-[inset_0_0_0_1px_var(--border)]`}
@@ -195,23 +218,15 @@ export function Slider({
               onChange={(e) => {
                 commit(0, Number(e.target.value));
               }}
-              onPointerDown={(e) => {
-                if (disabled || e.button !== 0) return;
-                setActive(0);
-                setBubble(0);
-                setMode('throw');
-              }}
-              onPointerUp={end}
-              onPointerCancel={end}
               onKeyDown={(e) => {
                 if (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow') || e.key.startsWith('Page')) {
-                  // A pointer release clears `active` while focus stays, and `end` commits only when active.
+                  // A pointer release clears `active` while focus stays, and `endKeys` commits only when active.
                   setActive(0);
                   setBubble(0);
                   setMode('throw');
                 }
               }}
-              onKeyUp={end}
+              onKeyUp={endKeys}
               onFocus={() => {
                 setActive(0);
                 setBubble(0);
@@ -220,7 +235,8 @@ export function Slider({
                 setActive(null);
                 setBubble(null);
               }}
-              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+              // Keyboard and screen readers only: the track handles the pointer, since iOS drags just its own hidden thumb.
+              className="pointer-events-none absolute inset-0 z-10 h-full w-full opacity-0"
             />
           )}
         </div>
