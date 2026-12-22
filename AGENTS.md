@@ -91,7 +91,7 @@ Qwen on `127.0.0.1:8080` (heavily quantised, one engine, shared by Claude Code a
 
 In `docs/agents/verification.md`: read it before writing tests, running check/verify/e2e, or calling a step done. Always true:
 
-- Nothing is done until verified: `pnpm check` while working, one `pnpm verify` per step, and nothing is pushed without a green full verify.
+- Nothing is done until verified: `pnpm check` while working, one `pnpm verify` per group of steps (owner, 2026-12-22), and nothing is pushed without a green full verify.
 - Tests never touch the real desktop or personal data; system commands go through an injected fake.
 - Every bug gets a regression test first. Never weaken a test or update a baseline to get green unless the change is intended.
 

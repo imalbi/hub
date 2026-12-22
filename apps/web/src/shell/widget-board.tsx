@@ -54,6 +54,7 @@ export function WidgetBoard() {
         // Queued edits keep their optimistic board until the last request has settled.
         if (queryClient.isMutating({ mutationKey: trpc.layout.save.mutationKey() }) === 1)
           return queryClient.invalidateQueries({ queryKey });
+        return undefined;
       },
     }),
   );

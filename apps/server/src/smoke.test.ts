@@ -115,7 +115,7 @@ void test('a missing binary is reported as missing, not as unparseable', async (
 
 void test('no player running is a normal state, not a failure', async () => {
   const noPlayer = { stdout: '', stderr: 'No players found\n', code: 1 };
-  const results = await runSmoke(healthy((bin, args) => (args[0] === 'metadata' ? noPlayer : undefined)));
+  const results = await runSmoke(healthy((_bin, args) => (args[0] === 'metadata' ? noPlayer : undefined)));
   assert.equal(results.find((r) => r.name === 'playerctl metadata')?.status, 'ok');
 });
 
@@ -160,7 +160,7 @@ void test('a wpctl get-volume output the parser does not know is reported as unp
 
 void test('a playerctl status the parser does not know is reported as unparseable', async () => {
   const results = await runSmoke(
-    healthy((bin, args) => (args[0] === 'metadata' ? ok('Buffering\tA\tT\n') : undefined)),
+    healthy((_bin, args) => (args[0] === 'metadata' ? ok('Buffering\tA\tT\n') : undefined)),
   );
   assert.equal(results.find((r) => r.name === 'playerctl metadata')?.status, 'unparseable');
 });

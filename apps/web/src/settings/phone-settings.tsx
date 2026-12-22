@@ -4,7 +4,6 @@ import { Panel } from '../components/panel.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { PillSelect } from '../components/ui/pill-select.tsx';
-import { useNodeState } from '../lib/node-state.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { useWake } from '../modules/wake/use-wake.ts';
 import { m } from '../paraglide/messages.js';
@@ -39,8 +38,7 @@ function ThisPhone() {
 
 /** Nothing to wake without a target: then there is no panel. */
 function Pc() {
-  const { target, sendAsync } = useWake();
-  const online = useNodeState()?.peers.some((peer) => peer.online) ?? false;
+  const { target, awake: online, sendAsync } = useWake();
   if (!target) return null;
   return (
     <Panel title={m.settings_phone_pc()} className="gap-md! p-md!">

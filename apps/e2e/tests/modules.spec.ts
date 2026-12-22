@@ -65,7 +65,7 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
         data: { text: 'Altro saluto', about: { source: 'hello-greetings', id: '2', title: 'Ciao a tutti' } },
       });
       await page.goto('/desk/hello');
-      await page.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+      await page.getByRole('button', { name: 'Aggiungi un post-it', exact: true }).click();
       const capture = page.getByRole('dialog', { name: 'Nuovo post-it' });
       await expect(capture.getByText('Riguarda: Ciao dal modulo di esempio')).toBeVisible();
       await expect(capture.locator('[data-modal-panel]')).toHaveCSS('opacity', '1');
@@ -74,7 +74,7 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
       await expect(capture).toHaveCount(0);
       await expect(page.getByText('Promemoria saluto')).toBeVisible();
       await expect(page.getByText('Altro saluto')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+      await page.getByRole('button', { name: 'Aggiungi un post-it', exact: true }).click();
       await capture.getByRole('button', { name: /Rimuovi.*Riguarda/ }).click();
       await capture.getByRole('textbox', { name: 'Testo del post-it' }).fill('Senza riferimento');
       await page.keyboard.press('Enter');

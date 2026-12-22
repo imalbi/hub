@@ -12,6 +12,8 @@ import { moduleUIs } from '../lib/modules.ts';
 import { useZones, zoneAt, zones as allZones } from './zones.ts';
 import { m } from '../paraglide/messages.js';
 import { useOptionalAssistantState } from './assistant-state.tsx';
+import { useNodeState } from '../lib/node-state.ts';
+import { allAwake } from '../modules/wake/awake.ts';
 import { PaletteAssistant } from './palette-assistant.tsx';
 import { PaletteForm } from './palette-form.tsx';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
@@ -153,6 +155,8 @@ export function DeskCommandPalette({
   const [recent, setRecent] = useState(recentPaths);
   const zones = useZones();
   const registry = useQuery(trpc.registry.list.queryOptions(undefined, { enabled: open, meta: { inlineError: true } }));
+  const wakeTargets = useQuery(trpc.wake.targets.queryOptions(undefined, { enabled: open && isOn('wake') }));
+  const wakeAwake = allAwake(wakeTargets.data ?? [], useNodeState());
   useEffect(() => {
     try {
       localStorage.setItem('hub.palette.recent', JSON.stringify(recent));
@@ -174,6 +178,7 @@ export function DeskCommandPalette({
       (action) =>
         action.kind === 'mutation' &&
         action.path !== 'audio.stepVolume' &&
+        !(wakeAwake && action.path === 'wake.send') &&
         paletteFields(action.schema, action.danger) !== null,
     )
     .toSorted((a, b) => {

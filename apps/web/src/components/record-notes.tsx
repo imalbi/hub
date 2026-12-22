@@ -23,7 +23,7 @@ export function RecordNotes({ record }: { record: CurrentRecord }) {
         onClick={() => openCapture(undefined, record)}
         className="min-h-touch cursor-pointer self-start rounded-full border border-border px-md text-label hover:bg-muted"
       >
-        {m.notes_add()}
+        {m.notes_add_record()}
       </button>
     </section>
   );

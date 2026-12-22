@@ -665,6 +665,7 @@ void test('R3: notify frame invokes onNotify and failures log warn without closi
       attempt += 1;
       if (attempt === 2) throw new Error('sync boom');
       if (attempt === 3) return Promise.reject(new Error('async boom'));
+      return undefined;
     },
     connectSocket: (url, init) => {
       const sock = new FakeClientSocket(url, init.headers);

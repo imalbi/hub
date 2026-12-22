@@ -126,7 +126,7 @@ test.describe('node-link UI degradation', () => {
     await setNode(pc, { reset: true });
   });
 
-  test('C1: Deck PC tiles leave with the PC while Pomodoro and Accendi PC stay enabled, and come back live', async ({
+  test('C1: Deck PC tiles leave with the PC while Pomodoro stays and Accendi PC appears, and come back live', async ({
     pc,
     browser,
   }) => {
@@ -144,7 +144,8 @@ test.describe('node-link UI degradation', () => {
 
       await expect(audioTile).toBeEnabled();
       await expect(pomodoroTile).toBeEnabled();
-      await expect(wakeTile).toBeEnabled();
+      // A magic packet does nothing to a PC that is on.
+      await expect(wakeTile).toHaveCount(0);
 
       // The PC goes off: nothing the owner cannot press stays on the deck.
       await setNode(pc, { online: false });
@@ -164,6 +165,7 @@ test.describe('node-link UI degradation', () => {
       await setNode(pc, { online: true });
       await expect(audioTile).toBeEnabled();
       for (const tile of [micTile, hubTile, lockTile]) await expect(tile).toBeEnabled();
+      await expect(wakeTile).toHaveCount(0);
     } finally {
       await context.close();
     }
@@ -311,6 +313,7 @@ test.describe('node-link UI degradation', () => {
     page,
     pc,
   }) => {
+    await setWakeTargets(pc, TEST_TARGETS);
     await setNode(pc, { online: false });
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/desk');
@@ -324,9 +327,14 @@ test.describe('node-link UI degradation', () => {
     await field.fill('Avvia Pomodoro');
     await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toHaveCount(1);
 
+    await field.fill('Accendi PC');
+    await expect(dock.getByRole('option', { name: /Accendi PC/ })).toHaveCount(1);
+
     await setNode(pc, { online: true });
     await field.fill('Cambia uscita audio');
     await expect(dock.getByRole('option', { name: /Cambia uscita audio/ })).toHaveCount(1);
+    await field.fill('Accendi PC');
+    await expect(dock.getByRole('option', { name: /Accendi PC/ })).toHaveCount(0);
 
     await field.fill('Avvia Pomodoro');
     await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toHaveCount(1);

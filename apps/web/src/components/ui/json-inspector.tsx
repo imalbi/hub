@@ -473,7 +473,7 @@ export function JsonInspector({
 
   /* ── Rows ── */
 
-  const renderNode = (n: JsonNode, p: JsonNode | null, index: number, siblings: number): React.ReactNode => {
+  const renderNode = (n: JsonNode, index: number, siblings: number): React.ReactNode => {
     const container = isContainer(n);
     const open = container && isOpen(n.id);
     const isFocus = n.id === focusId;
@@ -604,7 +604,7 @@ export function JsonInspector({
         </div>
         {container && (
           <Fold open={open} reduced={reduced} id={`${uid}-g${n.id}`}>
-            {kids.map((c, i) => renderNode(c, n, i, kids.length))}
+            {kids.map((c, i) => renderNode(c, i, kids.length))}
             {kids.length < total && (
               <button
                 type="button"
@@ -818,7 +818,7 @@ export function JsonInspector({
       <div ref={scrollerRef} className="overflow-auto overscroll-contain p-xs" style={{ maxHeight }}>
         {/* oxlint-disable-next-line jsx-a11y/interactive-supports-focus -- focus lives on the treeitem rows (roving tabindex) */}
         <div id={`${uid}-tree`} role="tree" aria-label={label} onKeyDown={onTreeKey} className="min-w-0">
-          {renderNode(root, null, 0, 1)}
+          {renderNode(root, 0, 1)}
         </div>
       </div>
 

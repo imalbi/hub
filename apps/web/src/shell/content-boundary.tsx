@@ -4,13 +4,13 @@ import { m } from '../paraglide/messages.js';
 
 /** A module can fail without removing the shell or the other controls. */
 export class ContentBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  render() {
+  override render() {
     if (!this.state.failed) return this.props.children;
     return (
       <div

@@ -1,7 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from '../../components/ui/toast-stack.tsx';
+import { useNodeState } from '../../lib/node-state.ts';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
+import { allAwake } from './awake.ts';
 
 /** Shared wake-on-LAN target discovery and trigger for WakeTile and PcOffNote. */
 export function useWake() {
@@ -15,8 +17,10 @@ export function useWake() {
     }),
   );
   const target = targets.data?.[0];
+  const awake = allAwake(target ? [target] : [], useNodeState());
   return {
     target,
+    awake,
     pending: send.isPending,
     error: send.isError,
     sendSync: () => {

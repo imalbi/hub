@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
-import { useModuleOffline } from '../lib/node-state.ts';
+import { useModuleOffline, useNodeState } from '../lib/node-state.ts';
 import type { ComponentType } from 'react';
 import { AudioControlTile, MicMuteTile } from '../modules/audio/deck-tile.tsx';
 import { PomodoroTile } from '../modules/pomodoro/deck-tile.tsx';
@@ -17,6 +17,7 @@ import {
   SuspendTile,
 } from '../modules/system/deck-tile.tsx';
 import { MonitorTiles } from '../modules/system/monitor-rows.tsx';
+import { allAwake } from '../modules/wake/awake.ts';
 import { WakeTile } from '../modules/wake/deck-tile.tsx';
 
 import { m } from '../paraglide/messages.js';
@@ -123,6 +124,8 @@ export function useDeckPages() {
   );
   const wakeTargets = useQuery(trpc.wake.targets.queryOptions(undefined, { enabled: isOn('wake') }));
   const hasWakeTargets = (wakeTargets.data?.length ?? 0) > 0;
+  // The tile sends to the first target only.
+  const wakeAwake = allAwake(wakeTargets.data?.slice(0, 1) ?? [], useNodeState());
   let result = pages.map((page) => ({ ...page, tiles: [...page.tiles] }));
   // Insert from the end so earlier slots cannot shift another module's base position.
   for (const module of moduleUIs.toSorted((a, b) => (b.deck?.at ?? 0) - (a.deck?.at ?? 0))) {
@@ -132,7 +135,7 @@ export function useDeckPages() {
     if (target) target.tiles.splice(deck.at, 0, ...deck.tiles);
     else result.push(deck);
   }
-  if (hasWakeTargets && isOn('wake')) {
+  if (hasWakeTargets && !wakeAwake && isOn('wake')) {
     result.find((page) => page.id === 'desk')?.tiles.push(WakeTile);
   }
   let counted: (Page & { count: number; tail?: number })[] = result.map((page) => {
