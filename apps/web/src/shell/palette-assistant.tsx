@@ -6,6 +6,7 @@ import { m } from '../paraglide/messages.js';
 import { ActionButton } from '../components/ui/action-button.tsx';
 import { useOptionalAssistantState } from './assistant-state.tsx';
 import { AssistantText } from './assistant-markdown.ts';
+import { stepStatusLabel } from './assistant-step.ts';
 
 type Answer = Awaited<ReturnType<ReturnType<typeof useTRPCClient>['assistant']['ask']['mutate']>>;
 
@@ -73,16 +74,7 @@ export function PaletteAssistant({
     <div className="flex flex-col gap-md">
       {answer.steps.map((step, index) => (
         <p key={`${step.path}-${index}`} className="text-body">
-          {step.label} ·{' '}
-          {step.status === 'done'
-            ? m.assistant_done()
-            : step.status === 'awaiting confirmation'
-              ? m.assistant_confirm()
-              : step.status === 'refused'
-                ? m.assistant_refused()
-                : step.status === 'skipped'
-                  ? m.assistant_skipped()
-                  : m.assistant_failed()}
+          {step.label} · {stepStatusLabel(step)}
         </p>
       ))}
       {answer.text && <AssistantText text={answer.text} className="text-body" />}

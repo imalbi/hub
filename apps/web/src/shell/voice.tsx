@@ -8,6 +8,7 @@ import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
+import { stepStatusLabel } from './assistant-step.ts';
 
 const outlineButton =
   'inline-flex min-h-touch items-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted disabled:opacity-50';
@@ -440,16 +441,7 @@ export function DeskVoice({
                   {showSteps &&
                     answer.steps.map((step, index) => (
                       <p key={`${step.path}-${index}`} className="text-body text-foreground">
-                        {step.label} ·{' '}
-                        {step.status === 'done'
-                          ? m.assistant_done()
-                          : step.status === 'awaiting confirmation'
-                            ? m.assistant_confirm()
-                            : step.status === 'refused'
-                              ? m.assistant_refused()
-                              : step.status === 'skipped'
-                                ? m.assistant_skipped()
-                                : m.assistant_failed()}
+                        {step.label} · {stepStatusLabel(step)}
                       </p>
                     ))}
                   {answer.text && <AssistantText text={answer.text} className="text-body text-foreground" />}

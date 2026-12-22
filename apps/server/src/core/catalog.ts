@@ -541,13 +541,44 @@ export function createCatalogService({
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Module dependency installation failed' });
   }
 
+  function assertCanModify(name: string) {
+    if (isBuildRunning()) {
+      throw new TRPCError({ code: 'CONFLICT', message: 'Cannot modify modules while a catalog build is running' });
+    }
+    const parsedName = moduleNameSchema.safeParse(name);
+    if (!parsedName.success) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid module name' });
+  }
+
+  /** Reads the module's entry in its catalog and replaces the installed folder with that version. */
+  async function copyFromCatalog(source: typeof moduleSources.$inferSelect, name: string, missing: string) {
+    let manifest: CatalogManifest;
+    try {
+      manifest = await readManifestFromRepo(source.localPath, reservedNames);
+    } catch (error) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: summarizeError(error, 'Invalid hub-catalog.json manifest'),
+      });
+    }
+
+    const entry = manifest.modules.find((mod) => mod.name === name);
+    if (!entry) throw new TRPCError({ code: 'NOT_FOUND', message: missing });
+
+    let resolvedSourceDir: string;
+    try {
+      resolvedSourceDir = await resolveSafeModulePath(source.localPath, entry.path);
+    } catch (error) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: summarizeError(error, 'Invalid module path') });
+    }
+
+    assertRequirements(entry);
+    await copyModuleAtomically(resolvedSourceDir, installedDir, name, installPackages);
+    return entry;
+  }
+
   function installModule({ sourceId, name }: { sourceId: string; name: string }) {
     return serialized(async () => {
-      if (isBuildRunning()) {
-        throw new TRPCError({ code: 'CONFLICT', message: 'Cannot modify modules while a catalog build is running' });
-      }
-      const parsedName = moduleNameSchema.safeParse(name);
-      if (!parsedName.success) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid module name' });
+      assertCanModify(name);
       if (reservedNames.has(name)) throw new TRPCError({ code: 'CONFLICT', message: 'Module name is reserved' });
       if (hasLocalConflict(name)) {
         throw new TRPCError({ code: 'CONFLICT', message: 'Module is overridden by a local module' });
@@ -559,28 +590,7 @@ export function createCatalogService({
       const [source] = await db.select().from(moduleSources).where(eq(moduleSources.id, sourceId));
       if (!source) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
 
-      let manifest: CatalogManifest;
-      try {
-        manifest = await readManifestFromRepo(source.localPath, reservedNames);
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: summarizeError(error, 'Invalid hub-catalog.json manifest'),
-        });
-      }
-
-      const entry = manifest.modules.find((mod) => mod.name === name);
-      if (!entry) throw new TRPCError({ code: 'NOT_FOUND', message: 'Module not found in catalog' });
-
-      let resolvedSourceDir: string;
-      try {
-        resolvedSourceDir = await resolveSafeModulePath(source.localPath, entry.path);
-      } catch (error) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: summarizeError(error, 'Invalid module path') });
-      }
-
-      assertRequirements(entry);
-      await copyModuleAtomically(resolvedSourceDir, installedDir, name, installPackages);
+      const entry = await copyFromCatalog(source, name, 'Module not found in catalog');
       const now = new Date();
       await db.insert(installedModules).values({
         name,
@@ -607,11 +617,7 @@ export function createCatalogService({
 
   function updateModule({ name }: { name: string }) {
     return serialized(async () => {
-      if (isBuildRunning()) {
-        throw new TRPCError({ code: 'CONFLICT', message: 'Cannot modify modules while a catalog build is running' });
-      }
-      const parsedName = moduleNameSchema.safeParse(name);
-      if (!parsedName.success) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid module name' });
+      assertCanModify(name);
 
       const [installed] = await db.select().from(installedModules).where(eq(installedModules.name, name));
       if (!installed) throw new TRPCError({ code: 'NOT_FOUND', message: 'Module is not installed' });
@@ -622,28 +628,7 @@ export function createCatalogService({
       const [source] = await db.select().from(moduleSources).where(eq(moduleSources.id, installed.sourceId));
       if (!source) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
 
-      let manifest: CatalogManifest;
-      try {
-        manifest = await readManifestFromRepo(source.localPath, reservedNames);
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: summarizeError(error, 'Invalid hub-catalog.json manifest'),
-        });
-      }
-
-      const entry = manifest.modules.find((mod) => mod.name === name);
-      if (!entry) throw new TRPCError({ code: 'NOT_FOUND', message: 'Module no longer exists in catalog' });
-
-      let resolvedSourceDir: string;
-      try {
-        resolvedSourceDir = await resolveSafeModulePath(source.localPath, entry.path);
-      } catch (error) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: summarizeError(error, 'Invalid module path') });
-      }
-
-      assertRequirements(entry);
-      await copyModuleAtomically(resolvedSourceDir, installedDir, name, installPackages);
+      const entry = await copyFromCatalog(source, name, 'Module no longer exists in catalog');
       await db
         .update(installedModules)
         .set({
@@ -669,11 +654,7 @@ export function createCatalogService({
 
   function removeModule({ name }: { name: string }) {
     return serialized(async () => {
-      if (isBuildRunning()) {
-        throw new TRPCError({ code: 'CONFLICT', message: 'Cannot modify modules while a catalog build is running' });
-      }
-      const parsedName = moduleNameSchema.safeParse(name);
-      if (!parsedName.success) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid module name' });
+      assertCanModify(name);
 
       const [installed] = await db.select().from(installedModules).where(eq(installedModules.name, name));
       if (!installed) throw new TRPCError({ code: 'NOT_FOUND', message: 'Module is not installed' });

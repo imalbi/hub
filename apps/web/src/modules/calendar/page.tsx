@@ -1,28 +1,23 @@
 import { useSearch } from '../../lib/zone-search.ts';
 import { z } from '../../lib/zod-csp.ts';
-import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
-import { toast } from '../../components/ui/toast-stack.tsx';
 import { localDay } from '../../lib/day.ts';
 import { useNarrow } from '../../lib/use-narrow.ts';
 import { useNow } from '../../lib/use-now.ts';
-import { m } from '../../paraglide/messages.js';
 import { AgendaView } from './agenda.tsx';
-import { monthOf, type DayEntry } from './days.ts';
-import { EventDialog, type EventDraft, type RemovedEvent } from './event-dialog.tsx';
+import { monthOf } from './days.ts';
+import { EventDialog, type EventDraft } from './event-dialog.tsx';
 import { MonthView } from './month.tsx';
 import { PhoneCalendar } from './phone-calendar.tsx';
-import { useEventActions } from './use-calendar.tsx';
+import { useEventUndo, useOpenEntry } from './entry-actions.ts';
 import { useViewState } from './view-state.ts';
 import { WeekView } from './week.tsx';
 
-const UNDO_MS = 8000;
 const daySearch = z.object({ day: z.iso.date().optional().catch(undefined) });
 
 /** Calendario: Mese, Settimana or Agenda (the choice is remembered), the event card and the Annulla toast. */
 export function CalendarPage() {
   const narrow = useNarrow();
-  const router = useRouter();
   const today = localDay(new Date(useNow('clock')));
   const requestedDay = daySearch.parse(useSearch({ strict: false })).day;
   const initialDay = requestedDay ?? today;
@@ -31,7 +26,8 @@ export function CalendarPage() {
   const [selected, setSelected] = useState(initialDay);
   const [anchor, setAnchor] = useState(initialDay);
   const [draft, setDraft] = useState<EventDraft>(null);
-  const actions = useEventActions();
+  const open = useOpenEntry(setDraft);
+  const showUndo = useEventUndo();
 
   const appliedDay = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -46,26 +42,6 @@ export function CalendarPage() {
     setSelected(day);
     // A grey day of the next or the last month moves the grid to it.
     if (monthOf(day) !== month) setMonth(monthOf(day));
-  }
-  function open(entry: DayEntry) {
-    if (entry.own) setDraft({ event: entry.own });
-    else if (entry.href) router.history.push(entry.href);
-  }
-  function showUndo(event: RemovedEvent) {
-    toast(m.calendar_removed(), {
-      id: 'calendar-undo',
-      duration: UNDO_MS,
-      action: {
-        label: m.calendar_undo(),
-        ariaLabel: m.calendar_undo_named({ title: event.title }),
-        onClick: () => {
-          if (event.kind === 'series') void actions.restoreSeries.mutateAsync({ id: event.id });
-          else if (event.kind === 'occurrence')
-            void actions.restoreOccurrence.mutateAsync({ seriesId: event.id, day: event.day });
-          else void actions.restore.mutateAsync({ id: event.id });
-        },
-      },
-    });
   }
 
   const controls = {

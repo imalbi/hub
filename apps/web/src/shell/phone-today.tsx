@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { PlusIcon } from '@phosphor-icons/react';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
-import { toast } from '../components/ui/toast-stack.tsx';
 import { addDays, localDay } from '../lib/day.ts';
 import { useIsOn } from '../lib/enabled-modules.ts';
 import { useNow } from '../lib/use-now.ts';
 import { useContributions } from '../modules/calendar/contributions.tsx';
-import { agendaDays, dayTitle, entriesByDay, weekdayName, type DayEntry } from '../modules/calendar/days.ts';
-import { EventDialog, type EventDraft, type RemovedEvent } from '../modules/calendar/event-dialog.tsx';
+import { agendaDays, dayTitle, entriesByDay, weekdayName } from '../modules/calendar/days.ts';
+import { EventDialog, type EventDraft } from '../modules/calendar/event-dialog.tsx';
 import { PhoneEntryRow } from '../modules/calendar/phone-entry-row.tsx';
-import { useEventActions, useEvents } from '../modules/calendar/use-calendar.tsx';
+import { useEventUndo, useOpenEntry } from '../modules/calendar/entry-actions.ts';
+import { useEvents } from '../modules/calendar/use-calendar.tsx';
 import { splitNotes } from '../modules/notes/days.ts';
 import { openCapture } from '../modules/notes/store.ts';
 import { useNotes } from '../modules/notes/use-notes.ts';
@@ -18,11 +18,9 @@ import { m } from '../paraglide/messages.js';
 
 const UPCOMING_DAYS = 7;
 const MAX_UPCOMING_ROWS = 5;
-const UNDO_MS = 8000;
 
 /** Narrow phone Oggi home (boards TelefonoNavC / TelefonoStati): scheduled today, due post-its, and upcoming days. */
 export function PhoneToday() {
-  const router = useRouter();
   const isOn = useIsOn();
   const notesOn = isOn('notes');
   const today = localDay(new Date(useNow('clock')));
@@ -30,8 +28,9 @@ export function PhoneToday() {
   const eventsQuery = useEvents(range, 'today');
   const contributions = useContributions(range);
   const notesQuery = useNotes();
-  const actions = useEventActions();
   const [draft, setDraft] = useState<EventDraft>(null);
+  const openEntry = useOpenEntry(setDraft);
+  const showUndo = useEventUndo();
 
   const byDay = entriesByDay(eventsQuery.data ?? [], contributions.items);
   // Today's post-its are rendered via `dueNotes` below (which also includes older undone notes).
@@ -41,28 +40,6 @@ export function PhoneToday() {
   const upcomingRows = upcomingDays.flatMap(({ day, entries }) => entries.map((entry) => ({ day, entry })));
   const shownUpcoming = upcomingRows.slice(0, MAX_UPCOMING_ROWS);
   const remainingUpcoming = Math.max(0, upcomingRows.length - shownUpcoming.length);
-
-  function openEntry(entry: DayEntry) {
-    if (entry.own) setDraft({ event: entry.own });
-    else if (entry.href) router.history.push(entry.href);
-  }
-
-  function showUndo(event: RemovedEvent) {
-    toast(m.calendar_removed(), {
-      id: 'calendar-undo',
-      duration: UNDO_MS,
-      action: {
-        label: m.calendar_undo(),
-        ariaLabel: m.calendar_undo_named({ title: event.title }),
-        onClick: () => {
-          if (event.kind === 'series') void actions.restoreSeries.mutateAsync({ id: event.id });
-          else if (event.kind === 'occurrence')
-            void actions.restoreOccurrence.mutateAsync({ seriesId: event.id, day: event.day });
-          else void actions.restore.mutateAsync({ id: event.id });
-        },
-      },
-    });
-  }
 
   return (
     <div className="flex min-w-0 flex-col gap-md">
