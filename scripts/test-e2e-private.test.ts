@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { findPrivateE2eFolders } from './test-e2e-private.ts';
+import { planJobs } from './test-e2e.ts';
+import { findPrivateE2eFolders, privateShards } from './test-e2e-private.ts';
 
 import { readPassStamps } from './verify-stamp.ts';
 
@@ -110,4 +111,42 @@ if (process.env.FAIL_RUN) process.exit(7);
   await rm(stamps);
   assert.equal(run({ DRIFT: '1' }).status, 0);
   assert.deepEqual(readPassStamps(stamps), {});
+});
+
+void test('a module without shards.json is one job over all its specs', async (t) => {
+  const root = await scratch(t);
+  for (const name of ['b.spec.ts', 'a.spec.ts', 'helper.ts']) await writeFile(join(root, name), '');
+  assert.deepEqual(privateShards(root), [['a.spec.ts', 'b.spec.ts']]);
+  const variant = { name: 'private-mod', moduleRoot: root, examples: false, shards: 1, privateFolder: root };
+  assert.deepEqual(
+    planJobs([variant], root, {}).jobs.map(({ label, env }) => ({ label, files: env.HUB_E2E_PRIVATE_FILES })),
+    [{ label: 'private-mod', files: undefined }],
+  );
+});
+
+void test('shards.json splits a module into jobs and a spec it does not name still runs', async (t) => {
+  const root = await scratch(t);
+  for (const name of ['a.spec.ts', 'b.spec.ts', 'new.spec.ts']) await writeFile(join(root, name), '');
+  await writeFile(join(root, 'shards.json'), '[["b.spec.ts"], ["a.spec.ts"]]');
+  assert.deepEqual(privateShards(root), [['b.spec.ts'], ['a.spec.ts'], ['new.spec.ts']]);
+  const variant = { name: 'private-mod', moduleRoot: root, examples: false, shards: 1, privateFolder: root };
+  assert.deepEqual(
+    planJobs([variant], root, {})
+      .jobs.map(({ label, env }) => ({ label, files: env.HUB_E2E_PRIVATE_FILES }))
+      .toReversed(),
+    [
+      { label: 'private-mod 1/3', files: 'b.spec.ts' },
+      { label: 'private-mod 2/3', files: 'a.spec.ts' },
+      { label: 'private-mod 3/3', files: 'new.spec.ts' },
+    ],
+  );
+});
+
+void test('shards.json naming a missing or repeated spec is an error', async (t) => {
+  const root = await scratch(t);
+  await writeFile(join(root, 'a.spec.ts'), '');
+  await writeFile(join(root, 'shards.json'), '[["gone.spec.ts"]]');
+  assert.throws(() => privateShards(root), /gone\.spec\.ts/);
+  await writeFile(join(root, 'shards.json'), '[["a.spec.ts"], ["a.spec.ts"]]');
+  assert.throws(() => privateShards(root), /missing or repeated/);
 });

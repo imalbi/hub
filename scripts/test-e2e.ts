@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { combineHashes, hasPassStamp, hubE2eTreeHash, stampsPath, writePassStamp } from './verify-stamp.ts';
-import { findPrivateE2eFolders, privateE2eInputHash, privateE2eStampKey } from './test-e2e-private.ts';
+import { findPrivateE2eFolders, privateE2eInputHash, privateE2eStampKey, privateShards } from './test-e2e-private.ts';
 import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
 
 // Each e2e process owns a fake desktop, two free ports and a temp folder (`apps/e2e/tests/hosts.ts`), so running the
@@ -209,19 +209,25 @@ function listFiles(v: Variant, reports: string) {
   return [...readStats(out)].filter(([file]) => !file.endsWith('.setup.ts'));
 }
 
-function planJobs(all: Variant[], reports: string, durations: Record<string, number>) {
+export function planJobs(all: Variant[], reports: string, durations: Record<string, number>) {
   const jobs: Job[] = [];
   const reportOf: Record<string, string> = {};
   for (const v of all) {
     const env = { ...variantEnv(v), ...served(v) };
     if (v.privateFolder) {
       // Keep private jobs first until measured job times are available.
-      jobs.unshift({
-        label: v.name,
-        command: 'node',
-        args: ['scripts/test-e2e-private.ts'],
-        env: { ...env, HUB_E2E_PRIVATE: v.privateFolder },
-      });
+      const shards = privateShards(v.privateFolder);
+      for (const [i, files] of shards.entries())
+        jobs.unshift({
+          label: shards.length > 1 ? `${v.name} ${i + 1}/${shards.length}` : v.name,
+          command: 'node',
+          args: ['scripts/test-e2e-private.ts'],
+          env: {
+            ...env,
+            HUB_E2E_PRIVATE: v.privateFolder,
+            ...(shards.length > 1 ? { HUB_E2E_PRIVATE_FILES: files.join(',') } : {}),
+          },
+        });
       continue;
     }
     const listed = listFiles(v, reports);

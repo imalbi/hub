@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
   combineHashes,
@@ -32,9 +32,36 @@ export function privateE2eInputHash(moduleDir: string, skipVisual: boolean, cwd 
   return combineHashes(hubPrivateRuntimeHash(cwd), hashDirectory(moduleDir), skipVisual ? 'novisual' : 'visual');
 }
 
-export function runPrivateE2e(folder: string) {
+function isFileLists(value: unknown): value is string[][] {
+  return (
+    Array.isArray(value) &&
+    value.every((row) => Array.isArray(row) && row.length > 0 && row.every((name) => typeof name === 'string'))
+  );
+}
+
+/**
+ * A module's spec files as parallel jobs. Specs of one job share a fake server, so `e2e/shards.json` names the files of
+ * each job by hand instead of balancing them; every file it does not name runs in one more job, so none is skipped.
+ */
+export function privateShards(folder: string): string[][] {
+  const path = join(folder, 'shards.json');
+  const files = readdirSync(folder)
+    .filter((name) => name.endsWith('.spec.ts'))
+    .toSorted();
+  if (!existsSync(path)) return [files];
+  const named: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  if (!isFileLists(named)) throw new Error(`e2e: ${path} is not a list of non-empty file-name lists`);
+  const listed = named.flat();
+  const wrong = listed.find((name, i) => !files.includes(name) || listed.indexOf(name) !== i);
+  if (wrong) throw new Error(`e2e: ${path} names ${wrong}, which is missing or repeated`);
+  const rest = files.filter((name) => !listed.includes(name));
+  return rest.length ? [...named, rest] : named;
+}
+
+/** `files` runs only those specs and leaves the stamp to the caller, which knows when the whole module passed. */
+export function runPrivateE2e(folder: string, files: string[] = []) {
   const update = process.env.HUB_E2E_UPDATE;
-  const cache = process.env.HUB_MODULES_ROOT === undefined && !update;
+  const cache = process.env.HUB_MODULES_ROOT === undefined && !update && files.length === 0;
   const skipVisual = process.env.HUB_E2E_SKIP_VISUAL === '1';
   const moduleDir = dirname(folder);
   const key = privateE2eStampKey(basename(moduleDir), skipVisual);
@@ -46,7 +73,14 @@ export function runPrivateE2e(folder: string) {
   }
   const run = spawnSync(
     'pnpm',
-    ['--filter', '@hub/e2e', 'e2e', '--project=private', ...(update ? [`--update-snapshots=${update}`] : [])],
+    [
+      '--filter',
+      '@hub/e2e',
+      'e2e',
+      '--project=private',
+      ...(update ? [`--update-snapshots=${update}`] : []),
+      ...files.map((name) => `/e2e/${name}`),
+    ],
     {
       stdio: 'inherit',
       env: { ...process.env, HUB_E2E_PRIVATE: folder },
@@ -63,7 +97,7 @@ export function runPrivateE2e(folder: string) {
 if (import.meta.main) {
   const custom = process.env.HUB_E2E_PRIVATE;
   if (custom) {
-    process.exitCode = runPrivateE2e(custom);
+    process.exitCode = runPrivateE2e(custom, process.env.HUB_E2E_PRIVATE_FILES?.split(',') ?? []);
   } else {
     const roots = process.env.HUB_MODULES_ROOT ? [process.env.HUB_MODULES_ROOT] : defaultModuleRoots;
     const targets = findPrivateE2eFolders(roots);
