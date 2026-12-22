@@ -15,6 +15,7 @@ import {
   notCheckedText,
   pcOffCloudText,
   proposalText,
+  proposalsText,
   questionBlockedText,
   requestedModules,
 } from './assistant-guard.ts';
@@ -177,6 +178,28 @@ function estimateTokens(text: string) {
   return Math.ceil(text.length / 3);
 }
 
+// A plan is a few short calls; a reply over tool results may be longer. About 10 and 20 s on the local engine.
+const MAX_PLAN_TOKENS = 1024;
+const MAX_REPLY_TOKENS = 2048;
+const MAX_REMEMBERED_TURNS = 50;
+const savedIdSchema = z.object({ id: z.string() });
+type Proposal = { path: string; input: unknown; saved?: boolean; savedId?: string };
+
+/** The model's view of a turn that proposed changes: what was saved, with its id, instead of "non è ancora salvata". */
+function proposalNote(made: readonly Proposal[]): string {
+  return made
+    .map(({ path, input, saved, savedId }) => {
+      const data = JSON.stringify(input);
+      if (!saved) return `Proposta in attesa, non salvata (${path}): ${data}.`;
+      const change =
+        savedId && (path === 'calendar.add' || path === 'calendar.update')
+          ? ` Se l'utente corregge un nome, un titolo o un orario, chiama subito calendar_update con id ${savedId}, title, day e tutti gli altri campi già presenti, senza chiedere: la modifica la conferma lui.`
+          : '';
+      return `Salvato dall'utente (${path}): ${data}.${change}`;
+    })
+    .join('\n');
+}
+
 export function buildConversationMessages(
   turns: ReadonlyArray<{ request: string; outcome: string }>,
   budgetTokens: number,
@@ -262,6 +285,14 @@ export function createAssistantRouter(
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
   const maxRuns = streamOptions?.maxRuns ?? STREAM_RUN_MAX_ENTRIES;
   const streamRuns = new Map<string, StreamRun>();
+  // What each turn proposed and what the owner did with it, told to the model on the next turns of that conversation.
+  // shortcut: in memory, a restart forgets it and a correction then asks which record; store it on the turn if it matters.
+  const proposals = new Map<number, Proposal[]>();
+  function rememberProposal(turnId: number, proposal: Proposal) {
+    proposals.set(turnId, [...(proposals.get(turnId) ?? []), proposal]);
+    const oldest = proposals.keys().next().value;
+    if (proposals.size > MAX_REMEMBERED_TURNS && oldest !== undefined) proposals.delete(oldest);
+  }
 
   function resolveLlm(assistantConfig: Context['config']['assistant']): LlmCapability {
     if (llm === null) return disabledLlm;
@@ -500,7 +531,13 @@ export function createAssistantRouter(
           : 0) +
         32;
       const budgetTokens = Math.max(0, config.numCtx - 512 - basePromptTokens);
-      const contextMessages = buildConversationMessages(recentTurns, budgetTokens);
+      const contextMessages = buildConversationMessages(
+        recentTurns.map((turn) => {
+          const made = proposals.get(turn.id);
+          return made ? { ...turn, outcome: proposalNote(made) } : turn;
+        }),
+        budgetTokens,
+      );
       const messages: LlmChatInput['messages'] = [
         { role: 'system', content: systemPrompt },
         ...contextMessages,
@@ -554,6 +591,7 @@ export function createAssistantRouter(
                 messages: source.messages,
                 tools: source.tools,
                 toolChoice: 'required',
+                maxTokens: MAX_PLAN_TOKENS,
               },
               {
                 feature: 'assistant',
@@ -698,7 +736,8 @@ export function createAssistantRouter(
       let musicOptions: AssistantOption[] | undefined;
       for (const { action, args } of calls) {
         if (!action) continue;
-        if (stopped || requestSignal?.aborted) {
+        // Several proposals wait side by side; anything else after a proposal waits for the owner's answer.
+        if (stopped || requestSignal?.aborted || (proposed > 0 && !action.propose)) {
           steps.push({ path: action.path, label: action.label, status: 'skipped' });
           continue;
         }
@@ -733,6 +772,7 @@ export function createAssistantRouter(
           stopped = isError;
           continue;
         }
+        const proposal: Proposal = { path: action.path, input: args };
         const result = await callAgentAction(
           app(),
           confirmations,
@@ -740,7 +780,14 @@ export function createAssistantRouter(
           { kind: 'agent', agentId: 0, name: 'assistente' },
           action.path,
           args,
-          { propose: action.propose },
+          {
+            propose: action.propose,
+            onConfirmed: (saved, value) => {
+              proposal.input = saved;
+              proposal.savedId = savedIdSchema.safeParse(value).data?.id ?? savedIdSchema.safeParse(saved).data?.id;
+              proposal.saved = true;
+            },
+          },
         );
         const pending = pendingSchema.safeParse(result.result);
         const stepStatus = result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done';
@@ -751,7 +798,10 @@ export function createAssistantRouter(
           result: boundedResult(result.result),
           ...(pending.success ? { confirmationId: pending.data.id } : {}),
         });
-        if (action.propose && pending.success) proposed += 1;
+        if (action.propose && pending.success) {
+          proposed += 1;
+          if (turn.id !== null) rememberProposal(turn.id, proposal);
+        }
         if (action.path === 'music.playByName' && stepStatus === 'done') {
           const played = playByNameResultSchema.safeParse(result.result);
           if (played.success) {
@@ -768,7 +818,7 @@ export function createAssistantRouter(
           }
         }
         turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
-        stopped = stopped || result.isError || pending.success;
+        stopped = stopped || result.isError || (pending.success && !action.propose);
       }
       if (musicClarification && !requestSignal?.aborted) return clarify(musicClarification, musicOptions);
       let answerText: string | undefined;
@@ -827,6 +877,7 @@ export function createAssistantRouter(
                 numCtx: config.numCtx,
                 messages: readMessages,
                 onChunk: filter?.push,
+                maxTokens: MAX_REPLY_TOKENS,
               },
               {
                 feature: 'assistant',
@@ -867,7 +918,7 @@ export function createAssistantRouter(
       } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
         answerText = 'Non sono riuscito a leggere i dati richiesti.';
       } else if (proposed > 0 && !requestSignal?.aborted && !steps.some((step) => step.status === 'failed')) {
-        answerText = proposalText;
+        answerText = proposed > 1 ? proposalsText(proposed) : proposalText;
       } else if (
         musicAnswer &&
         !requestSignal?.aborted &&

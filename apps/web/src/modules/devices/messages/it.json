@@ -22,6 +22,7 @@
   "devices_code_label": "Codice di abbinamento",
   "devices_code_expires": "Scade tra {seconds}s",
   "devices_code_expired": "Codice scaduto",
+  "devices_list_error": "Impossibile leggere i dispositivi. Riprova.",
   "devices_empty": "Nessun dispositivo abbinato",
   "device_last_ip": "Ultimo indirizzo: {ip}",
   "device_token_expired": "Abbinamento scaduto: genera un nuovo codice",

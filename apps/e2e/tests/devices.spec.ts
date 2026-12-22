@@ -24,6 +24,14 @@ test('the page has the two steps to connect a phone, and who has access with the
   await expect(access.getByRole('region', { name: 'Agent', exact: true })).toBeVisible();
 });
 
+test('a device list that cannot be read says so instead of showing nothing', async ({ page }) => {
+  await answerQueries(page, {}, ['devices.list']);
+  await page.reload();
+  const list = page.getByRole('region', { name: 'Telefoni e tablet' });
+  // The query retries three times with a back-off before it reports the failure.
+  await expect(list.getByRole('alert')).toHaveText('Impossibile leggere i dispositivi. Riprova.', { timeout: 15_000 });
+});
+
 test('a code shows six digits and a countdown, and a device that redeems it appears without a reload', async ({
   page,
   pc,

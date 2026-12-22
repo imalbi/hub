@@ -234,5 +234,5 @@ void test('A4: answered turns remain part of the next turn context', () => {
 
   const next = history.begin('text', 'che ore sono?', convId);
   const context = history.recentContextTurns(convId, next.id, 6);
-  assert.deepEqual(context, [{ request: 'ciao Hub', outcome: 'Ciao, dimmi pure.' }]);
+  assert.deepEqual(context, [{ id: answered.id, request: 'ciao Hub', outcome: 'Ciao, dimmi pure.' }]);
 });

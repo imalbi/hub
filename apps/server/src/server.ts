@@ -11,6 +11,7 @@ import {
   type RegisteredSpecialist,
 } from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
+import { createDesktopNotify } from './core/desktop-notify.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { peerOffline } from './core/errors.ts';
 import { createFiles } from './core/files.ts';
@@ -336,14 +337,13 @@ export function buildServer({
       nodeHub.setBuildId(await readBuildId(repoRoot));
     });
   }
-  async function runNotifyCmd(bin: string, args: string[]) {
-    const result = await run(bin, args);
-    if (result.code !== 0) {
-      app.log.warn({ bin, code: result.code, stderr: result.stderr }, 'Desktop notification command failed');
-    }
-  }
-  const notifyThisPc = ({ title, body }: { title: string; body: string }) =>
-    runNotifyCmd('notify-send', ['--app-name', 'Hub', '--', title, body]);
+  const desktopNotify = createDesktopNotify({
+    role: config.server.role,
+    run,
+    chimePath: pomodoroChimePath,
+    log: app.log,
+    notifyRemote: nodeHub.notifyDesktop,
+  });
   let warnBeforeExpiry: (peer: NonNullable<Awaited<ReturnType<typeof resolveNode>>>) => void = () => {};
   const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
   const confirmations = createConfirmations(Date.now, ({ name }) => {
@@ -474,9 +474,8 @@ export function buildServer({
       seedSchedule: scheduler.seed,
       briefHours: config.brief,
       invokeAction,
-      ...(config.server.role === 'primary'
-        ? { onCapability: nodeHub.onCapability, desktopNotify: nodeHub.notifyDesktop }
-        : {}),
+      desktopNotify: desktopNotify.notify,
+      ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
       ...(config.server.role === 'secondary'
         ? { reportToPrimary: (action: string, input?: unknown) => nodeLink?.report(action, input) ?? false }
         : {}),
@@ -732,7 +731,7 @@ export function buildServer({
         fetchFn: baseFetch,
         now: deps.replicaNow,
         log: app.log,
-        onRefused: () => void notifyThisPc(tokenRefusedInFallback),
+        onRefused: () => void desktopNotify.sendLocal({ ...tokenRefusedInFallback, sound: false }),
         onExit: () => deps.exit?.(RESTART_EXIT_CODE),
       });
       returnWatcher.start();
@@ -750,7 +749,7 @@ export function buildServer({
             afterMs: config.server.fallbackAfterMs,
             latestReplica: () => replicaSecondary.latestReplica(),
             primaryAnswers: () => primaryIsUp(primaryUrl, baseFetch),
-            onRefused: () => void notifyThisPc(linkRefused),
+            onRefused: () => void desktopNotify.sendLocal({ ...linkRefused, sound: false }),
             onEnter: () => deps.exit?.(RESTART_EXIT_CODE),
             now: deps.replicaNow,
             log: app.log,
@@ -810,12 +809,7 @@ export function buildServer({
           nodeSockets,
           restart: () => false,
         },
-        onNotify: async ({ title, body, sound }) => {
-          await Promise.all([
-            notifyThisPc({ title, body }),
-            ...(sound ? [runNotifyCmd('pw-play', [pomodoroChimePath])] : []),
-          ]);
-        },
+        onNotify: desktopNotify.sendLocal,
         onStatusChange: (connected) => {
           enterWatcher?.notifyConnected(connected);
           replicaSchedule?.notifyConnected(connected);

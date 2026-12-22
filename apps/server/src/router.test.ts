@@ -37,6 +37,7 @@ const appRouter = createAppRouter(
     trackJob: noopTrackJob,
     seedSchedule: noopSeedSchedule,
     inbox: noopInbox,
+    desktopNotify: () => false,
   },
   emptyConfig,
   (close) => closes.push(close),

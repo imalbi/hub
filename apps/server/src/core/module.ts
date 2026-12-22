@@ -18,6 +18,9 @@ export {
   type LlmOptions,
   type LlmResolvedLane,
   type NewMailEvent,
+  type PeopleCapability,
+  type PersonEvent,
+  type PersonRecord,
   type MailAccount,
   type MailAddress,
   type MailCapability,
@@ -78,14 +81,13 @@ export function runsOnNode(runsOn: ModuleRunsOn | undefined, role: NodeRole) {
   return !(role === 'primary' && runsOn?.startsWith('capability:'));
 }
 
-/** Strips scheduling, inbox, capability registration and desktop notify hooks when probing modules on a secondary. */
+/** Strips scheduling, inbox and capability registration hooks when probing modules on a secondary. */
 export function inertSecondaryDeps<
   T extends Omit<DiscoveredDeps, 'inbox' | 'seedSchedule' | 'trackJob'> &
     Partial<Pick<DiscoveredDeps, 'inbox' | 'seedSchedule' | 'trackJob'>>,
 >(deps: T) {
   const copy = { ...deps };
   delete copy.onCapability;
-  delete copy.desktopNotify;
   return {
     ...copy,
     capabilities: createCapabilityRegistry(),
@@ -157,7 +159,7 @@ export type DiscoveredDeps = {
   nodeRole?: NodeRole;
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
-  desktopNotify?: DesktopNotify;
+  desktopNotify: DesktopNotify;
   remoteCaelestia?: RemoteCaelestia;
   localEngineMemory?: LocalEngineMemorySource;
   onCapability?: (capability: string, listener: () => void) => () => void;

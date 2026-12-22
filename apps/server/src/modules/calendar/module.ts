@@ -18,7 +18,7 @@ const CALENDAR_SPECIALIST_PROMPT = [
 export const calendarModule = defineModule({
   name: 'calendar',
   coreDb: true,
-  provides: ['calendar'],
+  provides: ['calendar', 'people'],
   specialist: {
     description: 'Agenda, impegni e proposte della segretaria',
     prompt: CALENDAR_SPECIALIST_PROMPT,
@@ -42,6 +42,12 @@ export const calendarModule = defineModule({
   }) {
     const { calendar, capability } = createLinkedCalendar(db);
     capabilities.register('calendar', capability);
+    capabilities.register('people', {
+      list: () => calendar.contacts(),
+      ensure: (name) => calendar.ensurePerson(name),
+      rename: (id, name) => calendar.renamePerson(id, name),
+      events: (id) => calendar.eventsWith(id),
+    });
     const assistantConfig = typeof llmConfig === 'function' ? llmConfig() : llmConfig;
     // Without an LLM config there is nothing to brief with; the Brief then reports unavailable like a missing model.
     const brief = createBrief({

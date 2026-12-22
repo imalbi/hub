@@ -452,6 +452,7 @@
   "extraction_calendar": "Evento",
   "extraction_job": "Candidatura",
   "extraction_loading": "Caricamento…",
+  "extraction_load_error": "Impossibile leggere il record. Riprova.",
   "extraction_missing": "Record non disponibile o eliminato.",
   "extraction_unknown": "Dati da chiarire",
   "extraction_failed_hint": "Scrittura non riuscita. Controlla il record prima di riprovare.",

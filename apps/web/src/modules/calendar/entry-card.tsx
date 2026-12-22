@@ -28,7 +28,7 @@ export function EntryCard({ entry, onOpen }: { entry: DayEntry; onOpen: (entry: 
   const look = isOther(entry)
     ? 'border border-dashed border-foreground/25 text-muted-foreground'
     : cardStyle[entry.kind];
-  const card = `flex w-full flex-col gap-3xs rounded-md px-sm py-xs text-left ${look}`;
+  const card = `flex w-full flex-col gap-3xs wrap-break-word rounded-md px-sm py-xs text-left ${look}`;
   return entry.own || entry.href ? (
     <button type="button" onClick={() => onOpen(entry)} className={`${card} cursor-pointer`}>
       {lines}

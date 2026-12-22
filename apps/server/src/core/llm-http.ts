@@ -139,6 +139,8 @@ export type ChatInput = {
   signal?: AbortSignal;
   format?: object;
   temperature?: number;
+  /** Stops a reply that repeats itself: the local engine has no limit of its own. Sent to the local engine only. */
+  maxTokens?: number;
   /** How much the model reasons before answering; local defaults to `none`, cloud defaults to `low`. */
   reasoningEffort?: ReasoningEffort;
 };
@@ -175,6 +177,7 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
         ...(input.toolChoice && { tool_choice: input.toolChoice }),
         stream: false,
         temperature: input.temperature ?? 0,
+        ...(input.maxTokens !== undefined && !endpoint.apiKey && { max_tokens: input.maxTokens }),
         ...(endpoint.reasoningEffort !== undefined && { reasoning_effort: endpoint.reasoningEffort }),
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },
@@ -329,6 +332,7 @@ async function openAiChatStream(
         stream: true,
         stream_options: { include_usage: true },
         temperature: input.temperature ?? 0,
+        ...(input.maxTokens !== undefined && !endpoint.apiKey && { max_tokens: input.maxTokens }),
         ...(endpoint.reasoningEffort !== undefined && { reasoning_effort: endpoint.reasoningEffort }),
         ...(input.format && {
           response_format: { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: input.format } },

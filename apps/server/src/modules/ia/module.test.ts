@@ -408,6 +408,7 @@ void test('iaModule registers llm capability and status never exposes url or api
     zones: new Set(),
     focusHistory: createFocusHistory(db),
     capabilities,
+    desktopNotify: () => false,
     llmConfig: makeConfig(),
     llmGate: createLlmGate(),
     nodeRole: 'standalone',

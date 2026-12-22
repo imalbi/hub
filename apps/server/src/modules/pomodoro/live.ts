@@ -3,7 +3,6 @@ import { TRPCError } from '@trpc/server';
 import { and, count, eq, gte, lt } from 'drizzle-orm';
 import type { Db } from '../../db/index.ts';
 import { pomodoroSessions, pomodoroSettings } from '../../db/schema.ts';
-import type { Run } from '../../core/exec.ts';
 import type { DesktopNotify } from '../../core/module.ts';
 import { createLiveHub } from '../../core/live.ts';
 import { copy } from './copy.ts';
@@ -24,11 +23,10 @@ export const pomodoroChimePath = fileURLToPath(new URL('./chime.wav', import.met
 
 export function createPomodoro(
   db: Db,
-  run: Run,
+  desktopNotify: DesktopNotify,
   config: Durations,
   onError: (error: unknown) => void = () => {},
   onFocus: (tag: string) => void = () => {},
-  desktopNotify?: DesktopNotify,
 ) {
   const now = Date.now();
   const completed =
@@ -128,12 +126,7 @@ export function createPomodoro(
     if (result.ended?.completed) {
       lastCompletedAt = result.ended.endedAt;
       const { title, body } = result.ended.kind === 'focus' ? copy.focusDone : copy.breakDone;
-      if (desktopNotify) {
-        desktopNotify({ title, body, sound: settings.sound });
-      } else {
-        void run('notify-send', ['--app-name', 'Hub', '--', title, body]);
-        if (settings.sound) void run('pw-play', [pomodoroChimePath]);
-      }
+      desktopNotify({ title, body, sound: settings.sound });
     }
     void hub.notify();
   }

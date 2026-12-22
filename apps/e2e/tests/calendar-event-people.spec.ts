@@ -381,3 +381,18 @@ test('people already on an event cannot be replaced while they are still loading
   const input = await edit.getByRole('combobox', { name: 'Con chi' }).boundingBox();
   expect(Math.abs((chip?.y ?? 0) - (input?.y ?? 0))).toBeLessThan(20);
 });
+
+test('a word longer than the column stays inside its week card', async ({ page, pc }) => {
+  await pc.post('/trpc/calendar.add', {
+    data: { title: 'Incontro (Precipitevolissimevolmente)', day: '2026-11-15', start: '11:30' },
+    headers: json,
+  });
+  await page.setViewportSize({ width: 1064, height: 1125 });
+  await page.goto('/desk/calendar');
+  await page.getByRole('toolbar', { name: 'Vista' }).getByRole('button', { name: 'Settimana' }).click();
+  const card = page
+    .getByRole('region', { name: 'domenica 15 novembre' })
+    .getByRole('button', { name: /Precipitevolissimevolmente/ });
+  await expect(card).toBeVisible();
+  expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+});

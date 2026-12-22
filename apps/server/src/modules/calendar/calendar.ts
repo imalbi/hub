@@ -156,6 +156,46 @@ export function createCalendar(
         .orderBy(sql`lower(${calendarPeople.name})`)
         .all();
     },
+    ensurePerson(name: string) {
+      const id = personId(name);
+      const row = id ? db.select().from(calendarPeople).where(eq(calendarPeople.id, id)).get() : undefined;
+      if (!row) throw new TRPCError({ code: 'BAD_REQUEST', message: 'A person needs a name' });
+      return { id: row.id, name: row.name };
+    },
+    renamePerson(id: string, name: string) {
+      const trimmed = name.trim();
+      if (!trimmed || trimmed.toLowerCase() === OWNER)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Not a person name' });
+      const taken = db
+        .select({ id: calendarPeople.id })
+        .from(calendarPeople)
+        .where(sql`lower(${calendarPeople.name}) = lower(${trimmed})`)
+        .get();
+      if (taken && taken.id !== id) throw new TRPCError({ code: 'CONFLICT', message: 'Name already taken' });
+      const renamed = db.update(calendarPeople).set({ name: trimmed }).where(eq(calendarPeople.id, id)).run();
+      if (renamed.changes === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'Unknown person' });
+    },
+    /** Non-removed events with this person among the participants, newest first. */
+    eventsWith(id: string) {
+      const rows = db
+        .select({
+          id: calendarEvents.id,
+          title: calendarEvents.title,
+          day: calendarEvents.day,
+          start: calendarEvents.start,
+          end: calendarEvents.end,
+          place: calendarEvents.place,
+        })
+        .from(calendarEventPeople)
+        .innerJoin(calendarEvents, eq(calendarEvents.id, calendarEventPeople.eventId))
+        .where(and(eq(calendarEventPeople.personId, id), isNull(calendarEvents.removedAt)))
+        .orderBy(sql`${calendarEvents.day} desc`, sql`${calendarEvents.start} desc`)
+        .all();
+      const [last, first] = [rows[0]?.day, rows.at(-1)?.day];
+      if (!first || !last) return [];
+      const people = new Map(this.withPeople(first, last).map((entry) => [entry.eventId, entry.people]));
+      return rows.map((row) => ({ ...row, people: people.get(row.id) ?? [] }));
+    },
     /** Participants of non-removed events in `[from, to]`, in the order stored by the owner. */
     withPeople(from: string, to: string) {
       const rows = db
@@ -388,14 +428,17 @@ export function createCalendar(
       const kind = input.kind ?? (row.kind === 'shift' ? 'shift' : 'event');
       const person =
         input.person === undefined ? (row.personId ? (names().get(row.personId) ?? null) : null) : input.person;
-      if (!fitsKind({ kind, person, start: input.start, end: input.end }))
-        throw new TRPCError({ code: 'BAD_REQUEST', message: KIND_RULE });
+      // Left out means unchanged, null clears. An end goes with its start: a new start with no end drops the old one.
+      // A change of kind starts from no times: a shift may end the next day, an event may not.
+      const start = input.start === undefined ? (kind === row.kind ? row.start : null) : input.start;
+      const end = input.end === undefined ? (start === row.start ? row.end : null) : input.end;
+      if (!fitsKind({ kind, person, start, end })) throw new TRPCError({ code: 'BAD_REQUEST', message: KIND_RULE });
       db.update(calendarEvents)
         .set({
           title: input.title,
           day: input.day,
-          start: input.start ?? null,
-          end: input.end ?? null,
+          start,
+          end,
           kind,
           personId: input.person === undefined ? row.personId : personId(input.person),
           place: kind === 'shift' ? null : input.place === undefined ? row.place : input.place,

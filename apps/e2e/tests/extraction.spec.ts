@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type APIRequestContext, type Page, type Locator } from './fixtures.ts';
 import { DECK_STATE, PC_URL, PHONE_URL, SERVER_URL } from './hosts.ts';
 import { animationsIn, dockOf } from './dock.ts';
+import { answerQueries } from './desktop.ts';
 import { deskRem } from './desk-scale.ts';
 
 const day = '2026-12-02';
@@ -153,6 +154,52 @@ for (const [route, width, height] of [
     }
   });
 }
+
+test('a record that cannot be read is not reported as missing', async ({ page, pc }) => {
+  test.slow();
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await fixture(pc, { version: 'record-errors' });
+  await page.addInitScript(() => localStorage.setItem('hub.token', 'fixture-owner'));
+  const failed = 'Impossibile leggere il record. Riprova.';
+  const missing = 'Record non disponibile o eliminato.';
+  try {
+    await clearPending(pc);
+    await preview(pc);
+    await page.goto(`${PC_URL}/desk`);
+    await openProposals(page, 'desk');
+    const dialog = page.getByRole('dialog', { name: 'Estrai record', exact: true });
+    const note = dialog.getByRole('region', { name: 'Nota', exact: true });
+    const event = dialog.getByRole('region', { name: 'Evento', exact: true });
+    const record = page.getByRole('dialog', { name: 'Apri record', exact: true });
+    const close = () => record.getByRole('button', { name: 'Chiudi estrazione' }).click();
+    await event.getByRole('button', { name: 'Conferma proposta' }).click();
+    await hold(page);
+    await expect(event.getByRole('status')).toHaveText('Eseguita');
+    for (const [link, procedure, empty] of [
+      [note.getByRole('link', { name: 'Apri record', exact: true }).first(), 'extraction.source', null],
+      [event.getByRole('link', { name: 'Apri record', exact: true }).last(), 'calendar.range', []],
+    ] as const) {
+      await answerQueries(page, {}, [procedure]);
+      await link.click();
+      // The calendar query retries three times with a back-off before it reports the failure.
+      await expect(record.getByRole('alert')).toHaveText(failed, { timeout: 15_000 });
+      await expect(record).not.toContainText(missing);
+      await close();
+      await page.unrouteAll({ behavior: 'wait' });
+      await answerQueries(page, { [procedure]: empty });
+      await link.click();
+      await expect(record.getByRole('status')).toHaveText(missing);
+      await close();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  } finally {
+    await page.close();
+    for (const item of await events(pc)) await pc.post('/trpc/calendar.remove', { data: { id: item.id } });
+    await clearPending(pc);
+    await fixture(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
 
 test('the compact proposal card limits rows to three and opens every pending review', async ({ page, pc }) => {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });

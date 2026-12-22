@@ -98,3 +98,5 @@ export function isRefusal(text: string) {
 }
 
 export const proposalText = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Aggiungi.';
+export const proposalsText = (count: number) =>
+  `Ho preparato ${count} proposte. Non sono ancora salvate: controlla e tocca Aggiungi su ognuna.`;

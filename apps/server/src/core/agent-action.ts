@@ -14,10 +14,13 @@ export async function callAgentAction(
   args: Record<string, unknown> = {},
   {
     propose = false,
+    onConfirmed,
     confirmedExecution,
   }: {
     /** The assistant's changes to the owner's data: wait for a human tap, which may edit the input. */
     propose?: boolean;
+    /** Runs after a confirmed action succeeds, with the input really saved (the owner may have edited it). */
+    onConfirmed?: (input: unknown, result: unknown) => void;
     confirmedExecution?: { deviceForbidden: boolean; run: (invoke: () => Promise<unknown>) => Promise<unknown> };
   } = {},
 ) {
@@ -54,14 +57,16 @@ export async function callAgentAction(
         validate: async (edited) => {
           await validateActionInput(router, action.path, z.record(z.string(), z.unknown()).parse(edited));
         },
-        run: (edited) => {
+        run: async (edited) => {
           const chosen = edited ?? input;
           const execute = () =>
             invoke(
               { ...ctx, client: { kind: 'loopback' }, agentRequest: true },
               action.danger ? { ...args, confirmed: true } : chosen,
             );
-          return confirmedExecution ? confirmedExecution.run(execute) : execute();
+          const saved = await (confirmedExecution ? confirmedExecution.run(execute) : execute());
+          onConfirmed?.(chosen, saved);
+          return saved;
         },
       });
       // Owner, 2026-12-11: a spoken reminder with no screen to confirm on still saves the Post-it, as before 195.

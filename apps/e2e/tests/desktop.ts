@@ -39,13 +39,17 @@ export async function revokeDevices(pc: APIRequestContext, name: string) {
     await post(pc, 'devices.revoke', { id: device.id, confirmed: true });
 }
 
+const failure = {
+  error: { message: 'Fixture failure', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } },
+};
+
 // tRPC batches queries made together into one URL (`/trpc/a,b`): ask the real server, then swap the mocked results.
-export async function answerQueries(page: Page, answers: Record<string, unknown>) {
+export async function answerQueries(page: Page, answers: Record<string, unknown>, failing: string[] = []) {
   // Every tRPC URL: a batch can start with any other procedure (`notes.list,devices.list`), and a glob on the
   // first name let the real answer through under load.
   await page.route('**/trpc/*', async (route, request) => {
     const names = decodeURIComponent(new URL(request.url()).pathname.replace('/trpc/', '')).split(',');
-    if (!names.some((name) => name in answers)) return route.fallback();
+    if (!names.some((name) => name in answers || failing.includes(name))) return route.fallback();
     let real: unknown;
     try {
       real = await (await route.fetch()).json();
@@ -57,7 +61,10 @@ export async function answerQueries(page: Page, answers: Record<string, unknown>
     const results = Array.isArray(real) ? real : [];
     return route
       .fulfill({
-        json: names.map((name, i) => (name in answers ? { result: { data: answers[name] } } : results[i])),
+        json: names.map((name, i) => {
+          if (failing.includes(name)) return failure;
+          return name in answers ? { result: { data: answers[name] } } : results[i];
+        }),
       })
       .catch(() => undefined);
   });

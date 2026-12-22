@@ -249,6 +249,7 @@ export function createProxyRouter(
     trackJob: noopTrackJob,
     seedSchedule: noopSeedSchedule,
     inbox: noopInbox,
+    desktopNotify: () => false,
     wakeTargets,
     config: configSlice,
   });

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog } from '../components/ui/dialog.tsx';
+import { formatPeerError } from '../lib/peer-error.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { useEvents } from '../modules/calendar/use-calendar.tsx';
 import { m } from '../paraglide/messages.js';
@@ -35,13 +36,14 @@ export function ExtractionRecord({ reference, day }: { reference: Reference; day
 function CalendarRecord({ id, day }: { id: string; day: string }) {
   const events = useEvents({ from: day, to: day });
   const event = events.data?.find((item) => item.id === id);
-  return event ? (
-    <p className="whitespace-pre-wrap">
-      {event.title} · {event.day} · {event.start} · {event.end}
-    </p>
-  ) : (
-    <output>{events.isPending ? m.extraction_loading() : m.extraction_missing()}</output>
-  );
+  if (event)
+    return (
+      <p className="whitespace-pre-wrap">
+        {event.title} · {event.day} · {event.start} · {event.end}
+      </p>
+    );
+  if (events.isError) return <LoadError error={events.error} />;
+  return <output>{events.isPending ? m.extraction_loading() : m.extraction_missing()}</output>;
 }
 function SourceRecord({ reference }: { reference: Reference }) {
   const trpc = useTRPC();
@@ -51,9 +53,14 @@ function SourceRecord({ reference }: { reference: Reference }) {
       { retry: false, staleTime: 0 },
     ),
   );
-  return record.data ? (
-    <p className="break-words whitespace-pre-wrap">{record.data.text}</p>
-  ) : (
-    <output>{record.isPending ? m.extraction_loading() : m.extraction_missing()}</output>
+  if (record.data) return <p className="break-words whitespace-pre-wrap">{record.data.text}</p>;
+  if (record.isError) return <LoadError error={record.error} />;
+  return <output>{record.isPending ? m.extraction_loading() : m.extraction_missing()}</output>;
+}
+function LoadError({ error }: { error: unknown }) {
+  return (
+    <p role="alert" className="text-caption text-danger">
+      {formatPeerError(error, m.pc_off(), m.extraction_load_error())}
+    </p>
   );
 }

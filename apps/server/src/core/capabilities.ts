@@ -98,6 +98,28 @@ export interface CalendarCapability {
   ownerTimedEvents(from: string, to: string): OwnerTimedEvent[];
 }
 
+export type PersonRecord = { id: string; name: string };
+export type PersonEvent = {
+  id: string;
+  title: string;
+  day: string;
+  start: string | null;
+  end: string | null;
+  place: string | null;
+  /** Everyone in "Con chi", this person included, in the owner's order. */
+  people: PersonRecord[];
+};
+/** The one list of people in Hub, kept by Calendario. A module stores its own data by `id` and never copies the name. */
+export interface PeopleCapability {
+  list(): PersonRecord[];
+  /** Finds a person by name, ignoring case, or creates one. */
+  ensure(name: string): PersonRecord;
+  /** Refuses a name another person already has (CONFLICT). */
+  rename(id: string, name: string): void;
+  /** Events with this person in "Con chi", removed ones left out, newest first. */
+  events(id: string): PersonEvent[];
+}
+
 export type BriefSourceItem = { text: string; time: string | null };
 /** Extra Brief content a module publishes under a `brief:` registry name. */
 export interface BriefSourceCapability {
@@ -148,6 +170,7 @@ export interface CapabilityMap {
   llm: LlmCapability;
   mail: MailCapability;
   calendar: CalendarCapability;
+  people: PeopleCapability;
   extractionNotes: ExtractionNotesCapability;
   extractionJobs: ExtractionJobsCapability;
   'pomodoro-durations': PomodoroDurationsCapability;

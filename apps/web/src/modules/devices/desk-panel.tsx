@@ -13,6 +13,7 @@ import { useNow } from '../../lib/use-now.ts';
 import { QrSection } from './qr-section.tsx';
 import { AgentsSection } from './agents-section.tsx';
 import { lastSeen } from '../../lib/last-seen.ts';
+import { formatPeerError } from '../../lib/peer-error.ts';
 import { ServicesPanel } from './services-panel.tsx';
 
 export function usePairing() {
@@ -129,6 +130,11 @@ export function PhonesList({
     >
       <h3 className="text-label text-muted-foreground">{m.devices_phones_title()}</h3>
       {devices.isPending && <LoadingSkeleton label={m.tile_loading()} />}
+      {devices.isError && (
+        <p role="alert" className="text-caption text-danger">
+          {formatPeerError(devices.error, m.pc_off(), m.devices_list_error())}
+        </p>
+      )}
       {devices.data?.length === 0 && (
         <EmptyState
           variant={maxRows === undefined ? undefined : 'compact'}

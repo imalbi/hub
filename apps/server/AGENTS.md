@@ -38,6 +38,7 @@ The server runs `.ts` files directly with Node 24, so only erasable TypeScript i
 ## Action registry
 
 - `core/focus-history.ts` exposes totals and completion notifications without giving modules the core database.
+- `core/desktop-notify.ts` builds the required `deps.desktopNotify` for every role: `notify-send` plus optional `pw-play` chime through `run` on standalone and secondary (failures logged at `warn`), and `nodeHub.notifyDesktop` on primary (`false` when offline).
 - deliberately not `z.literal`, because the command palette builds its form from the JSON Schema and cannot run a `const` field
 
 The registry is the tRPC router: a module is a `defineModule` definition in `src/modules/<module>/module.ts` (see `docs/modules.md`), listed in `src/modules.ts`; `createAppRouter` mounts its sub-router (`router.ts` next to it) under its name. `health` is a root procedure, `devices` and `pairing` are two definitions from one folder. It exposes `state` (query), `onState` (subscription, see "Live state") and one mutation per action.

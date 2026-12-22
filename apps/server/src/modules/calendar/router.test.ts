@@ -159,11 +159,12 @@ void test('a shift keeps a person and may run past midnight; the range returns k
   );
   const kept = (await range('2026-11-18', '2026-11-18')).events.find(({ id }) => id === shift.id);
   assert.deepEqual([kept?.kind, kept?.person, kept?.start], ['shift', 'Persona B', '21:00']);
-  // Still a shift, so it still needs its end.
-  assert.equal(
-    (await call('calendar.update', { id: shift.id, title: 'Turno', day: '2026-11-18', start: '21:00' })).statusCode,
-    400,
-  );
+  // Still a shift, so its end cannot be cleared, nor lost with a new start.
+  for (const times of [{ start: '21:00', end: null }, { start: '22:00' }])
+    assert.equal(
+      (await call('calendar.update', { id: shift.id, title: 'Turno', day: '2026-11-18', ...times })).statusCode,
+      400,
+    );
   // Naming the kind turns it into an event; a person is a calendar now, so it goes with any kind.
   assert.equal(
     (

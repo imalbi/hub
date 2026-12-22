@@ -23,7 +23,7 @@ const fields = z.object({
   title: z.string().trim().min(1).max(120),
   day,
   start: time.nullish(),
-  end: time.nullish(),
+  end: time.nullish().describe('End time HH:MM, only when the request says when it ends'),
   kind: z
     .enum(['event', 'shift'])
     .optional()
@@ -205,7 +205,8 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         propose: true,
         label: 'Modifica evento',
-        description: 'Change the title, day, times, place, kind and person of an event or shift by its id',
+        description:
+          'Change the title, day, times, place, kind and person of an event or shift by its id; a field left out keeps its value, null clears it',
       })
       .input(fields.and(z.object({ id })))
       .mutation(({ input }) => store.update(input.id, input)),

@@ -172,3 +172,133 @@ void test('195 A choice: with no screen connected a calendar proposal still save
   const saved = eventsSchema.parse((await app.inject(calendarRange)).json()).result.data;
   assert.equal(saved.length, 0);
 });
+
+// Owner, 2026-12-22: two events in one sentence, then a correction of what was just saved.
+async function conversation(replies: Array<Array<[string, Record<string, unknown>]>>) {
+  let confirmations: ReturnType<typeof createConfirmations> | undefined;
+  let pending: Array<{ id: string; input: unknown }> = [];
+  const bodies: Array<{ max_tokens?: number; messages: Array<{ role: string; content: string }> }> = [];
+  const bodySchema = z.object({
+    max_tokens: z.number().optional(),
+    messages: z.array(z.object({ role: z.string(), content: z.string() })),
+  });
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      onConfirmations: (value) => {
+        confirmations = value;
+      },
+      run: createFakeDesktop(),
+      fetch: async (_url, init) => {
+        bodies.push(bodySchema.parse(JSON.parse(z.string().parse(init?.body))));
+        const calls = replies[bodies.length - 1] ?? [];
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: calls.map(([name, args]) => ({ function: { name, arguments: args } })),
+              },
+            },
+          ],
+        });
+      },
+    },
+  });
+  assert.ok(confirmations);
+  const store = confirmations;
+  store.subscribe((items) => {
+    pending = items;
+  });
+  const answer = z.object({
+    result: z.object({
+      data: z.object({
+        text: z.string().optional(),
+        steps: z.array(z.object({ path: z.string(), status: z.string() })),
+      }),
+    }),
+  });
+  return {
+    app,
+    bodies,
+    pending: () => pending,
+    confirm: (index = 0, edited?: unknown) => store.confirm(pending[index]?.id ?? '', { kind: 'loopback' }, edited),
+    ask: async (text: string) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/trpc/assistant.ask',
+        payload: { text, conversationId: 'talk' },
+      });
+      return answer.parse(res.json()).result.data;
+    },
+    events: async () => eventsSchema.parse((await app.inject(calendarRange)).json()).result.data,
+  };
+}
+const dinner = { title: 'Cena dai suoi', day: '2026-12-14', start: '19:30' };
+
+void test('two events in one sentence are two proposals, each confirmed on its own', async (t) => {
+  const talk = await conversation([
+    [
+      ['calendar_add', dinner],
+      ['calendar_add', { title: 'Compleanno', day: '2026-12-14', start: '21:00' }],
+    ],
+  ]);
+  t.after(() => talk.app.close());
+  const reply = await talk.ask('Segna una cena lunedì alle 19:30 e il compleanno alle 21:00');
+  assert.deepEqual(
+    reply.steps.map((step) => step.status),
+    ['awaiting confirmation', 'awaiting confirmation'],
+  );
+  assert.match(reply.text ?? '', /2 proposte/);
+  assert.equal(talk.pending().length, 2);
+  await talk.confirm(1);
+  await talk.confirm(0);
+  assert.deepEqual((await talk.events()).map((event) => event.title).toSorted(), ['Cena dai suoi', 'Compleanno']);
+});
+
+void test('an action that is not a proposal does not run while one waits', async (t) => {
+  const talk = await conversation([
+    [
+      ['calendar_add', dinner],
+      ['pomodoro_start', {}],
+    ],
+  ]);
+  t.after(() => talk.app.close());
+  const reply = await talk.ask('Segna la cena lunedì alle 19:30 e avvia un pomodoro');
+  assert.deepEqual(
+    reply.steps.map((step) => step.status),
+    ['awaiting confirmation', 'skipped'],
+  );
+});
+
+void test('after Aggiungi the model is told what was saved, edits included, with the id that corrects it', async (t) => {
+  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  t.after(() => talk.app.close());
+  await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
+  await talk.confirm(0, { ...dinner, start: '20:00' });
+  await talk.ask('Chiamala solo Cenone');
+  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
+  assert.match(told, /Salvato/);
+  assert.match(told, /"start":"20:00"/);
+  assert.match(told, /calendar_update con id [0-9a-f-]{36}/);
+  assert.doesNotMatch(told, /non è ancora salvata/i);
+});
+
+void test('a proposal nobody confirmed is told as waiting, with no id to change', async (t) => {
+  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  t.after(() => talk.app.close());
+  await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
+  await talk.ask('Chiamala solo Cenone');
+  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
+  assert.match(told, /non salvata/);
+  assert.doesNotMatch(told, /calendar_update/);
+});
+
+void test('every local request has a length limit, so a model that repeats itself cannot hold the queue', async (t) => {
+  const talk = await conversation([[['hub_answer', { text: 'Ciao.' }]]]);
+  t.after(() => talk.app.close());
+  await talk.ask('Ciao');
+  assert.ok((talk.bodies[0]?.max_tokens ?? 0) > 0);
+});

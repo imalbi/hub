@@ -191,7 +191,7 @@ void test('B-T2: secondary trims hybrid module to capability actions only with i
 
   assert.equal(observedCapsCount, 0);
   assert.equal(observedOnCapability, undefined);
-  assert.equal(observedDesktopNotify, undefined);
+  assert.equal(typeof observedDesktopNotify, 'function');
   assert.equal(observedInboxResult, null);
 
   const coreDb = openDb(secDbPath);

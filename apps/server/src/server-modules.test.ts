@@ -215,7 +215,7 @@ void test('module HTTP routes are scoped and protected, and unknown module paths
   }
 });
 
-void test('a discovered module on a primary gets desktopNotify, on a standalone it does not', async (t) => {
+void test('a discovered module gets desktopNotify on both primary and standalone', async (t) => {
   const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const root = await mkdtemp(join(tmpdir(), 'hub-modules-notify-'));
@@ -228,10 +228,7 @@ void test('a discovered module on a primary gets desktopNotify, on a standalone 
     `import { defineModule } from ${JSON.stringify(api)}; import { router, protectedProcedure } from ${JSON.stringify(trpc)};
 export default defineModule({ name: 'notifytest', create: ({ desktopNotify }) => ({ router: router({ state: protectedProcedure.query(() => typeof desktopNotify) }) }) });`,
   );
-  for (const [role, expected] of [
-    ['primary', 'function'],
-    ['standalone', 'undefined'],
-  ] as const) {
+  for (const role of ['primary', 'standalone'] as const) {
     const app = buildServer({
       dbPath: ':memory:',
       moduleRoots: [root],
@@ -241,6 +238,6 @@ export default defineModule({ name: 'notifytest', create: ({ desktopNotify }) =>
     t.after(() => app.close());
     const state = await app.inject('/trpc/notifytest.state');
     assert.equal(state.statusCode, 200);
-    assert.deepEqual(state.json(), { result: { data: expected } });
+    assert.deepEqual(state.json(), { result: { data: 'function' } });
   }
 });
