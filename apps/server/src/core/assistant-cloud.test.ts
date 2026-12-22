@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { openDb } from '../db/index.ts';
 import { buildServer } from '../server.ts';
@@ -18,6 +17,7 @@ import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
 import { createModuleStates } from './module-states.ts';
 import { localUrl } from './llm-http.ts';
+import { peerOffline } from './errors.ts';
 import { createSettingsRouter } from './settings-router.ts';
 
 const cloudUrl = 'https://cloud.test/openai/v1';
@@ -134,8 +134,7 @@ function setup(options: {
           });
         }
         calls.pc += 1;
-        if (options.pc === 'offline')
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+        if (options.pc === 'offline') throw peerOffline();
         return Response.json({
           usage: { prompt_tokens: 100 },
           choices: [

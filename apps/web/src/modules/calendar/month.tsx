@@ -7,7 +7,8 @@ import { dayTitle, entriesByDay, isOther, monthDays, monthOf, monthTitle, shiftM
 import { NavHeader, type Controls } from './header.tsx';
 import { useContributions } from './contributions.tsx';
 import { metaLine } from './kinds.ts';
-import { useEvents } from './use-calendar.tsx';
+import { formatWith, peopleByEvent } from './participants.ts';
+import { useEventPeople, useEvents } from './use-calendar.tsx';
 
 const WEEKDAYS = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
 // Rows inside a cell, in rem: the day number line and one chip (caption line, 1px borders, `gap-3xs`). They set how many chips fit.
@@ -69,11 +70,15 @@ export function MonthView({
   const days = monthDays(month);
   const range = { from: days[0] ?? today, to: days[41] ?? today };
   const events = useEvents(range);
+  const eventPeople = useEventPeople(range);
+  const byEvent = peopleByEvent(eventPeople.data);
   const { items, sources } = useContributions(range);
   const byDay = entriesByDay(events.data ?? [], items);
   const { grid, capacity } = useChipCapacity();
 
-  const chosen = byDay.get(selected) ?? [];
+  const attach = (entry: DayEntry): DayEntry =>
+    entry.own && eventPeople.isSuccess ? { ...entry, people: byEvent.get(entry.own.id) ?? [] } : entry;
+  const chosen = (byDay.get(selected) ?? []).map(attach);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 gap-lg">
       {sources}
@@ -135,7 +140,7 @@ export function MonthView({
                         key={entry.id}
                         type="button"
                         aria-label={entry.own ? m.calendar_edit({ title: entry.title }) : undefined}
-                        onClick={() => open(entry)}
+                        onClick={() => open(attach(entry))}
                         className={`${style} cursor-pointer text-left`}
                       >
                         {text}
@@ -169,10 +174,14 @@ export function MonthView({
             {chosen
               .filter((entry) => entry.kind !== 'note')
               .map((entry) => {
+                const withText = entry.kind !== 'shift' ? formatWith(entry.people ?? []) : null;
+                const place = entry.kind !== 'shift' ? entry.own?.place : null;
                 const lines = (
                   <>
                     <span className="text-caption text-muted-foreground">{metaLine(entry)}</span>
                     <span className="text-body">{entry.title}</span>
+                    {place && <span className="text-caption text-muted-foreground">{place}</span>}
+                    {withText && <span className="text-caption text-muted-foreground">{withText}</span>}
                     {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
                   </>
                 );

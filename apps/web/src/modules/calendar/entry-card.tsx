@@ -1,5 +1,6 @@
 import { isOther, type DayEntry } from './days.ts';
 import { metaLine } from './kinds.ts';
+import { formatWith } from './participants.ts';
 
 // Cards of the week: the module's colour language, as in the month's chips (work filled, own and shifts outlined, post-its italic).
 const cardStyle: Record<DayEntry['kind'], string> = {
@@ -13,10 +14,14 @@ const cardStyle: Record<DayEntry['kind'], string> = {
 /** One item as a card: muted "when · kind" line, then its title. An own event or a linked item is a button. */
 export function EntryCard({ entry, onOpen }: { entry: DayEntry; onOpen: (entry: DayEntry) => void }) {
   const tone = entry.kind === 'work' ? 'text-background/70' : 'text-muted-foreground';
+  const withText = entry.kind !== 'shift' ? formatWith(entry.people ?? []) : null;
+  const place = entry.kind !== 'shift' ? entry.own?.place : null;
   const lines = (
     <>
       <span className={`text-caption ${tone}`}>{metaLine(entry)}</span>
       <span className="text-label font-normal">{entry.title}</span>
+      {place && <span className={`text-caption ${tone}`}>{place}</span>}
+      {withText && <span className={`text-caption ${tone}`}>{withText}</span>}
     </>
   );
   // Someone else's event: a dashed hairline and muted text, never the owner's outline.

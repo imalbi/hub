@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { TRPCError } from '@trpc/server';
 import { themeValuesSchema } from './theme-values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
@@ -228,33 +227,6 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;
 export type DesktopNotification = { title: string; body: string; sound: boolean };
-
-const TRPC_CODES: Record<string, TRPCError['code']> = {
-  PARSE_ERROR: 'PARSE_ERROR',
-  BAD_REQUEST: 'BAD_REQUEST',
-  INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
-  NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
-  BAD_GATEWAY: 'BAD_GATEWAY',
-  SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
-  GATEWAY_TIMEOUT: 'GATEWAY_TIMEOUT',
-  UNAUTHORIZED: 'UNAUTHORIZED',
-  FORBIDDEN: 'FORBIDDEN',
-  NOT_FOUND: 'NOT_FOUND',
-  METHOD_NOT_SUPPORTED: 'METHOD_NOT_SUPPORTED',
-  TIMEOUT: 'TIMEOUT',
-  CONFLICT: 'CONFLICT',
-  PRECONDITION_FAILED: 'PRECONDITION_FAILED',
-  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
-  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
-  UNPROCESSABLE_CONTENT: 'UNPROCESSABLE_CONTENT',
-  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
-  CLIENT_CLOSED_REQUEST: 'CLIENT_CLOSED_REQUEST',
-};
-
-/** Maps a wire error code string to a known `TRPCError` code, defaulting to `INTERNAL_SERVER_ERROR`. */
-export function toTrpcErrorCode(code: string): TRPCError['code'] {
-  return (Object.hasOwn(TRPC_CODES, code) ? TRPC_CODES[code] : undefined) ?? 'INTERNAL_SERVER_ERROR';
-}
 
 function rawToUtf8(raw: unknown): string | null {
   if (typeof raw === 'string') return raw;

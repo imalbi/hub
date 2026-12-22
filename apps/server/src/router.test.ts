@@ -86,6 +86,7 @@ void test('every mutation carries an Italian label and an English description in
     'calendar.restore',
     'calendar.restoreOccurrence',
     'calendar.restoreSeries',
+    'calendar.setWith',
     'calendar.update',
     'calendar.updatePerson',
     'calendar.updateSeries',

@@ -21,6 +21,8 @@ import { defineModule } from './core/module.ts';
 import { createProxyLiveHub, timeoutFor } from './core/node-proxy.ts';
 import { writeNodeTokenFile } from './core/node-token-file.ts';
 import { ownerProcedure, protectedProcedure, router } from './core/trpc.ts';
+import { buildServer } from './server.ts';
+import { errorReason, peerOffline } from './core/errors.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
 
@@ -905,4 +907,92 @@ void test('an answer too large for one frame is refused alone: the PC link and t
   assert.equal((await fx.primaryCall('GET', 'audio.state')).ok, true);
   const hellos = fx.capturedFrames.filter(({ frame }) => z.object({ t: z.literal('hello') }).safeParse(frame).success);
   assert.equal(hellos.length, 1);
+});
+
+void test('a WebSocket subscription error for peerOffline carries data.reason, including via sub-end', async (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const now = new Date('2026-01-01T12:00:00Z');
+  db.insert(peers)
+    .values({
+      nodeId: 'pc-main',
+      name: 'PC',
+      role: 'secondary',
+      tokenHash: 'hash-sub-end',
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+      lastSeenAt: now,
+    })
+    .run();
+
+  const hub = createNodeHub({ db, role: 'primary', buildId: 'test-build' });
+  t.after(() => hub.close());
+  const hubSide = new FakeHubSocket();
+  hub.attach({ peerId: 1, nodeId: 'pc-main', expiresAt: now.getTime() + 86_400_000 }, hubSide);
+  hubSide.receive({
+    t: 'hello',
+    protocol: NODE_PROTOCOL,
+    nodeId: 'pc-main',
+    hubVersion: '1.0.0',
+    buildId: 'test-build',
+    nowMs: now.getTime(),
+    role: 'secondary',
+    capabilities: ['desktop'],
+    modules: [{ name: 'audio', status: 'on' }],
+  });
+
+  const proxyLive = createProxyLiveHub({
+    moduleName: 'audio',
+    capability: 'desktop',
+    path: 'audio.onState',
+    nodeHub: hub,
+  });
+
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: emptyConfig,
+    deps: {
+      run: createFakeDesktop(),
+      testRouters: {
+        subTest: router({
+          direct: protectedProcedure.subscription(async function* () {
+            yield* [];
+            throw peerOffline();
+          }),
+          viaSubEnd: protectedProcedure.subscription(({ signal }) => proxyLive.subscribe(signal)),
+        }),
+      },
+    },
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => app.close());
+  const addr = app.server.address();
+  assert.ok(addr && typeof addr === 'object');
+
+  const directClient = connectTrpcWs(addr.port);
+  t.after(() => directClient.close());
+  await directClient.subscribe('subTest.direct');
+  assert.deepEqual(await directClient.next(), { id: 1, result: { type: 'started' } });
+  const directErr = z
+    .object({ error: z.object({ message: z.string(), data: z.object({ code: z.string(), reason: z.string() }) }) })
+    .parse(await directClient.next());
+  assert.equal(directErr.error.data.code, 'PRECONDITION_FAILED');
+  assert.equal(directErr.error.data.reason, 'peer_offline');
+  assert.equal(directErr.error.message, 'Peer node offline');
+
+  const proxyClient = connectTrpcWs(addr.port);
+  t.after(() => proxyClient.close());
+  await proxyClient.subscribe('subTest.viaSubEnd');
+  assert.deepEqual(await proxyClient.next(), { id: 1, result: { type: 'started' } });
+  await sleep(20);
+  const subStart = parseSentFrames(hubSide.sent).find((frame) => frame.t === 'sub-start');
+  assert.ok(subStart && typeof subStart.subId === 'string');
+  hubSide.receive({ t: 'sub-end', subId: subStart.subId, code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+  const proxyErr = z
+    .object({ error: z.object({ message: z.string(), data: z.object({ code: z.string(), reason: z.string() }) }) })
+    .parse(await proxyClient.next());
+  assert.equal(proxyErr.error.data.code, 'PRECONDITION_FAILED');
+  assert.equal(proxyErr.error.data.reason, 'peer_offline');
+  assert.equal(proxyErr.error.message, 'Peer node offline');
+  assert.equal(errorReason(peerOffline()), 'peer_offline');
 });

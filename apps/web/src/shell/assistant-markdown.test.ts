@@ -48,3 +48,12 @@ void test('keeps HTML tags and Markdown/bare links as literal escaped text', () 
   assert.ok(html.includes('[Hub](https://example.com)'));
   assert.ok(html.includes('https://example.com'));
 });
+
+void test('a numbered list keeps its first number, also after a blank line between items (plan 257 B)', () => {
+  const html = render('1. Uno\n\n2. Due\n\n3. Tre');
+  assert.match(html, /<ol[^>]*><li>Uno<\/li><\/ol><ol[^>]* start="2"[^>]*><li>Due<\/li><\/ol><ol[^>]* start="3"[^>]*>/);
+  assert.equal(/start="1"/.test(html), false);
+  assert.match(render('4. Quattro\n5. Cinque'), /<ol[^>]* start="4"[^>]*><li>Quattro<\/li><li>Cinque<\/li><\/ol>/);
+  assert.match(render('0. Zero'), /<ol[^>]* start="0"/);
+  assert.equal(render('- Uno\n- Due').includes('start='), false);
+});

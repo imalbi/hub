@@ -1,4 +1,3 @@
-import { TRPCError } from '@trpc/server';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -15,6 +14,7 @@ import {
   type LlmCapability,
 } from '../../core/capabilities.ts';
 import { onDataChange } from '../../core/data-changes.ts';
+import { isPeerOffline } from '../../core/errors.ts';
 import type { CoreConfig } from '../../core/config-schema.ts';
 import { llmGate } from '../../core/llm-gate.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../core/trpc.ts';
@@ -298,7 +298,7 @@ export function createBrief({
       deliver(day, summaryText);
     } catch (error) {
       deliver(day, plainList(items));
-      if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline') {
+      if (isPeerOffline(error)) {
         log.warn({ reason: 'peer_offline' }, 'Brief unavailable');
         throw error;
       }

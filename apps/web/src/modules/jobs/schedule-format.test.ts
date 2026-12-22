@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   activeWeekdaysInOrder,
-  classifySkipReason,
   hasWeekday,
   isValidTime,
   joinWeekdayAbbreviations,
@@ -68,12 +67,7 @@ void test('nextRunParts and lastRunWhenParts classify today, tomorrow, yesterday
   assert.deepEqual(lastRunWhenParts(fridayPrev, now), { kind: 'weekday', jsDay: 5, time: '07:00' });
 });
 
-void test('classifySkipReason maps allowlisted precondition reasons only and hides raw failures', () => {
-  assert.equal(classifySkipReason('skipped', 'Peer node offline'), 'pc_off');
-  assert.equal(classifySkipReason('skipped', 'Module is off'), 'module_off');
-  assert.equal(classifySkipReason('skipped', 'Action unavailable'), 'unavailable');
-  assert.equal(classifySkipReason('skipped', 'ENOENT: /var/lib/hub/secret leaked'), null);
-  assert.equal(classifySkipReason('failed', 'Secret token error'), null);
+void test('outcomeTone maps schedule outcomes and disabled state', () => {
   assert.equal(outcomeTone('ok', true), 'success');
   assert.equal(outcomeTone('failed', true), 'danger');
   assert.equal(outcomeTone('skipped', true), 'muted');

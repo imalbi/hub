@@ -39,20 +39,28 @@ const fields = z.object({
     .describe(
       "Whose calendar the event is on, 1 to 60 characters: the name of a relative, created if new; leave it out for the owner's own event. A shift needs it. An update without it keeps the calendar, null moves it to the owner",
     ),
+  place: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .nullish()
+    .describe(
+      'Optional place of the event, one line of free text, 1 to 120 characters; an update without it keeps it, null clears it',
+    ),
 });
-const range = z
-  .object({
-    from: day,
-    to: day,
-    who: z
-      .union([z.enum(['owner', 'all']), z.array(z.string().trim().min(1).max(60)).min(1).max(10)])
-      .default('owner')
-      .describe(
-        'Whose calendars to read: owner (default, the owner\'s own agenda), all, or a list of names such as ["Elsa"]; the word owner in a list stands for the owner',
-      ),
-  })
+const daySpan = z
+  .object({ from: day, to: day })
   .refine((value) => value.from <= value.to, 'from is after to')
   .refine((value) => daysBetween(value.from, value.to) <= MAX_RANGE_DAYS, 'Range cannot exceed 400 days');
+const range = daySpan.extend({
+  who: z
+    .union([z.enum(['owner', 'all']), z.array(z.string().trim().min(1).max(60)).min(1).max(10)])
+    .default('owner')
+    .describe(
+      'Whose calendars to read: owner (default, the owner\'s own agenda), all, or a list of names such as ["Elsa"]; the word owner in a list stands for the owner',
+    ),
+});
 
 const seriesFields = z.object({
   title: z.string().trim().min(1).max(120),
@@ -100,6 +108,15 @@ export function createCalendarRouter(store: CalendarStore) {
   });
   return router({
     people: owner.query(() => store.people()),
+    contacts: owner.query(() => store.contacts()),
+    withPeople: owner.input(daySpan).query(({ input }) => store.withPeople(input.from, input.to)),
+    setWith: owner
+      .meta({
+        label: 'Partecipanti evento',
+        description: 'Replace the people linked to an event',
+      })
+      .input(z.object({ id, people: z.array(z.string().trim().min(1).max(60)).max(20) }))
+      .mutation(({ input }) => store.setWith(input.id, input.people)),
     updatePerson: owner
       .meta({
         label: 'Visibilità persona',
@@ -178,7 +195,7 @@ export function createCalendarRouter(store: CalendarStore) {
         propose: true,
         label: 'Aggiungi evento',
         description:
-          'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it). Use it for an appointment the owner mentions; add person (the name of a relative) only for an event on that relative calendar.',
+          'Add an event to the calendar: a title (1 to 120 characters), a local day YYYY-MM-DD and optionally a start and an end time HH:MM (the end needs a start and comes after it) and a place (1 to 120 characters). Use it for an appointment the owner mentions; add person (the name of a relative) only for an event on that relative calendar.',
       })
       .input(fields.refine((value) => fitsKind({ ...value, kind: value.kind ?? 'event' }), KIND_RULE))
       .mutation(({ input, ctx }) =>
@@ -188,7 +205,7 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         propose: true,
         label: 'Modifica evento',
-        description: 'Change the title, day, times, kind and person of an event or shift by its id',
+        description: 'Change the title, day, times, place, kind and person of an event or shift by its id',
       })
       .input(fields.and(z.object({ id })))
       .mutation(({ input }) => store.update(input.id, input)),

@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from 'react';
 
 const INLINE_BOLD = /\*\*((?:(?!\*\*).)+)\*\*/g;
 const UNORDERED_ITEM = /^\s*[-*]\s+(.+)$/;
-const ORDERED_ITEM = /^\s*\d+\.\s+(.+)$/;
+const ORDERED_ITEM = /^\s*(\d+)\.\s+(.+)$/;
 
 function parseInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -31,14 +31,19 @@ function flushLines(blocks: ReactNode[], lines: string[], keyPrefix: string) {
   lines.length = 0;
 }
 
-function flushList(blocks: ReactNode[], list: { ordered: boolean; items: string[] } | null, keyPrefix: string) {
+function flushList(
+  blocks: ReactNode[],
+  list: { ordered: boolean; start?: number; items: string[] } | null,
+  keyPrefix: string,
+) {
   if (!list || list.items.length === 0) return;
   const tag = list.ordered ? 'ol' : 'ul';
   const listClass = list.ordered ? 'm-0 list-decimal pl-lg space-y-2xs' : 'm-0 list-disc pl-lg space-y-2xs';
   const children = list.items.map((item, index) =>
     createElement('li', { key: `${keyPrefix}-li-${index}` }, ...parseInline(item, `${keyPrefix}-li-${index}`)),
   );
-  blocks.push(createElement(tag, { key: keyPrefix, className: listClass }, ...children));
+  const start = list.start === 1 ? undefined : list.start;
+  blocks.push(createElement(tag, { key: keyPrefix, className: listClass, start }, ...children));
 }
 
 /** Parses plain assistant text into React elements supporting bold, bullet/numbered lists, and line breaks. */
@@ -46,7 +51,7 @@ export function renderAssistantText(text: string): ReactNode[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   const paragraph: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
+  let list: { ordered: boolean; start?: number; items: string[] } | null = null;
   let blockIndex = 0;
 
   const endParagraph = () => {
@@ -75,11 +80,11 @@ export function renderAssistantText(text: string): ReactNode[] {
       continue;
     }
     const olMatch = ORDERED_ITEM.exec(line);
-    if (olMatch?.[1] !== undefined) {
+    if (olMatch?.[2] !== undefined) {
       endParagraph();
       if (list && !list.ordered) endList();
-      list ??= { ordered: true, items: [] };
-      list.items.push(olMatch[1]);
+      list ??= { ordered: true, start: Number(olMatch[1]), items: [] };
+      list.items.push(olMatch[2]);
       continue;
     }
     endList();

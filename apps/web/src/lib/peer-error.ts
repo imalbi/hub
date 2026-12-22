@@ -1,11 +1,17 @@
-export const PEER_OFFLINE_MESSAGE = 'Peer node offline';
+import { isTRPCClientError } from '@trpc/client';
+import type { AppRouter } from '@hub/server';
 
-/** True when a tRPC or Error instance carries the fixed peer-offline message. */
-export function isPeerOfflineError(error: unknown): boolean {
-  return error instanceof Error && error.message === PEER_OFFLINE_MESSAGE;
+/** Returns the typed server error reason from a tRPC client error, or `null`. */
+export function errorReason(error: unknown) {
+  return isTRPCClientError<AppRouter>(error) ? (error.data?.reason ?? null) : null;
 }
 
-/** Maps the fixed peer-offline error to Italian copy while keeping other errors non-verbatim. */
+/** True when a tRPC client error carries the `peer_offline` reason. */
+export function isPeerOfflineError(error: unknown): boolean {
+  return errorReason(error) === 'peer_offline';
+}
+
+/** Maps `peer_offline` to Italian copy while keeping other errors non-verbatim. */
 export function formatPeerError(error: unknown, pcOffLabel: string, fallbackLabel: string): string {
   return isPeerOfflineError(error) ? pcOffLabel : fallbackLabel;
 }

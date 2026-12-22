@@ -67,6 +67,7 @@ function fixedBackupItem(state?: BackupState): ScheduleListItem {
     lastRunAt,
     lastOutcome,
     lastMessage,
+    skipReason: null,
     nextRunAt: null,
     readonly: true,
     description: FIXED_BACKUP_DESCRIPTION,

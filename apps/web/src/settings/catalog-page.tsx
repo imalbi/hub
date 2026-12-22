@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { TRPCClientError } from '@trpc/client';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Panel } from '../components/panel.tsx';
@@ -8,6 +7,7 @@ import { ActionButton } from '../components/ui/action-button.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { Input } from '../components/ui/input.tsx';
+import { errorReason } from '../lib/peer-error.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { CatalogSource } from './catalog-source.tsx';
@@ -81,7 +81,7 @@ export function CatalogPage() {
       setUrl('');
       await queries.invalidateQueries({ queryKey: trpc.catalog.state.queryKey() });
     } catch (cause) {
-      if (cause instanceof TRPCClientError && cause.message === 'Invalid Git repository URL') setUrlError(true);
+      if (errorReason(cause) === 'invalid_git_url') setUrlError(true);
       else setError(true);
       throw cause;
     }

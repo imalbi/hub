@@ -87,6 +87,7 @@ In `docs/agents/server-database.md`: read it before touching schemas, migrations
 ## Security invariants
 
 - `core/trpc.ts` explicitly sets `isDev: false` and an `errorFormatter` that replaces unexpected `INTERNAL_SERVER_ERROR` causes (`error.cause !== undefined`) with `'Internal server error'`, never exposing stacks or source paths regardless of `NODE_ENV` or the service environment.
+- Typed error reasons live in `core/errors.ts` (`peerOffline`, `invalidGitUrl`, `errorReason`, `isPeerOffline`, `receivedError`), attached on the `TRPCError` instance and sent as `error.data.reason` by `errorFormatter`; only `receivedError` maps wire code and message back to a reason.
 - Global `onRequest` `Host` validation (`isAllowedHost` in `core/origin.ts`) rejects missing, multi-valued, malformed, obfuscated or foreign `Host` headers with `421` across HTTP routes and WebSocket upgrades.
 - `@fastify/helmet` sets global security headers (`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, CSP without `'unsafe-eval'`, `'unsafe-inline'` scripts, `upgrade-insecure-requests`, or `hsts` so plain-HTTP LAN `/deck` keeps working).
 - HTTP `/trpc` runs in its own scoped plugin (`server.ts`) rejecting present non-allowlisted `Origin` headers with `403`, non-`application/json` non-GET/HEAD/OPTIONS requests with `415`, and removing `multipart/form-data` from that scope (`registerFiles` keeps its own scope). `@fastify/websocket` caps `maxPayload` at 1 MiB.

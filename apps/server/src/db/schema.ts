@@ -190,6 +190,7 @@ export const calendarEvents = sqliteTable('calendar_events', {
   // The text `person` is legacy (readable for one release, no longer written); `personId` is the calendar.
   person: text('person'),
   personId: text('person_id'),
+  place: text('place'),
   seriesId: text('series_id'),
   seriesDay: text('series_day'),
   source: text('source').notNull(),
@@ -199,6 +200,22 @@ export const calendarEvents = sqliteTable('calendar_events', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   removedAt: integer('removed_at', { mode: 'timestamp_ms' }),
 });
+
+// Participants ("Con chi") of a single event. Kept apart from `calendar_events.person_id` (whose calendar holds the event)
+// and never returned in `calendar.range`, so assistants, MCP and paired phones never see who the owner is with.
+export const calendarEventPeople = sqliteTable(
+  'calendar_event_people',
+  {
+    eventId: text('event_id')
+      .notNull()
+      .references(() => calendarEvents.id, { onDelete: 'cascade' }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => calendarPeople.id),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.eventId, table.personId] })],
+);
 
 export const calendarSeries = sqliteTable('calendar_series', {
   id: text('id').primaryKey(),

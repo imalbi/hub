@@ -284,6 +284,43 @@ void test('chatStream streams cloud SSE and falls back to local on cloud-first e
   );
 });
 
+void test('cloud-first: an error event switches lane only before any text was emitted', async () => {
+  let cloudBody = '';
+  let localHits = 0;
+  const service = createIaService({
+    config: makeConfig(),
+    gate: createLlmGate(),
+    log: { warn() {} },
+    fetch: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith(CLOUD_URL)) {
+        return new Response(cloudBody, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      localHits += 1;
+      return openAiSse(['locale']);
+    },
+  });
+  const chunks: string[] = [];
+  const ask = () =>
+    service.capability.chatStream(
+      { messages: [{ role: 'user', content: '1' }], onChunk: (c) => chunks.push(c) },
+      { feature: 'assistant', lane: 'cloud-first' },
+    );
+  const failure = 'data: {"error":{"message":"overload"}}\n\n';
+
+  cloudBody = failure;
+  const answer = await ask();
+  assert.deepEqual(
+    { text: answer.text, lane: answer.lane, chunks },
+    { text: 'locale', lane: 'local', chunks: ['locale'] },
+  );
+
+  chunks.length = 0;
+  cloudBody = `data: {"choices":[{"delta":{"content":"ciao"}}]}\n\n${failure}`;
+  await assert.rejects(ask());
+  assert.deepEqual({ chunks, localHits }, { chunks: ['ciao'], localHits: 1 });
+});
+
 void test('secondary node disables cloud lane even with key and logs one warning', async () => {
   const warnings: unknown[] = [];
   const service = createIaService({

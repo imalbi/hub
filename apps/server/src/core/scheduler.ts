@@ -6,10 +6,12 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '../db/index.ts';
 import { jobSchedules } from '../db/schema.ts';
 import type { ModuleStates } from './module-states.ts';
+import { errorReason, receivedError } from './errors.ts';
 import type { Context } from './trpc.ts';
 
 export type ScheduleKind = 'daily' | 'every';
 export type ScheduleOutcome = 'ok' | 'failed' | 'skipped';
+export type SkipReason = 'pc_off' | 'module_off' | 'unavailable';
 export type ScheduleRow = typeof jobSchedules.$inferSelect;
 
 export type ScheduleTarget = {
@@ -33,6 +35,7 @@ export type SchedulerRecord = {
   lastRunAt: number | null;
   lastOutcome: ScheduleOutcome | null;
   lastMessage: string | null;
+  skipReason: SkipReason | null;
   nextRunAt: number | null;
 };
 
@@ -198,6 +201,18 @@ function normalizeSpec(spec: {
   };
 }
 
+/**
+ * Maps known fixed PRECONDITION_FAILED skip messages into closed UI reasons.
+ * Unknown messages and failed runs are never exposed verbatim because lastMessage can contain private details.
+ */
+export function classifySkipReason(lastOutcome: string | null, lastMessage: string | null): SkipReason | null {
+  if (lastOutcome !== 'skipped' || !lastMessage) return null;
+  if (errorReason(receivedError('PRECONDITION_FAILED', lastMessage)) === 'peer_offline') return 'pc_off';
+  if (lastMessage === 'Module is off') return 'module_off';
+  if (lastMessage === 'Action unavailable') return 'unavailable';
+  return null;
+}
+
 function toRecord(row: ScheduleRow, nowMs: number, anchorMs?: number): SchedulerRecord {
   return {
     id: row.id,
@@ -210,6 +225,7 @@ function toRecord(row: ScheduleRow, nowMs: number, anchorMs?: number): Scheduler
     lastRunAt: row.lastRunAt ? row.lastRunAt.getTime() : null,
     lastOutcome: row.lastOutcome,
     lastMessage: row.lastMessage,
+    skipReason: classifySkipReason(row.lastOutcome, row.lastMessage),
     nextRunAt: nextRun(row, nowMs, anchorMs),
   };
 }

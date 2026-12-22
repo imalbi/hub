@@ -11,6 +11,7 @@ const base: CalendarEvent = {
   end: null,
   kind: 'event',
   person: null,
+  place: null,
   whose: 'owner',
   source: 'desk',
   seriesId: null,

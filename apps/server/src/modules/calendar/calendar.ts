@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import type { Db } from '../../db/index.ts';
-import { calendarEvents, calendarPeople, calendarSeries, calendarSeriesSkips } from '../../db/schema.ts';
+import {
+  calendarEventPeople,
+  calendarEvents,
+  calendarPeople,
+  calendarSeries,
+  calendarSeriesSkips,
+} from '../../db/schema.ts';
 import type { CalendarCapability, LinkedChange } from '../../core/capabilities.ts';
 import { expandSeries, keyDay, type Series } from './series.ts';
 import { isDay } from '../notes/notes.ts';
@@ -15,6 +21,7 @@ export type CalendarEvent = {
   end: string | null;
   kind: 'event' | 'shift';
   person: string | null;
+  place: string | null;
   /** `owner`, or the name of the person whose calendar holds the event. */
   whose: string;
   source: string;
@@ -29,6 +36,7 @@ type Fields = {
   end?: string | null | undefined;
   kind?: 'event' | 'shift' | undefined;
   person?: string | null | undefined;
+  place?: string | null | undefined;
 };
 
 export type PersonFlags = Partial<
@@ -104,24 +112,24 @@ export function createCalendar(
     );
 
   /** The calendar of a person by name, case-insensitive, created when new; null stays the owner's. */
-  function personId(name: string | null | undefined) {
+  function personId(name: string | null | undefined, store: Pick<Db, 'select' | 'insert'> = db) {
     const trimmed = name?.trim();
     if (!trimmed) return null;
     if (trimmed.toLowerCase() === OWNER)
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'owner is not a person name' });
-    const found = db
+    const found = store
       .select({ id: calendarPeople.id })
       .from(calendarPeople)
       .where(sql`lower(${calendarPeople.name}) = lower(${trimmed})`)
       .get();
     if (found) return found.id;
     const id = randomUUID();
-    db.insert(calendarPeople).values({ id, name: trimmed, createdAt: now() }).run();
+    store.insert(calendarPeople).values({ id, name: trimmed, createdAt: now() }).run();
     return id;
   }
 
   return {
-    /** Every relative's calendar with its look and where it shows, by name. */
+    /** People who hold at least one event or series (removed ones included, so Annulla keeps their flags), by name. */
     people() {
       return db
         .select({
@@ -134,8 +142,65 @@ export function createCalendar(
           showOverview: calendarPeople.showOverview,
         })
         .from(calendarPeople)
+        .where(
+          sql`exists (select 1 from ${calendarEvents} where ${calendarEvents.personId} = ${calendarPeople.id}) or exists (select 1 from ${calendarSeries} where ${calendarSeries.personId} = ${calendarPeople.id})`,
+        )
         .orderBy(sql`lower(${calendarPeople.name})`)
         .all();
+    },
+    /** Every person known to the calendar, by name. */
+    contacts() {
+      return db
+        .select({ id: calendarPeople.id, name: calendarPeople.name })
+        .from(calendarPeople)
+        .orderBy(sql`lower(${calendarPeople.name})`)
+        .all();
+    },
+    /** Participants of non-removed events in `[from, to]`, in the order stored by the owner. */
+    withPeople(from: string, to: string) {
+      const rows = db
+        .select({
+          eventId: calendarEventPeople.eventId,
+          id: calendarPeople.id,
+          name: calendarPeople.name,
+        })
+        .from(calendarEventPeople)
+        .innerJoin(calendarEvents, eq(calendarEvents.id, calendarEventPeople.eventId))
+        .innerJoin(calendarPeople, eq(calendarPeople.id, calendarEventPeople.personId))
+        .where(and(isNull(calendarEvents.removedAt), gte(calendarEvents.day, from), lte(calendarEvents.day, to)))
+        .orderBy(asc(calendarEventPeople.eventId), asc(calendarEventPeople.position))
+        .all();
+      const byEvent = new Map<string, { id: string; name: string }[]>();
+      for (const row of rows) {
+        const list = byEvent.get(row.eventId) ?? [];
+        list.push({ id: row.id, name: row.name });
+        byEvent.set(row.eventId, list);
+      }
+      return [...byEvent.entries()].map(([eventId, people]) => ({ eventId, people }));
+    },
+    /** Replaces the participants of an event in one transaction; validates every name before writing or creating anyone. */
+    setWith(id: string, people: string[]) {
+      const row = existing(id);
+      const unique: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of people) {
+        const trimmed = raw.trim();
+        const key = trimmed.toLowerCase();
+        if (!trimmed || key === OWNER)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'owner is not a person name' });
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(trimmed);
+      }
+      if (row.kind === 'shift' && unique.length > 0)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'A shift cannot have participants' });
+      db.transaction((tx) => {
+        tx.delete(calendarEventPeople).where(eq(calendarEventPeople.eventId, id)).run();
+        unique.forEach((name, position) => {
+          const resolved = personId(name, tx);
+          if (resolved) tx.insert(calendarEventPeople).values({ eventId: id, personId: resolved, position }).run();
+        });
+      });
     },
     /** Changes only the flags that are sent. */
     updatePerson(id: string, flags: PersonFlags) {
@@ -184,7 +249,7 @@ export function createCalendar(
         .orderBy(asc(calendarEvents.day), asc(calendarEvents.start), asc(calendarEvents.createdAt))
         .all()
         .filter((row) => keep(row.personId))
-        .map(({ id, title, day, start, end, kind, personId: owner, source, seriesId, seriesDay }) => {
+        .map(({ id, title, day, start, end, kind, personId: owner, place, source, seriesId, seriesDay }) => {
           const series = seriesId === null ? null : (seriesById.get(seriesId) ?? null);
           const person = owner === null ? null : (people.get(owner) ?? null);
           return {
@@ -195,6 +260,7 @@ export function createCalendar(
             end,
             kind: kind === 'shift' ? 'shift' : 'event',
             person,
+            place,
             whose: person ?? OWNER,
             source,
             seriesId: series?.id ?? null,
@@ -207,6 +273,7 @@ export function createCalendar(
         .flatMap((series) =>
           expandSeries(series, from, to, skipsById.get(series.id) ?? []).map((event) => ({
             ...event,
+            place: null,
             whose: event.person ?? OWNER,
             series,
           })),
@@ -273,6 +340,7 @@ export function createCalendar(
               end: fields.end ?? null,
               kind,
               personId: owner,
+              place: fields.place ?? null,
               source: series.source,
               seriesId,
               seriesDay: day,
@@ -306,6 +374,7 @@ export function createCalendar(
           end: input.end ?? null,
           kind: input.kind ?? 'event',
           personId: personId(input.person),
+          place: input.place ?? null,
           source,
           createdAt: at,
           updatedAt: at,
@@ -329,10 +398,13 @@ export function createCalendar(
           end: input.end ?? null,
           kind,
           personId: input.person === undefined ? row.personId : personId(input.person),
+          place: kind === 'shift' ? null : input.place === undefined ? row.place : input.place,
           updatedAt: now(),
         })
         .where(eq(calendarEvents.id, id))
         .run();
+      // A shift has no participants, and its card would not show the ones left behind.
+      if (kind === 'shift') db.delete(calendarEventPeople).where(eq(calendarEventPeople.eventId, id)).run();
       announce(id);
     },
     setRemoved(id: string, removed: boolean) {

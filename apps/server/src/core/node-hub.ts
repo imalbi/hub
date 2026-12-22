@@ -11,6 +11,7 @@ import { peers } from '../db/schema.ts';
 import { themeValuesSchema, type ThemeValues } from './theme-values.ts';
 import type { AssistantAnswer } from './assistant.ts';
 import type { NodeRole } from './config-schema.ts';
+import { peerOffline, receivedError } from './errors.ts';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
@@ -18,7 +19,6 @@ import {
   NODE_PROTOCOL,
   parseSecondaryFrame,
   skewFor,
-  toTrpcErrorCode,
   type ClockSkew,
   type DesktopNotification,
   type ForwardedCaller,
@@ -244,10 +244,7 @@ function requestText(frame: object) {
   return text;
 }
 
-const sendError = (error: unknown) =>
-  error instanceof TRPCError
-    ? error
-    : new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline', cause: error });
+const sendError = (error: unknown) => (error instanceof TRPCError ? error : peerOffline(error));
 
 /** Manages paired secondary WebSocket sessions, `hello` validation, clock skew, build drift, and heartbeat liveness. */
 export function createNodeHub({
@@ -331,12 +328,12 @@ export function createNodeHub({
     for (const [reqId, entry] of conn.pending) {
       clearTimeout(entry.timer);
       conn.pending.delete(reqId);
-      entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+      entry.reject(peerOffline());
     }
     for (const [reqId, entry] of conn.pendingLlm) {
       conn.pendingLlm.delete(reqId);
       entry.cleanupSignal?.();
-      entry.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+      entry.reject(peerOffline());
     }
     for (const [reqId, controller] of conn.inFlightAssistant) {
       conn.inFlightAssistant.delete(reqId);
@@ -668,7 +665,7 @@ export function createNodeHub({
           entry.resolve(frame.data);
           return;
         }
-        entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
+        entry.reject(receivedError(frame.code, frame.message));
         return;
       }
       if (frame.t === 'llm-chunk' && activeConn) {
@@ -686,7 +683,7 @@ export function createNodeHub({
           entry.resolve({ status: frame.status, contentType: frame.contentType, body: frame.body });
           return;
         }
-        entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
+        entry.reject(receivedError(frame.code, frame.message));
         return;
       }
       if (frame.t === 'cancel' && activeConn) {
@@ -726,12 +723,7 @@ export function createNodeHub({
         }
         if (frame.code) {
           desiredSubs.delete(entry.id);
-          entry.onError(
-            new TRPCError({
-              code: toTrpcErrorCode(frame.code),
-              message: frame.message ?? 'Upstream subscription ended',
-            }),
-          );
+          entry.onError(receivedError(frame.code, frame.message ?? 'Upstream subscription ended'));
         }
       }
     }
@@ -893,7 +885,7 @@ export function createNodeHub({
       );
     }
     const conn = findCapabilityPeer('local-llm');
-    if (!conn) return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    if (!conn) return Promise.reject(peerOffline());
     const reqId = randomUUID();
     return new Promise((resolve, reject) => {
       const onAbort = () => {
@@ -1010,7 +1002,7 @@ export function createNodeHub({
     timeoutMs: number;
   }): Promise<unknown> {
     const conn = findOnlinePeer(moduleName, capability);
-    if (!conn) return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+    if (!conn) return Promise.reject(peerOffline());
     const reqId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

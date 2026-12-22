@@ -18,7 +18,8 @@ import {
 } from './days.ts';
 import { EntryCard } from './entry-card.tsx';
 import { NavHeader, type Controls } from './header.tsx';
-import { useEvents } from './use-calendar.tsx';
+import { peopleByEvent } from './participants.ts';
+import { useEventPeople, useEvents } from './use-calendar.tsx';
 
 // How far past the week "Poi:" looks, and how many items it names.
 const THEN_DAYS = 30;
@@ -56,8 +57,18 @@ export function WeekView({
     to: thenEnd > miniEnd ? thenEnd : miniEnd,
   };
   const events = useEvents(range).data ?? [];
+  const eventPeople = useEventPeople(range);
+  const byEvent = peopleByEvent(eventPeople.data);
   const { items, sources } = useContributions(range);
-  const byDay = entriesByDay(events, items);
+  const rawByDay = entriesByDay(events, items);
+  const byDay = new Map(
+    [...rawByDay].map(([day, list]) => [
+      day,
+      list.map((entry) =>
+        entry.own && eventPeople.isSuccess ? { ...entry, people: byEvent.get(entry.own.id) ?? [] } : entry,
+      ),
+    ]),
+  );
   // A study day slides along the plan every day, so it is not "next" in the sense of a date to look forward to.
   const then = [...byDay]
     .filter(([day]) => day > last && day <= thenEnd)

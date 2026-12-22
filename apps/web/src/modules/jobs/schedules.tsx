@@ -31,7 +31,6 @@ import {
   actionModuleName,
   activeWeekdaysInOrder,
   capitalize,
-  classifySkipReason,
   hasWeekday,
   isValidTime,
   joinWeekdayAbbreviations,
@@ -40,10 +39,10 @@ import {
   outcomeTone,
   weekdayMask,
   type LastRunWhen,
-  type SkipReason,
 } from './schedule-format.ts';
 
 type ScheduleItem = inferRouterOutputs<AppRouter>['schedules']['list'][number];
+type SkipReason = NonNullable<ScheduleItem['skipReason']>;
 type ActionOption = inferRouterOutputs<AppRouter>['schedules']['actions'][number];
 type Mode = { type: 'selected'; id: string } | { type: 'new' } | null;
 
@@ -114,7 +113,7 @@ function formatRowOutcome(item: ScheduleItem, now: number): { danger: boolean; t
     return { danger: true, text: m.schedules_outcome_failed_short() };
   }
   if (item.lastOutcome === 'skipped') {
-    const reason = classifySkipReason(item.lastOutcome, item.lastMessage);
+    const reason = item.skipReason;
     const text = reason
       ? m.schedules_outcome_skipped_reason({ reason: skipReasonMessage(reason) })
       : m.schedules_outcome_skipped_short();
@@ -137,7 +136,7 @@ function formatEditorOutcome(item: ScheduleItem, now: number): { danger: boolean
     return { danger: true, text: m.schedules_last_failed({ when: whenText }) };
   }
   if (item.lastOutcome === 'skipped') {
-    const reason = classifySkipReason(item.lastOutcome, item.lastMessage);
+    const reason = item.skipReason;
     const text = reason
       ? m.schedules_last_skipped_reason({ when: whenText, reason: skipReasonMessage(reason) })
       : m.schedules_last_skipped({ when: whenText });

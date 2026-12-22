@@ -285,6 +285,7 @@ export function moduleConfigShape<const T extends readonly ModuleDefinition[]>(m
 
 // A private module cannot resolve `zod` or `@trpc/server` from its own folder: both come from here.
 export { TRPCError } from '@trpc/server';
+export { errorReason, invalidGitUrl, isPeerOffline, peerOffline, receivedError, type ErrorReason } from './errors.ts';
 export { PinnedHttpError, pinnedRequest, type PinnedResponse, type PinnedTarget } from './pinned-http.ts';
 export { z };
 

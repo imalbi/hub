@@ -33,7 +33,13 @@ export type EntryKind = CalendarItem['kind'] | 'shift';
  * What one day holds: an own event keeps its row for editing, a contribution is read only. A shift's `title` is its
  * person and `span` its text ("22:00 - 6:00"); `time` stays the start, for ordering.
  */
-export type DayEntry = Omit<CalendarItem, 'kind'> & { kind: EntryKind; span?: string; own?: CalendarEvent };
+export type DayEntry = Omit<CalendarItem, 'kind'> & {
+  kind: EntryKind;
+  span?: string;
+  own?: CalendarEvent;
+  /** Participant names from the owner-only `calendar.withPeople` query, omitted on phones. */
+  people?: readonly string[];
+};
 
 /** Which kinds Settimana and Agenda show. Events and shifts are always shown; a person's switch decides the shifts. */
 export type Show = Record<'work' | 'study' | 'note', boolean>;

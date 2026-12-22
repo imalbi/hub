@@ -11,7 +11,7 @@ const UNDO_MS = 8000;
 export function useOpenEntry(onEdit: (draft: EventDraft) => void) {
   const router = useRouter();
   return function open(entry: DayEntry) {
-    if (entry.own) onEdit({ event: entry.own });
+    if (entry.own) onEdit({ event: entry.own, ...(entry.people ? { people: [...entry.people] } : {}) });
     else if (entry.href) router.history.push(entry.href);
   };
 }

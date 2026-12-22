@@ -1,8 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { TRPCClientError } from '@trpc/client';
 import { useTRPC } from '../../lib/trpc.ts';
 import { visibleEvents, type Where } from './days.ts';
 
 export type Range = { from: string; to: string };
+
+function isForbidden(error: unknown): boolean {
+  return error instanceof TRPCClientError && String(error.data?.code) === 'FORBIDDEN';
+}
+
+const ownerOnlyQuery = {
+  retry: (count: number, error: unknown) => !isForbidden(error) && count < 3,
+  refetchOnWindowFocus: (query: { state: { error: unknown } }) => !isForbidden(query.state.error),
+  refetchOnMount: (query: { state: { error: unknown } }) => !isForbidden(query.state.error),
+};
 
 /** Every calendar's events in the range, cut to the people the owner shows in this view (Impostazioni > Calendario). */
 export function useEvents(range: Range, where: Where = 'calendar') {
@@ -14,6 +25,22 @@ export function useEvents(range: Range, where: Where = 'calendar') {
       { select: (events) => visibleEvents(events, people.data, where) },
     ),
   );
+}
+
+/** Owner-only list of all known people; a paired phone receives 403 once with no retry loop. */
+export function useCalendarContacts(enabled = true) {
+  const trpc = useTRPC();
+  const query = useQuery(trpc.calendar.contacts.queryOptions(undefined, { enabled, ...ownerOnlyQuery }));
+  return {
+    contacts: query,
+    canUseContacts: query.isSuccess && !isForbidden(query.error),
+  };
+}
+
+/** Owner-only participants for events in `[from, to]`; a paired phone receives 403 once with no retry loop. */
+export function useEventPeople(range: Range, enabled = true) {
+  const trpc = useTRPC();
+  return useQuery(trpc.calendar.withPeople.queryOptions(range, { enabled, ...ownerOnlyQuery }));
 }
 
 export function useCalendarPeople() {
@@ -33,11 +60,13 @@ export function useEventActions() {
   const trpc = useTRPC();
   const cache = useQueryClient();
   // The prefix of every range query: a change on any day may sit in the month shown, in Oggi or in a neighbour.
-  // A new name on an event adds a person, so the list is refreshed with the ranges.
+  // A new name on an event adds a person, so people, contacts and participant lists refresh with the ranges.
   const refresh = () =>
     Promise.all([
       cache.invalidateQueries({ queryKey: trpc.calendar.range.queryKey() }),
       cache.invalidateQueries({ queryKey: trpc.calendar.people.queryKey() }),
+      cache.invalidateQueries({ queryKey: trpc.calendar.withPeople.queryKey() }),
+      cache.invalidateQueries({ queryKey: trpc.calendar.contacts.queryKey() }),
     ]);
   const options = { onSuccess: refresh };
   return {
@@ -49,6 +78,7 @@ export function useEventActions() {
     restoreOccurrence: useMutation(trpc.calendar.restoreOccurrence.mutationOptions(options)),
     add: useMutation(trpc.calendar.add.mutationOptions(options)),
     update: useMutation(trpc.calendar.update.mutationOptions(options)),
+    setWith: useMutation(trpc.calendar.setWith.mutationOptions(options)),
     remove: useMutation(trpc.calendar.remove.mutationOptions(options)),
     restore: useMutation(trpc.calendar.restore.mutationOptions(options)),
   };

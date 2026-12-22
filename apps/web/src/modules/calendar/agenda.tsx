@@ -20,7 +20,8 @@ import {
 import { TabBarActions } from '../../shell/header-slot.tsx';
 import { NewEventButton, ViewSwitch, type Controls } from './header.tsx';
 import { kindName, whenText } from './kinds.ts';
-import { useEvents } from './use-calendar.tsx';
+import { formatWith, peopleByEvent } from './participants.ts';
+import { useEventPeople, useEvents } from './use-calendar.tsx';
 
 /** How far the list reads from its first day: a month of days, so Studio's sliding days do not fill it endlessly. */
 export const AGENDA_DAYS = 30;
@@ -35,6 +36,9 @@ const tagStyle: Record<DayEntry['kind'], string> = {
 
 function AgendaRow({ entry, onOpen }: { entry: DayEntry; onOpen: (entry: DayEntry) => void }) {
   const other = isOther(entry);
+  const withText = entry.kind !== 'shift' ? formatWith(entry.people ?? []) : null;
+  const place = entry.kind !== 'shift' ? entry.own?.place : null;
+  const extras = [place, withText].filter((part): part is string => !!part);
   const row = `flex w-full items-baseline gap-sm text-left ${other ? 'text-muted-foreground' : ''}`;
   const cells = (
     <>
@@ -49,6 +53,7 @@ function AgendaRow({ entry, onOpen }: { entry: DayEntry; onOpen: (entry: DayEntr
       <span className="min-w-0 flex-1 text-body">
         {entry.title}
         {other && entry.kind !== 'shift' && <span> · {entry.own.whose}</span>}
+        {extras.length > 0 && <span className="text-muted-foreground"> · {extras.join(' · ')}</span>}
       </span>
     </>
   );
@@ -88,9 +93,19 @@ export function AgendaView({
     to: agendaEnd >= miniEnd ? agendaEnd : miniEnd,
   };
   const events = useEvents(range);
+  const eventPeople = useEventPeople(range);
+  const byEvent = peopleByEvent(eventPeople.data);
   const { items, sources } = useContributions(range);
   const shown = new Map(
-    [...entriesByDay(events.data ?? [], items)].map(([day, entries]) => [day, filterEntries(entries, show)] as const),
+    [...entriesByDay(events.data ?? [], items)].map(
+      ([day, entries]) =>
+        [
+          day,
+          filterEntries(entries, show).map((entry) =>
+            entry.own && eventPeople.isSuccess ? { ...entry, people: byEvent.get(entry.own.id) ?? [] } : entry,
+          ),
+        ] as const,
+    ),
   );
   const list = agendaDays(shown, start, AGENDA_DAYS);
   const words = { today: m.calendar_today(), tomorrow: m.calendar_tomorrow() };

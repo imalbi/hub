@@ -5,6 +5,7 @@
 
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import { PlusIcon, XIcon } from '@phosphor-icons/react';
 import { Field, useFieldIds } from './field.tsx';
 import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from './floating.ts';
 import { NumberRoll } from './number-roll.tsx';
@@ -45,6 +46,10 @@ export interface MultiSelectCopy {
   selectAll: string;
   selectNone: string;
   none: string;
+  /** Label for the create row when `allowCreate` is set, e.g. `Crea "Clizia"`. */
+  create?: (text: string) => string;
+  /** Accessible label for removing a chip when `variant` is `'chips'`. */
+  remove?: (label: string) => string;
 }
 
 export interface MultiSelectProps {
@@ -63,6 +68,18 @@ export interface MultiSelectProps {
   searchable?: boolean;
   /** How many labels the pill names before "+N". */
   maxShown?: number;
+  /** `'pill'` (default) keeps the dropdown button; `'chips'` renders inline chips and a combobox input. */
+  variant?: 'pill' | 'chips';
+  /** Let the user add a typed value not present in `options` (chips variant only). */
+  allowCreate?: boolean;
+  /** Maximum number of chosen values (chips variant only). */
+  maxItems?: number;
+  /** Maximum character length of the typed input (chips variant only). */
+  maxLength?: number;
+  /** Ref forwarded to the combobox input (chips variant only). */
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+  /** Called when Enter is pressed in chips mode with empty text and a closed list. */
+  onSubmit?: () => void;
   id?: string;
   disabled?: boolean;
   className?: string;
@@ -92,7 +109,306 @@ function Tick({ on, reduced }: { on: boolean; reduced: boolean }) {
   );
 }
 
-export function MultiSelect({
+export function MultiSelect(props: MultiSelectProps) {
+  if (props.variant === 'chips') return <ChipsMultiSelect {...props} />;
+  return <PillMultiSelect {...props} />;
+}
+
+type ChipRow =
+  | { kind: 'option'; key: string; value: string; label: string }
+  | { kind: 'create'; key: string; value: string; label: string };
+
+/** 0 for the exact text, 1 for a label that starts with it, 2 for any other. */
+function matchRank(label: string, needle: string) {
+  const text = label.trim().toLowerCase();
+  return text === needle ? 0 : text.startsWith(needle) ? 1 : 2;
+}
+
+function ChipsMultiSelect({
+  options,
+  value,
+  defaultValue = [],
+  onValueChange,
+  copy,
+  label,
+  hideLabel,
+  hint,
+  error,
+  placeholder,
+  allowCreate = false,
+  maxItems,
+  maxLength,
+  inputRef: externalInputRef,
+  onSubmit,
+  id,
+  disabled,
+  className = '',
+}: MultiSelectProps) {
+  const reduced = useInteractionReducedMotion();
+  const ids = useFieldIds(id);
+  const listId = React.useId();
+  const [own, setOwn] = React.useState(defaultValue);
+  const chosen = value ?? own;
+  const [open, setOpen] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const [query, setQuery] = React.useState('');
+  const [activeIdx, setActiveIdx] = React.useState(-1);
+  const [host, setHost] = React.useState<HTMLElement>(() => document.body);
+  const [vars, setVars] = React.useState<React.CSSProperties>({});
+  const [width, setWidth] = React.useState(240);
+  const anchor = React.useRef<HTMLDivElement>(null);
+  const surface = React.useRef<HTMLDivElement>(null);
+  const localInputRef = React.useRef<HTMLInputElement>(null);
+  const inputRef = externalInputRef ?? localInputRef;
+  const atLimit = maxItems !== undefined && chosen.length >= maxItems;
+
+  const trimmed = query.trim();
+  const needle = trimmed.toLowerCase();
+  const chosenLower = new Set(chosen.map((item) => item.trim().toLowerCase()));
+  const optionRows: ChipRow[] = options
+    .filter(
+      (o) =>
+        !o.disabled && !chosenLower.has(o.label.trim().toLowerCase()) && !chosenLower.has(o.value.trim().toLowerCase()),
+    )
+    .filter((o) => !needle || o.label.toLowerCase().includes(needle))
+    // Enter takes the first row: a name that starts with the text comes before one that only contains it.
+    .toSorted((a, b) => matchRank(a.label, needle) - matchRank(b.label, needle))
+    .map((o) => ({ kind: 'option', key: `opt:${o.value}`, value: o.value, label: o.label }));
+  const exactKnown = options.some((o) => o.label.trim().toLowerCase() === needle) || chosenLower.has(needle);
+  const rows: ChipRow[] =
+    allowCreate && trimmed && !exactKnown
+      ? [
+          ...optionRows,
+          {
+            kind: 'create',
+            key: `create:${needle}`,
+            value: trimmed,
+            label: copy.create ? copy.create(trimmed) : trimmed,
+          },
+        ]
+      : optionRows;
+
+  const showList = open && !atLimit && rows.length > 0;
+  const { mounted, shown } = usePresence(showList, 160);
+  const place = useFloating({ open: mounted, anchor, floating: surface, side: 'bottom', align: 'start', offset: 6 });
+
+  const commit = (next: string[]) => {
+    if (value === undefined) setOwn(next);
+    onValueChange?.(next);
+  };
+  const closeList = () => {
+    setOpen(false);
+    setActiveIdx(-1);
+  };
+  const addValue = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean || atLimit) return;
+    if (chosenLower.has(clean.toLowerCase())) {
+      setQuery('');
+      closeList();
+      return;
+    }
+    commit([...chosen, clean]);
+    setQuery('');
+    closeList();
+    inputRef.current?.focus();
+  };
+  const removeValue = (target: string) => {
+    commit(chosen.filter((item) => item !== target));
+  };
+  const openList = () => {
+    if (disabled || atLimit) return;
+    setHost(anchor.current?.closest('dialog') ?? document.body);
+    setOpen(true);
+  };
+
+  useDismiss(
+    showList,
+    (reason) => {
+      closeList();
+      if (reason === 'escape') inputRef.current?.focus();
+    },
+    [anchor, surface],
+  );
+
+  React.useLayoutEffect(() => {
+    if (!mounted) return;
+    setVars(themeVars(anchor.current));
+    setWidth(Math.max(240, anchor.current?.offsetWidth ?? 0));
+  }, [mounted]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        openList();
+        setActiveIdx(rows.length > 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : -1);
+        return;
+      }
+      if (!rows.length) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActiveIdx((curr) => (curr < 0 ? (step > 0 ? 0 : rows.length - 1) : (curr + step + rows.length) % rows.length));
+    } else if (e.key === 'Enter') {
+      if (trimmed) {
+        e.preventDefault();
+        e.stopPropagation();
+        const pick = rows[activeIdx >= 0 && activeIdx < rows.length ? activeIdx : 0];
+        if (pick) addValue(pick.value);
+        else {
+          setQuery('');
+          closeList();
+        }
+        return;
+      }
+      if (showList) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeIdx >= 0 && activeIdx < rows.length) addValue(rows[activeIdx].value);
+        else closeList();
+        return;
+      }
+      e.preventDefault();
+      onSubmit?.();
+    } else if (e.key === 'Backspace' && query === '' && chosen.length > 0) {
+      e.preventDefault();
+      removeValue(chosen[chosen.length - 1]);
+    } else if (e.key === 'Escape' && showList) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeList();
+    } else if (e.key === 'Tab') {
+      closeList();
+    }
+  };
+
+  return (
+    <Field id={ids.id} label={hideLabel ? undefined : label} hint={hint} error={error} className={className}>
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- clicking the padded container focuses the combobox input inside // guard-private: allow lint rule names */}
+      <div
+        ref={anchor}
+        onClick={() => {
+          if (disabled) return;
+          inputRef.current?.focus();
+          if (!open) openList();
+        }}
+        className={`flex min-h-touch w-full flex-wrap items-center gap-xs rounded-md bg-muted px-sm py-xs text-body outline-2 transition-colors ${
+          error ? 'outline-danger' : focused || showList ? 'outline-accent' : 'outline-transparent'
+        } ${disabled ? 'cursor-default opacity-50' : 'cursor-text'}`}
+      >
+        {chosen.map((item) => {
+          const text = options.find((o) => o.value === item)?.label ?? item;
+          return (
+            <span
+              key={item}
+              className="inline-flex min-h-lg max-w-full items-center gap-2xs rounded-full bg-background pr-2xs pl-xs text-caption text-foreground"
+            >
+              <span className="truncate">{text}</span>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={copy.remove ? copy.remove(text) : text}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeValue(item);
+                  inputRef.current?.focus();
+                }}
+                className={`flex size-md cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${INTERACTION_FOCUS}`}
+              >
+                <XIcon aria-hidden="true" className="size-xs" />
+              </button>
+            </span>
+          );
+        })}
+        <input
+          ref={inputRef}
+          id={ids.id}
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showList}
+          aria-controls={showList ? listId : undefined}
+          aria-activedescendant={
+            showList && activeIdx >= 0 && activeIdx < rows.length ? `${listId}-${activeIdx}` : undefined
+          }
+          aria-label={label}
+          aria-describedby={error ? `${ids.id}-error` : hint ? `${ids.id}-hint` : undefined}
+          disabled={disabled || atLimit}
+          maxLength={maxLength}
+          value={query}
+          placeholder={chosen.length === 0 ? placeholder : undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            // Text left in the field counts as Enter on the first row, or Save would lose it. Switching window is not leaving.
+            const pick = rows[0];
+            if (!trimmed || !pick || atLimit || !document.hasFocus()) return;
+            commit([...chosen, pick.value]);
+            setQuery('');
+            closeList();
+          }}
+          onChange={(e) => {
+            const next = e.target.value;
+            setQuery(next);
+            openList();
+            setActiveIdx(next.trim() ? 0 : -1);
+          }}
+          onKeyDown={handleKeyDown}
+          // Room to type only while typing, or an empty input would wrap onto a row of its own.
+          style={{ minWidth: query ? '6rem' : '1rem' }}
+          className="h-lg flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground/70"
+        />
+      </div>
+      {mounted &&
+        createPortal(
+          <div
+            ref={surface}
+            data-floating-layer=""
+            className="fixed top-0 left-0 z-[55] max-h-[min(360px,70dvh)] overflow-y-auto overscroll-contain rounded-[16px] bg-background p-2xs text-foreground shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.35)]"
+            style={{
+              ...vars,
+              width,
+              left: place.x,
+              top: place.y,
+              transformOrigin: place.origin,
+              ...enterStyle(shown, place.side, reduced),
+            }}
+          >
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- themed listbox controlled by the combobox input */}
+            <div id={listId} role="listbox" aria-label={label}>
+              {rows.map((row, idx) => {
+                const selected = idx === activeIdx;
+                return (
+                  // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the combobox input owns the keyboard // guard-private: allow lint rule names
+                  <div
+                    key={row.key}
+                    id={`${listId}-${idx}`}
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- listbox option controlled by the combobox input
+                    role="option"
+                    aria-selected={selected}
+                    onPointerMove={() => activeIdx !== idx && setActiveIdx(idx)}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      addValue(row.value);
+                    }}
+                    className={`flex min-h-touch cursor-pointer items-center gap-xs rounded-[12px] px-sm text-label select-none ${
+                      selected ? 'bg-muted' : ''
+                    }`}
+                  >
+                    {row.kind === 'create' && <PlusIcon aria-hidden="true" className="size-icon-sm shrink-0" />}
+                    <span className="truncate">{row.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>,
+          host,
+        )}
+    </Field>
+  );
+}
+
+function PillMultiSelect({
   options,
   value,
   defaultValue = [],

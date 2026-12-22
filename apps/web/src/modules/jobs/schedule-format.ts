@@ -6,8 +6,6 @@ export const ALL_WEEKDAYS_MASK = 127;
 /** Weekdays in Monday-first display order, encoded as Date.getDay() values (0 = Sunday .. 6 = Saturday). */
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
-export type SkipReason = 'pc_off' | 'module_off' | 'unavailable';
-
 export type NextRunWhen =
   | { kind: 'today'; time: string }
   | { kind: 'tomorrow'; time: string }
@@ -102,18 +100,6 @@ export function lastRunWhenParts(lastRunAt: number | null, now: number): LastRun
   if (offset === -1) return { kind: 'yesterday', time };
   if (offset <= -2 && offset >= -6) return { kind: 'weekday', jsDay: new Date(lastRunAt).getDay(), time };
   return { kind: 'date', date: shortDateFormatter.format(new Date(lastRunAt)), time };
-}
-
-/**
- * Maps known fixed PRECONDITION_FAILED skip messages from scheduler.ts into closed UI reasons.
- * Unknown messages and failed runs are never exposed verbatim because lastMessage can contain private details.
- */
-export function classifySkipReason(lastOutcome: string | null, lastMessage: string | null): SkipReason | null {
-  if (lastOutcome !== 'skipped' || !lastMessage) return null;
-  if (lastMessage === 'Peer node offline') return 'pc_off';
-  if (lastMessage === 'Module is off') return 'module_off';
-  if (lastMessage === 'Action unavailable') return 'unavailable';
-  return null;
 }
 
 export function outcomeTone(lastOutcome: string | null, enabled: boolean): 'success' | 'danger' | 'muted' {

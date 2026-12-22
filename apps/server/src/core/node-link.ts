@@ -4,6 +4,7 @@ import { callTRPCProcedure, getTRPCErrorFromUnknown, TRPCError, type AnyRouter }
 import type { AssistantAnswer } from './assistant.ts';
 import type { Client } from './auth.ts';
 import type { llmGate as defaultLlmGate } from './llm-gate.ts';
+import { receivedError } from './errors.ts';
 import { isStreamingLlmBody, validateLlmFetchRequest } from './llm-remote.ts';
 import type { NodeHubLog } from './node-hub.ts';
 import {
@@ -12,7 +13,6 @@ import {
   MAX_FRAME_BYTES,
   NODE_PROTOCOL,
   parsePrimaryFrame,
-  toTrpcErrorCode,
   type DesktopNotification,
   type ForwardedCaller,
   type HelloFrame,
@@ -804,7 +804,7 @@ export function createNodeLink({
           return;
         }
         log.warn({ nodeId, outcome: 'error', code: frame.code, durationMs }, 'Forwarded assistant-ask');
-        entry.reject(new TRPCError({ code: toTrpcErrorCode(frame.code), message: frame.message }));
+        entry.reject(receivedError(frame.code, frame.message));
       }
     });
 

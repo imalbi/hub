@@ -15,6 +15,7 @@ import {
   type CloudLimiterStatus,
 } from '../../core/cloud-limiter.ts';
 import type { CloudProfile, CloudReasoning, CoreConfig, NodeRole } from '../../core/config-schema.ts';
+import { isPeerOffline } from '../../core/errors.ts';
 import type { LlmGate } from '../../core/llm-gate.ts';
 import { cloudChat, cloudChatStream, LlmHttpError, localChat, localChatStream } from '../../core/llm-http.ts';
 import type { Db } from '../../db/index.ts';
@@ -45,7 +46,7 @@ function localFailureReason(error: unknown): string {
   if (error instanceof LlmHttpError) {
     return error.status !== undefined ? `http_${error.status}` : 'network';
   }
-  if (error instanceof Error && error.message === 'Peer node offline') return 'peer_offline';
+  if (isPeerOffline(error)) return 'peer_offline';
   if (error instanceof Error && error.name === 'LlmGateError') return error.message;
   return 'error';
 }

@@ -508,3 +508,78 @@ void test('the people are for the owner: a paired phone is refused and an agent 
   assert.equal(listed.body.includes('calendar_people'), false);
   assert.equal(listed.body.includes('calendar_updatePerson'), false);
 });
+
+void test('editOccurrence keeps place, people includes removed event holders, and hard delete cascades participants', async (t) => {
+  const { app, call } = open();
+  t.after(() => app.close());
+  const seriesRes = await call('calendar.addSeries', {
+    title: 'Riunione',
+    kind: 'event',
+    person: null,
+    days: [{ weekday: 1, start: '09:00', end: '10:00' }],
+    fromDay: '2026-12-14',
+    untilDay: null,
+  });
+  assert.equal(seriesRes.statusCode, 200);
+  const seriesId = z.object({ result: z.object({ data: z.object({ id: z.string() }) }) }).parse(seriesRes.json()).result
+    .data.id;
+  assert.equal(
+    (
+      await call('calendar.editOccurrence', {
+        seriesId,
+        day: '2026-12-14',
+        fields: { title: 'Riunione sede', day: '2026-12-14', start: '09:00', end: '10:00', place: 'Sala 2' },
+      })
+    ).statusCode,
+    200,
+  );
+  const rangeRes = await app.inject({
+    method: 'GET',
+    url: `/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify({ from: '2026-12-14', to: '2026-12-14', who: 'owner' }))}`,
+  });
+  assert.equal(rangeRes.statusCode, 200);
+  const edited = z
+    .array(z.looseObject({ id: z.string(), place: z.string().nullable() }))
+    .parse(rangeRes.json().result.data)[0];
+  assert.equal(edited?.place, 'Sala 2');
+  assert.ok(edited?.id);
+  // Attaching participants to the edited occurrence, then restoring it, cascades the hard delete.
+  assert.equal((await call('calendar.setWith', { id: edited.id, people: ['Clizia'] })).statusCode, 200);
+  assert.equal((await call('calendar.restoreOccurrence', { seriesId, day: '2026-12-14' })).statusCode, 200);
+  const withRes = await app.inject({
+    method: 'GET',
+    url: `/trpc/calendar.withPeople?input=${encodeURIComponent(JSON.stringify({ from: '2026-12-14', to: '2026-12-14' }))}`,
+  });
+  assert.deepEqual(withRes.json().result.data, []);
+
+  // A removed event's holder stays in calendar.people so Annulla preserves their flags.
+  const annaRes = await call('calendar.add', { title: 'Visita', day: '2026-12-15', person: 'Anna' });
+  const annaEventId = z.object({ result: z.object({ data: z.object({ id: z.string() }) }) }).parse(annaRes.json())
+    .result.data.id;
+  assert.equal((await call('calendar.remove', { id: annaEventId })).statusCode, 200);
+  const peopleRes = await app.inject({ method: 'GET', url: '/trpc/calendar.people' });
+  assert.deepEqual(
+    z
+      .array(z.looseObject({ name: z.string() }))
+      .parse(peopleRes.json().result.data)
+      .map((p) => p.name),
+    ['Anna'],
+  );
+});
+
+void test('an event that becomes a shift drops its people and its place, whoever makes the change', async (t) => {
+  const { app, call } = open();
+  t.after(() => app.close());
+  const added = await call('calendar.add', { title: 'Cena', day: '2026-12-24', place: 'Da Ottone' });
+  const id = z.object({ result: z.object({ data: z.object({ id: z.string() }) }) }).parse(added.json()).result.data.id;
+  await call('calendar.setWith', { id, people: ['Clizia'] });
+  const shift = { id, title: 'Turno', day: '2026-12-24', start: '09:00', end: '10:00', kind: 'shift', person: 'Nives' };
+  assert.equal((await call('calendar.update', shift)).statusCode, 200);
+  const read = async (path: string, input: object) =>
+    (
+      await app.inject({ method: 'GET', url: `/trpc/${path}?input=${encodeURIComponent(JSON.stringify(input))}` })
+    ).json().result.data;
+  const span = { from: '2026-12-24', to: '2026-12-24' };
+  assert.deepEqual(await read('calendar.withPeople', span), []);
+  assert.equal((await read('calendar.range', { ...span, who: 'all' }))[0].place, null);
+});

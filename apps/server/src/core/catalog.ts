@@ -19,6 +19,7 @@ import {
   type CatalogModuleEntry,
 } from './catalog-manifest.ts';
 import { installedRoot, moduleNameSchema, privateRoot, reposRoot } from './discovery.ts';
+import { invalidGitUrl } from './errors.ts';
 import { envWithNodeBin, type Run } from './exec.ts';
 import type { createJobRunner } from './jobs.ts';
 
@@ -334,7 +335,7 @@ export function createCatalogService({
   function addSource({ url }: { url: string }) {
     return serialized(async () => {
       if (!isAllowedGitUrl(url)) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid Git repository URL' });
+        throw invalidGitUrl();
       }
       const existingRows = await db.select().from(moduleSources);
       if (existingRows.some((row) => row.url === url)) {

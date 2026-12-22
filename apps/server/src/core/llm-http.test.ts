@@ -364,3 +364,65 @@ void test('cloud.reasoning default omits reasoning_effort and explicit values ov
   assert.equal(Object.hasOwn(seenBodies[2] ?? {}, 'reasoning_effort'), false);
   assert.equal(seenBodies[3]?.reasoning_effort, 'medium');
 });
+
+const sse = (...lines: string[]) =>
+  new Response(chunkedStream([new TextEncoder().encode(lines.map((line) => `data: ${line}\n\n`).join(''))]), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+const PIECE = '{"choices":[{"delta":{"content":"Ciao"}}]}';
+const STREAM_INPUT = { model: 'local:test', numCtx: 4096, messages: [{ role: 'user' as const, content: 'ciao' }] };
+
+void test('an error event in the stream rejects, before or after some text (plan 255 S)', async () => {
+  for (const lines of [
+    ['{"error":{"message":"secret overload"}}'],
+    [PIECE, '{"error":{"message":"secret overload"}}', '[DONE]'],
+    [PIECE, '{"error":"secret overload"}'],
+  ])
+    await assert.rejects(
+      localChatStream(async () => sse(...lines), STREAM_INPUT),
+      (error: unknown) => error instanceof LlmHttpError && !error.message.includes('secret'),
+      lines.join(' | '),
+    );
+  // Some providers send a null error next to a normal chunk.
+  const fine = await localChatStream(
+    async () => sse('{"error":null,"choices":[{"delta":{"content":"Ciao"}}]}', '[DONE]'),
+    STREAM_INPUT,
+  );
+  assert.equal(fine.text, 'Ciao');
+});
+
+void test('a cloud stream error keeps the api key out of the error', async () => {
+  await assert.rejects(
+    cloudChatStream(async () => sse('{"error":{"message":"bad key sk-test-123"}}'), STREAM_INPUT, {
+      url: 'https://cloud.example.com/v1',
+      apiKey: 'sk-test-123',
+    }),
+    (error: unknown) =>
+      error instanceof LlmHttpError && !error.message.includes('sk-test-123') && !error.detail?.includes('sk-test-123'),
+  );
+});
+
+void test('a stream that ends without [DONE] still answers', async () => {
+  assert.equal((await localChatStream(async () => sse(PIECE), STREAM_INPUT)).text, 'Ciao');
+});
+
+void test('an error in a plain JSON reply to a stream call rejects, with or without the content type', async () => {
+  const body = JSON.stringify({ error: 'secret overload', choices: [{ message: { content: 'Ciao' } }] });
+  for (const type of ['application/json', 'text/plain'])
+    await assert.rejects(
+      localChatStream(async () => new Response(body, { headers: { 'content-type': type } }), STREAM_INPUT),
+      (error: unknown) => error instanceof LlmHttpError && !error.message.includes('secret'),
+      type,
+    );
+});
+
+void test('an error next to choices rejects a plain chat call too, and keeps the api key out', async () => {
+  const reply = async () =>
+    Response.json({ error: 'bad key sk-test-123', choices: [{ message: { content: 'Ciao' } }] });
+  await assert.rejects(localChat(reply, STREAM_INPUT), LlmHttpError);
+  await assert.rejects(
+    cloudChat(reply, STREAM_INPUT, { url: 'https://cloud.example.com/v1', apiKey: 'sk-test-123' }),
+    (error: unknown) => error instanceof LlmHttpError && error.detail === 'bad key [redacted]',
+  );
+});

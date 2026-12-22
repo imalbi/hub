@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TRPCError } from '@trpc/server';
 import { openDb } from '../db/index.ts';
 import { createLlmUsageStore } from '../db/llm-usage.ts';
 import { createLlmGate } from './llm-gate.ts';
+import { peerOffline } from './errors.ts';
 
 void test('the daily cap blocks calls and resets on the next local day', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 1, 12) });
@@ -193,7 +193,7 @@ void test('a call refused because the LLM peer is offline gives its daily slot b
   const store = createLlmUsageStore(db);
   for (const gate of [createLlmGate(store), createLlmGate()]) {
     await assert.rejects(
-      gate(1, () => Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }))),
+      gate(1, () => Promise.reject(peerOffline())),
       { message: 'Peer node offline' },
     );
     assert.equal(gate.used(), 0);

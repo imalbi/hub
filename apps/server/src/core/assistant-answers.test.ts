@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -10,6 +9,7 @@ import { createFakeVoice } from '../testing/fake-voice.ts';
 import { assistantActions } from './assistant.ts';
 import { configSchema } from './config.ts';
 import { localUrl } from './llm-http.ts';
+import { peerOffline } from './errors.ts';
 import { loopbackProcedure, protectedProcedure, router } from './trpc.ts';
 
 process.env.NODE_ENV = 'test';
@@ -919,7 +919,7 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
             ],
           });
         }
-        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+        throw peerOffline();
       },
     },
   });

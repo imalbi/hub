@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { TRPCError } from '@trpc/server';
 import { openDb } from '../db/index.ts';
 import { jobSchedules } from '../db/schema.ts';
-import { createScheduler, missedDailyRun, nextRun, type ScheduleTarget } from './scheduler.ts';
+import { createScheduler, classifySkipReason, missedDailyRun, nextRun, type ScheduleTarget } from './scheduler.ts';
 
 function noopLog() {
   return {
@@ -544,6 +544,14 @@ void test('A2: startup waits 30 s before catch-up for overdue interval schedule'
   await clock.advance(1_000);
   await scheduler.flush();
   assert.deepEqual(fired, ['lavoro.mailCheck.run']);
+});
+
+void test('classifySkipReason maps allowlisted precondition reasons only and hides raw failures', () => {
+  assert.equal(classifySkipReason('skipped', 'Peer node offline'), 'pc_off');
+  assert.equal(classifySkipReason('skipped', 'Module is off'), 'module_off');
+  assert.equal(classifySkipReason('skipped', 'Action unavailable'), 'unavailable');
+  assert.equal(classifySkipReason('skipped', 'ENOENT: /var/lib/hub/secret leaked'), null);
+  assert.equal(classifySkipReason('failed', 'Secret token error'), null);
 });
 
 void test('188 A: never-run every 30 schedule waits 1 minute after startup before firing', async (t) => {

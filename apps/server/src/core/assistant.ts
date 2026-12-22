@@ -23,6 +23,7 @@ import { assistantTools } from './assistant-tools.ts';
 import { matchInstant } from './assistant-instant.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
 import type { RegisteredSpecialist } from './module.ts';
+import { isPeerOffline } from './errors.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -151,10 +152,6 @@ export type AssistantOption = z.infer<typeof assistantOptionSchema>;
 type AssistantStep = z.infer<typeof assistantStepSchema>;
 export type AssistantAnswer = z.infer<typeof assistantAnswerSchema>;
 export type AssistantStreamEvent = z.infer<typeof assistantStreamEventSchema>;
-
-function isPeerOfflineError(error: unknown): error is TRPCError {
-  return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
-}
 
 // A 429, pause, or per-minute cap: the cloud is there but refuses, which the owner can only wait out.
 function isCloudLimit(error: unknown) {
@@ -610,7 +607,7 @@ export function createAssistantRouter(
         try {
           answer = await plan(localSource);
         } catch (error) {
-          if (isPeerOfflineError(error)) {
+          if (isPeerOffline(error)) {
             answer = cloudTried ? undefined : await tryCloud();
             // No cloud configured, or the request does not fit it: the web app words the error as "PC spento".
             if (!answer && !cloudTried) throw error;
@@ -842,7 +839,7 @@ export function createAssistantRouter(
             filter?.flush();
           }
         } catch (error) {
-          if (isPeerOfflineError(error)) throw error;
+          if (isPeerOffline(error)) throw error;
           const unavailable = viaCloud
             ? isCloudLimit(error)
               ? cloudLimitText
@@ -940,11 +937,7 @@ export function createAssistantRouter(
       });
     } catch (error) {
       turn.update({
-        status: requestSignal?.aborted
-          ? 'cancelled'
-          : isPeerOfflineError(error)
-            ? 'model_unavailable'
-            : 'action_failed',
+        status: requestSignal?.aborted ? 'cancelled' : isPeerOffline(error) ? 'model_unavailable' : 'action_failed',
         actions: steps.map(({ path, status }) => ({ path, status })),
       });
       throw error;

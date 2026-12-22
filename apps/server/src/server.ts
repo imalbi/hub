@@ -12,6 +12,7 @@ import {
 } from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createFocusHistory } from './core/focus-history.ts';
+import { peerOffline } from './core/errors.ts';
 import { createFiles } from './core/files.ts';
 import { registerMcp } from './core/mcp.ts';
 import { createConfirmations } from './core/confirmations.ts';
@@ -606,8 +607,7 @@ export function buildServer({
         ? {
             isConnected: () => nodeLink?.isConnected() ?? false,
             ask: (text, signal) => {
-              if (!nodeLink)
-                return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' }));
+              if (!nodeLink) return Promise.reject(peerOffline());
               return nodeLink.askAssistant(text, signal);
             },
           }

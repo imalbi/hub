@@ -21,7 +21,10 @@ const errorBodySchema = z.union([
 ]);
 
 async function readErrorDetail(response: Response, apiKey?: string): Promise<string | undefined> {
-  const raw = await response.text().catch(() => '');
+  return errorDetail(await response.text().catch(() => ''), apiKey);
+}
+
+function errorDetail(raw: string, apiKey?: string): string | undefined {
   if (!raw) return undefined;
   let text = raw;
   try {
@@ -182,7 +185,7 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
       const detail = endpoint.captureErrorDetail ? await readErrorDetail(response, endpoint.apiKey) : undefined;
       throw new LlmHttpError(response.status, detail);
     }
-    const parsed = openAiResponseSchema.parse(await response.json());
+    const parsed = openAiResponseSchema.parse(parseReply(await response.text(), response.status, endpoint));
     const choice = parsed.choices[0];
     return {
       text: choice?.message.content ?? '',
@@ -264,6 +267,18 @@ const openAiStreamChunkSchema = z.object({
     .optional(),
 });
 
+const errorReplySchema = z.object({ error: z.unknown() });
+
+/** Parses a reply from an HTTP 200 answer: a provider can report a failure inside it, which must not read as empty. */
+function parseReply(raw: string, status: number, endpoint: OpenAiEndpoint): unknown {
+  const body: unknown = JSON.parse(raw);
+  const reply = errorReplySchema.safeParse(body);
+  if (reply.success && reply.data.error !== undefined && reply.data.error !== null) {
+    throw new LlmHttpError(status, endpoint.captureErrorDetail ? errorDetail(raw, endpoint.apiKey) : undefined);
+  }
+  return body;
+}
+
 async function readTextLines(body: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -325,7 +340,7 @@ async function openAiChatStream(
       throw new LlmHttpError(response.status, detail);
     }
     if (response.headers.get('content-type')?.includes('application/json')) {
-      const parsed = openAiResponseSchema.parse(await response.json());
+      const parsed = openAiResponseSchema.parse(parseReply(await response.text(), response.status, endpoint));
       const message = parsed.choices[0]?.message;
       const text = message?.content ?? '';
       if (text.length > 0) input.onChunk?.(text);
@@ -353,7 +368,7 @@ async function openAiChatStream(
           streamDone = true;
           return;
         }
-        const parsed = openAiStreamChunkSchema.parse(JSON.parse(payload));
+        const parsed = openAiStreamChunkSchema.parse(parseReply(payload, response.status, endpoint));
         const piece = parsed.choices[0]?.delta?.content ?? '';
         if (piece.length > 0) {
           text += piece;
@@ -365,7 +380,7 @@ async function openAiChatStream(
       }
       // Remote WebSocket proxy strips content-type: allow a single non-SSE OpenAI JSON response.
       if (!sawSse && line.trimStart().startsWith('{')) {
-        const parsed = openAiResponseSchema.parse(JSON.parse(line));
+        const parsed = openAiResponseSchema.parse(parseReply(line, response.status, endpoint));
         const message = parsed.choices[0]?.message;
         const piece = message?.content ?? '';
         if (piece.length > 0) {

@@ -1,5 +1,5 @@
-import { TRPCError } from '@trpc/server';
 import { localDay } from './day.ts';
+import { isPeerOffline } from './errors.ts';
 
 export type LlmUsageStore = {
   read(day: string): number;
@@ -22,11 +22,6 @@ export type LlmGate = {
   setStore: (nextStore: LlmUsageStore) => void;
   setConcurrency?: (nextConcurrency: Concurrency) => void;
 };
-
-/** A call that never reached a model: the peer holding the local LLM is offline. */
-function isPeerOffline(error: unknown): boolean {
-  return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
-}
 
 export class LlmGateError extends Error {
   readonly reason: 'cap' | 'timeout';

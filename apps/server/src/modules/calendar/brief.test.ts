@@ -22,6 +22,7 @@ import { configSchema } from '../../core/config.ts';
 import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
 import { notifyDataChange } from '../../core/data-changes.ts';
 import { createLlmGate } from '../../core/llm-gate.ts';
+import { peerOffline } from '../../core/errors.ts';
 import { createLlmUsageStore } from '../../db/llm-usage.ts';
 
 process.env.NODE_ENV = 'test';
@@ -326,7 +327,7 @@ void test('brief propagates Peer node offline PRECONDITION_FAILED on ensureToday
       },
     },
     fetcher: async () => {
-      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      throw peerOffline();
     },
   });
 
@@ -540,7 +541,7 @@ void test('delivery: the server sends the Brief at the hour of that weekday, and
         };
       },
       fetcher: async () => {
-        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+        throw peerOffline();
       },
     });
   const brief = make();

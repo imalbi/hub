@@ -2,6 +2,7 @@ import { notifyDataChange } from './data-changes.ts';
 import type { Files } from './files.ts';
 import { initTRPC, TRPCError } from '@trpc/server';
 import { hasAgentPcAccess, isOwner, type Client, type DeviceSockets, type NodeSockets } from './auth.ts';
+import { errorReason } from './errors.ts';
 import type { CoreConfig } from './config-schema.ts';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
@@ -73,11 +74,12 @@ const t = initTRPC
   .create({
     isDev: false,
     errorFormatter({ shape, error }) {
+      const data = { ...shape.data, reason: errorReason(error) };
       // Mask unexpected uncaught causes while keeping explicit domain TRPCError messages (no cause) intact.
       if (error.code === 'INTERNAL_SERVER_ERROR' && error.cause !== undefined) {
-        return { ...shape, message: 'Internal server error' };
+        return { ...shape, message: 'Internal server error', data };
       }
-      return shape;
+      return { ...shape, data };
     },
   });
 
