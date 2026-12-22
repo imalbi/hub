@@ -286,6 +286,8 @@ export function buildRemoteRestartCommand(remoteDir: string): string {
     'mkdir -p "$STATE_DIR"',
     'if [ -f "$PID_FILE" ]; then',
     '  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"',
+    // Tells the running hub-run.sh that this stop is wanted, or it would start Hub again after the kill.
+    `  printf '%s\\n' "$OLD_PID" > "$PID_FILE.stop"`,
     '  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then',
     '    kill "$OLD_PID" 2>/dev/null || true',
     '    i=0',

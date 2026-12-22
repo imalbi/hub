@@ -17,14 +17,20 @@ export type StreamSpawn = (
 ) => { kill: () => void };
 
 export const streamSpawn: StreamSpawn = (bin, args, line, end) => {
-  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env: envWithNodeBin() });
+  // Its own process group, so `kill` also reaches what the command started (pnpm runs the real work in a child).
+  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env: envWithNodeBin(), detached: true });
   createInterface({ input: child.stdout }).on('line', (text) => line(text, 'stdout'));
   createInterface({ input: child.stderr }).on('line', (text) => line(text, 'stderr'));
   child.on('error', (error) => line(error.message, 'stderr'));
   child.on('close', end);
   return {
     kill: () => {
-      child.kill('SIGKILL');
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // The whole group is already gone.
+      }
     },
   };
 };

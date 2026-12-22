@@ -762,3 +762,30 @@ void test('A2: a protocol 5 peer is refused 4409 and a capability-only subscript
   );
   stop();
 });
+
+void test('a request too large for one frame is refused here and never sent, so the peer does not drop the link', async (t) => {
+  const { db, rows } = setupDb(t);
+  const hub = createNodeHub({ db, role: 'primary', hubVersion: '1.0.0', buildId: 'abc', log: silentLog });
+  t.after(() => hub.close());
+  const socket = new FakeNodeSocket();
+  hub.attach({ peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() }, socket);
+  socket.receive(validHello({ capabilities: ['desktop', 'local-llm'] }));
+  const before = socket.sent.length;
+  const big = 'x'.repeat(1 << 20);
+  await assert.rejects(
+    hub.request({
+      moduleName: 'audio',
+      path: 'audio.setOutput',
+      kind: 'mutation',
+      input: { big },
+      caller: { kind: 'owner' },
+      timeoutMs: 1_000,
+    }),
+    { code: 'PAYLOAD_TOO_LARGE' },
+  );
+  await assert.rejects(hub.llmFetch({ url: 'http://127.0.0.1:8080/v1/chat/completions', method: 'POST', body: big }), {
+    code: 'PAYLOAD_TOO_LARGE',
+  });
+  assert.equal(socket.sent.length, before);
+  assert.equal(socket.readyState, 1);
+});

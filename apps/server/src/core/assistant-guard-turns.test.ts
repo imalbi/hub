@@ -6,7 +6,10 @@ import { configSchema } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
-const bodySchema = z.object({ tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional() });
+const bodySchema = z.object({
+  messages: z.array(z.object({ content: z.string().nullish() })),
+  tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+});
 const turnSchema = z.object({
   steps: z.array(z.object({ path: z.string(), status: z.string() })),
   text: z.string().optional(),
@@ -15,7 +18,7 @@ const turnSchema = z.object({
 type Reply = { content: string; calls?: Array<{ name: string; arguments: Record<string, unknown> }> };
 
 // One fake model: each chat request pops the next scripted reply and remembers the tool names it was offered.
-function setup(replies: Reply[]) {
+function setup(replies: Reply[], asked: string[] = []) {
   const offered: string[][] = [];
   const executed = { raccogli: 0 };
   const app = buildServer({
@@ -35,6 +38,7 @@ function setup(replies: Reply[]) {
       },
       fetch: async (_url, init) => {
         const body = bodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        asked.push(body.messages.at(-1)?.content ?? '');
         offered.push((body.tools ?? []).map((tool) => tool.function.name));
         const reply = replies.shift() ?? { content: '' };
         return Response.json({
@@ -145,4 +149,27 @@ void test('turn 90: "Sì" to "Vuoi che lo faccia?" runs the request before it, n
   assert.equal(second.text, 'Non ho controllato: chiedimelo di nuovo.');
   // And it was offered the mail module again, as for the first request.
   assert.deepEqual(offered[1], offered[0]);
+});
+
+void test('"Sì" picks up the last request also when the conversation already had other turns', async (t) => {
+  const asked: string[] = [];
+  const { app } = setup(
+    [
+      { content: '', calls: [{ name: 'hub_answer', arguments: { text: 'Ciao.' } }] },
+      { content: 'Ho aggiunto il colloquio nel calendario.' },
+      { content: '', calls: [{ name: 'lavoro_raccogli', arguments: {} }] },
+    ],
+    asked,
+  );
+  t.after(() => app.close());
+  async function ask(text: string) {
+    const payload = { text, conversationId: 'c-later' };
+    const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload });
+    assert.equal(res.statusCode, 200, res.body);
+    return turnSchema.parse(res.json().result.data);
+  }
+  await ask('Raccontami una barzelletta');
+  assert.equal((await ask('Aggiungi il colloquio domani alle 11')).text, "Non l'ho fatto. Vuoi che lo faccia?");
+  await ask('Sì');
+  assert.equal(asked.at(-1), 'Aggiungi il colloquio domani alle 11');
 });

@@ -59,6 +59,8 @@ export function createFallbackEnterWatcher({
   dbPath,
   afterMs,
   latestReplica,
+  primaryAnswers = () => Promise.resolve(false),
+  onRefused,
   onEnter,
   now = () => new Date(),
   log = silentLog,
@@ -71,6 +73,10 @@ export function createFallbackEnterWatcher({
     checkedAt?: number;
     manifest: ReplicaManifest;
   } | null>;
+  /** True when the server is up and only the link is refused: then the PC stays, or it would split the data. */
+  primaryAnswers?: () => Promise<boolean>;
+  /** Told once per disconnection, on the first check that finds the server up. */
+  onRefused?: () => void;
   onEnter: () => void;
   now?: () => Date;
   log?: Log;
@@ -79,9 +85,22 @@ export function createFallbackEnterWatcher({
   let closed = false;
   let triggered = false;
   let inflight: Promise<void> | null = null;
+  let connected = false;
+  let refused = false;
 
   async function tryEnter(): Promise<void> {
     if (closed || triggered) return;
+    if (await primaryAnswers()) {
+      if (closed || connected) return;
+      if (!refused) {
+        refused = true;
+        log.warn({ outcome: 'refused' }, 'Primary is up but the node link is down; staying out of fallback mode');
+        onRefused?.();
+      }
+      arm();
+      return;
+    }
+    if (connected) return;
     const latest = await latestReplica();
     if (!latest || closed || triggered) return;
     await writeAtomicJson(fallbackFilePath(dbPath), {
@@ -104,12 +123,18 @@ export function createFallbackEnterWatcher({
     }
   }
 
-  function notifyConnected(connected: boolean) {
+  function notifyConnected(value: boolean) {
     if (closed || triggered) return;
+    connected = value;
     if (connected) {
+      refused = false;
       clearTimer();
       return;
     }
+    if (!inflight) arm();
+  }
+
+  function arm() {
     if (timer) return;
     timer = setTimeout(() => {
       timer = undefined;
@@ -135,7 +160,24 @@ export function createFallbackEnterWatcher({
   return { notifyConnected, close };
 }
 
-export type FallbackReturnOutcome = 'offline' | 'restored' | 'both-wrote' | 'failed';
+/**
+ * Whether Hub itself answers at `url`. A request with no token gets Hub's own 403 there; a proxy error, another service
+ * or a captive portal gives something else and counts as down.
+ */
+export async function primaryIsUp(url: string, fetchFn: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const res = await fetchFn(new URL('/node/backup/manifest', url), {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5_000),
+    });
+    await res.body?.cancel();
+    return res.status === 403;
+  } catch {
+    return false;
+  }
+}
+
+export type FallbackReturnOutcome = 'offline' | 'refused' | 'restored' | 'both-wrote' | 'failed';
 
 export function createFallbackReturnWatcher({
   fallback,
@@ -145,6 +187,7 @@ export function createFallbackReturnWatcher({
   fetchFn = fetch,
   now = () => new Date(),
   log = silentLog,
+  onRefused,
   onExit,
   backupOp,
 }: {
@@ -155,11 +198,14 @@ export function createFallbackReturnWatcher({
   fetchFn?: typeof fetch;
   now?: () => Date;
   log?: Log;
+  /** Told once, when the server first refuses this node's token: the PC cannot go back until it is paired again. */
+  onRefused?: () => void;
   onExit: () => void;
   backupOp?: typeof backup;
 }) {
   let closed = false;
   let finished = false;
+  let refused = false;
   let running: Promise<FallbackReturnOutcome> | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -175,7 +221,16 @@ export function createFallbackReturnWatcher({
     let remoteManifest: ReplicaManifest;
     try {
       const res = await fetchFn(new URL('/node/backup/manifest', fallback.returnToUrl), { headers });
+      if (res.status === 401 || res.status === 403) {
+        if (!refused) {
+          refused = true;
+          log.error({ outcome: 'refused', status: res.status }, 'Primary refuses the node token; pair this node again');
+          onRefused?.();
+        }
+        return 'refused';
+      }
       if (!res.ok) return 'offline';
+      refused = false;
       const raw: unknown = await res.json();
       const parsed = replicaManifestSchema.safeParse(raw);
       if (!parsed.success) {

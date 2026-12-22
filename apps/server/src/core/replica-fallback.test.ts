@@ -8,7 +8,7 @@ import test from 'node:test';
 import { Readable } from 'node:stream';
 import { extractReplicaArchive, type ReplicaManifest } from './replica-archive.ts';
 import { fallbackFilePath, fallbackNoticeFilePath, type FallbackRuntime } from './replica-boot.ts';
-import { createFallbackEnterWatcher, createFallbackReturnWatcher } from './replica-fallback.ts';
+import { createFallbackEnterWatcher, createFallbackReturnWatcher, primaryIsUp } from './replica-fallback.ts';
 
 function sampleManifest(sha = 'a'.repeat(64)): ReplicaManifest {
   return {
@@ -215,6 +215,83 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
     } finally {
       fallbackDb.close();
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+void test('a server that answers but refuses the link never sends the PC to its copy; a dead one still does', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-fallback-refused-'));
+  try {
+    const dbPath = join(dir, 'hub.db');
+    let entered = 0;
+    let refused = 0;
+    let answers = true;
+    const watcher = createFallbackEnterWatcher({
+      dbPath,
+      afterMs: 10,
+      latestReplica: async () => ({ folderName: '20261208T100000000Z', at: 1, manifest: sampleManifest() }),
+      primaryAnswers: async () => answers,
+      onRefused: () => {
+        refused += 1;
+      },
+      onEnter: () => {
+        entered += 1;
+      },
+    });
+    watcher.notifyConnected(false);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(entered, 0);
+    assert.equal(existsSync(fallbackFilePath(dbPath)), false);
+    // Checked again and again, said once.
+    assert.equal(refused, 1);
+    answers = false;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(entered, 1);
+    await watcher.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+void test('primaryIsUp accepts only the refusal Hub gives to a request with no token', async () => {
+  const answer = (status: number) => () => Promise.resolve(new Response(null, { status }));
+  assert.equal(await primaryIsUp('http://primary.test:4180', answer(403)), true);
+  for (const status of [200, 302, 404, 502]) {
+    assert.equal(await primaryIsUp('http://primary.test:4180', answer(status)), false, String(status));
+  }
+  assert.equal(await primaryIsUp('http://primary.test:4180', () => Promise.reject(new Error('ECONNREFUSED'))), false);
+});
+
+void test('in fallback a refused token is told apart from an offline server, and said once', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-fallback-token-'));
+  try {
+    const tokenPath = join(dir, 'node.token');
+    await writeFile(tokenPath, 'expired-token\n', { mode: 0o600 });
+    let refused = 0;
+    const watcher = createFallbackReturnWatcher({
+      fallback: {
+        version: 1,
+        since: 1,
+        replicaFolder: '20261208T100000000Z',
+        replicaAt: 1,
+        manifest: sampleManifest(),
+        returnToUrl: 'http://primary.test:4180',
+        tokenPath,
+        normalDbPath: join(dir, 'hub.db'),
+      },
+      backupRoot: join(dir, 'backups'),
+      sources: () => [],
+      fetchFn: () => Promise.resolve(new Response(null, { status: 403 })),
+      onRefused: () => {
+        refused += 1;
+      },
+      onExit: () => assert.fail('must stay in fallback'),
+    });
+    assert.equal(await watcher.checkNow(), 'refused');
+    assert.equal(await watcher.checkNow(), 'refused');
+    assert.equal(refused, 1);
+    await watcher.close();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

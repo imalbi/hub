@@ -117,4 +117,6 @@ void test('C2: a failed deploy is reported failed and the PC does not restart', 
   await sleep(30);
   assert.equal(jobs.list().find((item) => item.action === 'catalog.deploy')?.status, 'failed');
   assert.equal(restarts(), 0);
+  // The change is not live anywhere yet: the Catalogo must keep saying so.
+  assert.equal((await catalog.state()).pendingApply, true);
 });

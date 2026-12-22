@@ -418,7 +418,7 @@ export function createAssistantRouter(
       }
       const recentTurns = conversationId ? history.recentContextTurns(conversationId, turn.id, 6) : [];
       // "Sì" to "Non l'ho fatto. Vuoi che lo faccia?" means the request before it: run that one again (turn 90).
-      const last = recentTurns[0];
+      const last = recentTurns.at(-1);
       const asked =
         last && last.outcome === claimBlockedText && yesRe.test(input.text.trim()) ? last.request : input.text;
       // A question runs reads only: mutations are not even offered, and one the model names anyway is dropped.

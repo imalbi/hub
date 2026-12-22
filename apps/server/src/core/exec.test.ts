@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { delimiter } from 'node:path';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { envWithNodeBin, run, streamSpawn } from './exec.ts';
 
@@ -39,4 +41,24 @@ void test('streamSpawn emits stderr and a non-zero code when the binary is missi
   });
   assert.notEqual(code, 0);
   assert.ok(lines.some((entry) => entry.stream === 'stderr' && entry.text.length > 0));
+});
+
+void test('kill stops the processes the command started too, not only the command', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-exec-kill-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Like `pnpm server:deploy`: the command only waits for the child that does the work.
+  const script = '(echo ready; sleep 1; echo done > "$1/finished") & wait';
+  const ended = await new Promise<number | null>((resolve) => {
+    const child = streamSpawn(
+      'sh',
+      ['-c', script, 'sh', dir],
+      (text) => {
+        if (text === 'ready') child.kill();
+      },
+      resolve,
+    );
+  });
+  assert.equal(ended, null);
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  assert.equal(existsSync(join(dir, 'finished')), false);
 });
