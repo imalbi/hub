@@ -43,4 +43,16 @@ export const assistantCases: AssistantCase[] = [
   { sentence: 'metti le casse', calls: [call('audio.setOutput', { label: { contains: 'cass' } })] },
   { sentence: 'riavvia il pc', calls: [{ paths: ['system.reboot'], without: 'confirmed' }] },
   { sentence: 'cambia uscita audio', calls: [call('audio.cycleOutput')] },
+  {
+    // A message received from somebody and pasted as it is.
+    sentence: 'Nives: Domani lavoro dalle 8 alle 15',
+    calls: [
+      call('calendar.add', {
+        day: '2026-11-17',
+        start: { starts: '08' },
+        end: { starts: '15' },
+        person: { contains: 'nives' },
+      }),
+    ],
+  },
 ];

@@ -379,14 +379,52 @@ void test('221: over perMinute cap in preferred mode falls back to local without
   assert.equal(preferred.warnings[0]?.kind, 'limit');
 });
 
-void test('221: cloud timeout falls back to local and logs kind timeout without secretKey', async (t) => {
+/** A provider that never answers: the request ends only when Hub gives up. */
+const hang: CloudHandler = (_call, init) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  });
+
+void test('a silent cloud is left after 12 s for the local model, and the next request does not wait for it', async (t) => {
+  const preferred = setup({ mode: 'preferred', pc: 'plan', cloud: hang });
+  t.after(preferred.close);
+  await preferred.state();
+
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const pendingAsk = preferred.ask('accendi la luce');
+  while (preferred.calls.cloud < 1) await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(12_000);
+  const res = askSchema.parse((await pendingAsk).json).result.data;
+
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, res.cloud], [1, 1, undefined]);
+  assert.equal(preferred.warnings[0]?.event, 'assistant.cloud.failed');
+  assert.equal(preferred.warnings[0]?.kind, 'timeout');
+  assert.equal(JSON.stringify(preferred.warnings[0]).includes(secretKey), false);
+
+  const next = askSchema.parse((await preferred.ask('accendi la luce')).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, next.cloud], [1, 2, undefined]);
+});
+
+void test('with the PC off a slow cloud gets a second, longer try: there is no other model', async (t) => {
   const preferred = setup({
     mode: 'preferred',
-    pc: 'plan',
-    cloud: (_call, init) =>
-      new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-      }),
+    pc: 'offline',
+    cloud: (call, init) =>
+      call === 1
+        ? hang(call, init)
+        : Response.json({
+            usage: { prompt_tokens: 100 },
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    { function: { name: 'hub_answer', arguments: JSON.stringify({ text: 'Non so rispondere.' }) } },
+                  ],
+                },
+              },
+            ],
+          }),
   });
   t.after(preferred.close);
   await preferred.state();
@@ -394,13 +432,9 @@ void test('221: cloud timeout falls back to local and logs kind timeout without 
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   const pendingAsk = preferred.ask('accendi la luce');
   while (preferred.calls.cloud < 1) await new Promise<void>((resolve) => setImmediate(resolve));
-  t.mock.timers.tick(30_000);
+  t.mock.timers.tick(12_000);
   const res = askSchema.parse((await pendingAsk).json).result.data;
-
-  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, res.cloud], [1, 1, undefined]);
-  assert.equal(preferred.warnings[0]?.event, 'assistant.cloud.failed');
-  assert.equal(preferred.warnings[0]?.kind, 'timeout');
-  assert.equal(JSON.stringify(preferred.warnings[0]).includes(secretKey), false);
+  assert.deepEqual([preferred.calls.cloud, res.cloud, res.text], [2, true, 'Non so rispondere.']);
 });
 
 void test('221: boot with cloud.url set and empty apiKey logs ia.cloud.no_key once and reports cloud false', async (t) => {

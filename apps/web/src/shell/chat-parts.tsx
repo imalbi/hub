@@ -45,9 +45,10 @@ export interface TrackedApproval {
     expiresAt: number;
     label?: string;
     proposal?: boolean;
+    turnId: number | null;
+    writer: string | null;
   };
   status: ApprovalStatus;
-  turnId?: number | null;
 }
 
 export function getThinkingTraceLabels(): ThinkingTraceLabels {

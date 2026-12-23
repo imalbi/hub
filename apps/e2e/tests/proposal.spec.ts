@@ -111,3 +111,42 @@ test('195 C: the same proposal card in the desk Assistente panel at 4K', async (
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('a proposal asked in a specialist thread stands under its message there, not in the main chat', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  await clearEvents(pc);
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/desk/assistant');
+    // An older question still waits in the main chat: the new card used to land under it.
+    await page.getByPlaceholder('Chiedi a Hub').fill(ASK);
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(proposalCard(page, TITLE)).toHaveCount(1);
+
+    await page.goto('/desk/assistant?tab=inbox&writer=calendar');
+    await page.getByRole('textbox').fill(ASK);
+    await page.getByRole('button', { name: 'Invia' }).click();
+    const card = proposalCard(page, TITLE);
+    await expect(card).toHaveCount(1);
+    await shot(page, 'thread-proposta');
+
+    await page.goto('/desk/assistant');
+    await expect(page.getByText(ASK)).toHaveCount(1);
+    await expect(proposalCard(page, TITLE)).toHaveCount(1);
+    await proposalCard(page, TITLE).getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(proposalCard(page, TITLE)).toHaveCount(0);
+
+    // Still in its place after a reload, and it saves from there.
+    await page.goto('/desk/assistant?tab=inbox&writer=calendar');
+    await card.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+    await expect(page.getByRole('group', { name: /^Aggiunto: Colloquio conoscitivo/ })).toBeVisible();
+    expect(await eventsOn(pc)).toHaveLength(1);
+  } finally {
+    await clearEvents(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});

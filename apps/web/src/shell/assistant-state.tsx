@@ -104,7 +104,6 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const [pendingAsk, setPendingAsk] = useState<PendingAsk | null>(null);
   const [failedAsk, setFailedAsk] = useState<FailedAsk | null>(null);
   const [extrasByTurnId, setExtrasByTurnId] = useState<Record<number, LiveTurnExtras>>({});
-  const [confirmationTurnMap, setConfirmationTurnMap] = useState<Record<string, number>>({});
   const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, TrackedApproval>>({});
   const [externalBusyCount, setExternalBusyCount] = useState(0);
   const [settledOffPageRunId, setSettledOffPageRunId] = useState(0);
@@ -137,7 +136,6 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
         setPendingAsk(null);
         setFailedAsk(null);
         setExtrasByTurnId({});
-        setConfirmationTurnMap({});
         setResolvedApprovals({});
         setSettledOffPageRunId(0);
         setAcknowledgedRunId(0);
@@ -173,14 +171,10 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const livePending = pendingConfirmations.data ?? [];
   const allApprovals = new Map<string, TrackedApproval>();
   for (const item of livePending) {
-    // Wait until an in-flight ask maps its confirmation id to the new turn so HoldButton never remounts mid-hold.
-    if (busy && !(item.id in confirmationTurnMap) && !(item.id in resolvedApprovals)) continue;
-    const resolved = resolvedApprovals[item.id];
-    allApprovals.set(item.id, {
-      item,
-      status: resolved ? resolved.status : 'pending',
-      turnId: confirmationTurnMap[item.id] ?? resolved?.turnId ?? null,
-    });
+    const placed = item.writer !== null || turns.some((turn) => turn.id === item.turnId);
+    // Wait until the turn of an in-flight ask is listed, so HoldButton never remounts mid-hold.
+    if (busy && !placed && !(item.id in resolvedApprovals)) continue;
+    allApprovals.set(item.id, resolvedApprovals[item.id] ?? { item, status: 'pending' });
   }
   for (const [id, resolved] of Object.entries(resolvedApprovals)) {
     if (!allApprovals.has(id)) {
@@ -188,23 +182,16 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     }
   }
 
-  // Group approvals under their originating turn; fallback unmapped active approvals to an awaiting turn or the bottom.
-  const resolvedTurnIds = new Set(
-    Object.values(resolvedApprovals)
-      .map((entry) => entry.turnId)
-      .filter((id): id is number => typeof id === 'number'),
-  );
-  const awaitingTurn = turns
-    .toReversed()
-    .find((turn) => turn.status === 'awaiting_confirmation' && !resolvedTurnIds.has(turn.id));
+  // A card stands under the message that asked for it. One asked elsewhere (an agent, a past conversation) goes to
+  // the bottom of the main chat, except a specialist's: its own thread draws it.
   const approvalsByTurnId = new Map<number, TrackedApproval[]>();
   const orphanApprovals: TrackedApproval[] = [];
   for (const approval of allApprovals.values()) {
-    const targetTurnId = approval.turnId ?? awaitingTurn?.id ?? null;
-    if (targetTurnId !== null && turns.some((turn) => turn.id === targetTurnId)) {
-      const existing = approvalsByTurnId.get(targetTurnId) ?? [];
+    const { turnId, writer } = approval.item;
+    if (turnId !== null && (writer !== null || turns.some((turn) => turn.id === turnId))) {
+      const existing = approvalsByTurnId.get(turnId) ?? [];
       existing.push(approval);
-      approvalsByTurnId.set(targetTurnId, existing);
+      approvalsByTurnId.set(turnId, existing);
     } else {
       orphanApprovals.push(approval);
     }
@@ -314,13 +301,6 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
                 cloud: result.cloud,
               },
             }));
-            const idsToMap: Record<string, number> = {};
-            for (const step of result.steps) {
-              if (step.confirmationId) idsToMap[step.confirmationId] = historyId;
-            }
-            if (Object.keys(idsToMap).length > 0) {
-              setConfirmationTurnMap((prev) => ({ ...prev, ...idsToMap }));
-            }
           }
           void settleRefresh(answerMayHaveWritten(result, registryByPath), true);
         },
@@ -390,7 +370,6 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
       [item.id]: {
         item: edited ? { ...item, input: edited } : item,
         status,
-        turnId: confirmationTurnMap[item.id] ?? awaitingTurn?.id ?? null,
       },
     }));
   }

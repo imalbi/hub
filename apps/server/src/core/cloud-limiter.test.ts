@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, openDb } from '../db/index.ts';
 import { createCloudLimiterStore } from '../db/llm-usage.ts';
-import { CloudLimiterError, createCloudLimiter } from './cloud-limiter.ts';
+import { CLOUD_REST_MS, CloudLimiterError, createCloudLimiter } from './cloud-limiter.ts';
 
 void test('cloud limiter enforces the rolling 60 s window and frees slots once timestamps age out', async () => {
   let clock = 1_000_000;
@@ -283,4 +283,25 @@ void test('migrating pre-profile cloud_limiter DB moves id=1 row to profile defa
     (error: unknown) => error instanceof CloudLimiterError && error.kind === 'paused',
   );
   assert.equal(await limiter.run(async () => 'groq-ok', { profile: 'groq', perMinute: 5 }), 'groq-ok');
+});
+
+void test('cloud limiter rests after a timeout, lets a last resort through, and a success ends the rest', async () => {
+  let clock = 1_000_000;
+  const limiter = createCloudLimiter({ perMinute: 30, now: () => clock });
+  const slow = () => Promise.reject(new CloudLimiterError('timeout'));
+  const isKind = (kind: string) => (error: unknown) => error instanceof CloudLimiterError && error.kind === kind;
+  let ran = 0;
+  const answer = async () => ++ran;
+
+  await assert.rejects(limiter.run(slow), isKind('timeout'));
+  await assert.rejects(limiter.run(answer), isKind('paused'));
+  assert.equal(ran, 0);
+  clock += CLOUD_REST_MS - 1;
+  await assert.rejects(limiter.run(answer), isKind('paused'));
+  clock += 1;
+  assert.equal(await limiter.run(answer), 1);
+
+  await assert.rejects(limiter.run(slow), isKind('timeout'));
+  assert.equal(await limiter.run(answer, { lastResort: true }), 2);
+  assert.equal(await limiter.run(answer), 3);
 });

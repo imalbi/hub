@@ -15,7 +15,14 @@ const calendarRange =
 // The 2026-12-11 request: add the Vetrix interview to the calendar. The model plans calendar_add.
 async function setup() {
   let confirmations: ReturnType<typeof createConfirmations> | undefined;
-  let pending: Array<{ id: string; proposal: boolean; label: string; input: unknown }> = [];
+  let pending: Array<{
+    id: string;
+    proposal: boolean;
+    label: string;
+    input: unknown;
+    turnId: number | null;
+    writer: string | null;
+  }> = [];
   const plan = {
     title: 'Colloquio Vetrix',
     day: '2026-12-14',
@@ -42,11 +49,11 @@ async function setup() {
   const unsubscribe = confirmations.subscribe((items) => {
     pending = items;
   });
-  const ask = async () =>
+  const ask = async (extra: Record<string, unknown> = {}) =>
     app.inject({
       method: 'POST',
       url: '/trpc/assistant.ask',
-      payload: { text: 'Aggiungi il colloquio con Vetrix lunedì alle 11:15' },
+      payload: { text: 'Aggiungi il colloquio con Vetrix lunedì alle 11:15', ...extra },
     });
   const events = async () => eventsSchema.parse((await app.inject(calendarRange)).json()).result.data;
   return {
@@ -301,4 +308,19 @@ void test('every local request has a length limit, so a model that repeats itsel
   t.after(() => talk.app.close());
   await talk.ask('Ciao');
   assert.ok((talk.bodies[0]?.max_tokens ?? 0) > 0);
+});
+
+void test('a proposal names the message and the thread it was asked in', async (t) => {
+  const { ask, pending, close } = await setup();
+  t.after(close);
+  const inChat = (await ask()).json().result.data;
+  const inThread = (await ask({ specialist: 'calendar' })).json().result.data;
+  assert.equal(typeof inChat.historyId, 'number');
+  assert.deepEqual(
+    pending().map(({ turnId, writer }) => ({ turnId, writer })),
+    [
+      { turnId: inChat.historyId, writer: null },
+      { turnId: inThread.historyId, writer: 'calendar' },
+    ],
+  );
 });

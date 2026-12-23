@@ -13,6 +13,8 @@ const notices = z.array(
     expiresAt: z.number(),
     label: z.string(),
     proposal: z.boolean(),
+    turnId: z.number().nullable(),
+    writer: z.string().nullable(),
   }),
 );
 

@@ -14,6 +14,7 @@ import { refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
+import { useAssistantState } from './assistant-state.tsx';
 import { ChatTurnItem, getThinkingTraceLabels, UserBubble, type ConversationTurn } from './chat-parts.tsx';
 import { writerUnreadCount } from './inbox-groups.ts';
 import { WriterAvatar, writerDisplayName, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
@@ -26,8 +27,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat('it-IT', {
   hour: '2-digit',
   minute: '2-digit',
 });
-
-const EMPTY_REGISTRY = new Map();
 
 function safeExternalLink(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -104,6 +103,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   const isSpecialist = specialistInfo?.chat === true;
   const specialistThread = useSpecialistThread();
   const pending = specialistThread.getState(writer);
+  const { registryByPath, approvalsByTurnId, handleApprove, handleDeny, handleExpire } = useAssistantState();
 
   const [now] = useState(() => new Date());
   const [draft, setDraft] = useState('');
@@ -353,14 +353,14 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
         <ChatTurnItem
           turn={turn}
           extras={undefined}
-          registryByPath={EMPTY_REGISTRY}
-          approvals={[]}
+          registryByPath={registryByPath}
+          approvals={approvalsByTurnId.get(turn.id) ?? []}
           busy={pending.busy}
           followUp={null}
           onClarifyReply={() => {}}
-          onApprove={async () => {}}
-          onDeny={() => {}}
-          onExpire={() => {}}
+          onApprove={handleApprove}
+          onDeny={handleDeny}
+          onExpire={handleExpire}
         />
       </div>
     );

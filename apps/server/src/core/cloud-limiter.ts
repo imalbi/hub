@@ -1,6 +1,8 @@
 import { initialCloudPause, isCloudPaused, nextCloudPause, type CloudPauseState } from './cloud-pause.ts';
 
 export const CLOUD_WINDOW_MS = 60_000;
+/** After a timeout nobody else waits for a silent provider for this long. */
+export const CLOUD_REST_MS = 3 * 60_000;
 export const DEFAULT_CLOUD_PROFILE = 'default';
 
 export type CloudFailureKind = 'timeout' | 'limit' | 'paused' | 'network' | 'http';
@@ -34,6 +36,8 @@ export type CloudLimiterRunOptions = {
   perMinute?: number;
   reserve?: number;
   front?: boolean;
+  /** No other model can answer: try even during the rest that follows a timeout (a 429 pause still holds). */
+  lastResort?: boolean;
   signal?: AbortSignal;
 };
 
@@ -112,6 +116,7 @@ type QueueEntry = {
 type ProfileBucket = {
   calls: number[];
   pause: CloudPauseState;
+  restUntil: number;
   active: boolean;
   queue: QueueEntry[];
 };
@@ -144,6 +149,7 @@ export function createCloudLimiter({
     const created: ProfileBucket = {
       calls: saved ? saved.calls.filter((stamp) => now() - stamp < windowMs) : [],
       pause: saved ? { ...saved.pause } : { ...initialCloudPause },
+      restUntil: 0,
       active: false,
       queue: [],
     };
@@ -216,7 +222,7 @@ export function createCloudLimiter({
           if (signal?.aborted) throw abortError();
           const t = now();
           prune(bucket, t);
-          if (isCloudPaused(bucket.pause, t)) {
+          if (isCloudPaused(bucket.pause, t) || (t < bucket.restUntil && !options?.lastResort)) {
             throw new CloudLimiterError('paused');
           }
           const cap = resolveCap(options?.perMinute);
@@ -242,6 +248,7 @@ export function createCloudLimiter({
 
         try {
           const result = await call();
+          bucket.restUntil = 0;
           if (bucket.pause.until !== 0 || bucket.pause.nextMs !== initialCloudPause.nextMs) {
             bucket.pause = nextCloudPause(bucket.pause, now(), 'ok');
             persist(profile, bucket, now());
@@ -250,6 +257,7 @@ export function createCloudLimiter({
         } catch (error) {
           if (signal?.aborted) throw error;
           const failure = classifyCloudFailure(error);
+          if (failure.kind === 'timeout') bucket.restUntil = now() + CLOUD_REST_MS;
           if (failure.kind === 'limit' && failure.status === 429) {
             const t = now();
             bucket.pause = nextCloudPause(bucket.pause, t, '429');

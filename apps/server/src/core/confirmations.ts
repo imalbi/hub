@@ -12,6 +12,9 @@ type Request = {
   label?: string;
   /** A proposal: the human may edit the input before confirming (`validate` checks the edit). */
   proposal?: boolean;
+  /** The assistant turn that asked, and the specialist whose thread holds it (null: the main chat). */
+  turnId?: number | null;
+  writer?: string | null;
   validate?: (edited: unknown) => Promise<void>;
   run: (edited?: unknown) => Promise<unknown>;
 };
@@ -25,7 +28,12 @@ const KEEP_FINISHED_MS = 10 * 60_000;
 // A proposal waits longer: the owner may read it, edit it and come back.
 const TTL_MS = 120_000;
 const PROPOSAL_TTL_MS = 10 * 60_000;
-type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'> & { label: string; proposal: boolean };
+type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'> & {
+  label: string;
+  proposal: boolean;
+  turnId: number | null;
+  writer: string | null;
+};
 
 export function createConfirmations(
   now: () => number = Date.now,
@@ -45,7 +53,7 @@ export function createConfirmations(
     updateExpiry();
     return [...entries.values()]
       .filter((entry) => entry.status.state === 'pending' && (!entry.deviceForbidden || isOwner(client)))
-      .map(({ id, name, action, input, expiresAt, label, proposal }) => ({
+      .map(({ id, name, action, input, expiresAt, label, proposal, turnId, writer }) => ({
         id,
         name,
         action,
@@ -53,6 +61,8 @@ export function createConfirmations(
         expiresAt,
         label: label ?? action,
         proposal: proposal === true,
+        turnId: turnId ?? null,
+        writer: writer ?? null,
       }));
   };
   const emit = () => {

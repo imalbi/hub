@@ -139,6 +139,8 @@ export type LlmOptions = {
   cloudTimeoutMs?: number;
   reasoningEffort?: ReasoningEffort;
   front?: boolean;
+  /** No other model can answer: the cloud is tried even while it rests after a timeout. */
+  lastResort?: boolean;
 };
 export type LlmChatInput = Omit<ChatInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort'> & {
   numCtx?: number;

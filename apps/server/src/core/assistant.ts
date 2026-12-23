@@ -56,6 +56,8 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
 const cloudPromptTokens = 24_000;
 const localChatTimeoutMs = 120_000;
 const cloudChatTimeoutMs = 30_000;
+// With a local model behind it, a slow cloud is left early: on 2026-12-23 every answer waited 30 s for nothing.
+const cloudFirstTimeoutMs = 12_000;
 const clarifyName = 'hub_askClarification';
 const answerName = 'hub_answer';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
@@ -382,6 +384,7 @@ export function createAssistantRouter(
           }
         : {}),
     });
+    const askedIn = { turnId: turn.id, writer: activeSpecialist?.name ?? null };
     const stopPlanning = turn.time('planningMs');
     let stopExecution: (() => void) | undefined;
     const steps: AssistantStep[] = [];
@@ -413,7 +416,7 @@ export function createAssistantRouter(
             { kind: 'agent', agentId: 0, name: 'assistente' },
             instantAction.path,
             instant.args,
-            { propose: instantAction.propose },
+            { propose: instantAction.propose, askedIn },
           );
           const pending = pendingSchema.safeParse(result.result);
           const stepStatus = result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done';
@@ -565,7 +568,7 @@ export function createAssistantRouter(
         return cloudMessages && { cloud: true, tools, messages: cloudMessages, offered: actions };
       }
       const localSource: Source = { cloud: false, tools, messages, offered: actions };
-      async function plan(source: Source) {
+      async function plan(source: Source, lastResort = false) {
         const proposal = source.cloud
           ? await activeLlm
               .chat(
@@ -579,7 +582,8 @@ export function createAssistantRouter(
                   feature: 'assistant',
                   lane: 'cloud',
                   front: true,
-                  timeoutMs: cloudChatTimeoutMs,
+                  lastResort,
+                  timeoutMs: lastResort ? cloudChatTimeoutMs : cloudFirstTimeoutMs,
                   signal: requestSignal,
                 },
               )
@@ -627,17 +631,20 @@ export function createAssistantRouter(
         return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
       }
       let cloudTried = false;
+      let cloudSlow = false;
       let cloudLimited = false;
       // A cap, a 429 or any provider error falls back to the local model, or the PC-off reply.
-      async function tryCloud() {
+      async function tryCloud(lastResort = false) {
         if (!cloudSource) return undefined;
         cloudTried = true;
         try {
-          const result = await plan(cloudSource);
+          const result = await plan(cloudSource, lastResort);
           viaCloud = true;
           return result;
         } catch (error) {
           cloudLimited = isCloudLimit(error);
+          const { kind } = classifyCloudFailure(error);
+          cloudSlow = kind === 'timeout' || kind === 'paused';
           return undefined;
         }
       }
@@ -648,7 +655,8 @@ export function createAssistantRouter(
           answer = await plan(localSource);
         } catch (error) {
           if (isPeerOffline(error)) {
-            answer = cloudTried ? undefined : await tryCloud();
+            // With the PC off there is no other model: a slow cloud gets one longer try.
+            answer = cloudTried && !cloudSlow ? undefined : await tryCloud(true);
             // No cloud configured, or the request does not fit it: the web app words the error as "PC spento".
             if (!answer && !cloudTried) throw error;
             if (!answer)
@@ -784,6 +792,7 @@ export function createAssistantRouter(
           args,
           {
             propose: action.propose,
+            askedIn,
             onConfirmed: (saved, value) => {
               proposal.input = saved;
               proposal.savedId = savedIdSchema.safeParse(value).data?.id ?? savedIdSchema.safeParse(saved).data?.id;
@@ -858,6 +867,8 @@ export function createAssistantRouter(
               feature: 'assistant',
               lane: 'cloud',
               front: true,
+              // The plan came from the cloud, so only the cloud can finish this answer.
+              lastResort: true,
               timeoutMs: cloudChatTimeoutMs,
               signal: requestSignal,
             };

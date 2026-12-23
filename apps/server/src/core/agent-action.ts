@@ -14,11 +14,14 @@ export async function callAgentAction(
   args: Record<string, unknown> = {},
   {
     propose = false,
+    askedIn,
     onConfirmed,
     confirmedExecution,
   }: {
     /** The assistant's changes to the owner's data: wait for a human tap, which may edit the input. */
     propose?: boolean;
+    /** The assistant's message this call answers, so its card stands under it. */
+    askedIn?: { turnId: number | null; writer: string | null };
     /** Runs after a confirmed action succeeds, with the input really saved (the owner may have edited it). */
     onConfirmed?: (input: unknown, result: unknown) => void;
     confirmedExecution?: { deviceForbidden: boolean; run: (invoke: () => Promise<unknown>) => Promise<unknown> };
@@ -54,6 +57,7 @@ export async function callAgentAction(
         deviceForbidden: action.deviceForbidden || confirmedExecution?.deviceForbidden,
         label: action.label,
         proposal: propose,
+        ...askedIn,
         validate: async (edited) => {
           await validateActionInput(router, action.path, z.record(z.string(), z.unknown()).parse(edited));
         },

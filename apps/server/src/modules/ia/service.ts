@@ -191,6 +191,7 @@ export function createIaService({
         perMinute: profile.perMinute,
         reserve: options.reserve,
         front: Boolean(options.front),
+        lastResort: options.lastResort,
         signal: options.signal,
       },
     );
