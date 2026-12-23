@@ -153,7 +153,10 @@ function FullProposalReviews({ ids }: { ids: string[] }) {
 function ReviewedProposal({ id: initialId, refresh }: { id: string; refresh: () => void }) {
   const trpc = useTRPC();
   const [id, setId] = useState(initialId);
-  const reviews = useQuery(trpc.extraction.reviews.queryOptions({ ids: [id] }, { meta: { inlineError: true } }));
+  // The source or the record can change elsewhere: reopening must show whether the review still holds.
+  const reviews = useQuery(
+    trpc.extraction.reviews.queryOptions({ ids: [id] }, { staleTime: 0, meta: { inlineError: true } }),
+  );
   return (
     <>
       {reviews.data?.map((item) => (

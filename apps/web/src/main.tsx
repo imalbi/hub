@@ -10,6 +10,11 @@ import { getToken } from './lib/auth.ts';
 import { routeTree } from './routeTree.gen.ts';
 import { toast } from './components/ui/toast-stack.tsx';
 import { shouldToastQueryError, type QueryErrorMeta } from './lib/query-error.ts';
+import {
+  DEFAULT_STALE_TIME_MS,
+  REGISTRY_LIST_QUERY_KEY,
+  REGISTRY_LIST_STALE_TIME_MS,
+} from './lib/refresh-after-action.ts';
 import { m } from './paraglide/messages.js';
 import { TRPCProvider, authLink, wsClient } from './lib/trpc.ts';
 import './index.css';
@@ -27,6 +32,11 @@ const QUERY_ERROR_TOAST_ID = 'query-error';
 trackStandaloneGap();
 trackKeyboardInset();
 const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: DEFAULT_STALE_TIME_MS,
+    },
+  },
   queryCache: new QueryCache({
     onError: (error, query) => {
       const { data, errorUpdateCount } = query.state;
@@ -36,6 +46,7 @@ const queryClient = new QueryClient({
     },
   }),
 });
+queryClient.setQueryDefaults(REGISTRY_LIST_QUERY_KEY, { staleTime: REGISTRY_LIST_STALE_TIME_MS });
 const authHeaders = () => {
   const token = getToken();
   return token ? { authorization: `Bearer ${token}` } : {};

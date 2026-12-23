@@ -6,6 +6,7 @@ import { TRPCClientError } from '@trpc/client';
 import type { ApprovalStatus } from '../components/ui/approval-card.tsx';
 import { useNodeState } from '../lib/node-state.ts';
 import { isPeerOfflineError } from '../lib/peer-error.ts';
+import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
 import {
   type AssistantAnswer,
@@ -260,10 +261,10 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
       }
     };
 
-    async function settleRefresh(allQueries: boolean, markReadyIfOffPage: boolean) {
+    async function settleRefresh(mayWrite: boolean, markReadyIfOffPage: boolean) {
       try {
-        await (allQueries
-          ? queryClient.invalidateQueries()
+        await (mayWrite
+          ? refreshAfterAction(queryClient)
           : queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() }));
       } finally {
         finish(markReadyIfOffPage);
@@ -321,7 +322,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
               setConfirmationTurnMap((prev) => ({ ...prev, ...idsToMap }));
             }
           }
-          void settleRefresh(true, true);
+          void settleRefresh(answerMayHaveWritten(result, registryByPath), true);
         },
         onError(error) {
           if (cancelled || settled) return;
@@ -398,7 +399,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     try {
       await confirmMutation.mutateAsync({ id: item.id, confirmed: true, ...(edited ? { input: edited } : {}) });
       markApproval(item, 'approved', edited);
-      await queryClient.invalidateQueries();
+      await refreshAfterAction(queryClient);
     } catch (error) {
       if (isPeerOfflineError(error)) throw error;
       // A proposal the server refused (BAD_REQUEST) stays pending so the owner can fix it; anything else is gone.

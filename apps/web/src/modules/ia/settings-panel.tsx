@@ -694,6 +694,7 @@ export function IaSettingsPanel() {
       await Promise.all([
         queryClient.invalidateQueries(trpc.settings.config.queryFilter({ module: 'ia' })),
         queryClient.invalidateQueries(trpc.ia.status.queryFilter()),
+        queryClient.invalidateQueries(trpc.assistant.state.queryFilter()),
       ]);
       return null;
     } catch {

@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { PromptComposer } from '../components/ui/prompt-composer.tsx';
 import { ThinkingTrace } from '../components/ui/thinking-trace.tsx';
+import { refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
@@ -139,7 +140,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   const replyMutation = useMutation(
     trpc.inbox.reply.mutationOptions({
       onSuccess: () => {
-        void queryClient.invalidateQueries();
+        void refreshAfterAction(queryClient);
       },
     }),
   );
@@ -147,7 +148,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   const undoMutation = useMutation(
     trpc.inbox.undo.mutationOptions({
       onSuccess: () => {
-        void queryClient.invalidateQueries();
+        void refreshAfterAction(queryClient);
       },
     }),
   );

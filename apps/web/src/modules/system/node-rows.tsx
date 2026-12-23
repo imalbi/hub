@@ -33,7 +33,8 @@ function peerStateText(peer: PeerState, nowMs: number): string {
 
 export function NodeRows() {
   const trpc = useTRPC();
-  const health = useQuery(trpc.health.queryOptions());
+  // Uptime, free disk and battery change on the server with no push or poll.
+  const health = useQuery(trpc.health.queryOptions(undefined, { staleTime: 0 }));
   const nodesState = useNodeState();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {

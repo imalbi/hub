@@ -132,7 +132,10 @@ function Figure({ label, caption, children }: { label: string; caption?: string;
 function Readings({ powerOn, showServer = true }: { powerOn: boolean; showServer?: boolean }) {
   const trpc = useTRPC();
   const power = useSubscription(trpc.system.onPower.subscriptionOptions(undefined, { enabled: powerOn }));
-  const health = useQuery(trpc.health.queryOptions(undefined, { enabled: showServer, meta: { inlineError: true } }));
+  // Uptime, free disk and battery change on the server with no push or poll.
+  const health = useQuery(
+    trpc.health.queryOptions(undefined, { enabled: showServer, staleTime: 0, meta: { inlineError: true } }),
+  );
   const stale = useConnectionLost();
   const showPower = powerOn && power.data !== null;
   if (!showPower && !showServer) return null;

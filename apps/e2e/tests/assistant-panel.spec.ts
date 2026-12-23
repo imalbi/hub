@@ -1,6 +1,6 @@
 import { dockOf, paletteField, settled } from './dock.ts';
 import { expect, test, type APIRequestContext } from './fixtures.ts';
-import { revokeDevices } from './desktop.ts';
+import { revokeDevices, restoreDesktop } from './desktop.ts';
 import { PHONE_URL, SERVER_URL } from './hosts.ts';
 import { addProposal } from './proposal.ts';
 import { voiceEnabled } from './voice.ts';
@@ -865,4 +865,81 @@ test('Plan 252 slice 4: resize handle updates width by drag and keyboard, clamps
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(420);
   const stored = await page.evaluate(() => window.localStorage.getItem('hub.assistant.width'));
   expect(stored).toBeNull();
+});
+
+function assistantQueryNames(url: string): string[] {
+  const parsed = new URL(url);
+  if (!parsed.pathname.startsWith('/trpc/')) return [];
+  return parsed.pathname.slice('/trpc/'.length).split(',').filter(Boolean);
+}
+
+test('Plan 268 A2: question-only and query-only answers refresh conversation only; writes refresh page data without registry.list', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+
+  const seen: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET') seen.push(...assistantQueryNames(request.url()));
+  });
+
+  try {
+    await page.goto('/desk');
+    await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Widget' }).first()).toBeVisible();
+    await expect
+      .poll(() =>
+        ['layout.get', 'registry.list', 'assistant.conversation', 'calendar.range'].every((name) =>
+          seen.includes(name),
+        ),
+      )
+      .toBe(true);
+    await settled(page);
+
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await expect(panel).toBeVisible();
+    const composer = panel.getByPlaceholder('Chiedi a Hub');
+    const send = panel.getByRole('button', { name: 'Invia' });
+
+    // 1. Question-only answer refreshes conversation only.
+    seen.length = 0;
+    await composer.fill('come funziona Hub?');
+    await send.click();
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect.poll(() => seen.includes('assistant.conversation')).toBe(true);
+    await settled(page);
+    for (const name of ['layout.get', 'registry.list', 'calendar.range', 'notes.open', 'pomodoro.today']) {
+      expect(seen, `question-only answer should not refetch ${name}`).not.toContain(name);
+    }
+
+    // 2. Query-only tool answer refreshes conversation only.
+    seen.length = 0;
+    await composer.fill('riassumi le note');
+    await send.click();
+    await expect.poll(() => seen.includes('assistant.conversation')).toBe(true);
+    await expect(panel.getByRole('button', { name: 'Ferma' })).toHaveCount(0);
+    await settled(page);
+    for (const name of ['layout.get', 'registry.list', 'calendar.range', 'notes.open', 'pomodoro.today']) {
+      expect(seen, `query-only answer should not refetch ${name}`).not.toContain(name);
+    }
+
+    // 3. Start a fresh conversation so the prior notes topic does not drop audio tools, then run a mutating answer.
+    await panel.getByRole('button', { name: 'Nuova conversazione', exact: true }).click();
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toHaveCount(0);
+    await composer.fill('prepara la scrivania');
+    await send.click();
+    await expect(panel.getByRole('paragraph').filter({ hasText: 'Quale uscita audio vuoi usare?' })).toBeVisible();
+    seen.length = 0;
+    await composer.fill('Cuffie');
+    await send.click();
+    await expect.poll(() => seen.includes('assistant.conversation') && seen.includes('layout.get')).toBe(true);
+    await settled(page);
+    expect(seen).not.toContain('registry.list');
+  } finally {
+    await restoreDesktop(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
 });

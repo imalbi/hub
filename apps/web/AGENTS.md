@@ -45,6 +45,9 @@ In `docs/agents/web-routing.md`: read it before adding or changing a route, a se
 In `docs/agents/web-data.md`: read it before touching tRPC queries or mutations, subscriptions, the auth token, the socket or the connection-lost state.
 
 - **Query error safety net (`QueryCache.onError` in `src/main.tsx`, `src/lib/query-error.ts`):** a first-load query failure raises one shared error toast (`id: 'query-error'`), skipping refreshes over existing data, `peer_offline`, `UNAUTHORIZED`, `FORBIDDEN` and transport failures without a tRPC code. Pass `meta: { inlineError: true }` (typed via TanStack's `Register`) on any query whose component already renders its own error UI; leave silent queries unmarked so they get the toast.
+- **Query cache defaults (`src/main.tsx`, `src/lib/refresh-after-action.ts`):** `staleTime` defaults to 30 s (`DEFAULT_STALE_TIME_MS`); `registry.list` is set once via `queryClient.setQueryDefaults` to 5 min (`REGISTRY_LIST_STALE_TIME_MS`). Explicit invalidation, `refetchInterval` and mutations still update data regardless of `staleTime`.
+- **When to write `staleTime: 0`:** only for queries whose data changes outside the page (another device, another program, or a server schedule) with no subscription, poll or invalidation, always with a short comment saying why. `fetchQuery` follows the default too: a read behind a button ("Aggiorna") needs `staleTime: 0`, or it answers from the cache.
+- **Refresh after an action (`src/lib/refresh-after-action.ts`):** assistant, voice, palette and inbox thread use `refreshAfterAction(queryClient)` (skips `registry.list` and record/module searches) and `answerMayHaveWritten(answer, registryByPath)` (question-only and non-write answers refresh only the conversation; unknown steps count as writes). Do not add new key-less `invalidateQueries()` calls outside settings, restart and pairing, which can change modules and permissions.
 
 ## Styling: Tailwind v4 + design tokens
 

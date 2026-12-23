@@ -228,3 +228,45 @@ test('a zone change from the rail runs no animation on the surface, island or la
   ];
   expect(started).toEqual([0, 0, 0]);
 });
+
+function trpcQueryNames(url: string): string[] {
+  const parsed = new URL(url);
+  if (!parsed.pathname.startsWith('/trpc/')) return [];
+  return parsed.pathname.slice('/trpc/'.length).split(',').filter(Boolean);
+}
+
+test('Plan 268 A1: going to another page and back within 30 s skips default-cached refetches', async ({ page }) => {
+  const seen: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET') seen.push(...trpcQueryNames(request.url()));
+  });
+
+  await page.goto('/desk');
+  const rail = page.getByRole('navigation', { name: 'Zone' });
+  await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Widget' }).first()).toBeVisible();
+  const cachedQueries = [
+    'layout.get',
+    'registry.list',
+    'modules.enabled',
+    'calendar.range',
+    'calendar.people',
+    'agents.list',
+  ];
+  await expect.poll(() => cachedQueries.every((name) => seen.includes(name))).toBe(true);
+  await settled(page);
+
+  seen.length = 0;
+  await rail.getByRole('link', { name: 'Media', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Media', exact: true })).toBeVisible();
+  await settled(page);
+
+  await rail.getByRole('link', { name: 'Panoramica', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Panoramica', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Widget' }).first()).toBeVisible();
+  await settled(page);
+
+  for (const name of cachedQueries) {
+    expect(seen, `${name} should stay cached within 30 s`).not.toContain(name);
+  }
+});

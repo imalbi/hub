@@ -62,18 +62,17 @@ test('two silent queries failing with 500 on first load show exactly one error t
 });
 
 test('a failing refresh over data already shown raises no error toast', async ({ page }) => {
-  const modulesReady = page.waitForResponse((res) => res.ok() && batchHas(res.url(), 'settings.modules'));
   const backupReady = page.waitForResponse((res) => res.ok() && batchHas(res.url(), 'backup.state'));
   await page.goto('/desk/system');
-  await Promise.all([modulesReady, backupReady]);
+  await backupReady;
 
-  const stub = await failWith500(page, ['settings.modules', 'backup.state']);
+  const stub = await failWith500(page, ['backup.state']);
   try {
     // Navigate within the SPA so the QueryClient cache stays populated for the refetch on return.
     await page.getByRole('link', { name: 'Panoramica', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Widget' })).toBeVisible();
     await page.getByRole('link', { name: 'Sistema', exact: true }).click();
-    await expect.poll(() => stub.counts.get('settings.modules') ?? 0, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+    // backup.state is always stale (`staleTime: 0`), so coming back within 30 s still asks for it.
     await expect.poll(() => stub.counts.get('backup.state') ?? 0, { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     await expect(page.locator(QUERY_ERROR_TOAST)).toHaveCount(0);
   } finally {

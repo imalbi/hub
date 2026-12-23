@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MicrophoneIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { StatusDot } from '../components/status-dot.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { Bone } from '../components/ui/loading-skeleton.tsx';
+import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
@@ -43,6 +44,9 @@ export function DeskVoice({
   // No retry on mount: where the procedure is missing (a secondary's own Desk) a failed session would otherwise restart the gate's pending state.
   const session = useQuery(trpc.pairing.session.queryOptions(undefined, { retryOnMount: false }));
   const hasMicrophone = session.data?.kind === 'loopback' || (session.data?.kind === 'device' && session.data.pcAccess);
+  const registryQuery = useQuery(
+    trpc.registry.list.queryOptions(undefined, { enabled: Boolean(assistant.data?.enabled && hasMicrophone) }),
+  );
   const live = useSubscription(trpc.voice.onState.subscriptionOptions(undefined, { enabled: hasMicrophone }));
   const state = live.data;
   const lost = useConnectionLost();
@@ -79,9 +83,22 @@ export function DeskVoice({
     if (isEditing) editField.current?.focus();
   }, [isEditing]);
 
+  const onVoiceAnswer = useEffectEvent((voiceAnswer: NonNullable<typeof state>['answer']) => {
+    if (!voiceAnswer) return;
+    const registryByPath = new Map<string, { kind: string }>();
+    for (const action of registryQuery.data ?? []) {
+      registryByPath.set(action.path, action);
+    }
+    if (answerMayHaveWritten(voiceAnswer, registryByPath)) {
+      void refreshAfterAction(cache);
+    } else {
+      void cache.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() });
+    }
+  });
+
   useEffect(() => {
-    if (state?.answer) void cache.invalidateQueries();
-  }, [state?.answer, cache]);
+    if (state?.answer) onVoiceAnswer(state.answer);
+  }, [state?.answer]);
 
   useEffect(() => {
     function key(event: KeyboardEvent) {

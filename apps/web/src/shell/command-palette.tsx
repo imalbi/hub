@@ -6,6 +6,7 @@ import { LightningIcon } from '@phosphor-icons/react';
 import { CommandPalette, type CommandItem } from '../components/ui/command-palette.tsx';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
 import { formatPeerError } from '../lib/peer-error.ts';
+import { refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { WebcamDialog } from '../modules/system/webcam.tsx';
 import { useLiveModuleUIs, useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
@@ -172,7 +173,7 @@ export function DeskCommandPalette({
     await getUntypedClient(client).mutation(action.path, input);
     setRecent((current) => [action.path, ...current.filter((path) => path !== action.path)]);
     // Registry actions also change query-only state such as widget layouts and paired devices.
-    await queryClient.invalidateQueries();
+    await refreshAfterAction(queryClient);
   }
 
   const actions = (registry.data ?? [])

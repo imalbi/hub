@@ -23,9 +23,10 @@ export function usePairing() {
   // Ticks on the code's own seconds while one is shown, on the clock's otherwise (for "last seen").
   const now = useNow(createCode.data?.expiresAt ?? 'clock');
   const remaining = createCode.data ? Math.max(0, Math.ceil((createCode.data.expiresAt - now) / 1000)) : 0;
-  // The list changes only when someone pairs, so it refreshes while a code is on screen instead of by push.
+  // The list changes only when someone pairs, so it polls while a code is on screen; lastSeenAt and revokes from other devices have no push.
   const devices = useQuery({
     ...trpc.devices.list.queryOptions(),
+    staleTime: 0,
     refetchInterval: remaining > 0 ? 2000 : false,
     meta: { inlineError: true },
   });

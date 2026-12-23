@@ -108,8 +108,9 @@ function AgentRow({
 
 export function LocalAgentRow({ compact = false }: { compact?: boolean }) {
   const trpc = useTRPC();
-  const calls = useQuery(trpc.agents.localCalls.queryOptions());
-  const today = useQuery(trpc.agents.localCallsToday.queryOptions());
+  // Local MCP agents call Hub outside this page with no push or poll.
+  const calls = useQuery(trpc.agents.localCalls.queryOptions(undefined, { staleTime: 0 }));
+  const today = useQuery(trpc.agents.localCallsToday.queryOptions(undefined, { staleTime: 0 }));
   return (
     <AgentRow
       compact={compact}
@@ -132,7 +133,8 @@ export function LocalAgentRow({ compact = false }: { compact?: boolean }) {
 export function useTokenAgent(id: number) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const calls = useQuery(trpc.agents.calls.queryOptions({ id }));
+  // External token agents call Hub outside this page with no push or poll.
+  const calls = useQuery(trpc.agents.calls.queryOptions({ id }, { staleTime: 0 }));
   const revoke = useMutation(
     trpc.agents.revoke.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() }),
