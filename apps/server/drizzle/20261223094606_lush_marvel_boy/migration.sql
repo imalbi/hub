@@ -1,0 +1,1 @@
+ALTER TABLE `notes` ADD `for_claude` integer DEFAULT false NOT NULL;

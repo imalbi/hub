@@ -137,6 +137,12 @@ void test('SDK client sees the registry tools and can call a safe action', async
   assert.equal(readNotes[0]?.text, 'Controlla posta');
   assert.equal(readNotes[0]?.forDay, '2026-12-21');
   assert.deepEqual(readNotes[0]?.about, noteAbout);
+  const marked = await client.callTool({ name: 'notes_add', arguments: { text: 'Check the deploy', forClaude: true } });
+  assert.notEqual(marked.isError, true);
+  const addTool = tools.find((tool) => tool.name === 'notes_add');
+  assert.match(JSON.stringify(addTool), /forClaude.*later Claude session/);
+  const afterMarked = await app.inject('/trpc/notes.open');
+  assert.ok(afterMarked.json().result.data.some((note: { forClaude: boolean }) => note.forClaude));
   const inboxCall = await client.callTool({ name: 'inbox_read', arguments: {} });
   assert.notEqual(inboxCall.isError, true);
   assert.deepEqual(JSON.parse(z.array(z.object({ text: z.string() })).parse(inboxCall.content)[0]?.text ?? 'null'), []);

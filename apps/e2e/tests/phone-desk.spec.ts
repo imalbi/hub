@@ -1,4 +1,5 @@
 import { clean, seed } from './calendar-data.ts';
+import { answerQueries, pairDevice, revokeDevices } from './desktop.ts';
 import { expect, test } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
 
@@ -270,4 +271,186 @@ test('Impostazioni on the phone still offers this phone and a retry when the mod
   broken = false;
   await modules.getByRole('button', { name: 'Riprova' }).click();
   await expect(page.getByText('Impostazioni non disponibili')).toHaveCount(0);
+});
+
+test('Dispositivi on the phone lists devices and tokens, marks this phone without Revoca, and offers nothing to connect', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await answerQueries(page, {
+    'devices.list': [
+      {
+        id: 1,
+        name: 'Telefono',
+        scope: 'owner-desk',
+        pcAccess: true,
+        current: true,
+        createdAt: now - 10 * 86_400_000,
+        lastSeenAt: now,
+        lastSeenIp: '192.0.2.10',
+        expiresAt: now + 80 * 86_400_000,
+      },
+      {
+        id: 2,
+        name: 'Deck in cucina',
+        scope: 'deck',
+        pcAccess: false,
+        current: false,
+        createdAt: now - 10 * 86_400_000,
+        lastSeenAt: now - 2 * 3_600_000,
+        lastSeenIp: '192.0.2.11',
+        expiresAt: now + 80 * 86_400_000,
+      },
+      {
+        id: 3,
+        name: 'Portatile',
+        scope: 'owner-desk',
+        pcAccess: false,
+        current: false,
+        createdAt: now - 10 * 86_400_000,
+        lastSeenAt: now - 3 * 86_400_000,
+        lastSeenIp: '192.0.2.12',
+        expiresAt: now + 80 * 86_400_000,
+      },
+      {
+        id: 4,
+        name: 'Vecchio tablet',
+        scope: 'deck',
+        pcAccess: false,
+        current: false,
+        createdAt: now - 50 * 86_400_000,
+        lastSeenAt: now - 41 * 86_400_000,
+        lastSeenIp: '192.0.2.13',
+        expiresAt: now + 40 * 86_400_000,
+      },
+    ],
+    'agents.list': [{ id: 1, name: 'Agent portatile', pcAccess: false, createdAt: now - 10 * 86_400_000 }],
+    'agents.calls': [
+      { id: 1, agentId: 1, action: 'media.playPause', createdAt: new Date(now - 3 * 86_400_000).toISOString() },
+    ],
+  });
+
+  await page.goto('/desk/devices');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dispositivi' })).toBeVisible();
+
+  const access = page.getByRole('region', { name: 'Chi ha accesso' });
+  await expect(access).toBeVisible();
+  const thisRow = access.getByRole('listitem').filter({ hasText: 'Telefono' });
+  await expect(thisRow.getByText('Questo telefono', { exact: true })).toBeVisible();
+  await expect(thisRow.getByRole('button', { name: /revocare/i })).toHaveCount(0);
+  await expect(
+    access
+      .getByRole('listitem')
+      .filter({ hasText: 'Deck in cucina' })
+      .getByRole('button', { name: 'Tieni premuto per revocare Deck in cucina' }),
+  ).toBeVisible();
+  await expect(
+    access
+      .getByRole('listitem')
+      .filter({ hasText: 'Portatile' })
+      .getByRole('button', { name: 'Tieni premuto per revocare Portatile' }),
+  ).toBeVisible();
+  await expect(
+    access
+      .getByRole('listitem')
+      .filter({ hasText: 'Vecchio tablet' })
+      .getByRole('button', { name: 'Tieni premuto per revocare Vecchio tablet' }),
+  ).toBeVisible();
+
+  // The asking device is an owner-desk token on a phone: it gets the phone icon, not the desktop one.
+  const icon = (name: string) =>
+    access.getByRole('listitem').filter({ hasText: name }).locator('svg').first().innerHTML();
+  expect(await icon('Telefono')).toBe(await icon('Deck in cucina'));
+  expect(await icon('Telefono')).not.toBe(await icon('Portatile'));
+
+  const agents = page.getByRole('region', { name: 'Agent da un altro PC' });
+  await expect(agents.getByText('Agent portatile', { exact: true })).toBeVisible();
+  await expect(agents.getByText('Token', { exact: true })).toBeVisible();
+  await expect(agents.getByText('Ultima chiamata: 3 g fa', { exact: true })).toBeVisible();
+  await expect(agents.getByRole('button', { name: 'Tieni premuto per revocare Agent portatile' })).toBeVisible();
+
+  // Nothing to connect, no IP, no expiry date, no PC-access switch.
+  for (const label of ['Genera codice', 'Collega un computer', 'Mostra QR', 'Copia comando', 'Crea token']) {
+    await expect(page.getByRole('button', { name: label })).toHaveCount(0);
+  }
+  await expect(page.getByLabel('Nome agente')).toHaveCount(0);
+  await expect(page.getByRole('switch')).toHaveCount(0);
+  await expect(page.getByText(/192\.0\.2\./)).toHaveCount(0);
+  await expect(page.getByText(/Abbinamento valido fino al/)).toHaveCount(0);
+
+  await expect(
+    page.getByText(
+      "Per collegare un telefono o un computer, e per dare o togliere l'uso del PC, apri Dispositivi sul PC.",
+    ),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page, '/desk/devices');
+  if (process.env.HUB_E2E_SHOTS) {
+    await page.screenshot({ path: `${process.env.HUB_E2E_SHOTS}/DispositiviTel-390x844.png` });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expectNoHorizontalOverflow(page, '/desk/devices 375x812');
+    await page.screenshot({ path: `${process.env.HUB_E2E_SHOTS}/DispositiviTel-375x812.png` });
+    await page.setViewportSize(PHONE);
+  }
+
+  // The desk keeps its full layout.
+  await page.setViewportSize(DESKTOP);
+  await expect(page.getByRole('region', { name: 'Collega un telefono' })).toBeVisible();
+});
+
+test('Dispositivi on the phone hides the agent panel without tokens and removes a device only after holding Revoca', async ({
+  page,
+  pc,
+  phone,
+}) => {
+  const token = await pairDevice(pc, 'Telefono da revocare');
+  const health = () => phone.get('/trpc/health', { headers: { authorization: `Bearer ${token}` } });
+  try {
+    await answerQueries(page, { 'agents.list': [] });
+    await page.goto('/desk/devices');
+    const access = page.getByRole('region', { name: 'Chi ha accesso' });
+    await expect(access.getByText('Telefono da revocare', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Agent da un altro PC' })).toHaveCount(0);
+
+    const revoke = access.getByRole('button', { name: 'Tieni premuto per revocare Telefono da revocare' });
+    await page.clock.install();
+    await revoke.click();
+    await revoke.hover();
+    await page.mouse.down();
+    await page.clock.runFor(500);
+    await page.mouse.up();
+    await page.clock.runFor(1000);
+    await expect(access.getByText('Telefono da revocare', { exact: true })).toBeVisible();
+    expect((await health()).status()).toBe(200);
+
+    await page.mouse.down();
+    await page.clock.runFor(900);
+    await page.mouse.up();
+    await expect(access.getByText('Telefono da revocare', { exact: true })).toHaveCount(0);
+    expect((await health()).status()).toBe(401);
+  } finally {
+    await revokeDevices(pc, 'Telefono da revocare');
+  }
+});
+
+test('Dispositivi on the phone shows an error and retry when devices cannot be read', async ({ page }) => {
+  let broken = true;
+  await page.route(/\/trpc\/[^?]*devices\.list/, async (route) => {
+    if (!broken) return route.continue();
+    const names = decodeURIComponent(new URL(route.request().url()).pathname.replace('/trpc/', '')).split(',');
+    const error = {
+      error: { message: 'down', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } },
+    };
+    const response = await route.fetch();
+    const body: unknown[] = await response.json();
+    return route.fulfill({
+      status: 207,
+      json: body.map((reply, i) => (names[i] === 'devices.list' ? error : reply)),
+    });
+  });
+  await page.goto('/desk/devices');
+  const alert = page.getByRole('alert');
+  await expect(alert.getByText('Impossibile leggere i dispositivi. Riprova.')).toBeVisible({ timeout: 15_000 });
+  broken = false;
+  await alert.getByRole('button', { name: 'Riprova' }).click();
+  await expect(page.getByRole('region', { name: 'Chi ha accesso' })).toBeVisible();
 });

@@ -61,3 +61,9 @@ void test('an optional field the palette cannot draw is left out, so the action 
     ['text'],
   );
 });
+
+void test('an optional field marked x-palette: false is not drawn', () => {
+  // A variable, not a literal: the JSON Schema type has no room for the extra key.
+  const forClaude = { type: 'boolean' as const, 'x-palette': false };
+  assert.deepEqual(paletteFields({ type: 'object', properties: { forClaude } }, false), []);
+});

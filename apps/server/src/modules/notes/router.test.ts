@@ -24,6 +24,7 @@ const noteList = z.array(
     text: z.string(),
     forDay: z.string(),
     source: z.string(),
+    forClaude: z.boolean(),
     about: z.object({ source: z.string(), id: z.string(), title: z.string() }).nullable(),
   }),
 );
@@ -101,6 +102,31 @@ void test('a note added by an agent over MCP keeps its day and its source', asyn
   const actions = (await app.inject('/trpc/registry.list')).json().result.data;
   const action = actions.find((item: { path: string }) => item.path === 'notes.add');
   assert.ok(action.schema.properties.about);
+});
+
+void test('forClaude: old rows read false, add and edit store it, edit without it keeps it', async (t) => {
+  const { app, call, notes } = open(':memory:');
+  t.after(() => app.close());
+  const read = async (text: string) => (await notes()).find((note) => note.text === text);
+  await call('notes.add', { text: 'plain' });
+  await call('notes.add', { text: 'marked', forClaude: true });
+  assert.equal((await read('plain'))?.forClaude, false);
+  const marked = await read('marked');
+  assert.ok(marked);
+  assert.equal(marked.forClaude, true);
+  await call('notes.edit', { id: marked.id, text: 'marked' });
+  assert.equal((await read('marked'))?.forClaude, true);
+  await call('notes.edit', { id: marked.id, text: 'marked', forClaude: false });
+  assert.equal((await read('marked'))?.forClaude, false);
+  await call('notes.edit', { id: marked.id, text: 'marked', forClaude: true });
+  assert.equal((await read('marked'))?.forClaude, true);
+
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  db.$client.exec(
+    "INSERT INTO notes (id, text, for_day, source, created_at, updated_at) VALUES ('old', 'x', '2026-01-01', 'desk', 0, 0)",
+  );
+  assert.equal(createNotes(db).open()[0]?.forClaude, false);
 });
 
 void test('without a day the note is for the server local today', () => {

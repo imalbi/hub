@@ -155,6 +155,8 @@ export const notes = sqliteTable('notes', {
   aboutSource: text('about_source'),
   aboutId: text('about_id'),
   aboutTitle: text('about_title'),
+  // Listed for a Claude session that starts on or after `forDay`.
+  forClaude: integer('for_claude', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   removedAt: integer('removed_at', { mode: 'timestamp_ms' }),

@@ -425,3 +425,58 @@ void test('existing device rows without an explicit scope read as deck', async (
   });
   assert.equal(envelope.parse(settingsRes.json()).error?.data.code, 'FORBIDDEN');
 });
+
+void test('devices.list marks only the asking paired device as current', async (t) => {
+  const own = buildServer({ dbPath: ':memory:', deps: { run: createFakeDesktop() } });
+  t.after(() => own.close());
+  const ownCall = async (
+    method: 'GET' | 'POST',
+    path: string,
+    options: { input?: Record<string, unknown>; remoteAddress?: string; token?: string } = {},
+  ) => {
+    const res = await own.inject({
+      method,
+      url: `/trpc/${path}`,
+      remoteAddress: options.remoteAddress ?? '127.0.0.1',
+      headers: options.token ? { authorization: `Bearer ${options.token}` } : {},
+      ...(options.input !== undefined && { payload: options.input }),
+    });
+    const parsed = envelope.parse(res.json());
+    return { status: res.statusCode, data: parsed.result?.data };
+  };
+  const pairScoped = async (scope: 'deck' | 'owner-desk', deviceName: string) => {
+    const created = z
+      .object({ code: z.string() })
+      .parse((await ownCall('POST', 'pairing.createCode', { input: { scope } })).data);
+    const redeemed = await ownCall('POST', 'pairing.redeem', {
+      remoteAddress: LAN,
+      input: { code: created.code, deviceName },
+    });
+    assert.equal(redeemed.status, 200);
+    return z.object({ token: z.string() }).parse(redeemed.data).token;
+  };
+
+  const ownerToken = await pairScoped('owner-desk', 'Asking phone');
+  await pairScoped('deck', 'Other deck');
+  const rowSchema = z.array(z.object({ name: z.string(), current: z.boolean() }));
+
+  const asOwner = rowSchema.parse(
+    (await ownCall('GET', 'devices.list', { remoteAddress: LAN, token: ownerToken })).data,
+  );
+  assert.deepEqual(
+    asOwner.map(({ name, current }) => ({ name, current })),
+    [
+      { name: 'Asking phone', current: true },
+      { name: 'Other deck', current: false },
+    ],
+  );
+
+  const asLoopback = rowSchema.parse((await ownCall('GET', 'devices.list')).data);
+  assert.deepEqual(
+    asLoopback.map(({ name, current }) => ({ name, current })),
+    [
+      { name: 'Asking phone', current: false },
+      { name: 'Other deck', current: false },
+    ],
+  );
+});

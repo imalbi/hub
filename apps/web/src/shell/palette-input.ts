@@ -23,6 +23,8 @@ export function paletteFields(schema: RegistryAction['schema'], danger: boolean)
     if (typeof field !== 'object' || !field) return null;
     if (danger && name === 'confirmed' && field.const === true) continue;
     const required = schema.required?.includes(name) ?? false;
+    // The server marks a field meant for agents only (`notes.add`'s `forClaude`).
+    if (!required && 'x-palette' in field && field['x-palette'] === false) continue;
     const drawable =
       ['string', 'number', 'integer', 'boolean'].includes(String(field.type)) &&
       !field.anyOf &&

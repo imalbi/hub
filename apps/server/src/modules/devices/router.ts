@@ -21,6 +21,7 @@ export const devicesRouter = router({
         lastSeenAt: lastSeenAt.getTime(),
         lastSeenIp,
         expiresAt: deviceTokenExpiresAt(createdAt, ctx.config.server.deviceTokenTtlDays),
+        current: ctx.client.kind === 'device' && ctx.client.deviceId === id,
       }),
     ),
   ),

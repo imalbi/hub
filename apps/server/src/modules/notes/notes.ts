@@ -18,7 +18,15 @@ export function isDay(value: string) {
 
 export type { RecordAbout as About } from '../../core/record-ref.ts';
 import type { RecordAbout as About } from '../../core/record-ref.ts';
-export type Note = { id: string; text: string; forDay: string; source: string; createdAt: number; about: About | null };
+export type Note = {
+  id: string;
+  text: string;
+  forDay: string;
+  source: string;
+  createdAt: number;
+  forClaude: boolean;
+  about: About | null;
+};
 
 export function createNotes(db: Db, now: () => Date = () => new Date()) {
   function read(): Note[] {
@@ -34,6 +42,7 @@ export function createNotes(db: Db, now: () => Date = () => new Date()) {
         forDay: row.forDay,
         source: row.source,
         createdAt: row.createdAt.getTime(),
+        forClaude: row.forClaude,
         about:
           row.aboutSource && row.aboutId && row.aboutTitle
             ? { source: row.aboutSource, id: row.aboutId, title: row.aboutTitle }
@@ -58,7 +67,10 @@ export function createNotes(db: Db, now: () => Date = () => new Date()) {
     about: (ref: { source: string; id: string }) =>
       read().filter((note) => note.about?.source === ref.source && note.about.id === ref.id),
     subscribe: live.subscribe,
-    async add(input: { text: string; forDay?: string | undefined; about?: About | undefined }, source: string) {
+    async add(
+      input: { text: string; forDay?: string | undefined; forClaude?: boolean | undefined; about?: About | undefined },
+      source: string,
+    ) {
       const at = now();
       const id = randomUUID();
       db.insert(notes)
@@ -67,6 +79,7 @@ export function createNotes(db: Db, now: () => Date = () => new Date()) {
           text: input.text,
           forDay: input.forDay ?? localDay(at),
           source,
+          forClaude: input.forClaude ?? false,
           aboutSource: input.about?.source ?? null,
           aboutId: input.about?.id ?? null,
           aboutTitle: input.about?.title ?? null,
@@ -77,12 +90,19 @@ export function createNotes(db: Db, now: () => Date = () => new Date()) {
       await live.notify();
       return { id };
     },
-    async edit(input: { id: string; text: string; forDay?: string | undefined; about?: About | null | undefined }) {
+    async edit(input: {
+      id: string;
+      text: string;
+      forDay?: string | undefined;
+      forClaude?: boolean | undefined;
+      about?: About | null | undefined;
+    }) {
       const row = existing(input.id);
       db.update(notes)
         .set({
           text: input.text,
           forDay: input.forDay ?? row.forDay,
+          forClaude: input.forClaude ?? row.forClaude,
           updatedAt: now(),
           ...(input.about === undefined
             ? {}

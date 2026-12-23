@@ -18,6 +18,8 @@
   "pairing_home_open": "Apri Hub dalla Home e abbina da lì",
   "pairing_safari_hint": "Oppure abbina qui in Safari. Vale solo per questa scheda, non per l'app sulla Home.",
   "devices_title": "Dispositivi",
+  "devices_phone_this": "Questo telefono",
+  "devices_phone_from_pc": "Per collegare un telefono o un computer, e per dare o togliere l'uso del PC, apri Dispositivi sul PC.",
   "devices_create_code": "Genera codice",
   "devices_code_label": "Codice di abbinamento",
   "devices_code_expires": "Scade tra {seconds}s",
@@ -96,6 +98,8 @@
     }
   ],
   "agents_token_idle": "Token, nessuna chiamata",
+  "agents_token_kind": "Token",
+  "agents_last_call": "Ultima chiamata: {when}",
   "agents_token_last": "Token, ultima chiamata: {action}, {when}",
   "agents_calls_show": "Chiamate",
   "agents_calls_of": "Chiamate di {name}",

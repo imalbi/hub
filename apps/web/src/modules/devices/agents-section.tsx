@@ -129,17 +129,7 @@ export function LocalAgentRow({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function TokenAgentRow({
-  id,
-  name,
-  pcAccess,
-  compact = false,
-}: {
-  id: number;
-  name: string;
-  pcAccess: boolean;
-  compact?: boolean;
-}) {
+export function useTokenAgent(id: number) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const calls = useQuery(trpc.agents.calls.queryOptions({ id }));
@@ -153,6 +143,21 @@ export function TokenAgentRow({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() }),
     }),
   );
+  return { calls, revoke, setPcAccess };
+}
+
+export function TokenAgentRow({
+  id,
+  name,
+  pcAccess,
+  compact = false,
+}: {
+  id: number;
+  name: string;
+  pcAccess: boolean;
+  compact?: boolean;
+}) {
+  const { calls, revoke, setPcAccess } = useTokenAgent(id);
   return (
     <AgentRow
       compact={compact}

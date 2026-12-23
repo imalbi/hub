@@ -10,6 +10,11 @@ const forDay = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isDay, 'Not a calendar day');
 const id = z.string().min(1).max(64);
+// `x-palette: false`: agents set it, the command palette does not draw a field for it.
+const forClaude = z.boolean().optional().meta({
+  description: 'True when the note is a check left for a later Claude session, not a reminder for the owner alone',
+  'x-palette': false,
+});
 const stripAbout = (list: Note[]): Note[] => list.slice(0, 4).map((note) => ({ ...note, about: null }));
 
 export function createNotesRouter(store: NotesStore) {
@@ -33,9 +38,9 @@ export function createNotesRouter(store: NotesStore) {
         propose: true,
         label: 'Aggiungi post-it',
         description:
-          'Add a short note (1 to 280 characters) for a local calendar day, YYYY-MM-DD, today when omitted. Oggi shows it on that day and the days after, until it is removed. Use it to leave the owner a reminder for tomorrow.',
+          'Add a short note (1 to 280 characters) for a local calendar day, YYYY-MM-DD, today when omitted. Oggi shows it on that day and the days after, until it is removed. Use it to leave the owner a reminder for tomorrow. Set forClaude true when you leave a check for a later Claude session.',
       })
-      .input(z.object({ text, forDay: forDay.optional(), about: about.optional() }))
+      .input(z.object({ text, forDay: forDay.optional(), forClaude, about: about.optional() }))
       .mutation(({ input, ctx }) =>
         store.add(input, ctx.client.kind === 'agent' ? `agent:${ctx.client.name}` : 'desk'),
       ),
@@ -43,9 +48,10 @@ export function createNotesRouter(store: NotesStore) {
       .meta({
         propose: true,
         label: 'Modifica post-it',
-        description: 'Change the text, and optionally the day (YYYY-MM-DD), of an open note by its id',
+        description:
+          'Change the text, and optionally the day (YYYY-MM-DD) and forClaude (a check left for a later Claude session), of an open note by its id. Omitted fields stay as they are.',
       })
-      .input(z.object({ id, text, forDay: forDay.optional(), about: about.nullable().optional() }))
+      .input(z.object({ id, text, forDay: forDay.optional(), forClaude, about: about.nullable().optional() }))
       .mutation(({ input }) => store.edit(input)),
     remove: protectedProcedure
       .meta({

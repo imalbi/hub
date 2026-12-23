@@ -9,6 +9,7 @@ const note = (id: string, forDay: string, createdAt = new Date(2026, 10, 10, 9).
   forDay,
   source,
   createdAt,
+  forClaude: false,
   about: null,
 });
 
