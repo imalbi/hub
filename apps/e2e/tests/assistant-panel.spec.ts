@@ -137,7 +137,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await expect(panel.getByText('Annullato', { exact: true }).first()).toBeVisible();
     expect((await readSystemCalls(pc)).slice(beforeCalls)).toEqual([]);
 
-    // 6. Close panel, ask in Command Palette, then click "Apri l'Assistente" to view it in the same thread.
+    // 6. Close panel, ask in Command Palette: the panel opens on the same thread with the question sent.
     await panel.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(panel).toHaveCount(0);
 
@@ -145,9 +145,6 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     const field = paletteField(dock);
     await field.fill('segna prendi il pane');
     await dock.getByRole('option', { name: 'Chiedi a Hub: «segna prendi il pane»' }).click();
-    await expect(dock.getByText('Ho preparato la proposta.')).toBeVisible();
-    await dock.getByRole('button', { name: "Apri l'Assistente", exact: true }).click();
-
     await expect(field).toHaveCount(0);
     await expect(panel).toBeVisible();
     await addProposal(panel, 'Aggiungi post-it', 'prendi il pane');
@@ -365,16 +362,17 @@ test('B1: closing Assistente panel or command palette keeps slow turn running an
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
 
-    // 2. Command palette ask -> close with Escape mid-turn -> dock shows "Risposta pronta" -> panel shows finished answer.
+    // 2. Command palette ask -> panel opens -> close with Escape mid-turn -> dock shows "Risposta pronta" -> panel shows finished answer.
     await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
     await page.keyboard.press('Control+k');
     const field = paletteField(dock);
     await expect(field).toBeFocused();
     await field.fill('risposta lenta');
     await dock.getByRole('option', { name: 'Chiedi a Hub: «risposta lenta»' }).click();
-    await expect(dock.getByRole('button', { name: 'Assistente, In corso', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
     await expect(field).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
 
     await expect(readyChip).toBeVisible({ timeout: 10_000 });
     await readyChip.click();

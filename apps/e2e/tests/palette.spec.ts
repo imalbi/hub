@@ -516,6 +516,18 @@ test('two characters find the example greetings under Saluti, one character find
   await expect(saluti.getByRole('button')).toHaveCount(0);
 });
 
+/** Types a question in the bar and picks "Chiedi a Hub". */
+async function askFromBar(page: Page, text: string) {
+  await page.keyboard.press('Control+k');
+  const dock = dockOf(page);
+  const field = dock.getByRole('combobox', { name: 'Chiedi o esegui' });
+  await field.fill(text);
+  await dock.getByRole('option', { name: `Chiedi a Hub: «${text}»` }).click();
+  await expect(field).toHaveCount(0);
+}
+
+const assistantPanel = (page: Page) => page.getByRole('complementary', { name: 'Assistente' });
+
 test('assistant is absent when off and appears last for two words, then runs an audio action', async ({ page, pc }) => {
   await page.goto('/desk');
   const palette = dockOf(page);
@@ -540,7 +552,7 @@ test('assistant is absent when off and appears last for two words, then runs an 
     await expect(palette.getByRole('option').last()).toHaveText(/Chiedi a Hub/);
     await expect(palette.getByRole('group').last()).toHaveAccessibleName('Assistente');
     await page.keyboard.press('Enter');
-    await expect(palette.getByText('Seleziona uscita audio · fatto')).toBeVisible();
+    await expect(assistantPanel(page).getByRole('button', { name: 'Audio', exact: true })).toBeVisible();
     await expect
       .poll(async () => await (await pc.get('/trpc/audio.state')).text())
       .toContain('"current":{"label":"Cuffie"}');
@@ -549,82 +561,149 @@ test('assistant is absent when off and appears last for two words, then runs an 
   }
 });
 
-test('assistant danger action requires the hold dialog', async ({ page, pc }) => {
+test('265 S1: a question from the bar closes it, opens the panel and is sent once', async ({ page, pc }) => {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   try {
     await page.goto('/desk');
-    const palette = dockOf(page);
-    await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('spegni il pc');
-    await palette.getByRole('option', { name: 'Chiedi a Hub: «spegni il pc»' }).click();
-    const confirmation = page.getByRole('dialog', { name: 'Richiesta di conferma' });
-    await expect(confirmation).toBeVisible();
-    await expect(palette.getByText('Spegni PC · conferma con la pressione')).toBeVisible();
-    const system = await (await pc.get(`${SERVER_URL}/__fake/system`)).json();
-    expect(system.calls).not.toContain('systemctl poweroff');
-    await confirmation.getByRole('button', { name: 'Rifiuta' }).click();
-    await expect(confirmation).toHaveCount(0);
+    await expect(pill(page)).toBeVisible();
+    await askFromBar(page, 'come funziona Hub?');
+    const panel = assistantPanel(page);
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(panel.getByText('come funziona Hub?', { exact: true })).toHaveCount(1);
+    const composer = panel.getByPlaceholder('Chiedi a Hub');
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('');
+    const history = await (await pc.get('/trpc/assistant.history')).json();
+    expect(history.result.data).toHaveLength(1);
+
+    // With the panel already open on Inbox the question brings the chat back, and the dock must not take the focus.
+    await panel.getByRole('tab', { name: /Inbox/ }).click();
+    await expect(composer).toHaveCount(0);
+    await askFromBar(page, 'come funziona il seguito?');
+    await expect(panel.getByText('Posso già preparare le bozze per le risposte.')).toBeVisible();
+    await settled(page);
+    await expect(composer).toBeFocused();
+
+    // Same with the chat already in front.
+    await askFromBar(page, 'risposta lenta');
+    await expect(panel.getByText('Risposta arrivata in background.')).toBeVisible();
+    await settled(page);
+    await expect(composer).toBeFocused();
   } finally {
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });
 
-test('assistant asks before acting and resumes the original compound request once', async ({ page, pc }) => {
+test('265 S2: while the chat is answering, the question waits in the composer and nothing is sent', async ({
+  page,
+  pc,
+}) => {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   try {
-    await pc.post('/trpc/audio.setOutput', { data: { label: 'Casse' } });
     await page.goto('/desk');
-    const palette = dockOf(page);
-    await palette.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('prepara la scrivania');
-    await palette.getByRole('option', { name: 'Chiedi a Hub: «prepara la scrivania»' }).click();
-    const reply = palette.getByRole('textbox', { name: 'Risposta' });
-    await expect(reply).toBeFocused();
-    await expect(palette.getByText('Quale uscita audio vuoi usare?')).toBeVisible();
-    await expect(palette.getByRole('button', { name: 'Continua' })).toBeDisabled();
-    expect(await (await pc.get('/trpc/audio.state')).text()).toContain('"current":{"label":"Casse"}');
-    await reply.fill('Cuffie');
-    await reply.press('Enter');
-    await expect(palette.getByText('Seleziona uscita audio · fatto')).toBeVisible();
-    await expect(palette.getByText('Imposta volume · fatto')).toBeVisible();
-    await expect(reply).toHaveCount(0);
-    await expect
-      .poll(async () => await (await pc.get('/trpc/audio.state')).text())
-      .toContain('"current":{"label":"Cuffie"}');
+    await expect(pill(page)).toBeVisible();
+    const panel = assistantPanel(page);
+    await askFromBar(page, 'come funziona il seguito?');
+    await expect(panel.getByText('Posso già preparare le bozze per le risposte.')).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Invia' })).toBeVisible();
+    await askFromBar(page, 'risposta molto lenta');
+    await expect(panel.getByRole('button', { name: 'Interrompi' })).toBeVisible();
+    const reread = page.waitForResponse(
+      async (response) =>
+        response.url().includes('assistant.conversation') && (await response.text()).includes('"status":"running"'),
+    );
+    await askFromBar(page, 'come funziona Hub?');
+    const composer = panel.getByPlaceholder('Chiedi a Hub');
+    await expect(composer).toHaveValue('come funziona Hub?');
+    await expect(panel.getByRole('button', { name: 'Interrompi' })).toBeVisible();
+    // Opening the bar reads the conversation again, where the running turn is already saved: it must not show twice.
+    await reread;
+    await settled(page);
+    // Counted once, with no retry: the double lasted until the answer came, and a retrying check would wait it out.
+    expect(await panel.getByText('risposta molto lenta', { exact: true }).count()).toBe(1);
+    await expect(panel.getByRole('button', { name: 'Interrompi' })).toBeVisible();
+    // The running answer goes on, and its end does not send the waiting text.
+    await expect(panel.getByText('Risposta arrivata in background.')).toBeVisible({ timeout: 10_000 });
+    await expect(panel.getByRole('button', { name: 'Invia' })).toBeVisible();
+    await expect(composer).toHaveValue('come funziona Hub?');
+    const history = await (await pc.get('/trpc/assistant.history')).json();
+    expect(history.result.data).toHaveLength(2);
   } finally {
-    await pc.post('/trpc/audio.setVolume', { data: { value: 0.8 } });
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });
 
-test('assistant clarification can be interrupted without showing a late success', async ({ page, pc }) => {
+test('265 S3: a draft in the composer survives a question from the bar, sent or not', async ({ page, pc }) => {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  try {
+    await page.goto('/desk');
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = assistantPanel(page);
+    const composer = panel.getByPlaceholder('Chiedi a Hub');
+    await composer.fill('bozza a metà');
+    await askFromBar(page, 'come funziona Hub?');
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(composer).toHaveValue('bozza a metà');
+
+    await askFromBar(page, 'risposta molto lenta');
+    await expect(panel.getByRole('button', { name: 'Interrompi' })).toBeVisible();
+    await askFromBar(page, 'come funziona il seguito?');
+    await expect(composer).toHaveValue('bozza a metà\ncome funziona il seguito?');
+    await expect(panel.getByText('Risposta arrivata in background.')).toBeVisible({ timeout: 10_000 });
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
+
+test('265 S4: on the Assistente page the question goes to that page, with no panel', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.goto('/desk/assistant?tab=inbox');
+    await expect(page.getByRole('tab', { name: /Inbox/ })).toBeVisible();
+    await askFromBar(page, 'come funziona Hub?');
+    await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await expect(assistantPanel(page)).toHaveCount(0);
+    await settled(page);
+    await expect(page.getByPlaceholder('Chiedi a Hub')).toBeFocused();
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
+
+test('265 S5: a registry action runs in the bar and opens no panel', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
   try {
     await page.goto('/desk');
     await expect(pill(page)).toBeVisible();
     await page.keyboard.press('Control+k');
-    const palette = dockOf(page);
-    await palette.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('prepara la scrivania');
-    await palette.getByRole('option', { name: 'Chiedi a Hub: «prepara la scrivania»' }).click();
-    await expect(palette.getByRole('textbox', { name: 'Risposta' })).toBeFocused();
-    await page.route('**/trpc/assistant.ask*', async (route) => {
-      await held;
-      await route.fulfill({ json: [{ result: { data: { steps: [], text: 'Late success' } } }] });
-    });
-    await palette.getByRole('textbox', { name: 'Risposta' }).fill('Cuffie');
-    await palette.getByRole('button', { name: 'Continua', exact: true }).click();
-    await expect(palette.getByRole('textbox', { name: 'Risposta' })).toBeDisabled();
-    await palette.getByRole('button', { name: 'Interrompi', exact: true }).click();
-    await expect(palette.getByRole('status').filter({ hasText: 'Richiesta interrotta' })).toBeVisible();
-    release();
-    await expect(palette.getByRole('textbox', { name: 'Risposta' })).toHaveCount(0);
-    await expect(palette).not.toContainText('Late success');
+    const dock = dockOf(page);
+    await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('blocca');
+    const done = page.waitForResponse((response) => response.url().includes('/trpc/system.lock'));
+    await dock
+      .getByRole('option', { name: /Blocca/ })
+      .first()
+      .click();
+    expect((await done).ok()).toBe(true);
+    await expect(assistantPanel(page)).toHaveCount(0);
   } finally {
-    release();
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
+
+test('a dangerous request from the bar waits for the hold inside the panel', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.goto('/desk');
+    await expect(pill(page)).toBeVisible();
+    await askFromBar(page, 'spegni il pc');
+    const panel = assistantPanel(page);
+    await expect(panel.getByRole('button', { name: 'Tieni premuto per confermare' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Richiesta di conferma' })).toHaveCount(0);
+    const system = await (await pc.get(`${SERVER_URL}/__fake/system`)).json();
+    expect(system.calls).not.toContain('systemctl poweroff');
+    await panel.getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(panel.getByText('Annullato', { exact: true }).first()).toBeVisible();
+  } finally {
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });

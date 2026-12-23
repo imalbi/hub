@@ -14,7 +14,6 @@ import { m } from '../paraglide/messages.js';
 import { useOptionalAssistantState } from './assistant-state.tsx';
 import { useNodeState } from '../lib/node-state.ts';
 import { allAwake } from '../modules/wake/awake.ts';
-import { PaletteAssistant } from './palette-assistant.tsx';
 import { PaletteForm } from './palette-form.tsx';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
 
@@ -110,12 +109,14 @@ export function DeskCommandPalette({
   belowField,
   onTriggerFocus,
   onOpenAssistant,
+  onAsk,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   belowField?: React.ReactNode;
   onTriggerFocus?: () => void;
   onOpenAssistant?: () => void;
+  onAsk?: () => void;
 }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
@@ -140,18 +141,20 @@ export function DeskCommandPalette({
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);
   const assistant = useQuery(trpc.assistant.state.queryOptions(undefined, { enabled: open, staleTime: Infinity }));
-  const conversation = useQuery(
-    trpc.assistant.conversation.queryOptions(undefined, { enabled: open && assistant.data?.enabled === true }),
-  );
   useEffect(() => {
-    if (open && assistant.data?.enabled) client.assistant.warm.mutate().catch(() => undefined);
-  }, [open, assistant.data?.enabled, client]);
+    if (!open || !assistant.data?.enabled) return;
+    client.assistant.warm.mutate().catch(() => undefined);
+    // A question from here goes to the current conversation: another device may have started a new one.
+    void queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() });
+  }, [open, assistant.data?.enabled, client, queryClient, trpc]);
 
-  function openAssistantPanel() {
-    onOpenChange(false);
-    onOpenAssistant?.();
+  function askAssistant(text: string) {
+    onAsk?.();
+    assistantState?.askFromBar(text);
+    if (router.state.location.pathname.replace(/\/$/, '') === '/desk/assistant') {
+      void navigate({ to: '/desk/assistant', search: {} });
+    } else onOpenAssistant?.();
   }
-  const answer = useRef<Awaited<ReturnType<typeof client.assistant.ask.mutate>> | null>(null);
   const [recent, setRecent] = useState(recentPaths);
   const zones = useZones();
   const registry = useQuery(trpc.registry.list.queryOptions(undefined, { enabled: open, meta: { inlineError: true } }));
@@ -235,33 +238,8 @@ export function DeskCommandPalette({
             label: m.assistant_ask({ query: query.trim() }),
             group: m.assistant_group(),
             always: true,
-            onSelect: async () => {
-              let completed = false;
-              const endRun = assistantState?.beginBackgroundRun();
-              try {
-                const conversationId =
-                  conversation.data?.conversationId ?? (await client.assistant.conversation.query()).conversationId;
-                answer.current = await client.assistant.ask.mutate({
-                  text: query.trim(),
-                  ...(conversationId ? { conversationId } : {}),
-                });
-                completed = true;
-                await queryClient.invalidateQueries();
-              } finally {
-                endRun?.(completed);
-              }
-            },
-            // oxlint-disable-next-line react/no-unstable-nested-components -- `view` is called as a function by the palette, never mounted as a component.
-            view: () =>
-              answer.current && (
-                <PaletteAssistant
-                  initial={answer.current}
-                  text={query.trim()}
-                  conversationId={conversation.data?.conversationId}
-                  onOpenAssistant={onOpenAssistant ? openAssistantPanel : undefined}
-                />
-              ),
-          } satisfies CommandItem,
+            onSelect: () => askAssistant(query.trim()),
+          },
         ]
       : []),
   ];

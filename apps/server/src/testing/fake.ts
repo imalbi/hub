@@ -285,8 +285,9 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
     const text = body.messages.at(-1)?.content;
-    if (text === 'risposta lenta' || text === 'controlla calendario e post-it') {
-      const delayMs = text === 'risposta lenta' ? 700 : 600;
+    const slowAnswer = text === 'risposta lenta' || text === 'risposta molto lenta';
+    if (slowAnswer || text === 'controlla calendario e post-it') {
+      const delayMs = text === 'risposta molto lenta' ? 4000 : slowAnswer ? 700 : 600;
       await new Promise<void>((resolve, reject) => {
         if (init?.signal?.aborted) {
           reject(new DOMException('Aborted', 'AbortError'));
@@ -351,7 +352,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                             text === 'come funziona il seguito?' ||
                             text === 'Sì, preparamele' ||
                             text === 'mostra un elenco formattato' ||
-                            text === 'risposta lenta'
+                            slowAnswer
                           ? []
                           : text === "metti su d'autobank"
                             ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
@@ -372,7 +373,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
             ? 'Bozze pronte.'
             : text === 'mostra un elenco formattato'
               ? '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>'
-              : text === 'risposta lenta'
+              : slowAnswer
                 ? 'Risposta arrivata in background.'
                 : '';
     const toolCalls =

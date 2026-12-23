@@ -146,6 +146,7 @@ export function DeskDock({
   const assistantStatus = useOptionalAssistantState()?.backgroundStatus ?? 'idle';
   const reduced = useInteractionReducedMotion();
   const lastTrigger = useRef<HTMLElement | null>(null);
+  const askedFromBar = useRef(false);
   const searchButton = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -412,7 +413,14 @@ export function DeskDock({
             <DeskCommandPalette
               open={searchOpen}
               onOpenChange={(next) => {
-                if (!next) fold();
+                if (next) return;
+                // A question hands the focus to the chat composer, so the trigger does not take it back.
+                if (askedFromBar.current) setSelection({ pathname, id: '' });
+                else fold();
+                askedFromBar.current = false;
+              }}
+              onAsk={() => {
+                askedFromBar.current = true;
               }}
               belowField={<ProposalReviews compact />}
               onTriggerFocus={() => searchButton.current?.focus({ preventScroll: true })}

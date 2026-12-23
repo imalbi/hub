@@ -100,7 +100,6 @@ export default defineConfig({
             ]
           : [
               'palette.spec.ts',
-              'assistant.visual.spec.ts',
               'assistant-panel.spec.ts',
               'assistant-history.spec.ts',
               'voice.spec.ts',

@@ -371,7 +371,10 @@ test.describe('node-link UI degradation', () => {
     await expect(pcPanel.getByText('PC spento')).toBeVisible();
   });
 
-  test('A3: Desk palette assistant shows PC spento when peer is offline', async ({ page, pc }) => {
+  test('A3: with the PC off a question from the bar waits in the panel composer, with the reason', async ({
+    page,
+    pc,
+  }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
     try {
@@ -381,8 +384,10 @@ test.describe('node-link UI degradation', () => {
       await dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
       await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('aggiungi nota spesa');
       await dock.getByRole('option', { name: 'Chiedi a Hub: «aggiungi nota spesa»' }).click();
-      await expect(dock.getByText('PC spento')).toBeVisible();
-      await expect(dock.getByText(/Peer node offline|PRECONDITION/)).toHaveCount(0);
+      const panel = page.getByRole('complementary', { name: 'Assistente' });
+      await expect(panel.getByText('Il PC è spento: le risposte usano il suo modello.')).toBeVisible();
+      await expect(panel.getByPlaceholder('Chiedi a Hub')).toHaveValue('aggiungi nota spesa');
+      await expect(panel.getByText(/Peer node offline|PRECONDITION/)).toHaveCount(0);
     } finally {
       await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
     }

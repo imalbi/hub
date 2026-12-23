@@ -21,6 +21,9 @@ export const Route = createFileRoute('/desk/assistant')({
   component: DeskAssistantPage,
 });
 
+// The desk frame is a 12 column grid: without the span the page is one column wide.
+const PAGE_CLASS = 'col-span-12 flex h-full min-h-0 flex-col';
+
 function DeskAssistantPage() {
   const { tab: rawTab, writer: rawWriter } = Route.useSearch();
   const tab = rawTab === 'inbox' ? 'inbox' : 'chat';
@@ -36,67 +39,71 @@ function DeskAssistantPage() {
 
   if (selectedWriter !== null) {
     return (
-      <PageSurface fill>
-        <InboxThread
-          writer={selectedWriter}
-          items={items}
-          unreadByWriter={unreadByWriter}
-          specialists={specialists}
-          mode={narrow ? 'phone' : 'desk-page'}
-          onBack={() =>
-            void navigate({
-              to: '/desk/assistant',
-              search: { tab: 'inbox' },
-            })
-          }
-        />
-      </PageSurface>
+      <div data-fill className={PAGE_CLASS}>
+        <PageSurface fill>
+          <InboxThread
+            writer={selectedWriter}
+            items={items}
+            unreadByWriter={unreadByWriter}
+            specialists={specialists}
+            mode={narrow ? 'phone' : 'desk-page'}
+            onBack={() =>
+              void navigate({
+                to: '/desk/assistant',
+                search: { tab: 'inbox' },
+              })
+            }
+          />
+        </PageSurface>
+      </div>
     );
   }
 
   return (
-    <PageSurface fill>
-      <ChatView
-        mode="desk-page"
-        titleSlot={<ChatHubMenu />}
-        tabsSlot={
-          <LiquidTabs
-            label={m.inbox_tabs_label()}
-            size="md"
-            block={narrow}
-            value={tab}
-            onValueChange={(next) => {
-              void navigate({
-                to: '/desk/assistant',
-                search: next === 'inbox' ? { tab: 'inbox' } : {},
-                replace: true,
-              });
-            }}
-            tabs={[
-              { value: 'chat', label: m.chat_tab() },
-              { value: 'inbox', label: m.inbox_tab(), count: unreadCount > 0 ? unreadCount : undefined },
-            ]}
-          />
-        }
-        hideNewConversation={tab === 'inbox'}
-        contentSlot={
-          tab === 'inbox' ? (
-            <InboxView
-              items={items}
-              unreadByWriter={unreadByWriter}
-              isLoading={inboxState.data === undefined}
-              onSelectWriter={(writer) =>
+    <div data-fill className={PAGE_CLASS}>
+      <PageSurface fill>
+        <ChatView
+          mode="desk-page"
+          titleSlot={<ChatHubMenu />}
+          tabsSlot={
+            <LiquidTabs
+              label={m.inbox_tabs_label()}
+              size="md"
+              block={narrow}
+              value={tab}
+              onValueChange={(next) => {
                 void navigate({
                   to: '/desk/assistant',
-                  search: { tab: 'inbox', writer },
-                })
-              }
-              specialists={specialists}
-              insetBottom={narrow}
+                  search: next === 'inbox' ? { tab: 'inbox' } : {},
+                  replace: true,
+                });
+              }}
+              tabs={[
+                { value: 'chat', label: m.chat_tab() },
+                { value: 'inbox', label: m.inbox_tab(), count: unreadCount > 0 ? unreadCount : undefined },
+              ]}
             />
-          ) : undefined
-        }
-      />
-    </PageSurface>
+          }
+          hideNewConversation={tab === 'inbox'}
+          contentSlot={
+            tab === 'inbox' ? (
+              <InboxView
+                items={items}
+                unreadByWriter={unreadByWriter}
+                isLoading={inboxState.data === undefined}
+                onSelectWriter={(writer) =>
+                  void navigate({
+                    to: '/desk/assistant',
+                    search: { tab: 'inbox', writer },
+                  })
+                }
+                specialists={specialists}
+                insetBottom={narrow}
+              />
+            ) : undefined
+          }
+        />
+      </PageSurface>
+    </div>
   );
 }

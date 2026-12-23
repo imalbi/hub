@@ -9,6 +9,7 @@ import {
 import { useReducedMotion } from 'motion/react';
 import { LiquidTabs } from '../components/ui/liquid-tabs.tsx';
 import * as m from '../paraglide/messages.js';
+import { useOptionalAssistantState } from './assistant-state.tsx';
 import { ChatView } from './chat-view.tsx';
 import { InboxThread } from './inbox-thread.tsx';
 import { InboxView, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
@@ -105,6 +106,14 @@ export function DeskAssistantPanel({
   const [customWidthRem, setCustomWidthRem] = useState<number | null>(() => loadStoredWidthRem(metrics));
   const [resizeMode, setResizeMode] = useState<ResizeMode>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startWidthRem: number; latestRem: number } | null>(null);
+  const barAsks = useOptionalAssistantState()?.barAsks ?? 0;
+  const [seenBarAsks, setSeenBarAsks] = useState(barAsks);
+  if (barAsks !== seenBarAsks) {
+    setSeenBarAsks(barAsks);
+    setTabDirection(-1);
+    setTab('chat');
+    setSelectedWriter(null);
+  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

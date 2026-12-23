@@ -67,6 +67,11 @@ export interface AssistantStateValue {
   backgroundStatus: AssistantBackgroundStatus;
   beginBackgroundRun: () => (completed: boolean) => void;
   submitAsk: (text: string, clarification?: { question: string; reply: string; historyId: number | null }) => void;
+  /** A question typed in the desk bar: sent, or left in the draft while the chat cannot take it. */
+  askFromBar: (text: string) => void;
+  barAsks: number;
+  /** True once per askFromBar, for the chat view that takes the focus. */
+  claimBarFocus: () => boolean;
   handleComposerSubmit: (value: string) => void;
   handleClarifyReply: (turn: ConversationTurn, question: string, reply: string) => void;
   handleStop: () => void;
@@ -104,6 +109,9 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const [settledOffPageRunId, setSettledOffPageRunId] = useState(0);
   const [acknowledgedRunId, setAcknowledgedRunId] = useState(0);
 
+  const [barAsks, setBarAsks] = useState(0);
+
+  const claimedBarAsksRef = useRef(0);
   const runCounterRef = useRef(0);
   const onAssistantPageRef = useRef(onAssistantPage);
   const streamAbortRef = useRef<(() => void) | null>(null);
@@ -139,7 +147,10 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
 
   const conversation: ConversationData | undefined = conversationQuery.data;
   const conversationId = conversation?.conversationId;
-  const turns = conversation?.turns ?? [];
+  // The server saves a turn as running at once: a refetch mid-answer would show it next to its own pending bubble.
+  const turns = (conversation?.turns ?? []).filter(
+    (turn) => !(pendingAsk && !pendingAsk.reply && turn.status === 'running' && turn.request === pendingAsk.text),
+  );
 
   const registryByPath = new Map<string, RegistryAction>();
   for (const action of registryQuery.data ?? []) {
@@ -213,7 +224,11 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     };
   }
 
-  function submitAsk(text: string, clarification?: { question: string; reply: string; historyId: number | null }) {
+  function submitAsk(
+    text: string,
+    clarification?: { question: string; reply: string; historyId: number | null },
+    keepDraft = false,
+  ) {
     const trimmed = text.trim();
     if (!trimmed || busy || composerDisabled) return;
 
@@ -225,7 +240,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
 
     setFailedAsk(null);
     setPendingAsk({ text: trimmed, reply: clarification?.reply, streamedText: '' });
-    if (!clarification) setDraft('');
+    if (!clarification && !keepDraft) setDraft('');
 
     const requestId = makeRequestId();
     const activeConv = conversationId;
@@ -321,6 +336,19 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
         },
       },
     );
+  }
+
+  function askFromBar(text: string) {
+    setBarAsks((count) => count + 1);
+    if (busy || composerDisabled) setDraft((current) => (current ? `${current}\n${text}` : text));
+    else submitAsk(text, undefined, true);
+  }
+
+  // The chat that takes the focus may mount after the question (Inbox on the Assistente page), so a count is claimed.
+  function claimBarFocus() {
+    if (claimedBarAsksRef.current === barAsks) return false;
+    claimedBarAsksRef.current = barAsks;
+    return true;
   }
 
   function handleComposerSubmit(value: string) {
@@ -430,6 +458,9 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     backgroundStatus,
     beginBackgroundRun: () => beginBackgroundRun(),
     submitAsk,
+    askFromBar,
+    barAsks,
+    claimBarFocus,
     handleComposerSubmit,
     handleClarifyReply,
     handleStop,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useLocation } from '@tanstack/react-router';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatedItem, AnimatedRows } from '../components/animated-list.tsx';
@@ -108,6 +109,7 @@ function ChatViewContent({
     composerDisabled,
     newConversationPending,
     submitAsk,
+    claimBarFocus,
     handleComposerSubmit,
     handleClarifyReply,
     handleStop,
@@ -125,6 +127,15 @@ function ChatViewContent({
     focusedPanelRef.current = true;
     composerWrapRef.current?.querySelector('textarea')?.focus();
   }, [mode, autoFocusReady, composerDisabled]);
+
+  // An open panel leaves the focus to the Assistente page's own chat.
+  const behindPage = useLocation().pathname.replace(/\/$/, '') === '/desk/assistant' && mode === 'panel';
+  // Every commit: the composer a question from the bar waits for can appear later (tab, route, panel opening).
+  useEffect(() => {
+    if (behindPage || conversationLoading || (mode === 'panel' && !autoFocusReady)) return;
+    const composer = composerWrapRef.current?.querySelector('textarea');
+    if (composer && claimBarFocus()) composer.focus();
+  });
 
   const streamedText = pendingAsk?.streamedText ?? '';
   const latestTurn = turns.at(-1);
