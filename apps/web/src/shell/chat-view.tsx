@@ -287,7 +287,13 @@ function ChatViewContent({
 
         <AnimatedRows>
           {turns.map((turn, index) => (
-            <AnimatedItem key={turn.id} {...itemMotion} className="flex flex-col gap-sm">
+            <AnimatedItem
+              key={turn.id}
+              {...itemMotion}
+              // A turn answered here was already on screen while it streamed: fading it in would make the answer blink.
+              initial={turn.id in extrasByTurnId ? false : itemMotion.initial}
+              className="flex flex-col gap-sm"
+            >
               <ChatTurnItem
                 turn={turn}
                 extras={extrasByTurnId[turn.id]}
@@ -316,33 +322,28 @@ function ChatViewContent({
               />
             </AnimatedItem>
           ))}
-
-          {showPendingAsk && pendingAsk ? (
-            <AnimatedItem
-              key={`pending-${pendingAsk.reply ?? pendingAsk.text}`}
-              {...itemMotion}
-              layout={false}
-              exit={undefined}
-              className="flex flex-col gap-sm"
-            >
-              {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
-              {pendingAsk.streamedText ? (
-                <AssistantText
-                  text={pendingAsk.streamedText}
-                  className="text-label leading-relaxed font-normal text-foreground"
-                />
-              ) : (
-                <ThinkingTrace
-                  variant="tools"
-                  status="running"
-                  label={m.chat_tool_running()}
-                  steps={[{ label: m.chat_tool_running(), status: 'running' }]}
-                  labels={getThinkingTraceLabels()}
-                />
-              )}
-            </AnimatedItem>
-          ) : null}
         </AnimatedRows>
+
+        {/* Outside AnimatedRows, so it leaves in the same commit that brings the saved turn: never both on the page. */}
+        {showPendingAsk && pendingAsk ? (
+          <AnimatedItem {...itemMotion} layout={false} className="flex flex-col gap-sm">
+            {!pendingAsk.reply ? <UserBubble text={pendingAsk.text} /> : <UserBubble text={pendingAsk.reply} />}
+            {pendingAsk.streamedText ? (
+              <AssistantText
+                text={pendingAsk.streamedText}
+                className="text-label leading-relaxed font-normal text-foreground"
+              />
+            ) : (
+              <ThinkingTrace
+                variant="tools"
+                status="running"
+                label={m.chat_tool_running()}
+                steps={[{ label: m.chat_tool_running(), status: 'running' }]}
+                labels={getThinkingTraceLabels()}
+              />
+            )}
+          </AnimatedItem>
+        ) : null}
 
         {failedAsk ? (
           <div className="flex flex-col gap-sm">

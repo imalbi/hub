@@ -247,6 +247,45 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
   }
 });
 
+test('the saved answer takes the place of the streamed one: never twice on the page, never fading back in', async ({
+  page,
+  pc,
+}) => {
+  const answer = 'Hai un post-it aperto per oggi da controllare.';
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+    await page.goto('/desk');
+    await page.getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await panel.getByPlaceholder('Chiedi a Hub').fill('riassumi le note');
+    // Every change of the page is checked, not a sample: the defect lasted one frame.
+    const watch = await page.evaluateHandle((text) => {
+      const seen = { shown: false, copies: 0, lowest: 1 };
+      const look = () => {
+        const found = [...document.querySelectorAll('p')].filter((el) => el.textContent === text);
+        seen.copies = Math.max(seen.copies, found.length);
+        let opacity = found.length > 0 ? 1 : 0;
+        for (let el: Element | null = found.at(-1) ?? null; el; el = el.parentElement)
+          opacity *= Number(getComputedStyle(el).opacity);
+        if (seen.shown) seen.lowest = Math.min(seen.lowest, opacity);
+        else seen.shown = opacity === 1;
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+      return seen;
+    }, answer);
+    await panel.getByRole('button', { name: 'Invia' }).click();
+    // The composer offers Invia again only when the saved turn is in.
+    await expect(panel.getByText(answer)).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Invia' })).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await watch.jsonValue()).toEqual({ shown: true, copies: 1, lowest: 1 });
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
+
 async function latestHistoryEntry(pc: APIRequestContext): Promise<{ request?: string; status?: string } | null> {
   const res = await pc.get('/trpc/assistant.history');
   expect(res.ok()).toBe(true);
