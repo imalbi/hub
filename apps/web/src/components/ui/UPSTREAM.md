@@ -12,4 +12,4 @@ The original imports were vendored by hand or copied from a CLI scratch director
 
 ## Hub originals
 
-`crossfade.tsx`, `fading-line.tsx` and `loading-skeleton.tsx` were added in Hub commit `71fa8b2` on 2026-11-18 as application components. They have no Hairline copyright header because they are not vendored Hairline files. Their headers point here to distinguish this provenance from the adjacent vendored components. Tests in this directory are Hub originals too.
+`crossfade.tsx`, `fading-line.tsx` and `loading-skeleton.tsx` were added in Hub commit `71fa8b2` on 2026-11-18 as application components. They have no Hairline copyright header because they are not vendored Hairline files. Their headers point here to distinguish this provenance from the adjacent vendored components. `list-end.tsx` is a Hub original as well (2026-12-23). Tests in this directory are Hub originals too.

@@ -164,7 +164,7 @@ export interface SheetProps {
   initialFocus?: React.RefObject<HTMLElement | null> | (() => HTMLElement | null) | null;
   /** Press on the veil closes it. Turn off for forms that would lose work. */
   dismissible?: boolean;
-  /** Width of a side sheet in px. */
+  /** Width of a side sheet in px at the 100% root; it grows with the root size like everything inside it. */
   width?: number;
   className?: string;
 }
@@ -234,7 +234,7 @@ export function Sheet({
                 ? SHEET_BOTTOM_OUTER_CLASS
                 : `pointer-events-none absolute inset-y-0 flex p-xs ${side === 'left' ? 'left-0' : 'right-0'}`
             }
-            style={{ width: bottom ? undefined : `min(${width}px, 100vw)` }}
+            style={{ width: bottom ? undefined : `min(${width / 16}rem, 100vw)` }}
           >
             <div
               className={
