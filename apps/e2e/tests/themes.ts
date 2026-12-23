@@ -23,7 +23,10 @@ export async function themeSettled(page: Page) {
 
 // The fake server reads this copy of the fixture (see `apps/server/src/testing/fake.ts`).
 const schemePath = join(RUN_TMP, 'hub-e2e-caelestia-scheme.json');
-const fixture = readFileSync(new URL('../../server/src/modules/theme/fixtures/scheme.json', import.meta.url), 'utf8');
+export const fixture = readFileSync(
+  new URL('../../server/src/modules/theme/fixtures/scheme.json', import.meta.url),
+  'utf8',
+);
 
 /** Rewrites the fake Caelestia scheme; call `restoreScheme` in `finally`. */
 export function writeScheme(change: (scheme: { mode: string; colours: Record<string, string> }) => void) {
@@ -31,6 +34,9 @@ export function writeScheme(change: (scheme: { mode: string; colours: Record<str
   change(scheme);
   writeFileSync(schemePath, JSON.stringify(scheme));
 }
+
+/** The fake Caelestia scheme as the server reads it now. */
+export const schemeText = () => readFileSync(schemePath, 'utf8');
 
 export function restoreScheme() {
   writeFileSync(schemePath, fixture);

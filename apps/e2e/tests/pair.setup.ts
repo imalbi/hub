@@ -1,5 +1,5 @@
 import { expect, test as setup } from '@playwright/test';
-import { DECK_STATE, PC_URL, PHONE_URL } from './hosts.ts';
+import { DECK_STATE, PC_URL, PHONE_URL, askSupervisor } from './hosts.ts';
 
 // The real flow, every run: the desk shows a code, a fresh browser enters it on the pairing screen and reaches the tiles.
 setup('pair the deck through the desk and the pairing screen', async ({ browser }) => {
@@ -19,4 +19,6 @@ setup('pair the deck through the desk and the pairing screen', async ({ browser 
   await phone.storageState({ path: DECK_STATE });
   await phone.close();
   await desk.close();
+  // What every clean server starts from: the fixtures and this paired deck.
+  await askSupervisor('template');
 });

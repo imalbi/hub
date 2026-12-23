@@ -14,7 +14,7 @@ src/
   core/      trpc, auth, origin, exec, live, config: what every module relies on
   db/        Drizzle schema and connection
   modules/<name>/  one folder per module: router, live hub, parsers, fixtures/ (devices holds pairing too)
-  testing/   fake.ts (the e2e fake server) and fake-desktop.ts: test-only, never imported by index.ts
+  testing/   fake.ts (the e2e fake server), supervisor.ts (runs it, a clean one per test) and fake-desktop.ts: test-only, never imported by index.ts
 ```
 
 - Same flat rules as the web app: no barrels, no folder per file, a helper lives in the one module that uses it until a second one does.

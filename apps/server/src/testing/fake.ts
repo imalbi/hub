@@ -26,11 +26,19 @@ import type { Run } from '../core/exec.ts';
 import { createFakeExtraction } from './fake-extraction.ts';
 import { createFakeCatalog } from './fake-catalog.ts';
 import { createFakeVoice } from './fake-voice.ts';
-import { createFakeStorage } from './fake-storage.ts';
+import { createFakeStorage, publishFakeStorage } from './fake-storage.ts';
 
 // Fixtures live in the run's own folder (`apps/e2e/tests/hosts.ts` makes one per run), so two runs never share a file.
 const runDir = process.env.HUB_E2E_TMP ?? mkdtempSync(join(tmpdir(), 'hub-e2e-'));
-const storageDir = createFakeStorage(runDir);
+// Set by `supervisor.ts`: this process only prepares itself, in this folder, and takes over when told to. Until then it
+// writes nothing outside it, because the server now answering uses the run's shared files.
+const preparedStorage = process.env.HUB_E2E_STORAGE;
+if (preparedStorage) {
+  // A supervisor killed outright leaves nobody to stop this process.
+  process.once('disconnect', () => process.exit());
+  if (!process.connected) process.exit();
+}
+const storageDir = preparedStorage ?? createFakeStorage(runDir);
 const webPort = process.env.HUB_E2E_WEB_PORT ?? '5190';
 const serverPort = process.env.HUB_PORT ?? '4190';
 const defaultDist = fileURLToPath(new URL('../../../web/dist', import.meta.url));
@@ -40,21 +48,25 @@ const webRoot = existsSync(join(candidateWebRoot, 'index.html')) ? candidateWebR
 // A copy of the fixture scheme, so e2e can rewrite it to check that the Caelestia theme follows live.
 // `apps/e2e/tests/themes.ts` writes the same path.
 const caelestiaScheme = join(runDir, 'hub-e2e-caelestia-scheme.json');
-copyFileSync(new URL('../modules/theme/fixtures/scheme.json', import.meta.url), caelestiaScheme);
-
 // A powerstat directory with fixed readings: the status is dated far ahead so it never goes stale, and today has an
 // hour of samples at 150 W from 08:00 (0.15 kWh), so screenshots read the same whenever the suite runs.
 const powerstatDir = join(runDir, 'hub-e2e-powerstat');
-mkdirSync(powerstatDir, { recursive: true });
-writeFileSync(join(powerstatDir, 'status.json'), JSON.stringify({ ts: 4_102_444_800, total_w: 212.4 }));
-const today = new Date();
-const pad = (n: number) => String(n).padStart(2, '0');
-const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-const samples = Array.from(
-  { length: 61 },
-  (_, minute) => `${day}T${pad(8 + Math.floor(minute / 60))}:${pad(minute % 60)}:00,150.0`,
-);
-writeFileSync(join(powerstatDir, 'samples.csv'), ['iso,total_w', ...samples].join('\n'));
+
+/** The files specs reach by a fixed path: written only by the server that is about to answer. */
+function publishFixtures() {
+  publishFakeStorage(runDir, storageDir);
+  copyFileSync(new URL('../modules/theme/fixtures/scheme.json', import.meta.url), caelestiaScheme);
+  mkdirSync(powerstatDir, { recursive: true });
+  writeFileSync(join(powerstatDir, 'status.json'), JSON.stringify({ ts: 4_102_444_800, total_w: 212.4 }));
+  const today = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const samples = Array.from(
+    { length: 61 },
+    (_, minute) => `${day}T${pad(8 + Math.floor(minute / 60))}:${pad(minute % 60)}:00,150.0`,
+  );
+  writeFileSync(join(powerstatDir, 'samples.csv'), ['iso,total_w', ...samples].join('\n'));
+}
 
 // Labels match the generic descriptions in the pw-dump fixture. The e2e Vite (see apps/e2e) is not a dev origin
 // of the real server, so its origins (the run's Vite port) go on the allowlist or every WebSocket upgrade is refused.
@@ -108,7 +120,8 @@ const isLoopback: IsLoopback = ({ headers }) => headers.host?.split(':')[0] === 
 // Impostazioni writes this file, never the real config. A restart builds the server again from the fixture config plus
 // whatever the file holds (top-level keys replace the fixture's), the way the real one reloads `config.local.json`.
 const configPath = join(storageDir, 'hub-e2e-config.json');
-writeFileSync(configPath, '{}\n');
+// A prepared folder already holds the template's file.
+if (!existsSync(configPath)) writeFileSync(configPath, '{}\n');
 // A file, not memory: the restart keeps paired devices and module data, as the real service does.
 const dbPath = join(storageDir, 'hub-e2e.db');
 // How long the server stays down on a restart, long enough for the page to show it.
@@ -1208,17 +1221,30 @@ hooks(app);
 
 if (process.env.HUB_E2E_NODE === '1') {
   // Seed peer pairing before listening so the primary mounts remote proxy routes on initial boot.
-  writePrimaryRoleConfig('primary');
-  await seedPeerAndToken(app);
-  await app.close();
-  app = build();
-  hooks(app);
+  // A folder copied from the template is already paired.
+  if (!existsSync(secondaryTokenPath)) {
+    writePrimaryRoleConfig('primary');
+    await seedPeerAndToken(app);
+    await app.close();
+    app = build();
+    hooks(app);
+  }
   nodeLinkReady = true;
 }
 
+if (preparedStorage) {
+  await app.ready();
+  const go = new Promise((resolve) => process.once('message', resolve));
+  process.send?.('ready');
+  await go;
+}
+publishFixtures();
+// Tells the supervisor this server is no longer as it started. `inject`, used to prepare it, does not count.
+if (preparedStorage) app.server.once('request', () => process.send?.('used'));
 await listen();
 
 if (process.env.HUB_E2E_NODE === '1') {
   await startSecondaryNode();
   await waitForPeerState(true);
 }
+if (preparedStorage) process.send?.('serving');

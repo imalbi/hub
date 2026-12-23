@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -46,4 +47,23 @@ export const DECK_STATE = join(RUN_TMP, 'deck.json');
 /** Persistent fixture paths are chosen by the fake server, and survive its intentional in-process restart. */
 export function fakeStoragePath(...parts: string[]) {
   return join(readFileSync(join(RUN_TMP, 'hub-e2e-storage'), 'utf8'), ...parts);
+}
+
+/**
+ * The fake server runs under `apps/server/src/testing/supervisor.ts`. `template` keeps a copy of its data as it is now,
+ * `next` replaces it with a new process started from that copy, `unused` does so only if it has answered a request.
+ */
+export function askSupervisor(action: 'template' | 'next' | 'unused') {
+  return new Promise<void>((resolve, reject) => {
+    const options = { socketPath: join(RUN_TMP, 'supervisor.sock'), path: `/${action}`, method: 'POST' };
+    request(options, (response) => {
+      let body = '';
+      response.on('data', (chunk) => (body += String(chunk)));
+      response.on('end', () =>
+        response.statusCode === 200 ? resolve() : reject(new Error(`supervisor ${action}: ${body}`)),
+      );
+    })
+      .on('error', reject)
+      .end();
+  });
 }
