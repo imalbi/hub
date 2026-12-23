@@ -37,6 +37,8 @@ export interface ActionButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLB
   onReset?: () => void;
   /** Called with whatever `action` threw. */
   onError?: (error: unknown) => void;
+  /** Allow long labels to wrap inside narrow containers instead of overflowing on one line. */
+  wrap?: boolean;
 }
 
 const DEFAULT_LABELS: Record<ActionStatus, string> = {
@@ -115,6 +117,7 @@ export function ActionButton({
   resetAfter = 2000,
   onReset,
   onError,
+  wrap = false,
   children,
   disabled = false,
   className = '',
@@ -235,7 +238,7 @@ export function ActionButton({
           void handleClick(event);
         }}
         style={style}
-        className={`relative inline-flex cursor-pointer items-center justify-center rounded-full font-medium whitespace-nowrap select-none disabled:cursor-default disabled:opacity-45 aria-disabled:cursor-default ${s.height} ${toneClass} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${className}`}
+        className={`relative inline-flex cursor-pointer items-center justify-center rounded-full font-medium select-none disabled:cursor-default disabled:opacity-45 aria-disabled:cursor-default ${wrap ? 'py-2xs text-center leading-tight whitespace-normal' : 'whitespace-nowrap'} ${s.height} ${toneClass} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${className}`}
         {...props}
       >
         {/* The icon slot opens and closes; icons trade places through a blur. */}
@@ -259,8 +262,8 @@ export function ActionButton({
             </span>
           ))}
         </span>
-        <span data-action-label>
-          <TextMorph>{currentLabel}</TextMorph>
+        <span data-action-label className={wrap ? 'min-w-0' : undefined}>
+          <TextMorph animateWidth={!wrap}>{currentLabel}</TextMorph>
         </span>
       </button>
       {/* Outside the button, so the announcement isn't read as part of its name. */}

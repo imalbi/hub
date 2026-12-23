@@ -343,7 +343,8 @@ export function PillSelect({
       className={`relative ${block ? 'flex w-full min-w-0' : 'inline-flex'} ${className}`}
       onKeyDown={(e) => {
         setQuiet(false);
-        if (e.key === 'Escape' && expanded) {
+        // Handle Escape while opening too (before the double-rAF focuses the listbox) so parent dialogs stay open.
+        if (e.key === 'Escape' && (phase === 'opening' || phase === 'open')) {
           e.preventDefault();
           e.stopPropagation();
           close();
