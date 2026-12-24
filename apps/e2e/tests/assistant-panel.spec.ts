@@ -598,6 +598,8 @@ test('Plan 252 slice 2: dock stays put and assistant panel stops above dock at 1
     const dock = dockOf(page);
     const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
     await expect(chip).toBeVisible();
+    // The song arrives after the first paint and widens the dock.
+    await expect(dock.getByRole('button', { name: 'Title', exact: true })).toBeVisible();
     await settled(page);
     const dockBefore = (await dock.boundingBox())!;
     const pillBefore = (await dock.locator('> div').boundingBox())!;

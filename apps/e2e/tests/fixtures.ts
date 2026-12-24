@@ -4,6 +4,9 @@ import { PC_URL, PHONE_URL, askSupervisor } from './hosts.ts';
 export { expect } from '@playwright/test';
 export type { Page, APIRequestContext, Locator } from '@playwright/test';
 
+// Wednesday 2026-11-04 10:00 Europe/Rome (CET), matching the date used by the visual specs and server TEST_NOW.
+export const TEST_NOW = new Date('2026-11-04T10:00:00+01:00');
+
 export type Options = { cleanServer: boolean };
 
 /**

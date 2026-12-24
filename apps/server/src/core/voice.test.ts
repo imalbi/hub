@@ -176,16 +176,43 @@ void test('30 second capture deadline finishes the utterance and releases captur
   assert.deepEqual(voice.state().answer, answer);
   await voice.close();
 });
-void test('TTS reports actual statuses and never reads model claims or raw results', () => {
+void test('a spoken turn reads the answer, never a raw result', () => {
+  const read = { path: 'a', label: 'Agenda', status: 'done', result: 'SECRET' } as const;
+  assert.equal(spokenAnswer({ steps: [], text: 'Oggi è giovedì.' }), 'Oggi è giovedì.');
+  assert.equal(
+    spokenAnswer({ steps: [read], text: 'Hai due impegni:\nPalestra\nCena' }),
+    'Hai due impegni: Palestra. Cena',
+  );
+  assert.equal(spokenAnswer({ steps: [], clarification: 'Quale brano?' }), 'Quale brano?');
+  assert.equal(spokenAnswer({ steps: [read] }), 'Agenda: eseguito.');
+});
+void test('a spoken turn says what did not go through before the answer', () => {
   const text = spokenAnswer({
-    text: 'SECRET claimed success',
+    text: 'Domani sei libero.',
     steps: [
       { path: 'a', label: 'Azione', status: 'awaiting confirmation', result: 'SECRET' },
       { path: 'b', label: 'Seconda', status: 'failed' },
+      { path: 'c', label: 'Terza', status: 'done' },
     ],
   });
-  assert.equal(text, 'Azione: richiede conferma sullo schermo. Seconda: non riuscito.');
-  assert.ok(spokenAnswer({ steps: [], clarification: 'SECRET' }).includes('chiarimento'));
+  assert.equal(text, 'Azione: richiede conferma sullo schermo. Seconda: non riuscito. Domani sei libero.');
+});
+void test('a long spoken answer fits the voice worker and stops at a sentence', () => {
+  const long = spokenAnswer({ steps: [], text: 'Una frase di prova. '.repeat(60) });
+  assert.ok(long.length <= 400);
+  assert.ok(long.endsWith('Una frase di prova. Il resto è sullo schermo.'));
+  const unbroken = spokenAnswer({ steps: [], text: 'a'.repeat(900) });
+  assert.ok(unbroken.length <= 400 && unbroken.endsWith(' Il resto è sullo schermo.'));
+});
+void test('a typed question stays silent with the voice on', async () => {
+  const { calls, deps } = fixture();
+  const voice = createVoice(config(), deps);
+  voice.start(async () => ({ steps: [], text: 'Oggi è giovedì.' }), 'che giorno è oggi');
+  await settled(voice);
+  assert.deepEqual(calls, []);
+  assert.equal(voice.state().answer?.text, 'Oggi è giovedì.');
+  assert.equal(voice.state().phase, 'idle');
+  await voice.close();
 });
 void test('missing runtime stays sanitized and text can recover', async () => {
   const { deps } = fixture();

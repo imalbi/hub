@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createPowerLive, parsePowerStatus, parseTodayKwh } from './power.ts';
+import { TEST_NOW } from '../../testing/test-clock.ts';
 
 const fixtures = new URL('fixtures/powerstat/', import.meta.url);
 const status = readFileSync(new URL('status.json', fixtures), 'utf8');
@@ -30,6 +31,7 @@ void test("today's kWh counts from local midnight, skips gaps and bad rows", () 
 });
 
 void test('the hub reads a directory, and a missing one or no directory is null', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const dir = mkdtempSync(join(tmpdir(), 'hub-powerstat-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(fixtures, dir, { recursive: true });
@@ -42,6 +44,7 @@ void test('the hub reads a directory, and a missing one or no directory is null'
 });
 
 void test('an unreadable samples file keeps the watts and counts no kWh; a changed file is parsed again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const dir = mkdtempSync(join(tmpdir(), 'hub-powerstat-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ ts: Date.now() / 1000, total_w: 99 }));

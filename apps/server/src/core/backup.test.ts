@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { TEST_NOW } from '../testing/test-clock.ts';
 import { emptyConfig } from './config.ts';
 import { openDb } from '../db/index.ts';
 import { createDeviceSockets } from './auth.ts';
@@ -27,9 +28,10 @@ const stateSchema = z.object({
   date: z.string().optional(),
   copies: z.number().optional(),
 });
-const today = localDate(new Date());
+const today = localDate(TEST_NOW);
 
 async function setup(t: TestContext, backup: { dir?: string } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const root = await mkdtemp(join(tmpdir(), 'hub-backup-'));
   const dbPath = join(root, 'hub.db');
   const app = buildServer({
@@ -183,6 +185,7 @@ void test('GFS prune never produces duplicates and never touches non-date or inv
 });
 
 void test('prune never removes the newest backup or today even under zero retention', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   assert.equal(planPrune(['2026-11-01']).includes('2026-11-01'), false);
   const root = await mkdtemp(join(tmpdir(), 'hub-backup-today-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -201,6 +204,7 @@ void test('prune never removes the newest backup or today even under zero retent
 });
 
 void test('a failed copy keeps older copies, leaves no partial and answers a fixed sentence', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const root = await mkdtemp(join(tmpdir(), 'hub-backup-fail-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const core = new DatabaseSync(':memory:');
@@ -225,7 +229,7 @@ void test('a failed copy keeps older copies, leaves no partial and answers a fix
   assert.equal((await bad.run()).status, 'failed');
   assert.deepEqual(await readdir(dir), ['2026-01-01']);
   assert.equal((await service.run()).status, 'ok');
-  assert.deepEqual(await readdir(dir), [localDate(new Date())]);
+  assert.deepEqual(await readdir(dir), [today]);
 });
 
 void test('the daily check copies at start, not again within the day, and again after midnight', async (t) => {
@@ -306,6 +310,7 @@ void test('with an in-memory database nothing is written and the state says it i
 });
 
 void test('closing the server during the start copy lets it finish before any database closes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const root = await mkdtemp(join(tmpdir(), 'hub-backup-close-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const app = buildServer({

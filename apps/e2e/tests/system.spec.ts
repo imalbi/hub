@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures.ts';
+import { expect, TEST_NOW, test } from './fixtures.ts';
 import { controlSockets } from './sockets.ts';
 import { SERVER_URL } from './hosts.ts';
 
@@ -208,11 +208,13 @@ test('the Backup row says it never ran, then shows the time and count a run answ
   await expect(row).toContainText('Mai eseguito');
   await expect(row).not.toContainText('Copia del server');
   // A fixed answer: the fake must not copy anything.
-  const at = new Date();
+  await page.clock.setFixedTime(TEST_NOW);
+  const at = new Date(TEST_NOW);
   at.setHours(3, 12, 0, 0);
+  const date = `${TEST_NOW.getFullYear()}-${String(TEST_NOW.getMonth() + 1).padStart(2, '0')}-${String(TEST_NOW.getDate()).padStart(2, '0')}`;
   await page.route('**/trpc/backup.run*', (route) =>
     route.fulfill({
-      json: [{ result: { data: { status: 'ok', at: at.getTime(), date: '2026-11-16', copies: 4, bytes: 1024 } } }],
+      json: [{ result: { data: { status: 'ok', at: at.getTime(), date, copies: 4, bytes: 1024 } } }],
     }),
   );
   await row.getByRole('button', { name: 'Esegui backup' }).click();

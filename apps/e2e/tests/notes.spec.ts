@@ -445,10 +445,10 @@ test('W1 & W3: every size fits at 4K and 1080p and Grande caps 8 notes to 6 with
         .toBe(true);
     }
   }
+});
 
-  const open: Array<{ id: string }> = (await (await pc.get('/trpc/notes.open')).json()).result.data;
-  for (const { id } of open) await pc.post('/trpc/notes.remove', { data: { id }, headers: json });
-
+test('W3: at 1080p Grande caps 8 long later notes to 3 with altri 5 post-it', async ({ page, pc }) => {
+  const widget = page.getByRole('region', { name: 'Post-it', exact: true });
   for (let index = 1; index <= 8; index++) {
     await pc.post('/trpc/notes.add', {
       data: {

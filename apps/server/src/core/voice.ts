@@ -36,7 +36,11 @@ type Ask = (
   conversationId?: string | null,
 ) => Promise<AssistantAnswer>;
 
-// Speak only execution status, never raw tool results or model-authored success claims.
+// The voice worker takes 400 characters at most.
+const maxSpoken = 400;
+const moreOnScreen = ' Il resto è sullo schermo.';
+
+// Read the answer aloud, after what did not go through; never a step's raw result.
 export function spokenAnswer(answer: AssistantAnswer) {
   const statuses = {
     done: 'eseguito',
@@ -45,14 +49,22 @@ export function spokenAnswer(answer: AssistantAnswer) {
     failed: 'non riuscito',
     skipped: 'non eseguito',
   };
-  if (answer.steps.length)
-    return answer.steps
+  const reply = (answer.text ?? answer.clarification ?? '').trim();
+  const spoken = [
+    ...answer.steps
+      .filter((step) => !reply || step.status !== 'done')
       .slice(0, 3)
-      .map((step) => `${step.label.slice(0, 80)}: ${statuses[step.status]}.`)
-      .join(' ');
-  return answer.clarification
-    ? 'Serve un chiarimento. Leggi la domanda sullo schermo.'
-    : 'Nessuna azione eseguita. Leggi la risposta sullo schermo.';
+      .map((step) => `${step.label.slice(0, 80)}: ${statuses[step.status]}.`),
+    // A line break is a pause on screen: give the voice a full stop there.
+    reply.replace(/([^\s.,:;!?])\s*\n\s*/g, '$1. ').replace(/\s+/g, ' '),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (!spoken) return 'Leggi la risposta sullo schermo.';
+  if (spoken.length <= maxSpoken) return spoken;
+  const head = spoken.slice(0, maxSpoken - moreOnScreen.length);
+  const end = Math.max(...['. ', '! ', '? '].map((mark) => head.lastIndexOf(mark)));
+  return `${end > 0 ? head.slice(0, end + 1) : head}${moreOnScreen}`;
 }
 
 export function createVoice(
@@ -134,6 +146,7 @@ export function createVoice(
     resumeHistory?: boolean,
     conversationId?: string,
   ) {
+    const typed = text !== undefined;
     const resolvedConversationId = skipHistory?.()
       ? null
       : (conversationId ?? history?.currentConversationId() ?? null);
@@ -187,10 +200,9 @@ export function createVoice(
       // Completed side effects remain visible even if cancellation arrived during execution.
       update({ answer });
       signal.throwIfAborted();
-      if (enabled && !state.muted) {
+      // Whoever types reads the answer on screen; only a spoken question gets a voice back.
+      if (!typed && session && !state.muted) {
         stage = 'audio';
-        if (!session && config.voice) session = await deps.session(config.voice, signal);
-        if (!session) throw new Error('Voice disabled');
         update({ phase: 'speaking' });
         const audio = await session.synthesize(spokenAnswer(answer));
         signal.throwIfAborted();

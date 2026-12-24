@@ -10,6 +10,7 @@ import { protectedProcedure, router } from './core/trpc.ts';
 import { localDay } from './core/day.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
+import { TEST_NOW } from './testing/test-clock.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -48,6 +49,7 @@ const extra = defineModule({
 });
 
 async function setup(t: TestContext, stored: Record<string, unknown> = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const dir = await mkdtemp(join(tmpdir(), 'hub-assistant-privacy-'));
   const configPath = join(dir, 'config.json');
   const file = { assistant: { enabled: true }, ...stored };
@@ -88,9 +90,12 @@ async function setup(t: TestContext, stored: Record<string, unknown> = {}) {
     return { status: res.statusCode, data: res.json().result?.data };
   };
   const get = async (path: string) => (await app.inject(`/trpc/${path}`)).json().result.data;
-  const close = (closedToAssistant: string[]) =>
-    post('settings.savePrivacy', { closedToAgents: [], closedToAssistant, fields: [] });
-  const today = localDay(new Date());
+  const close = (closedToAssistant: string[]) => {
+    // Advance past the turn's startedAt because recentContextTurns uses gte(startedAt, changedAt).
+    t.mock.timers.tick(1);
+    return post('settings.savePrivacy', { closedToAgents: [], closedToAssistant, fields: [] });
+  };
+  const today = localDay(TEST_NOW);
   await post('notes.add', { text: 'Chiamare Ottavia', forDay: today });
   await post('calendar.add', { title: 'Visita di prova', day: today, start: '10:00' });
   return { post, get, close, sent, replies, configPath, restarts: () => restarts };

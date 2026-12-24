@@ -10,6 +10,7 @@ import { protectedProcedure, router } from './core/trpc.ts';
 import { buildServer } from './server.ts';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import { startNodePairFixture } from './testing/node-pair-fixture.ts';
+import { TEST_NOW } from './testing/test-clock.ts';
 
 const briefResultSchema = z.object({
   status: z.string(),
@@ -30,6 +31,7 @@ const fetchProbeModule = defineModule({
 });
 
 void test('A3: brief.refresh and module fetch on primary route LLM calls to secondary and keep non-LLM URLs local', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
   const primarySeenUrls: string[] = [];
   const secondarySeenUrls: string[] = [];
 
@@ -70,7 +72,7 @@ void test('A3: brief.refresh and module fetch on primary route LLM calls to seco
   assert.equal(secondarySeenUrls.includes(localModelsUrl), true);
 
   // Seed one note for today so brief.refresh calls the LLM on secondary instead of taking the empty-day shortcut.
-  const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
+  const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(TEST_NOW) });
   assert.equal(noteRes.ok, true);
 
   // brief.refresh on primary is answered by the fake engine on secondary.
@@ -144,7 +146,8 @@ void test('A2: standalone keeps baseFetch unwrapped for local engine URLs', asyn
 });
 
 void test('D1: primary without peer lists fixture mail while brief.refresh and extraction.preview return Peer node offline', async (t) => {
-  const today = new Date().toISOString();
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
+  const today = TEST_NOW.toISOString();
   const fakeMailModule = defineModule({
     name: 'fakemail',
     runsOn: 'primary',
@@ -201,7 +204,7 @@ void test('D1: primary without peer lists fixture mail while brief.refresh and e
   assert.equal(listRes.ok, true);
   assert.deepEqual(listRes.data, [{ id: '310', subject: 'Offerta di colloquio' }]);
 
-  const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(new Date()) });
+  const noteRes = await fx.primaryCall('POST', 'notes.add', { text: 'Controllo', forDay: localDay(TEST_NOW) });
   assert.equal(noteRes.ok, true);
 
   const briefOffline = await fx.primaryCall('POST', 'calendar.brief.refresh');

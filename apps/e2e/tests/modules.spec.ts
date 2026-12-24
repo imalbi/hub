@@ -1,6 +1,6 @@
 import { breakHello } from './broken-module.ts';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures.ts';
+import { expect, TEST_NOW, test } from './fixtures.ts';
 import { answerQueries } from './desktop.ts';
 import { DECK_STATE, PHONE_URL } from './hosts.ts';
 import { freezePomodoro } from './pomodoro-visual.ts';
@@ -58,11 +58,13 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
     try {
       await page.setViewportSize({ width: 3840, height: 2160 });
       // In the evening the capture card starts on Domani, and the post-it would leave Oggi: pin the morning.
-      const morning = new Date();
-      morning.setHours(10, 0, 0, 0);
-      await page.clock.install({ time: morning });
+      await page.clock.install({ time: TEST_NOW });
       await pc.post('/trpc/notes.add', {
-        data: { text: 'Altro saluto', about: { source: 'hello-greetings', id: '2', title: 'Ciao a tutti' } },
+        data: {
+          text: 'Altro saluto',
+          forDay: `${TEST_NOW.getFullYear()}-${String(TEST_NOW.getMonth() + 1).padStart(2, '0')}-${String(TEST_NOW.getDate()).padStart(2, '0')}`,
+          about: { source: 'hello-greetings', id: '2', title: 'Ciao a tutti' },
+        },
       });
       await page.goto('/desk/hello');
       await page.getByRole('button', { name: 'Aggiungi un post-it', exact: true }).click();

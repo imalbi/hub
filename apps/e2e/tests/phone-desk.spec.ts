@@ -1,6 +1,6 @@
 import { clean, seed } from './calendar-data.ts';
 import { answerQueries, pairDevice, revokeDevices } from './desktop.ts';
-import { expect, test } from './fixtures.ts';
+import { expect, TEST_NOW, test } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
 
 const PHONE = { width: 390, height: 844 };
@@ -173,12 +173,12 @@ test('phone Oggi lists each today Post-it once, keeps empty-state false, and kee
 }) => {
   await clean(pc);
   await page.setViewportSize({ width: 375, height: 812 });
-  const now = new Date();
+  await page.clock.setFixedTime(TEST_NOW);
   const localIso = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const today = localIso(now);
-  const tomorrowDate = new Date(now);
-  tomorrowDate.setDate(now.getDate() + 1);
+  const today = localIso(TEST_NOW);
+  const tomorrowDate = new Date(TEST_NOW);
+  tomorrowDate.setDate(TEST_NOW.getDate() + 1);
   const tomorrow = localIso(tomorrowDate);
 
   const json = { 'content-type': 'application/json' };

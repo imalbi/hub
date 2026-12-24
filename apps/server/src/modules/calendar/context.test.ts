@@ -7,6 +7,7 @@ import { createCalendar } from './calendar.ts';
 import { createNotes } from '../notes/notes.ts';
 import { buildServer } from '../../server.ts';
 import { createFakeDesktop } from '../../testing/fake-desktop.ts';
+import { TEST_NOW } from '../../testing/test-clock.ts';
 import { createDeviceSockets } from '../../core/auth.ts';
 import { buildAssistantContextSummary, MAX_CONTEXT_SUMMARY_CHARS } from '../../core/assistant-context.ts';
 import { claimBlockedText, outsideHubText } from '../../core/assistant-guard.ts';
@@ -140,6 +141,14 @@ const chatBodySchema = z.object({
 });
 
 void test('A1: "Che ho domani?" answers from dated summary without tools when scheduled and when empty', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: TEST_NOW });
+  const tomorrow = new Date(TEST_NOW);
+  tomorrow.setDate(TEST_NOW.getDate() + 1);
+  const tomorrowIso = [
+    tomorrow.getFullYear(),
+    String(tomorrow.getMonth() + 1).padStart(2, '0'),
+    String(tomorrow.getDate()).padStart(2, '0'),
+  ].join('-');
   const seenBodies: Array<z.infer<typeof chatBodySchema>> = [];
   const app = buildServer({
     dbPath: ':memory:',
@@ -150,12 +159,6 @@ void test('A1: "Che ho domani?" answers from dated summary without tools when sc
         const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
         seenBodies.push(body);
         const systemContent = body.messages[0]?.content ?? '';
-        const tomorrowDate = new Date(Date.now() + 86_400_000);
-        const tomorrowIso = [
-          tomorrowDate.getFullYear(),
-          String(tomorrowDate.getMonth() + 1).padStart(2, '0'),
-          String(tomorrowDate.getDate()).padStart(2, '0'),
-        ].join('-');
         const reply = systemContent.includes('Visita medica')
           ? `Domani (${tomorrowIso}) hai Visita medica alle 10:30.`
           : 'Domani non hai nessun impegno in agenda.';
@@ -187,12 +190,6 @@ void test('A1: "Che ho domani?" answers from dated summary without tools when sc
   assert.match(seenBodies[0]?.messages[0]?.content ?? '', /Dati attuali di Hub:/);
   assert.match(seenBodies[0]?.messages[0]?.content ?? '', /Nessun impegno nei prossimi 7 giorni/);
 
-  const tomorrow = new Date(Date.now() + 86_400_000);
-  const tomorrowIso = [
-    tomorrow.getFullYear(),
-    String(tomorrow.getMonth() + 1).padStart(2, '0'),
-    String(tomorrow.getDate()).padStart(2, '0'),
-  ].join('-');
   await app.inject({
     method: 'POST',
     url: '/trpc/calendar.add',

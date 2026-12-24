@@ -1,5 +1,5 @@
 import type { Browser } from '@playwright/test';
-import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
+import { expect, TEST_NOW, test, type APIRequestContext, type Page } from './fixtures.ts';
 import { revokeDevices } from './desktop.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
 import { addProposal } from './proposal.ts';
@@ -355,6 +355,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
   });
   const page = await context.newPage();
 
+  await pc.post(`${SERVER_URL}/__fake/schedules`, { data: { clear: true, nowMs: TEST_NOW.getTime() } });
   await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
   const seedRes = await pc.post(`${SERVER_URL}/__fake/inbox`, {
     data: {
@@ -366,6 +367,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
           summary: 'Tre riunioni oggi e una risposta attesa su Lavoro.',
           link: '/desk',
           dedupeKey: `e2e-chat-b3-1-${Date.now()}`,
+          createdAtMs: TEST_NOW.getTime(),
         },
         {
           writer: 'lavoro',
@@ -373,7 +375,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
           summary: 'Due annunci compatibili salvati in Ricerca.',
           link: null,
           dedupeKey: `e2e-chat-b3-2-${Date.now()}`,
-          createdAtMs: Date.now() - 86_400_000,
+          createdAtMs: TEST_NOW.getTime() - 86_400_000,
         },
       ],
     },
@@ -388,6 +390,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     expect(codeRes.ok()).toBe(true);
     const code = (await codeRes.json()).result.data.code;
 
+    await page.clock.setFixedTime(TEST_NOW);
     await page.goto('/chat');
     await page.getByLabel('Codice').fill(code);
     await page.getByLabel('Nome del dispositivo').fill(deviceName);
@@ -437,6 +440,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     await expect(inboxTab).not.toContainText('1');
   } finally {
     await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});
+    await pc.post(`${SERVER_URL}/__fake/schedules`, { data: { clear: true, nowMs: null } }).catch(() => {});
     await revokeDevices(pc, deviceName);
     await context.close();
   }

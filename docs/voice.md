@@ -1,6 +1,6 @@
 # Local voice assistant
 
-Voice is disabled by default. On the Desk, enable the existing assistant first to show **Parla a Hub**. The button or **Ctrl+Shift+Space** starts one local recording, ends it after speech or 30 seconds, transcribes Italian with Whisper and sends one request to the existing assistant. Piper speaks a short execution status. The shortcut ignores held keys, editable fields and other open dialogs.
+Voice is disabled by default. On the Desk, enable the existing assistant first to show **Parla a Hub**. The button or **Ctrl+Shift+Space** starts one local recording, ends it after speech or 30 seconds, transcribes Italian with Whisper and sends one request to the existing assistant. Piper reads the answer aloud (the first 400 characters, then it points to the screen), after any step that did not go through. A typed question stays silent. The shortcut ignores held keys, editable fields and other open dialogs.
 
 ## Owner setup
 

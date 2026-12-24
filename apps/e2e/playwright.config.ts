@@ -10,9 +10,9 @@ import { DECK_STATE, PC_URL, PHONE_URL, SERVER_PORT, SERVER_URL, WEB_PORT } from
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 const privateFolder = process.env.HUB_E2E_PRIVATE;
 const skipVisual = process.env.HUB_E2E_SKIP_VISUAL === '1';
-// Private modules whose specs each get a clean fake server (`cleanServer` in `tests/fixtures.ts`).
+// Every spec gets a clean fake server (`cleanServer` in `tests/fixtures.ts`); a private module only once it is listed here.
 const cleanModules = ['music', 'weather', 'sites', 'sviluppo', 'hue', 'mail', 'study', 'lavoro', 'relazioni'];
-const cleanServer = privateFolder !== undefined && cleanModules.includes(basename(dirname(privateFolder)));
+const cleanServer = privateFolder === undefined || cleanModules.includes(basename(dirname(privateFolder)));
 // Example mode loads modules.example through the private-module root, the same path a private module takes
 // (a root the web glob never reached once went unnoticed because only the example-only branch was exercised).
 const moduleRoot =
@@ -63,7 +63,7 @@ export default defineConfig<Options>({
   // Chromium for all: Safari is the deck's real browser, but layout and logic regressions show up here too.
   // Reduced motion by default: no capture or measurement lands mid-animation. A spec about motion itself opts out with
   // page.emulateMedia({ reducedMotion: 'no-preference' }) before loading.
-  use: { browserName: 'chromium', reducedMotion: 'reduce' },
+  use: { browserName: 'chromium', reducedMotion: 'reduce', cleanServer },
   projects: [
     // Pairs a deck for real once (desk makes the code, the pairing screen redeems it); the others reuse its token.
     { name: 'setup', testMatch: 'pair.setup.ts' },
@@ -186,7 +186,7 @@ export default defineConfig<Options>({
             testDir: privateFolder,
             testMatch: '*.spec.ts',
             snapshotPathTemplate: join(privateFolder, '__screenshots__{/projectName}/{arg}{ext}'),
-            use: { baseURL: PC_URL, viewport: { width: 1920, height: 1080 }, cleanServer },
+            use: { baseURL: PC_URL, viewport: { width: 1920, height: 1080 } },
           },
         ]
       : []),
