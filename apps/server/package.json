@@ -16,6 +16,7 @@
     "node:pair": "node src/node-pair.ts"
   },
   "dependencies": {
+    "@fastify/compress": "~9.4.2",
     "@fastify/helmet": "^13.2.0",
     "@fastify/multipart": "^10.1.7",
     "@fastify/static": "^10.1.12",

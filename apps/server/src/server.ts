@@ -29,6 +29,7 @@ import { createPush, resolveVapidSubject, type PushService } from './core/push.t
 import { createScheduler, invokeScheduledAction } from './core/scheduler.ts';
 import { eq } from 'drizzle-orm';
 import fastifyHelmet from '@fastify/helmet';
+import fastifyCompress from '@fastify/compress';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
@@ -91,6 +92,9 @@ const defaultHubVersion = pkgVersionSchema.parse(
 ).version;
 
 const NODE_EXPIRY_NOTICE_MS = 14 * 86_400_000;
+// Answers only, and only where it is registered: unpacking request bodies would let a small one fill the memory, and
+// uploads, backups and the assistant keep their own bytes.
+const COMPRESS = { globalDecompression: false };
 const stripQuery = (url: string | undefined) => (url ?? '').split('?')[0] ?? '';
 /** The node token travels only in `Authorization: Bearer`, never in the query string. */
 const bearerToken = (authorization: string | undefined) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1] ?? null;
@@ -798,7 +802,9 @@ export function buildServer({
         hostToken,
       );
     scope.register(
-      (trpcScope, _opts, done) => {
+      async (trpcScope) => {
+        // Awaited: it only reaches the routes added after it has loaded.
+        await trpcScope.register(fastifyCompress, COMPRESS);
         trpcScope.addHook('onRequest', async (req, reply) => {
           const { origin } = req.headers;
           if (origin !== undefined && !isAllowedOrigin(origin, allowlist))
@@ -858,10 +864,9 @@ export function buildServer({
             } satisfies FastifyTRPCPluginOptions<AppRouter>['trpcOptions'],
           },
           (err) => {
-            if (err) return done(err);
+            if (err) throw err;
             // Defense in depth: onRequest rejects non-JSON first, and this scope accepts no multipart bodies.
             trpcScope.removeContentTypeParser('multipart/form-data');
-            done();
           },
         );
       },
@@ -869,50 +874,53 @@ export function buildServer({
     );
   });
   if (webRoot) {
-    app.register(fastifyStatic, {
-      root: webRoot,
-      setHeaders(reply, path) {
-        // Vite emits eight-character content hashes; HTML and configuration always revalidate.
-        const hashed = /^assets\/[^/]+-[\w-]{8}\.(?:js|css|woff2?|png|jpe?g|svg|webp|avif|gif|ico|wav|mp3)$/.test(
-          relative(webRoot, path).replaceAll('\\', '/'),
-        );
-        reply.header('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
-      },
+    app.register(async (webScope) => {
+      webScope.register(fastifyCompress, COMPRESS);
+      webScope.register(fastifyStatic, {
+        root: webRoot,
+        setHeaders(reply, path) {
+          // Vite emits eight-character content hashes; HTML and configuration always revalidate.
+          const hashed = /^assets\/[^/]+-[\w-]{8}\.(?:js|css|woff2?|png|jpe?g|svg|webp|avif|gif|ico|wav|mp3)$/.test(
+            relative(webRoot, path).replaceAll('\\', '/'),
+          );
+          reply.header('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+        },
+      });
+      // /deck, /desk and /chat are client-side routes with no file behind them; a missing file with an extension stays a 404.
+      const servePage = (req: FastifyRequest, reply: FastifyReply) => {
+        const path = req.url.split('?')[0] ?? '';
+        if (
+          req.method !== 'GET' ||
+          path.startsWith('/trpc') ||
+          path.startsWith('/files') ||
+          path === '/m' ||
+          path.startsWith('/m/') ||
+          path === '/node' ||
+          path.startsWith('/node/') ||
+          path === '/mcp' ||
+          path.startsWith('/mcp/') ||
+          extname(path)
+        ) {
+          return reply.code(404).send({ error: 'Not found' });
+        }
+        // A linked secondary serves no UI of its own: every page is the primary's, same path and query. Unlinked (or in
+        // fallback, which runs as standalone) the local UI below answers.
+        if (config.server.primary && primaryLinkUp()) {
+          return reply.redirect(new URL(req.url, config.server.primary.url).href, 302);
+        }
+        if (path === '/desk' || path.startsWith('/desk/') || path === '/chat' || path.startsWith('/chat/')) {
+          const html = readFileSync(join(webRoot, 'index.html'), 'utf8').replace(
+            '/manifest.webmanifest',
+            '/desk.webmanifest',
+          );
+          return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
+        }
+        return reply.sendFile('index.html');
+      };
+      // `/` would get index.html from the static plugin; this route makes it a page route like the others.
+      webScope.get('/', servePage);
+      webScope.setNotFoundHandler(servePage);
     });
-    // /deck, /desk and /chat are client-side routes with no file behind them; a missing file with an extension stays a 404.
-    const servePage = (req: FastifyRequest, reply: FastifyReply) => {
-      const path = req.url.split('?')[0] ?? '';
-      if (
-        req.method !== 'GET' ||
-        path.startsWith('/trpc') ||
-        path.startsWith('/files') ||
-        path === '/m' ||
-        path.startsWith('/m/') ||
-        path === '/node' ||
-        path.startsWith('/node/') ||
-        path === '/mcp' ||
-        path.startsWith('/mcp/') ||
-        extname(path)
-      ) {
-        return reply.code(404).send({ error: 'Not found' });
-      }
-      // A linked secondary serves no UI of its own: every page is the primary's, same path and query. Unlinked (or in
-      // fallback, which runs as standalone) the local UI below answers.
-      if (config.server.primary && primaryLinkUp()) {
-        return reply.redirect(new URL(req.url, config.server.primary.url).href, 302);
-      }
-      if (path === '/desk' || path.startsWith('/desk/') || path === '/chat' || path.startsWith('/chat/')) {
-        const html = readFileSync(join(webRoot, 'index.html'), 'utf8').replace(
-          '/manifest.webmanifest',
-          '/desk.webmanifest',
-        );
-        return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
-      }
-      return reply.sendFile('index.html');
-    };
-    // `/` would get index.html from the static plugin; this route makes it a page route like the others.
-    app.get('/', servePage);
-    app.setNotFoundHandler(servePage);
   }
   return app;
 }
