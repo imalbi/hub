@@ -34,7 +34,9 @@ import { createBackup, createBackupRouter, type Backup } from './core/backup.ts'
 import type { ReplicaSecondary } from './core/replica-secondary.ts';
 import { createJobsRouter } from './core/jobs-router.ts';
 import { streamSpawn } from './core/exec.ts';
-import { createEnabledRouter, createSettingsRouter } from './core/settings-router.ts';
+import { createSearchIndex, type SearchIndex } from './core/search.ts';
+import { createSearchRouter } from './core/search-router.ts';
+import { createSettingsRouter, createEnabledRouter } from './core/settings-router.ts';
 import { createCatalogService, type CatalogService } from './core/catalog.ts';
 import { createCatalogRouter } from './core/catalog-router.ts';
 import { RESERVED_CORE_NAMES } from './core/catalog-manifest.ts';
@@ -102,6 +104,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onInbox,
     push,
     specialists,
+    searchIndex,
     serverPrivacyPath,
     onCoreSaved,
     pill = createPill({ role, send: () => false }),
@@ -132,6 +135,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onInbox?: (inbox: Inbox) => void;
     push?: PushService;
     specialists?: Map<string, RegisteredSpecialist>;
+    searchIndex?: SearchIndex;
     serverPrivacyPath?: string;
     onCoreSaved?: (config: Config) => void;
     pill?: ReturnType<typeof createPill>;
@@ -170,6 +174,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     });
   onInbox?.(effectiveInbox);
   const effectiveSpecialists = specialists ?? new Map<string, RegisteredSpecialist>();
+  const effectiveSearchIndex = searchIndex ?? createSearchIndex({ dbPath, coreDb: deps.db, log: deps.log });
+  if (!searchIndex) onClose(() => effectiveSearchIndex.close());
   const readLlmConfig = () => {
     const raw = config.assistant;
     if (raw && typeof raw === 'object') {
@@ -285,6 +291,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     }
     if (instance.close) onClose(instance.close);
     if (instance.routes) onRoutes?.(definition.name, instance.routes);
+    if (instance.search) effectiveSearchIndex.register(definition.name, instance.search);
     const missingTools = findMissingTools(definition.tools, hasTool);
     for (const tool of missingTools) {
       deps.log.warn({ module: definition.name, tool }, 'Module missing system program');
@@ -337,9 +344,11 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   if (!catalog) onClose(() => effectiveCatalog.close());
   const llm = deps.capabilities.get('llm') ?? null;
   const inboxRouter = createInboxRouter(effectiveInbox, () => finalRouter);
+  const searchRouter = createSearchRouter(effectiveSearchIndex);
   const registered = router({
     ...app._def.record,
     inbox: inboxRouter,
+    search: searchRouter,
     settings,
     agents: agentsRouter,
     confirmations: confirmationRouter,
@@ -462,6 +471,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     ...app._def.record,
     assistant,
     inbox: inboxRouter,
+    search: searchRouter,
     push: createPushRouter(effectivePush),
     voice: forwardOnPrimary(
       createVoiceRouter(voice, assistant, remoteAssistant, { nodeHub: effectiveNodeHub, role }),

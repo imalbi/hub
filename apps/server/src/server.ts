@@ -9,6 +9,7 @@ import {
   type ModuleRunsOn,
   type RegisteredSpecialist,
 } from './core/module.ts';
+import { createSearchIndex } from './core/search.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createDesktopNotify } from './core/desktop-notify.ts';
 import { createPill } from './core/pill.ts';
@@ -501,6 +502,7 @@ export function buildServer({
       'catalog',
       'nodes',
       'pill',
+      'search',
     ];
     const registerModuleRoutes = (name: string, routes: NonNullable<ModuleInstance['routes']>) => {
       scope.register(
@@ -529,6 +531,8 @@ export function buildServer({
     const discoveredRunsOn = new Map<string, ModuleRunsOn>();
     const specialists = new Map<string, RegisteredSpecialist>();
     deps.onSpecialists?.(specialists);
+    const searchIndex = createSearchIndex({ dbPath, coreDb: db, log: app.log });
+    onClose(() => searchIndex.close());
     const extra = await discoverModules({
       roots: moduleRoots,
       examples: exampleModules,
@@ -549,6 +553,7 @@ export function buildServer({
       onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
       inbox: inbox.writer,
       onSpecialist: (specialist) => specialists.set(specialist.name, specialist),
+      onSearch: (name, source) => searchIndex.register(name, source),
       hasTool: deps.hasTool,
       ...(config.server.role === 'primary' && db.select({ id: peers.id }).from(peers).limit(1).all().length > 0
         ? { remoteNodes: nodeHub }
@@ -637,6 +642,7 @@ export function buildServer({
         onInbox: deps.onInbox,
         push,
         specialists,
+        searchIndex,
         hasTool: deps.hasTool,
         pill,
         serverPrivacyPath: fallback ? serverPrivacyPath(fallback.normalDbPath) : undefined,

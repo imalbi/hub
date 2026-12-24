@@ -185,10 +185,25 @@ export type DiscoveredDeps = {
 };
 /** What a public module gets: the discovered deps plus the core database. */
 export type ModuleDeps = DiscoveredDeps & { db: Db };
+export type SearchRow = {
+  id: string;
+  title: string;
+  text: string;
+  /** Optional local calendar day `YYYY-MM-DD`. */
+  day?: string | null;
+  href: string;
+};
+export type ModuleSearchSource = {
+  /** Cheap change token; skips `rows` when unchanged since the last refresh. */
+  version?: () => string | number | Promise<string | number>;
+  /** Every searchable row currently owned by this module. */
+  rows: () => readonly SearchRow[] | Promise<readonly SearchRow[]>;
+};
 export type ModuleInstance = {
   router: AnyRouter | AnyProcedure;
   close?: () => void | Promise<void>;
   routes?: (scope: FastifyInstance) => void;
+  search?: ModuleSearchSource;
 };
 export type ModuleDefinition = {
   name: string;

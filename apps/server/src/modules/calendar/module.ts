@@ -7,6 +7,7 @@ import { createBrief, createBriefRouter } from './brief.ts';
 import { createCalendar, createLinkedCalendar } from './calendar.ts';
 import { createCalendarSecretary } from './secretary.ts';
 import { createCalendarRouter } from './router.ts';
+import { calendarSearchSource } from './search.ts';
 
 const CALENDAR_SPECIALIST_PROMPT = [
   'Sei lo specialista Calendario di Hub: aiuti con agenda, impegni, turni e promemoria.',
@@ -77,6 +78,7 @@ export const calendarModule = defineModule({
     secretary.start();
     return {
       router: mergeRouters(createCalendarRouter(calendar), router({ brief: createBriefRouter(brief) })),
+      search: calendarSearchSource(db),
       async close() {
         await brief.close();
         secretary.close();

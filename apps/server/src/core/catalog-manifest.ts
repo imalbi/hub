@@ -23,6 +23,7 @@ export const RESERVED_CORE_NAMES: ReadonlySet<string> = new Set([
   'catalog',
   'nodes',
   'pill',
+  'search',
 ]);
 
 const safeRelativePathSchema = z

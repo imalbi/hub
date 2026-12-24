@@ -90,6 +90,14 @@ const instanceSchema = z.object({
   ),
   routes: z.custom<NonNullable<ModuleInstance['routes']>>((value) => typeof value === 'function').optional(),
   close: z.custom<NonNullable<ModuleInstance['close']>>((value) => typeof value === 'function').optional(),
+  search: z
+    .object({
+      version: z
+        .custom<NonNullable<NonNullable<ModuleInstance['search']>['version']>>((value) => typeof value === 'function')
+        .optional(),
+      rows: z.custom<NonNullable<ModuleInstance['search']>['rows']>((value) => typeof value === 'function'),
+    })
+    .optional(),
 });
 
 export async function discoverModules({
@@ -111,6 +119,7 @@ export async function discoverModules({
   onRunsOn,
   inbox,
   onSpecialist,
+  onSearch,
   hasTool = hasToolInPath,
 }: {
   roots?: readonly string[];
@@ -140,6 +149,7 @@ export async function discoverModules({
   onRunsOn?: (name: string, runsOn: ModuleRunsOn) => void;
   inbox?: InboxWriter;
   onSpecialist?: (specialist: RegisteredSpecialist) => void;
+  onSearch?: (name: string, source: NonNullable<ModuleInstance['search']>) => void;
   hasTool?: ToolLookup;
 }) {
   const routers: Record<string, ModuleInstance['router']> = {};
@@ -325,6 +335,7 @@ export async function discoverModules({
       for (const name of capabilities.list())
         if (!deps.capabilities.has(name)) deps.capabilities.register(name, capabilities.get(name));
       if (parsed.routes) onRoutes?.(definition.name, parsed.routes);
+      if (parsed.search) onSearch?.(definition.name, parsed.search);
       routers[definition.name] = parsed.router;
       if (definition.specialist) {
         const specContext = definition.specialist.context;

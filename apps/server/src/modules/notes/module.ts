@@ -1,6 +1,7 @@
 import { defineModule } from '../../core/module.ts';
 import { createNotes } from './notes.ts';
 import { createNotesRouter } from './router.ts';
+import { notesSearchSource } from './search.ts';
 
 export const notesModule = defineModule({
   name: 'notes',
@@ -9,6 +10,6 @@ export const notesModule = defineModule({
   create({ db, capabilities }) {
     const notes = createNotes(db);
     capabilities.register('extractionNotes', { read: (id) => notes.extraction(id), list: () => notes.open() });
-    return { router: createNotesRouter(notes) };
+    return { router: createNotesRouter(notes), search: notesSearchSource(db) };
   },
 });
