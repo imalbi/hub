@@ -17,6 +17,7 @@ import {
   proposalText,
   proposalsText,
   questionBlockedText,
+  shiftsProposalText,
   requestedModules,
 } from './assistant-guard.ts';
 import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
@@ -931,7 +932,10 @@ export function createAssistantRouter(
       } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
         answerText = 'Non sono riuscito a leggere i dati richiesti.';
       } else if (proposed > 0 && !requestSignal?.aborted && !steps.some((step) => step.status === 'failed')) {
-        answerText = proposed > 1 ? proposalsText(proposed) : proposalText;
+        const shifts = steps.some(
+          (step) => step.path === 'calendar.addShifts' && step.status === 'awaiting confirmation',
+        );
+        answerText = proposed > 1 ? proposalsText(proposed) : shifts ? shiftsProposalText : proposalText;
       } else if (
         musicAnswer &&
         !requestSignal?.aborted &&

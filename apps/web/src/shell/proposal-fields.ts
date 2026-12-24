@@ -3,6 +3,10 @@ import type { RegistryAction } from './palette-input.ts';
 type Schema = NonNullable<RegistryAction['schema']>;
 type Property = NonNullable<Schema['properties']>[string];
 
+export function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
+}
+
 /** A field of a proposal that the owner may edit; anything else stays in the input as it came. */
 export type ProposalField = {
   name: string;

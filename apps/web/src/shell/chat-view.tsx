@@ -244,7 +244,7 @@ function ChatViewContent({
         }
         className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto ${horizontalPad} pt-sm ${
           mode === 'panel' || (isDeskPage && !narrow) ? '[scrollbar-gutter:stable]' : ''
-        } ${hideInlineComposer ? 'pb-phone-clear' : 'pb-sm'}`}
+        } ${hideInlineComposer ? 'scroll-pb-phone-clear pb-phone-clear' : 'pb-sm'}`}
       >
         {conversationLoading ? (
           <div className="flex flex-1 items-center justify-center">

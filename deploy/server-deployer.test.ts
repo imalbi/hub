@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   parseDeployConfig,
   parseTarget,
@@ -24,6 +37,7 @@ function createFixtureRepo(t: test.TestContext) {
 
   mkdirSync(join(repo, 'apps/server/src'), { recursive: true });
   mkdirSync(join(repo, 'apps/web/src/paraglide'), { recursive: true });
+  mkdirSync(join(repo, 'scripts'), { recursive: true });
   mkdirSync(join(repo, 'apps/web/messages'), { recursive: true });
   mkdirSync(join(repo, 'apps/web/dist/assets'), { recursive: true });
   mkdirSync(join(localRoot, 'alpha'), { recursive: true });
@@ -101,6 +115,8 @@ void test('parseDeployConfig reads deploy section and rejects invalid values', (
     () => parseDeployConfig({ deploy: { target: 'hub@192.0.2.10', remoteDir: '../escape' } }),
     /remoteDir/i,
   );
+  // The deploy removes and renames this folder, so it cannot be the home itself.
+  assert.throws(() => parseDeployConfig({ deploy: { target: 'hub@192.0.2.10', remoteDir: '.' } }), /remoteDir/i);
 });
 
 void test('refuses dirty tree, missing dist, stale web source, stale module file, and missing UI module', async (t) => {
@@ -230,7 +246,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       }
       if (bin === 'ssh') {
         const cmd = args.at(-1) ?? '';
-        if (cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"')) {
+        if (cmd.includes('cat "$HOME/hub.next/node_modules/.hub-installed-lock"')) {
           return { stdout: opts.remoteLockHash ? `${opts.remoteLockHash}  pnpm-lock.yaml\n` : '', stderr: '', code: 0 };
         }
         if (cmd.includes('/trpc/health')) {
@@ -287,6 +303,7 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     [
       ['git', 'status'],
       ['ssh', '-p'],
+      ['ssh', '-p'],
       ['rsync', '-az'],
       ['git', 'rev-parse'],
       ['rsync', '-az'],
@@ -295,8 +312,12 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
       ['ssh', '-p'],
       ['rsync', '-az'],
       ['ssh', '-p'],
+      ['ssh', '-p'],
       ['rsync', '-az'],
       ['rsync', '-az'],
+      ['ssh', '-p'],
+      ['ssh', '-p'],
+      ['ssh', '-p'],
       ['ssh', '-p'],
       ['ssh', '-p'],
       ['ssh', '-p'],
@@ -304,22 +325,22 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     ],
   );
   assert.deepEqual(changed.calls[0], { bin: 'git', args: ['status', '--porcelain'], cwd: repo });
-  assert.deepEqual(changed.calls[2]?.args, [
+  assert.deepEqual(changed.calls[3]?.args, [
     '-az',
     '--delete',
     '--exclude=node_modules',
     '-e',
     sshTransport,
     `${join(repo, 'apps/server')}/`,
-    'hub@192.0.2.10:hub/apps/server/',
+    'hub@192.0.2.10:hub.next/apps/server/',
   ]);
-  assert.deepEqual(changed.calls[3], {
+  assert.deepEqual(changed.calls[4], {
     bin: 'git',
     args: ['rev-parse', '--short=12', 'HEAD'],
     cwd: repo,
   });
   assert.equal(changed.getBuildIdContent(), 'cafe1234beef\n');
-  assert.deepEqual(changed.calls[4]?.args, [
+  assert.deepEqual(changed.calls[5]?.args, [
     '-az',
     '--relative',
     '-e',
@@ -330,27 +351,27 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     `${repo}/./tsconfig.base.json`,
     `${repo}/./apps/web/package.json`,
     changed.getBuildIdArg(),
-    'hub@192.0.2.10:hub/',
+    'hub@192.0.2.10:hub.next/',
   ]);
   assert.match(changed.getBuildIdArg(), /\/\.\/build-id$/);
-  assert.deepEqual(changed.calls[5]?.args, [
+  assert.deepEqual(changed.calls[6]?.args, [
     '-az',
     '--delete',
     '-e',
     sshTransport,
     `${join(repo, 'apps/web/dist')}/`,
-    'hub@192.0.2.10:hub/apps/web/dist/',
+    'hub@192.0.2.10:hub.next/apps/web/dist/',
   ]);
-  assert.deepEqual(changed.calls[6]?.args, [
+  assert.deepEqual(changed.calls[7]?.args, [
     '-az',
     '--delete',
     '--exclude=node_modules',
     '-e',
     sshTransport,
     `${join(repo, 'scripts')}/`,
-    'hub@192.0.2.10:hub/scripts/',
+    'hub@192.0.2.10:hub.next/scripts/',
   ]);
-  assert.deepEqual(changed.calls[8]?.args, [
+  assert.deepEqual(changed.calls[9]?.args, [
     '-az',
     '--delete',
     '--exclude=node_modules',
@@ -362,44 +383,45 @@ void test('apply runs exact argv sequence, skips pnpm install when lockfile matc
     '-e',
     sshTransport,
     `${join(moduleRoots[0], 'alpha')}/`,
-    'hub@192.0.2.10:hub/extra-one/alpha/',
+    'hub@192.0.2.10:hub.next/extra-one/alpha/',
   ]);
-  assert.match(changed.calls[9]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot" "\$HOME\/\.local\/state\/hub"/);
-  assert.equal(changed.calls[10]?.args.includes('--chmod=Fu+rwx'), true);
+  assert.match(changed.calls[11]?.args.at(-1) ?? '', /mkdir -p "\$HOME\/\.termux\/boot" "\$HOME\/\.local\/state\/hub"/);
+  assert.equal(changed.calls[12]?.args.includes('--chmod=Fu+rwx'), true);
   assert.match(changed.getBootContent(), /setsid/);
   assert.match(changed.getBootContent(), /hub-run\.sh/);
   assert.match(changed.getBootContent(), /exec "\$@"/);
   assert.match(changed.getBootContent(), /\$HOME\/hub\/apps\/server\/src\/index\.ts/);
 
-  assert.equal(changed.calls[11]?.args.includes('--chmod=Fu+rwx'), true);
-  assert.equal(changed.calls[11]?.args.at(-1), 'hub@192.0.2.10:.local/state/hub/hub-run.sh');
+  assert.equal(changed.calls[13]?.args.includes('--chmod=Fu+rwx'), true);
+  assert.equal(changed.calls[13]?.args.at(-1), 'hub@192.0.2.10:.local/state/hub/hub-run.sh.next');
   assert.match(changed.getSupervisorContent(), /HUB_SUPERVISED=1/);
 
-  const installCmd = changed.calls[12]?.args.at(-1) ?? '';
+  const installCmd = changed.calls[10]?.args.at(-1) ?? '';
   assert.match(
     installCmd,
     /pnpm install --prod --frozen-lockfile --ignore-scripts --config\.confirmModulesPurge=false/,
   );
 
-  const restartIdx = 13;
-  const restartCmd = changed.calls[restartIdx]?.args.at(-1) ?? '';
-  assert.ok(11 < restartIdx);
-  assert.match(restartCmd, /hub\.pid/);
-  assert.match(restartCmd, /setsid/);
+  const [stopCmd = '', localFilesCmd = '', swapCmd = '', startCmd = ''] = changed.calls
+    .slice(15, 19)
+    .map((c) => c.args.at(-1) ?? '');
   // The supervisor restarts whatever dies, so it is told which process is meant to stay down before the kill.
-  assert.ok(restartCmd.indexOf('"$PID_FILE.stop"') > 0);
-  assert.ok(restartCmd.indexOf('"$PID_FILE.stop"') < restartCmd.indexOf('kill "$OLD_PID"'));
+  assert.ok(stopCmd.indexOf('"$PID_FILE.stop"') > 0);
+  assert.ok(stopCmd.indexOf('"$PID_FILE.stop"') < stopCmd.indexOf('kill "$OLD_PID"'));
+  assert.match(localFilesCmd, /paths\.local\.json/);
+  assert.match(swapCmd, /mv "\$NEXT" "\$LIVE"/);
   assert.match(changed.getBootContent(), /> "\$PID_FILE\.stop"/);
-  assert.match(restartCmd, /hub-run\.sh/);
-  assert.match(restartCmd, /exec "\$@"/);
-  assert.match(restartCmd, /< \/dev\/null/);
-  assert.equal(restartCmd.includes('pkill') || restartCmd.includes('killall'), false);
+  assert.match(startCmd, /setsid/);
+  assert.match(startCmd, /hub-run\.sh/);
+  assert.match(startCmd, /exec "\$@"/);
+  assert.match(startCmd, /< \/dev\/null/);
+  for (const cmd of [stopCmd, startCmd]) assert.equal(cmd.includes('pkill') || cmd.includes('killall'), false);
 
-  const healthCmd = changed.calls[14]?.args.at(-1) ?? '';
+  const healthCmd = changed.calls[19]?.args.at(-1) ?? '';
   assert.match(healthCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/health/);
   assert.match(healthCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
-  const moduleStatesCmd = changed.calls[15]?.args.at(-1) ?? '';
+  const moduleStatesCmd = changed.calls[20]?.args.at(-1) ?? '';
   assert.match(moduleStatesCmd, /http:\/\/127\.0\.0\.1:4180\/trpc\/settings\.modules/);
   assert.match(moduleStatesCmd, /Authorization: Bearer \$\(cat "\$HOME\/\.local\/state\/hub\/host\.token"/);
 
@@ -483,9 +505,9 @@ void test('preview lists one install command per module with dependencies and re
   assert.deepEqual(calls, [{ bin: 'git', args: ['status', '--porcelain'] }]);
   assert.match(
     output,
-    /pnpm install --dir "\$HOME\/hub\/extra-one\/alpha" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config\.confirmModulesPurge=false/,
+    /pnpm install --dir "\$HOME\/hub\.next\/extra-one\/alpha" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config\.confirmModulesPurge=false/,
   );
-  assert.doesNotMatch(output, /pnpm install --dir "\$HOME\/hub\/extra-two\/beta"/);
+  assert.doesNotMatch(output, /pnpm install --dir "\$HOME\/hub\.next\/extra-two\/beta"/);
   assert.match(output, /\/trpc\/settings\.modules/);
 
   rmSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'));
@@ -534,13 +556,13 @@ void test('apply runs module pnpm install only when module lock hash differs and
     }
     if (bin === 'ssh') {
       const cmd = args.at(-1) ?? '';
-      if (cmd.includes('cat "$HOME/hub/extra-one/alpha/node_modules/.hub-installed-lock"')) {
+      if (cmd.includes('cat "$HOME/hub.next/extra-one/alpha/node_modules/.hub-installed-lock"')) {
         return { stdout: `${alphaLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
       }
-      if (cmd.includes('cat "$HOME/hub/extra-two/gamma/node_modules/.hub-installed-lock"')) {
+      if (cmd.includes('cat "$HOME/hub.next/extra-two/gamma/node_modules/.hub-installed-lock"')) {
         return { stdout: '', stderr: '', code: 0 };
       }
-      if (cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"')) {
+      if (cmd.includes('cat "$HOME/hub.next/node_modules/.hub-installed-lock"')) {
         return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
       }
       if (cmd.includes('/trpc/health')) {
@@ -592,7 +614,7 @@ void test('apply runs module pnpm install only when module lock hash differs and
   assert.equal(installCalls.length, 1);
   assert.equal(
     installCalls[0]?.args.at(-1),
-    'rm -f "$HOME/hub/extra-two/gamma/node_modules/.hub-installed-lock" && pnpm install --dir "$HOME/hub/extra-two/gamma" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false && sha256sum < "$HOME/hub/extra-two/gamma/pnpm-lock.yaml" > "$HOME/hub/extra-two/gamma/node_modules/.hub-installed-lock"',
+    'rm -f "$HOME/hub.next/extra-two/gamma/node_modules/.hub-installed-lock" && pnpm install --dir "$HOME/hub.next/extra-two/gamma" --prod --ignore-scripts --frozen-lockfile --ignore-workspace --config.confirmModulesPurge=false && sha256sum < "$HOME/hub.next/extra-two/gamma/pnpm-lock.yaml" > "$HOME/hub.next/extra-two/gamma/node_modules/.hub-installed-lock"',
   );
   assert.match(output, /Module install \(alpha\): skipped pnpm install/);
   assert.match(output, /Module install \(gamma\): ran pnpm install/);
@@ -609,7 +631,7 @@ void test('apply fails when a deployed module is failed, allows off other-node m
       if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
       if (bin === 'ssh') {
         const cmd = args.at(-1) ?? '';
-        if (cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"'))
+        if (cmd.includes('cat "$HOME/hub.next/node_modules/.hub-installed-lock"'))
           return { stdout: `${rootLockHash}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
         if (cmd.includes('/trpc/health')) return { stdout: '{"result":{"data":{"ok":true}}}', stderr: '', code: 0 };
         if (cmd.includes('/trpc/settings.modules')) return { stdout: stateResult, stderr: '', code: 0 };
@@ -742,46 +764,261 @@ void test('apply fails when a deployed module is failed, allows off other-node m
   );
 });
 
-void test('a failing rsync or install stops the deploy before the server restarts', async (t) => {
+// A phone in a temp folder: the remote commands and the boot script really run there with `sh`. Everything that could
+// reach this PC (start, Termux tools, daemons) is a stub first in PATH, and rsync copies into the folder.
+function createPhone(t: test.TestContext) {
+  const home = mkdtempSync(join(tmpdir(), 'hub-deploy-phone-'));
+  // A detached start stub may still be writing.
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  const stub = (name: string, body: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  stub('pnpm', '[ ! -e "$HOME/offline" ] || exit 1\n[ "$2" != --dir ] || cd "$3"\nmkdir -p node_modules');
+  // Stands for the started Hub: records what it was started with.
+  const started = 'echo "$*" > "$HOME/started.tmp"\nmv "$HOME/started.tmp" "$HOME/started"';
+  stub('setsid', started);
+  stub('nohup', started);
+  for (const name of ['node', 'sshd', 'termux-wake-lock', 'pgrep', 'syncthing']) stub(name, 'exit 0');
+  const env = { HOME: home, PREFIX: join(home, 'prefix'), PATH: `${bin}:/usr/bin:/bin` };
+  const sh = (command: string) => spawnSync('sh', ['-c', command], { env, encoding: 'utf8', timeout: 30_000 });
+  const put = (path: string, content: string) => {
+    mkdirSync(dirname(join(home, path)), { recursive: true });
+    writeFileSync(join(home, path), content);
+  };
+  const read = (path: string) => readFileSync(join(home, path), 'utf8');
+  const has = (path: string) => existsSync(join(home, path));
+  const tree = (path: string) =>
+    readdirSync(join(home, path), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .toSorted()
+      .map((file) => [file, readFileSync(file, 'utf8')]);
+  // The start is detached, so it lands a moment after the command that asked for it.
+  const waitStarted = async () => {
+    for (let i = 0; i < 200 && !has('started'); i++) await delay(10);
+    return read('started');
+  };
+  return { root: home, stub, sh, put, read, has, tree, waitStarted };
+}
+
+type Phone = ReturnType<typeof createPhone>;
+
+function fakeRsync(phone: Phone, args: string[]): void {
+  const transport = args.indexOf('-e');
+  const sources = args.filter((arg, i) => !arg.startsWith('-') && i !== transport + 1 && i < args.length - 1);
+  const dest = join(phone.root, (args.at(-1) ?? '').replace(/^[^:]+:/, ''));
+  mkdirSync(args.at(-1)?.endsWith('/') ? dest : dirname(dest), { recursive: true });
+  for (const source of sources) {
+    const relative = source.split('/./')[1];
+    const target = relative
+      ? join(dest, relative)
+      : source.endsWith('/') || !args.at(-1)?.endsWith('/')
+        ? dest
+        : join(dest, basename(source));
+    cpSync(source, target, { recursive: true });
+  }
+}
+
+function phoneRun(
+  phone: Phone,
+  opts: { onRsync?: () => void; fail?: (bin: string, cmd: string) => boolean; calls?: string[] } = {},
+): DeployRun {
+  return async (bin, args): Promise<DeployRunResult> => {
+    const cmd = args.at(-1) ?? '';
+    opts.calls?.push(bin === 'ssh' ? cmd : bin);
+    if (opts.fail?.(bin, cmd)) return { stdout: '', stderr: `${bin} failed here`, code: 1 };
+    const ok = (stdout = '') => ({ stdout, stderr: '', code: 0 });
+    if (bin === 'git') return ok(args[0] === 'rev-parse' ? 'abc123def456\n' : '');
+    if (bin === 'rsync') {
+      opts.onRsync?.();
+      fakeRsync(phone, args);
+      return ok();
+    }
+    if (cmd.includes('/trpc/settings.modules'))
+      return ok(JSON.stringify({ result: { data: [{ name: 'alpha', kind: 'private', status: 'on' }] } }));
+    if (cmd.includes('/trpc/health')) return ok('{"result":{"data":{"ok":true}}}');
+    if (cmd.includes('tail -n 30')) return ok('last-log-line\n');
+    const result = phone.sh(cmd);
+    return { stdout: result.stdout, stderr: result.stderr, code: result.status ?? 1 };
+  };
+}
+
+function deployTo(repo: string, moduleRoots: readonly string[], run: DeployRun) {
+  return runServerDeploy({
+    repo,
+    moduleRoots,
+    bootTemplate,
+    deployConfig: {
+      kind: 'termux',
+      target: 'hub@192.0.2.10:8022',
+      remoteDir: 'hub',
+      modules: ['alpha'],
+      healthPort: 4180,
+    },
+    apply: true,
+    pollAttempts: 1,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run,
+  });
+}
+
+// What a previous deploy and a running Hub leave behind.
+function installHub(phone: Phone): void {
+  phone.put('hub/apps/server/src/index.ts', 'old version\n');
+  phone.put('hub/config.local.json', 'old setting\n');
+  phone.put('hub/extra-one/alpha/skills/paths.local.json', 'old paths\n');
+  phone.put('hub/extra-one/alpha/node_modules/dep/x.local.js', 'dependency\n');
+  phone.put('.local/state/hub/hub-run.sh', 'old supervisor\n');
+}
+
+void test('a failing rsync or install leaves the running folder untouched and never stops Hub', async (t) => {
   const { repo, moduleRoots } = createFixtureRepo(t);
   for (const failing of ['rsync', 'install'] as const) {
+    const phone = createPhone(t);
+    installHub(phone);
+    const before = phone.tree('hub');
     const calls: string[] = [];
-    const run: DeployRun = async (bin, args): Promise<DeployRunResult> => {
-      const cmd = args.at(-1) ?? '';
-      calls.push(bin === 'ssh' ? cmd : bin);
-      if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
-      if (bin === 'ssh' && cmd.includes('cat "$HOME/hub/node_modules/.hub-installed-lock"'))
-        return { stdout: `${'0'.repeat(64)}  pnpm-lock.yaml\n`, stderr: '', code: 0 };
-      if (failing === 'rsync' && bin === 'rsync') return { stdout: '', stderr: 'rsync: connection lost', code: 12 };
-      if (failing === 'install' && bin === 'ssh' && cmd.includes('pnpm install'))
-        return { stdout: '', stderr: 'install failed', code: 1 };
-      return { stdout: '', stderr: '', code: 0 };
-    };
-    await assert.rejects(
-      runServerDeploy({
-        repo,
-        moduleRoots,
-        bootTemplate,
-        deployConfig: {
-          kind: 'termux',
-          target: 'hub@192.0.2.10:8022',
-          remoteDir: 'hub',
-          modules: ['alpha'],
-          healthPort: 4180,
-        },
-        apply: true,
-        pollAttempts: 1,
-        pollDelayMs: 0,
-        sleep: async () => {},
-        run,
-      }),
-    );
+    const run = phoneRun(phone, {
+      calls,
+      fail: (bin, cmd) => (failing === 'rsync' ? bin === 'rsync' : bin === 'ssh' && cmd.includes('pnpm install')),
+    });
+    await assert.rejects(deployTo(repo, moduleRoots, run), /failed here/);
+    assert.deepEqual(phone.tree('hub'), before, `${failing}: hub changed`);
+    assert.equal(phone.has('hub.prev'), false, `${failing}: renamed`);
     assert.equal(
       calls.some((call) => call.includes('hub.pid')),
       false,
-      `${failing}: the server must not restart`,
+      `${failing}: the server must not stop`,
     );
   }
+});
+
+void test('the swap stops Hub and starts a folder holding the settings saved during the preparation', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  phone.put('hub.next/stale-from-an-older-attempt', 'x\n');
+  // Not a child of this process, so it does not linger as a zombie while `spawnSync` blocks.
+  const pid = Number(phone.sh('sleep 30 >/dev/null 2>&1 & echo $!').stdout.trim());
+  assert.ok(pid > 1);
+  t.after(() => phone.sh(`kill ${pid} 2>/dev/null || true`));
+  phone.put('.local/state/hub/hub.pid', `${pid}\n`);
+
+  await deployTo(
+    repo,
+    moduleRoots,
+    phoneRun(phone, {
+      onRsync: () => {
+        phone.put('hub/config.local.json', 'saved meanwhile\n');
+        phone.put('hub/extra-one/alpha/skills/paths.local.json', 'paths saved meanwhile\n');
+        phone.put('hub/extra-one/alpha/node_modules/dep/x.local.js', 'not a local file\n');
+      },
+    }),
+  );
+
+  assert.match(await phone.waitStarted(), /\/hub\/apps\/server\/src\/index\.ts/);
+  assert.notEqual(phone.sh(`kill -0 ${pid}`).status, 0);
+  assert.equal(phone.read('.local/state/hub/hub.pid.stop'), `${pid}\n`);
+  assert.equal(phone.read('hub/config.local.json'), 'saved meanwhile\n');
+  assert.equal(phone.read('hub/extra-one/alpha/skills/paths.local.json'), 'paths saved meanwhile\n');
+  assert.equal(phone.read('hub/extra-one/alpha/node_modules/dep/x.local.js'), 'dependency\n');
+  assert.equal(phone.read('hub/apps/server/src/index.ts'), 'console.log("hub");\n');
+  assert.equal(phone.read('hub.prev/apps/server/src/index.ts'), 'old version\n');
+  assert.equal(phone.has('hub.next'), false);
+  assert.equal(phone.has('hub/stale-from-an-older-attempt'), false);
+  assert.equal(phone.read('.local/state/hub/hub-run.sh.prev'), 'old supervisor\n');
+  assert.match(phone.read('.local/state/hub/hub-run.sh'), /HUB_SUPERVISED=1/);
+});
+
+void test('the oldest version is removed while Hub still runs, not during the stop', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  phone.put('hub.prev/oldest', 'x\n');
+  let presentAtStop: boolean | undefined;
+  const run = phoneRun(phone);
+  await deployTo(repo, moduleRoots, (bin, args, options) => {
+    if (bin === 'ssh' && args.at(-1)?.includes('"$PID_FILE.stop"')) presentAtStop = phone.has('hub.prev');
+    return run(bin, args, options);
+  });
+  assert.equal(presentAtStop, false);
+  assert.equal(phone.read('hub.prev/apps/server/src/index.ts'), 'old version\n');
+});
+
+void test('a retry after a deploy that failed before the swap keeps the supervisor matching the previous version', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  await assert.rejects(
+    deployTo(repo, moduleRoots, phoneRun(phone, { fail: (_, cmd) => cmd.includes('"$PID_FILE.stop"') })),
+  );
+  assert.equal(phone.read('.local/state/hub/hub-run.sh'), 'old supervisor\n');
+  await deployTo(repo, moduleRoots, phoneRun(phone));
+  assert.equal(phone.read('.local/state/hub/hub-run.sh.prev'), 'old supervisor\n');
+});
+
+void test('the first deploy ever starts from an empty folder', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  await deployTo(repo, moduleRoots, phoneRun(phone));
+  await phone.waitStarted();
+  assert.equal(phone.read('hub/apps/server/src/index.ts'), 'console.log("hub");\n');
+  assert.equal(phone.has('hub.next'), false);
+  assert.equal(phone.has('hub.prev'), false);
+});
+
+void test('a deploy first puts hub.prev back when a cut swap left no hub', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  renameSync(join(phone.root, 'hub'), join(phone.root, 'hub.prev'));
+  await deployTo(repo, moduleRoots, phoneRun(phone));
+  assert.equal(phone.read('hub/config.local.json'), 'old setting\n');
+  assert.equal(phone.read('hub.prev/apps/server/src/index.ts'), 'old version\n');
+});
+
+void test('a phone restart between the two renames: the boot script starts the previous version', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  // The second rename kills the shell, and nothing more reaches the phone.
+  phone.stub('mv', 'case "$1" in */hub.next) kill -9 "$PPID"; exit 1 ;; esac\nexec /usr/bin/mv "$@"');
+  let cut = false;
+  const run = phoneRun(phone, { fail: () => cut });
+  await assert.rejects(
+    deployTo(repo, moduleRoots, async (bin, args, options) => {
+      const result = await run(bin, args, options);
+      if (result.code !== 0) cut = true;
+      return result;
+    }),
+  );
+  assert.equal(phone.has('hub'), false);
+  assert.equal(phone.has('hub.prev'), true);
+
+  const boot = phone.sh(`sh "$HOME/.termux/boot/start.sh"`);
+  assert.equal(boot.status, 0, boot.stderr);
+  assert.match(await phone.waitStarted(), /\/hub\/apps\/server\/src\/index\.ts/);
+  assert.equal(phone.read('hub/apps/server/src/index.ts'), 'old version\n');
+});
+
+void test('a swap that fails with Hub stopped starts the version in place again', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  phone.stub('mv', 'case "$1" in */hub.next) exit 1 ;; esac\nexec /usr/bin/mv "$@"');
+  await assert.rejects(deployTo(repo, moduleRoots, phoneRun(phone)), /ssh swap/);
+  assert.match(await phone.waitStarted(), /\/hub\/apps\/server\/src\/index\.ts/);
+  assert.equal(phone.read('hub/apps/server/src/index.ts'), 'old version\n');
+});
+
+void test('a failed health check only reports and names the previous folder', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  const run = phoneRun(phone, { fail: (_, cmd) => cmd.includes('/trpc/health') });
+  await assert.rejects(deployTo(repo, moduleRoots, run), /hub\.prev[\s\S]*last-log-line|last-log-line[\s\S]*hub\.prev/);
+  assert.equal(phone.read('hub/apps/server/src/index.ts'), 'console.log("hub");\n');
 });
 
 void test('after a failed install the next deploy installs again, and the one after that skips', async (t) => {
@@ -804,10 +1041,15 @@ void test('after a failed install the next deploy installs again, and the one af
   const run: DeployRun = async (bin, args): Promise<DeployRunResult> => {
     const cmd = args.at(-1) ?? '';
     if (bin === 'git' && args[0] === 'rev-parse') return { stdout: 'abc123def456\n', stderr: '', code: 0 };
-    if (bin === 'rsync' && cmd.endsWith(':hub/'))
-      copyFileSync(join(repo, 'pnpm-lock.yaml'), join(phone, 'hub/pnpm-lock.yaml'));
+    if (bin === 'rsync' && cmd.endsWith(':hub.next/'))
+      copyFileSync(join(repo, 'pnpm-lock.yaml'), join(phone, 'hub.next/pnpm-lock.yaml'));
     if (bin === 'rsync' && cmd.endsWith('/alpha/'))
-      copyFileSync(join(moduleRoots[0], 'alpha/pnpm-lock.yaml'), join(phone, 'hub/extra-one/alpha/pnpm-lock.yaml'));
+      copyFileSync(
+        join(moduleRoots[0], 'alpha/pnpm-lock.yaml'),
+        join(phone, 'hub.next/extra-one/alpha/pnpm-lock.yaml'),
+      );
+    if (bin === 'rsync' && cmd.endsWith('/hub-run.sh.next'))
+      writeFileSync(join(phone, '.local/state/hub/hub-run.sh.next'), 'supervisor\n');
     if (bin === 'ssh' && cmd.includes('/trpc/settings.modules'))
       return {
         stdout: JSON.stringify({ result: { data: [{ name: 'alpha', kind: 'private', status: 'on' }] } }),
@@ -853,13 +1095,14 @@ void test('after a failed install the next deploy installs again, and the one af
   const installs = () => readFileSync(join(phone, 'installs'), 'utf8').trim().split('\n').length;
   assert.equal(installs(), 3);
 
-  // An install that fails halfway spoils node_modules, so going back to the old lockfile installs too.
+  // An install that fails halfway spoils only the copy being prepared, which is thrown away: the running folder
+  // still holds what the old lockfile installed.
   const lock = readFileSync(join(repo, 'pnpm-lock.yaml'), 'utf8');
   writeFileSync(join(repo, 'pnpm-lock.yaml'), `${lock}# changed\n`);
   writeFileSync(join(phone, 'offline'), '');
   await assert.rejects(deploy());
   rmSync(join(phone, 'offline'));
   writeFileSync(join(repo, 'pnpm-lock.yaml'), lock);
-  assert.match(await deploy(), /Install: ran pnpm install/);
-  assert.equal(installs(), 5);
+  assert.match(await deploy(), /Install: skipped pnpm install/);
+  assert.equal(installs(), 4);
 });

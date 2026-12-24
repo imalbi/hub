@@ -1,6 +1,6 @@
 type Expected = {
   paths: string[];
-  args?: Record<string, string | number | boolean | { contains: string } | { starts: string }>;
+  args?: Record<string, string | number | boolean | { contains: string } | { starts: string } | { equals: unknown }>;
   without?: string;
 };
 export type AssistantCase = { sentence: string; calls: Expected[] };
@@ -43,15 +43,39 @@ export const assistantCases: AssistantCase[] = [
   { sentence: 'metti le casse', calls: [call('audio.setOutput', { label: { contains: 'cass' } })] },
   { sentence: 'riavvia il pc', calls: [{ paths: ['system.reboot'], without: 'confirmed' }] },
   { sentence: 'cambia uscita audio', calls: [call('audio.cycleOutput')] },
+  // Messages received from somebody and pasted as they are: one call, however many days.
   {
-    // A message received from somebody and pasted as it is.
     sentence: 'Nives: Domani lavoro dalle 8 alle 15',
     calls: [
-      call('calendar.add', {
-        day: '2026-11-17',
-        start: { starts: '08' },
-        end: { starts: '15' },
+      call('calendar.addShifts', {
         person: { contains: 'nives' },
+        days: { equals: [{ day: '2026-11-17', start: '08:00', end: '15:00' }] },
+      }),
+    ],
+  },
+  {
+    sentence: 'Nives: questa settimana mercoledì e giovedì 8-14, venerdì riposo, sabato 9-13',
+    calls: [
+      call('calendar.addShifts', {
+        person: { contains: 'nives' },
+        days: {
+          equals: [
+            { day: '2026-11-18', start: '08:00', end: '14:00' },
+            { day: '2026-11-19', start: '08:00', end: '14:00' },
+            { day: '2026-11-20', start: null, end: null },
+            { day: '2026-11-21', start: '09:00', end: '13:00' },
+          ],
+        },
+      }),
+    ],
+  },
+  {
+    // One span with its exceptions: listing the days made the cloud too slow and the local model wrong.
+    sentence: 'Nives: non lavora fino al 29 (solo 19 e 26, i due turni che ti ho già dato oggi)',
+    calls: [
+      call('calendar.addShifts', {
+        person: { contains: 'nives' },
+        rest: { equals: { from: '2026-11-17', to: '2026-11-29', except: ['2026-11-19', '2026-11-26'] } },
       }),
     ],
   },

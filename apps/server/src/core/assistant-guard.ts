@@ -64,6 +64,7 @@ const moduleRes: ReadonlyArray<[string, RegExp]> = [
 /** Offered when a request names no module: the assistant's reads plus the everyday controls, kept lean so an unnamed turn stays small. */
 export const defaultActions: ReadonlySet<string> = new Set([
   'calendar.add',
+  'calendar.addShifts',
   'calendar.update',
   'notes.add',
   'music.play',
@@ -103,5 +104,7 @@ export function isRefusal(text: string) {
 }
 
 export const proposalText = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Aggiungi.';
+/** The shifts card also takes shifts away, so its button says Salva (owner, 2026-12-23). */
+export const shiftsProposalText = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Salva.';
 export const proposalsText = (count: number) =>
   `Ho preparato ${count} proposte. Non sono ancora salvate: controlla e tocca Aggiungi su ognuna.`;

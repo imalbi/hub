@@ -50,6 +50,9 @@ const TARGET_PROFILES = {
   },
 } as const;
 
+// Copying or removing the whole folder on a phone takes longer than any other step.
+const FOLDER_TIMEOUT_MS = 600_000;
+
 const MODULE_NAME = /^[a-z][a-z\d-]{0,39}$/;
 const TARGET_PATTERN = /^([A-Za-z0-9._-]+)@([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(?::(\d{1,5}))?$/;
 const REMOTE_DIR_PATTERN = /^[A-Za-z0-9._/-]+$/;
@@ -80,6 +83,8 @@ function validateRemoteDir(raw: string): string {
     trimmed.startsWith('/') ||
     trimmed.endsWith('/') ||
     trimmed.includes('..') ||
+    // The deploy renames and removes this folder, so it cannot be the home itself.
+    trimmed.split('/').includes('.') ||
     !REMOTE_DIR_PATTERN.test(trimmed)
   ) {
     throw new Error(`Invalid deploy.remoteDir: ${raw}`);
@@ -284,29 +289,32 @@ function renderBootScript(template: string, remoteDir: string): string {
   return template.replaceAll('@REMOTE_DIR@', remoteDir);
 }
 
-export function buildRemoteRestartCommand(remoteDir: string): string {
+const STOP_LINES = [
+  'set -eu',
+  'STATE_DIR="$HOME/.local/state/hub"',
+  'PID_FILE="$STATE_DIR/hub.pid"',
+  'LOG_FILE="$STATE_DIR/hub.log"',
+  'mkdir -p "$STATE_DIR"',
+  'if [ -f "$PID_FILE" ]; then',
+  '  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"',
+  // Tells the running hub-run.sh that this stop is wanted, or it would start Hub again after the kill.
+  `  printf '%s\\n' "$OLD_PID" > "$PID_FILE.stop"`,
+  '  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then',
+  '    kill "$OLD_PID" 2>/dev/null || true',
+  '    i=0',
+  '    while kill -0 "$OLD_PID" 2>/dev/null && [ "$i" -lt 10 ]; do',
+  '      sleep 0.5',
+  '      i=$((i + 1))',
+  '    done',
+  '    if kill -0 "$OLD_PID" 2>/dev/null; then',
+  '      kill -9 "$OLD_PID" 2>/dev/null || true',
+  '    fi',
+  '  fi',
+  'fi',
+];
+
+function startLines(remoteDir: string): string[] {
   return [
-    'set -eu',
-    'STATE_DIR="$HOME/.local/state/hub"',
-    'PID_FILE="$STATE_DIR/hub.pid"',
-    'LOG_FILE="$STATE_DIR/hub.log"',
-    'mkdir -p "$STATE_DIR"',
-    'if [ -f "$PID_FILE" ]; then',
-    '  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"',
-    // Tells the running hub-run.sh that this stop is wanted, or it would start Hub again after the kill.
-    `  printf '%s\\n' "$OLD_PID" > "$PID_FILE.stop"`,
-    '  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then',
-    '    kill "$OLD_PID" 2>/dev/null || true',
-    '    i=0',
-    '    while kill -0 "$OLD_PID" 2>/dev/null && [ "$i" -lt 10 ]; do',
-    '      sleep 0.5',
-    '      i=$((i + 1))',
-    '    done',
-    '    if kill -0 "$OLD_PID" 2>/dev/null; then',
-    '      kill -9 "$OLD_PID" 2>/dev/null || true',
-    '    fi',
-    '  fi',
-    'fi',
     'SUPERVISOR="$STATE_DIR/hub-run.sh"',
     'if [ -f "$SUPERVISOR" ]; then',
     '  if command -v setsid >/dev/null 2>&1; then',
@@ -321,6 +329,86 @@ export function buildRemoteRestartCommand(remoteDir: string): string {
     `    nohup sh -c 'echo "$$" > "$1"; shift; exec "$@"' _ "$PID_FILE" node "$HOME/${remoteDir}/apps/server/src/index.ts" < /dev/null >> "$LOG_FILE" 2>&1 &`,
     '  fi',
     'fi',
+  ];
+}
+
+export function buildRemoteRestartCommand(remoteDir: string): string {
+  return [...STOP_LINES, ...startLines(remoteDir)].join('\n');
+}
+
+// The deploy renames the folder, so it goes on only once the process is really gone.
+function buildRemoteStopCommand(): string {
+  return [
+    ...STOP_LINES,
+    'i=0',
+    'while [ -n "${OLD_PID:-}" ] && kill -0 "$OLD_PID" 2>/dev/null; do',
+    '  [ "$i" -lt 20 ] || { echo "Hub (pid $OLD_PID) is still running" >&2; exit 1; }',
+    '  sleep 0.5',
+    '  i=$((i + 1))',
+    'done',
+    // A supervisor waiting after a crash never reads the stop file: without its pid file it gives way.
+    'rm -f "$PID_FILE"',
+  ].join('\n');
+}
+
+function buildRemoteStartCommand(remoteDir: string): string {
+  return [
+    'set -eu',
+    'STATE_DIR="$HOME/.local/state/hub"',
+    'PID_FILE="$STATE_DIR/hub.pid"',
+    'LOG_FILE="$STATE_DIR/hub.log"',
+    'mkdir -p "$STATE_DIR"',
+    ...startLines(remoteDir),
+  ].join('\n');
+}
+
+// Three folders: LIVE runs, NEXT is being prepared, PREV is the version before.
+function folderLines(remoteDir: string): string[] {
+  return ['set -eu', `LIVE="$HOME/${remoteDir}"`, 'NEXT="$LIVE.next"', 'PREV="$LIVE.prev"'];
+}
+
+function buildRemoteRecoverCommand(remoteDir: string): string {
+  return [...folderLines(remoteDir), 'if [ ! -d "$LIVE" ] && [ -d "$PREV" ]; then mv "$PREV" "$LIVE"; fi'].join('\n');
+}
+
+function buildRemotePrepareCommand(remoteDir: string): string {
+  return [
+    ...folderLines(remoteDir),
+    'rm -rf "$NEXT"',
+    'if [ -d "$LIVE" ]; then cp -a "$LIVE" "$NEXT"; fi',
+    'mkdir -p "$NEXT/apps/server" "$NEXT/apps/web/dist"',
+    readInstalled(`$HOME/${remoteDir}.next`),
+  ].join('\n');
+}
+
+// Files the PC does not have and Hub may rewrite while it runs: taken again once it is stopped.
+function buildRemoteLocalFilesCommand(remoteDir: string): string {
+  const copy = 'set -eu; next=$1; shift; for f; do mkdir -p "$next/${f%/*}"; cp -a "$f" "$next/$f"; done';
+  return [
+    ...folderLines(remoteDir),
+    'if [ -d "$LIVE" ]; then',
+    '  cd "$LIVE"',
+    `  find . -name node_modules -prune -o ! -type d \\( -name '*.local.*' -o -name paths.local.json \\) -exec sh -c '${copy}' _ "$NEXT" {} +`,
+    'fi',
+  ].join('\n');
+}
+
+// Slow on a phone, so it is done while Hub still runs: the stop then covers only copies of small files and renames.
+function buildRemoteDropPreviousCommand(remoteDir: string): string {
+  return [...folderLines(remoteDir), 'if [ -d "$LIVE" ]; then rm -rf "$PREV"; fi'].join('\n');
+}
+
+function buildRemoteSwapCommand(remoteDir: string, supervisorPath: string): string {
+  return [
+    ...folderLines(remoteDir),
+    'if [ -d "$LIVE" ]; then',
+    '  mv "$LIVE" "$PREV"',
+    'fi',
+    'mv "$NEXT" "$LIVE"',
+    // The supervisor changes with the folder, so the previous one always matches the previous version.
+    `SUPERVISOR="$HOME/${supervisorPath}"`,
+    'if [ -f "$SUPERVISOR" ]; then mv "$SUPERVISOR" "$SUPERVISOR.prev"; fi',
+    'mv "$SUPERVISOR.next" "$SUPERVISOR"',
   ].join('\n');
 }
 
@@ -530,27 +618,35 @@ export async function runServerDeploy({
   );
   const rootFiles = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.base.json', ...memberManifests];
   const moduleSummary = modules.length > 0 ? modules.map((mod) => mod.name).join(', ') : 'none';
+  const nextDir = `${remoteDir}.next`;
   const installCmd = recorded(
-    `$HOME/${remoteDir}`,
-    `cd "$HOME/${remoteDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`,
+    `$HOME/${nextDir}`,
+    `cd "$HOME/${nextDir}" && pnpm install --prod --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false`,
   );
-  const restartCmd = buildRemoteRestartCommand(remoteDir);
+  const recoverCmd = buildRemoteRecoverCommand(remoteDir);
+  const startCmd = buildRemoteStartCommand(remoteDir);
   const healthCmd = buildRemoteHealthCommand(healthPort);
   const modulesWithDeps = modules.filter((mod) => moduleHasDependencies(mod));
   const moduleInstallCommands = modulesWithDeps.map((mod) => ({
     mod,
-    cmd: buildModuleInstallCommand(remoteDir, mod),
+    cmd: buildModuleInstallCommand(nextDir, mod),
   }));
   const moduleStatesCmd = buildRemoteModuleStatesCommand(healthPort);
 
   const commandSteps = [
-    'Check the lockfile sha256 of the last finished install and ensure target directories exist',
-    'Sync server sources, root workspace files, web dist, scripts, module folders, boot script, and supervisor script via rsync',
+    `Put $HOME/${remoteDir}.prev back if a cut swap left no $HOME/${remoteDir}`,
+    `Copy $HOME/${remoteDir} into $HOME/${nextDir} and check the lockfile sha256 of the last finished install`,
+    `Sync server sources, root workspace files, web dist, scripts and module folders into $HOME/${nextDir} via rsync`,
     `If pnpm-lock.yaml changed: ${installCmd}`,
     ...moduleInstallCommands.map(
       ({ mod, cmd }) => `If ${mod.name}/pnpm-lock.yaml changed (or node_modules missing): ${cmd}`,
     ),
-    'Restart Hub via $HOME/.local/state/hub/hub.pid (detached setsid/nohup, supervised by hub-run.sh)',
+    'Push the boot script and the supervisor script (the current supervisor is kept as hub-run.sh.prev)',
+    `Remove the older $HOME/${remoteDir}.prev`,
+    'Stop Hub via $HOME/.local/state/hub/hub.pid and wait until it is gone',
+    `Copy the local files (*.local.*, paths.local.json) into $HOME/${nextDir}`,
+    `Swap folders: $HOME/${remoteDir} becomes $HOME/${remoteDir}.prev, $HOME/${nextDir} becomes $HOME/${remoteDir}`,
+    'Start Hub (detached setsid/nohup, supervised by hub-run.sh)',
     `Poll ${healthCmd}`,
     ...(modules.length > 0 ? [`Check deployed module states via ${moduleStatesCmd}`] : []),
   ];
@@ -561,11 +657,11 @@ export async function runServerDeploy({
     `Remote dir: $HOME/${remoteDir}`,
     `Modules: ${moduleSummary}`,
     'Files:',
-    `  - apps/server/ -> ${target.destination}:${remoteDir}/apps/server/`,
-    `  - ${rootFiles.join(', ')}, build-id -> ${target.destination}:${remoteDir}/`,
-    `  - apps/web/dist/ -> ${target.destination}:${remoteDir}/apps/web/dist/`,
+    `  - apps/server/ -> ${target.destination}:${nextDir}/apps/server/`,
+    `  - ${rootFiles.join(', ')}, build-id -> ${target.destination}:${nextDir}/`,
+    `  - apps/web/dist/ -> ${target.destination}:${nextDir}/apps/web/dist/`,
     ...modules.map(
-      (mod) => `  - ${mod.rootName}/${mod.name}/ -> ${target.destination}:${remoteDir}/${mod.rootName}/${mod.name}/`,
+      (mod) => `  - ${mod.rootName}/${mod.name}/ -> ${target.destination}:${nextDir}/${mod.rootName}/${mod.name}/`,
     ),
     `  - boot script -> ${target.destination}:${profile.bootScriptRemotePath}`,
     `  - supervisor script -> ${target.destination}:${profile.supervisorRemotePath}`,
@@ -578,14 +674,10 @@ export async function runServerDeploy({
   const localLockHash = createHash('sha256')
     .update(readFileSync(join(repo, 'pnpm-lock.yaml')))
     .digest('hex');
-  const prepResult = await execOrThrow(
-    run,
-    'ssh',
-    sshArgs(
-      `mkdir -p "$HOME/${remoteDir}/apps/server" "$HOME/${remoteDir}/apps/web/dist" && ${readInstalled(`$HOME/${remoteDir}`)}`,
-    ),
-    'ssh preflight',
-  );
+  await execOrThrow(run, 'ssh', sshArgs(recoverCmd), 'ssh recover');
+  const prepResult = await execOrThrow(run, 'ssh', sshArgs(buildRemotePrepareCommand(remoteDir)), 'ssh prepare', {
+    timeoutMs: FOLDER_TIMEOUT_MS,
+  });
   const remoteLockHash = prepResult.stdout.trim().split(/\s+/)[0] ?? '';
 
   await execOrThrow(
@@ -598,7 +690,7 @@ export async function runServerDeploy({
       '-e',
       sshTransport,
       `${join(repo, 'apps/server')}/`,
-      `${target.destination}:${remoteDir}/apps/server/`,
+      `${target.destination}:${nextDir}/apps/server/`,
     ],
     'rsync apps/server',
   );
@@ -620,7 +712,7 @@ export async function runServerDeploy({
         // `/./` marks where --relative starts the remote path.
         ...rootFiles.map((file) => `${repo}/./${file}`),
         `${buildStageDir}/./build-id`,
-        `${target.destination}:${remoteDir}/`,
+        `${target.destination}:${nextDir}/`,
       ],
       'rsync root files',
     );
@@ -636,7 +728,7 @@ export async function runServerDeploy({
       '-e',
       sshTransport,
       `${join(repo, 'apps/web/dist')}/`,
-      `${target.destination}:${remoteDir}/apps/web/dist/`,
+      `${target.destination}:${nextDir}/apps/web/dist/`,
     ],
     'rsync apps/web/dist',
   );
@@ -651,7 +743,7 @@ export async function runServerDeploy({
       '-e',
       sshTransport,
       `${join(repo, 'scripts')}/`,
-      `${target.destination}:${remoteDir}/scripts/`,
+      `${target.destination}:${nextDir}/scripts/`,
     ],
     'rsync scripts',
   );
@@ -659,7 +751,7 @@ export async function runServerDeploy({
   const modulesWithDepsSet = new Set(modulesWithDeps.map((mod) => mod.name));
   const remoteModuleLockHashes = new Map<string, string>();
   for (const mod of modules) {
-    const remoteModuleDir = `$HOME/${remoteDir}/${mod.rootName}/${mod.name}`;
+    const remoteModuleDir = `$HOME/${nextDir}/${mod.rootName}/${mod.name}`;
     if (modulesWithDepsSet.has(mod.name)) {
       const modPrep = await execOrThrow(
         run,
@@ -681,10 +773,31 @@ export async function runServerDeploy({
         '-e',
         sshTransport,
         `${mod.localPath}/`,
-        `${target.destination}:${remoteDir}/${mod.rootName}/${mod.name}/`,
+        `${target.destination}:${nextDir}/${mod.rootName}/${mod.name}/`,
       ],
       `rsync module ${mod.name}`,
     );
+  }
+
+  const lockChanged = remoteLockHash !== localLockHash;
+  if (lockChanged) {
+    await execOrThrow(run, 'ssh', sshArgs(installCmd), 'ssh pnpm install');
+  }
+
+  const moduleInstallSummary: string[] = [];
+  for (const { mod, cmd } of moduleInstallCommands) {
+    const localModLockHash = createHash('sha256')
+      .update(readFileSync(join(mod.localPath, 'pnpm-lock.yaml')))
+      .digest('hex');
+    const remoteModLockHash = remoteModuleLockHashes.get(mod.name) ?? '';
+    if (remoteModLockHash !== localModLockHash) {
+      await execOrThrow(run, 'ssh', sshArgs(cmd), `ssh pnpm install ${mod.name}`);
+      moduleInstallSummary.push(
+        `Module install (${mod.name}): ran pnpm install (lockfile changed or node_modules missing)`,
+      );
+    } else {
+      moduleInstallSummary.push(`Module install (${mod.name}): skipped pnpm install (lockfile unchanged)`);
+    }
   }
 
   const stageDir = mkdtempSync(join(tmpdir(), 'hub-deploy-'));
@@ -714,7 +827,7 @@ export async function runServerDeploy({
         '-e',
         sshTransport,
         supervisorPath,
-        `${target.destination}:${profile.supervisorRemotePath}`,
+        `${target.destination}:${profile.supervisorRemotePath}.next`,
       ],
       'rsync supervisor script',
     );
@@ -722,30 +835,31 @@ export async function runServerDeploy({
     rmSync(stageDir, { recursive: true, force: true });
   }
 
-  const lockChanged = remoteLockHash !== localLockHash;
-  if (lockChanged) {
-    await execOrThrow(run, 'ssh', sshArgs(installCmd), 'ssh pnpm install');
+  await execOrThrow(run, 'ssh', sshArgs(buildRemoteDropPreviousCommand(remoteDir)), 'ssh remove previous version', {
+    timeoutMs: FOLDER_TIMEOUT_MS,
+  });
+  await execOrThrow(run, 'ssh', sshArgs(buildRemoteStopCommand()), 'ssh stop hub');
+  try {
+    await execOrThrow(run, 'ssh', sshArgs(buildRemoteLocalFilesCommand(remoteDir)), 'ssh copy local files');
+    await execOrThrow(run, 'ssh', sshArgs(buildRemoteSwapCommand(remoteDir, profile.supervisorRemotePath)), 'ssh swap');
+  } catch (error) {
+    // Hub is stopped: start whatever is in place rather than leave it down. The first error is the one to report.
+    await run('ssh', sshArgs(recoverCmd));
+    await run('ssh', sshArgs(startCmd));
+    throw error;
   }
+  await execOrThrow(run, 'ssh', sshArgs(startCmd), 'ssh start hub');
 
-  const moduleInstallSummary: string[] = [];
-  for (const { mod, cmd } of moduleInstallCommands) {
-    const localModLockHash = createHash('sha256')
-      .update(readFileSync(join(mod.localPath, 'pnpm-lock.yaml')))
-      .digest('hex');
-    const remoteModLockHash = remoteModuleLockHashes.get(mod.name) ?? '';
-    if (remoteModLockHash !== localModLockHash) {
-      await execOrThrow(run, 'ssh', sshArgs(cmd), `ssh pnpm install ${mod.name}`);
-      moduleInstallSummary.push(
-        `Module install (${mod.name}): ran pnpm install (lockfile changed or node_modules missing)`,
-      );
-    } else {
-      moduleInstallSummary.push(`Module install (${mod.name}): skipped pnpm install (lockfile unchanged)`);
-    }
+  let attempt: number;
+  try {
+    attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `${message}\n\nThe version before this deploy, if there was one, is in $HOME/${remoteDir}.prev; it is not restored automatically.`,
+      { cause: error },
+    );
   }
-
-  await execOrThrow(run, 'ssh', sshArgs(restartCmd), 'ssh restart hub');
-
-  const attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
   const toolWarnings = await checkRemoteModuleStates({ run, target, healthPort, deployedModules: modules });
   return [
     ...lines,

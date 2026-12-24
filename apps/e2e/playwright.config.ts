@@ -11,7 +11,7 @@ const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 const privateFolder = process.env.HUB_E2E_PRIVATE;
 const skipVisual = process.env.HUB_E2E_SKIP_VISUAL === '1';
 // Private modules whose specs each get a clean fake server (`cleanServer` in `tests/fixtures.ts`).
-const cleanModules = ['music'];
+const cleanModules = ['music', 'weather', 'sites', 'sviluppo', 'hue', 'mail', 'study', 'lavoro'];
 const cleanServer = privateFolder !== undefined && cleanModules.includes(basename(dirname(privateFolder)));
 // Example mode loads modules.example through the private-module root, the same path a private module takes
 // (a root the web glob never reached once went unnoticed because only the example-only branch was exercised).
@@ -104,6 +104,7 @@ export default defineConfig<Options>({
             ]
           : [
               'clean-server.spec.ts',
+              'received-shifts.spec.ts',
               'palette.spec.ts',
               'assistant-panel.spec.ts',
               'assistant-history.spec.ts',

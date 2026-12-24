@@ -7,6 +7,7 @@ import type { PendingConfirmation } from './chat-parts.tsx';
 import type { RegistryAction } from './palette-input.ts';
 import {
   applyEdits,
+  asRecord,
   displayValue,
   editableFields,
   fieldText,
@@ -39,19 +40,18 @@ const choiceLabels: Record<string, () => string> = {
   did: m.proposal_choice_did,
 };
 const choiceLabel = (option: string) => choiceLabels[option]?.() ?? option;
-const fieldLabel = (name: string) => fieldLabels[name]?.() ?? name;
+// A split shift has the same field twice: start, end, start1, end1.
+const fieldLabel = (name: string) => fieldLabels[name.replace(/\d+$/, '')]?.() ?? name;
 const inputTypes = { text: 'text', time: 'time', number: 'number', datetime: 'datetime-local', list: 'text' } as const;
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
-}
-
-function ProposalForm({
+export function ProposalForm({
   fields,
   values,
   setValues,
   pending,
   failed,
+  failedText = m.proposal_error(),
+  saveLabel = m.proposal_save(),
   onSave,
   onCancel,
 }: {
@@ -60,6 +60,8 @@ function ProposalForm({
   setValues: (next: Record<string, string>) => void;
   pending: boolean;
   failed: boolean;
+  failedText?: string;
+  saveLabel?: string;
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -103,7 +105,7 @@ function ProposalForm({
       </div>
       {failed ? (
         <p role="alert" className="text-caption text-danger">
-          {m.proposal_error()}
+          {failedText}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-xs">
@@ -119,7 +121,7 @@ function ProposalForm({
           disabled={pending}
           className="min-h-touch cursor-pointer rounded-md bg-primary px-md text-label font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
         >
-          {m.proposal_save()}
+          {saveLabel}
         </button>
       </div>
     </form>

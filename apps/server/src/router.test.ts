@@ -80,6 +80,7 @@ void test('every mutation carries an Italian label and an English description in
     'calendar.add',
     'calendar.addPeople',
     'calendar.addSeries',
+    'calendar.addShifts',
     'calendar.brief.ensureToday',
     'calendar.brief.refresh',
     'calendar.editOccurrence',

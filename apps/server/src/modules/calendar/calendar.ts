@@ -70,6 +70,50 @@ export const fitsKind = (row: {
   end?: string | null | undefined;
 }) => (row.kind === 'shift' ? !!row.person && !!row.start && !!row.end : endsAfterStart(row.start, row.end));
 
+/** One received shift; both times null is a rest day. Two entries with the same day are a split shift. */
+export type ReceivedShift = { day: string; start: string | null; end: string | null };
+export const MAX_RECEIVED_DAYS = 14;
+
+/** Rest on every day of a span, both ends included, but the `except` ones. */
+export type RestSpan = { from: string; to: string; except?: string[] | undefined };
+
+/** The received days with the span written out; a day that has its own entry keeps it. */
+export function withRest(days: readonly ReceivedShift[], rest?: RestSpan): ReceivedShift[] {
+  if (!rest) return [...days];
+  const taken = new Set([...days.map(({ day }) => day), ...(rest.except ?? [])]);
+  // One day over the limit is enough to refuse the span, however far it goes.
+  const last = Math.min(daysBetween(rest.from, rest.to), taken.size + MAX_RECEIVED_DAYS);
+  const span = Array.from({ length: Math.max(0, last + 1) }, (_, index) =>
+    new Date(Date.parse(`${rest.from}T00:00:00Z`) + index * 86_400_000).toISOString().slice(0, 10),
+  );
+  return [...days, ...span.filter((day) => !taken.has(day)).map((day) => ({ day, start: null, end: null }))];
+}
+
+function groupByDay(shifts: readonly ReceivedShift[]) {
+  const byDay = new Map<string, ReceivedShift[]>();
+  for (const shift of shifts) byDay.set(shift.day, [...(byDay.get(shift.day) ?? []), shift]);
+  return byDay;
+}
+
+/** Null when the days can be saved, else what is wrong with them. */
+export function receivedShiftsProblem(days: readonly ReceivedShift[]): string | null {
+  const byDay = groupByDay(days);
+  if (byDay.size === 0) return 'No day to save';
+  if (byDay.size > MAX_RECEIVED_DAYS) return `At most ${MAX_RECEIVED_DAYS} days`;
+  for (const entries of byDay.values()) {
+    if (entries.some(({ start, end }) => (start === null) !== (end === null)))
+      return 'A shift has a start and an end; a rest day has neither';
+    if (entries.length > 1 && entries.some(({ start }) => start === null))
+      return 'A day is either a rest day or has shifts';
+    if (new Set(entries.map(({ start, end }) => `${start}-${end}`)).size < entries.length)
+      return 'The same shift is there twice';
+  }
+  return null;
+}
+
+const sameTimes = (a: Pick<ReceivedShift, 'start' | 'end'>, b: Pick<ReceivedShift, 'start' | 'end'>) =>
+  a.start === b.start && a.end === b.end;
+
 export type SeriesFields = Omit<Series, 'id' | 'source'>;
 export const MAX_CYCLE_DAYS = 28;
 
@@ -127,6 +171,15 @@ export function createCalendar(
     const id = randomUUID();
     store.insert(calendarPeople).values({ id, name: trimmed, createdAt: now() }).run();
     return id;
+  }
+
+  /** Takes one occurrence out of its series, with the edit that may stand in its place. */
+  function skipOccurrence(store: Pick<Db, 'delete' | 'insert'>, seriesId: string, day: string) {
+    store
+      .delete(calendarEvents)
+      .where(and(eq(calendarEvents.seriesId, seriesId), eq(calendarEvents.seriesDay, day)))
+      .run();
+    store.insert(calendarSeriesSkips).values({ seriesId, day }).onConflictDoNothing().run();
   }
 
   function participantNames(kind: string, people: readonly string[]) {
@@ -391,10 +444,7 @@ export function createCalendar(
       )
         throw new TRPCError({ code: 'BAD_REQUEST', message: KIND_RULE });
       db.transaction((tx) => {
-        tx.delete(calendarEvents)
-          .where(and(eq(calendarEvents.seriesId, seriesId), eq(calendarEvents.seriesDay, day)))
-          .run();
-        tx.insert(calendarSeriesSkips).values({ seriesId, day }).onConflictDoNothing().run();
+        skipOccurrence(tx, seriesId, day);
         if (fields) {
           const kind = fields.kind ?? series.kind;
           const at = now();
@@ -416,6 +466,72 @@ export function createCalendar(
               updatedAt: at,
             })
             .run();
+        }
+      });
+    },
+    /** The shifts a person has now on each received day: `present` are already as received, `usual` are not. */
+    receivedShifts(person: string, days: readonly ReceivedShift[]) {
+      return [...groupByDay(days)].map(([day, received]) => {
+        const current = this.range(day, day, [person.trim()]).filter((event) => event.kind === 'shift');
+        const [present, usual] = [true, false].map((same) =>
+          current.filter((event) => received.some((entry) => sameTimes(entry, event)) === same),
+        );
+        return { day, received, present: present ?? [], usual: usual ?? [] };
+      });
+    },
+    /** What `addShifts` would find on each day; writes nothing. */
+    previewShifts(person: string, days: readonly ReceivedShift[]) {
+      const times = ({ start, end }: CalendarEvent) => ({ start, end });
+      return this.receivedShifts(person, days).map(({ day, present, usual }) => ({
+        day,
+        usual: usual.map(times),
+        present: present.map(times),
+      }));
+    },
+    /** Saves the shifts a person sent, all the days or none. The weekly rule never changes, only the days named. */
+    addShifts(
+      {
+        person,
+        rest,
+        replace,
+        ...input
+      }: { person: string; days: ReceivedShift[]; rest?: RestSpan | undefined; replace: boolean },
+      source: string,
+    ) {
+      const days = withRest(input.days, rest);
+      const problem = receivedShiftsProblem(days);
+      if (problem) throw new TRPCError({ code: 'BAD_REQUEST', message: problem });
+      db.transaction((tx) => {
+        const owner = personId(person, tx);
+        const at = now();
+        for (const { day, received, present, usual } of this.receivedShifts(person, days)) {
+          const rest = received.every(({ start }) => start === null);
+          const leaving = replace || rest ? usual : [];
+          for (const event of leaving) {
+            if (event.seriesId && event.seriesDay) skipOccurrence(tx, event.seriesId, event.seriesDay);
+            else tx.update(calendarEvents).set({ removedAt: at }).where(eq(calendarEvents.id, event.id)).run();
+          }
+          const added = received.filter((entry) => entry.start && !present.some((event) => sameTimes(entry, event)));
+          // Linked to the occurrence it replaces, so the calendar page can bring the usual shift back.
+          const replaced = leaving.filter((event) => event.seriesId);
+          added.forEach(({ start, end }, index) => {
+            tx.insert(calendarEvents)
+              .values({
+                id: randomUUID(),
+                title: leaving[0]?.title ?? 'Turno',
+                day,
+                start,
+                end,
+                kind: 'shift',
+                personId: owner,
+                source,
+                seriesId: replaced[index]?.seriesId ?? null,
+                seriesDay: replaced[index]?.seriesDay ?? null,
+                createdAt: at,
+                updatedAt: at,
+              })
+              .run();
+          });
         }
       });
     },

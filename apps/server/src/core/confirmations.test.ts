@@ -128,3 +128,22 @@ void test('a proposal runs with the edited input after validation; a bad edit le
   await pending.confirm(plain, { kind: 'loopback' });
   assert.deepEqual(seen.at(-1), undefined);
 });
+
+void test('a proposal that fails on save can be saved again; a confirmation that fails is over', async () => {
+  const confirmations = createConfirmations();
+  confirmations.subscribe(() => {});
+  let attempts = 0;
+  const run = async () => {
+    attempts += 1;
+    if (attempts % 2 === 1) throw new Error('busy');
+  };
+  const request = { agentId: 1, name: 'Hub', action: 'calendar.addShifts', input: {}, run };
+  const proposal = confirmations.request({ ...request, proposal: true }) ?? '';
+  await assert.rejects(confirmations.confirm(proposal, { kind: 'loopback' }), { code: 'BAD_REQUEST' });
+  await confirmations.confirm(proposal, { kind: 'loopback' });
+  assert.equal(attempts, 2);
+
+  const danger = confirmations.request(request) ?? '';
+  await confirmations.confirm(danger, { kind: 'loopback' });
+  await assert.rejects(confirmations.confirm(danger, { kind: 'loopback' }), { code: 'PRECONDITION_FAILED' });
+});

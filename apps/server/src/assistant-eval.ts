@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { buildServer } from './server.ts';
 import { activeCloud } from './modules/ia/service.ts';
@@ -70,6 +71,7 @@ export function matches(test: AssistantCase, calls: Call[]) {
       if (expected.without && expected.without in actual.arguments) return false;
       return Object.entries(expected.args ?? {}).every(([key, wanted]) => {
         const got = actual.arguments[key];
+        if (typeof wanted === 'object' && 'equals' in wanted) return isDeepStrictEqual(got, wanted.equals);
         if (typeof wanted === 'object')
           return (
             typeof got === 'string' &&

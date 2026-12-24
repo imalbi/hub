@@ -114,13 +114,17 @@ export function createConfirmations(
       try {
         entry.status = { state: 'confirmed', result: await entry.run(edited) };
       } catch (error) {
-        entry.status = { state: 'failed', error: error instanceof Error ? error.message : 'Action failed' };
+        const message = error instanceof Error ? error.message : 'Action failed';
+        // A proposal that fails on save must reach the card, not vanish as "ok"; it still waits, so Riprova works.
+        if (entry.proposal) {
+          entry.status = { state: 'pending' };
+          emit();
+          throw new TRPCError({ code: 'BAD_REQUEST', message });
+        }
+        entry.status = { state: 'failed', error: message };
       }
       entry.finishedAt = now();
       emit();
-      // A proposal that fails on save (a conflict the schema cannot see) must reach the card, not vanish as "ok".
-      if (entry.proposal && entry.status.state === 'failed')
-        throw new TRPCError({ code: 'BAD_REQUEST', message: entry.status.error });
     },
     deny(id: string, client: Client = { kind: 'loopback' }) {
       const entry = requirePending(id);

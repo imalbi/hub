@@ -31,6 +31,11 @@ PID_FILE="$STATE_DIR/hub.pid"
 LOG_FILE="$STATE_DIR/hub.log"
 mkdir -p "$STATE_DIR"
 
+# The phone restarted between the two renames of a deploy: put the previous version back.
+if [ ! -d "$HOME/@REMOTE_DIR@" ] && [ -d "$HOME/@REMOTE_DIR@.prev" ]; then
+  mv "$HOME/@REMOTE_DIR@.prev" "$HOME/@REMOTE_DIR@"
+fi
+
 if [ -f "$PID_FILE" ]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
   # Tells a running hub-run.sh that this stop is wanted, or it would start Hub again.

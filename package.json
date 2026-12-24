@@ -24,6 +24,7 @@
     "prepare": "git config core.hooksPath .githooks",
     "test:e2e": "node scripts/test-e2e.ts",
     "test:e2e:private": "node scripts/test-e2e-private.ts",
+    "test:e2e:isolation": "node scripts/test-e2e-isolation.ts",
     "test:e2e:update": "HUB_E2E_UPDATE=changed node scripts/test-e2e.ts",
     "verify": "node scripts/verify.ts",
     "smoke": "pnpm --filter @hub/server smoke",

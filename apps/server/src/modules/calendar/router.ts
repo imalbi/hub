@@ -7,8 +7,10 @@ import {
   isDay,
   KIND_RULE,
   MAX_PARTICIPANTS,
+  receivedShiftsProblem,
   MAX_RANGE_DAYS,
   validateSeries,
+  withRest,
   type CalendarStore,
 } from './calendar.ts';
 
@@ -100,6 +102,34 @@ const occurrenceDay = z
   .regex(/^\d{4}-\d{2}-\d{2}(:\d{1,2})?$/)
   .refine((value) => isDay(value.slice(0, 10)), 'Not a calendar day');
 const occurrence = z.object({ seriesId: id, day: occurrenceDay });
+
+const receivedShift = z.object({
+  day,
+  start: time.nullable().describe('Start time HH:MM, null on a rest day'),
+  end: time.nullable().describe('End time HH:MM, null on a rest day'),
+});
+const received = z.object({
+  person: z.string().trim().min(1).max(60).describe('Who works those shifts, as the message names them'),
+  days: z
+    .array(receivedShift)
+    .max(28)
+    .default([])
+    .describe(
+      'One entry per shift; two entries with the same day are a split shift. A single rest day ("venerdì riposo") is an entry with null times',
+    ),
+  rest: z
+    .object({
+      from: day.describe('First rest day; tomorrow when the message only says until when'),
+      to: day.describe('Last rest day'),
+      except: z.array(day).max(28).optional().describe('Days of the span on which the person does work'),
+    })
+    .optional()
+    .describe('Several days in a row without work, given as a period'),
+});
+const checkDays = ({ days, rest }: z.output<typeof received>, ctx: z.RefinementCtx) => {
+  const problem = receivedShiftsProblem(withRest(days, rest));
+  if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['days'] });
+};
 
 export function createCalendarRouter(store: CalendarStore) {
   // Reading is open to a paired phone; writing is for the PC and for agents, like the other modules' actions.
@@ -231,6 +261,34 @@ export function createCalendarRouter(store: CalendarStore) {
       .mutation(({ input, ctx }) =>
         store.add(input, ctx.client.kind === 'agent' ? `agent:${ctx.client.name}` : 'desk'),
       ),
+    addShifts: agentOrLoopbackProcedure
+      .meta({
+        propose: true,
+        label: 'Turni di una persona',
+        description:
+          'Save the work shifts of a relative on given days, one or many in a single call: use it when a message says when somebody works or rests ("Nives: domani lavoro dalle 8 alle 15", "lunedì 8-14, mercoledì riposo"), never one calendar.add per day. Every day the message names is an entry in days, a rest day too, with null start and end: "lunedì 8-14, mercoledì riposo" is two entries. "Non lavora fino al 29 (solo 19 e 26)" is one rest span, from tomorrow to the 29th except the 19th and the 26th, with no entry in days: never list the days of a period one by one, never guess times the message does not give. Hub itself finds the usual shift of those days and replaces it; the weekly series does not change. Not for the owner\'s own appointments.',
+      })
+      .input(
+        received
+          .extend({
+            replace: z
+              .boolean()
+              .default(true)
+              .describe('Leave it out: true replaces the usual shift of those days, false keeps both'),
+          })
+          .superRefine(checkDays),
+      )
+      .mutation(({ input, ctx }) =>
+        store.addShifts(input, ctx.client.kind === 'agent' ? `agent:${ctx.client.name}` : 'desk'),
+      ),
+    previewShifts: agentOrLoopbackProcedure
+      .meta({
+        label: 'Anteprima turni',
+        description: 'What addShifts would find on each day: the shifts to replace and the ones already there',
+        pageOnly: true,
+      })
+      .input(received.superRefine(checkDays))
+      .query(({ input }) => store.previewShifts(input.person, withRest(input.days, input.rest))),
     update: agentOrLoopbackProcedure
       .meta({
         propose: true,

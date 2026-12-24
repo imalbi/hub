@@ -15,6 +15,8 @@ import { moduleLabel } from '../settings/module-label.ts';
 import { AssistantText } from './assistant-markdown.ts';
 import { buildTurnTrace, type RawTurnStep } from './chat-trace.ts';
 import { ProposalCard } from './proposal-card.tsx';
+import { SHIFTS_ACTION } from './proposal-shifts.ts';
+import { ShiftsCard } from './shifts-card.tsx';
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
 export type ConversationData = RouterOutputs['assistant']['conversation'];
@@ -155,6 +157,17 @@ export function ChatApprovalItem({
     expiredSent.current = true;
     onExpire(approval.item);
   };
+
+  if (approval.item.proposal && approval.item.action === SHIFTS_ACTION)
+    return (
+      <ShiftsCard
+        input={approval.item.input}
+        status={approval.status}
+        onApprove={(edited) => onApprove(approval.item, edited)}
+        onDeny={() => onDeny(approval.item)}
+        onExpire={expire}
+      />
+    );
 
   if (approval.item.proposal)
     return (
