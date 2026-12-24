@@ -214,8 +214,9 @@ async function main() {
           args.cloud
             ? cloudChat(
                 fetch,
-                { model: cloudModel, numCtx, messages, tools, signal: AbortSignal.timeout(30_000) },
-                { url: cloudUrl, apiKey: cloudApiKey },
+                // Streamed and with the profile's reasoning, as Hub asks it.
+                { model: cloudModel, numCtx, messages, tools, onData() {}, signal: AbortSignal.timeout(30_000) },
+                { url: cloudUrl, apiKey: cloudApiKey, reasoning: cloud?.reasoning },
               )
             : localChat(fetch, { model: localModel, numCtx, messages, tools, signal: AbortSignal.timeout(60_000) });
         // One transient provider failure must not end a long run: retry once, then count the case as failed.

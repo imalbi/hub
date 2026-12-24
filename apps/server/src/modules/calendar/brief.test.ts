@@ -23,7 +23,6 @@ import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
 import { notifyDataChange } from '../../core/data-changes.ts';
 import { createLlmGate } from '../../core/llm-gate.ts';
 import { peerOffline } from '../../core/errors.ts';
-import { createLlmUsageStore } from '../../db/llm-usage.ts';
 
 process.env.NODE_ENV = 'test';
 const bullets = ['Un appuntamento in calendario.', 'Un post-it per oggi.', 'Il resto della giornata è libero.'];
@@ -153,15 +152,14 @@ void test('the brief reads only the owner calendar, not a relative shift or even
   for (const title of ['Turno', 'Cena da Anna', 'Elsa']) assert.equal(request.includes(title), false);
 });
 
-void test('background chat yields to interactive calls and never consumes the daily cap', async (t) => {
+void test('background chat yields to interactive calls', async (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
   await createNotes(db, () => at).add({ text: 'Post-it', forDay: '2026-01-05' }, 'desk');
-  const gate = createLlmGate(createLlmUsageStore(db));
+  const gate = createLlmGate();
   const order: string[] = [];
   let release: (() => void) | undefined;
   const active = gate(
-    2,
     () =>
       new Promise<void>((resolve) => {
         release = resolve;
@@ -180,7 +178,6 @@ void test('background chat yields to interactive calls and never consumes the da
   });
   const background = brief.ensureToday();
   const interactive = gate(
-    2,
     async () => {
       order.push('assistant');
     },
@@ -189,7 +186,6 @@ void test('background chat yields to interactive calls and never consumes the da
   release?.();
   await Promise.all([active, background, interactive]);
   assert.deepEqual(order, ['assistant', 'chat']);
-  assert.equal(gate.used(), 2);
 });
 
 for (const failure of ['disabled', 'network', '500', 'invalid', 'timeout']) {
@@ -237,7 +233,7 @@ for (const failure of ['disabled', 'network', '500', 'invalid', 'timeout']) {
   });
 }
 
-void test('brief routes protect context and register only refresh; assistant cap survives server restart', async (t) => {
+void test('brief routes protect context and register only refresh, also after a server restart', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'hub-brief-server-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const path = join(folder, 'hub.db');
@@ -259,11 +255,9 @@ void test('brief routes protect context and register only refresh; assistant cap
   const actions = (await app.inject('/trpc/registry.list')).json().result.data;
   assert.ok(actions.some((a: { path: string }) => a.path === 'calendar.brief.refresh'));
   assert.ok(!actions.some((a: { path: string }) => a.path === 'calendar.brief.ensureToday'));
-  await gate(2, async () => 'counted');
   await app.close();
   app = make();
   t.after(() => app.close());
-  assert.equal(gate.used(), 1);
   const remote = buildServer({ dbPath: ':memory:', deps: { run: createFakeDesktop() }, isLoopback: () => false });
   t.after(() => remote.close());
   for (const route of ['latest', 'ensureToday', 'refresh']) {

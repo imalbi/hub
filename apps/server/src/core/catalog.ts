@@ -6,6 +6,7 @@ import { mkdir, lstat, readFile, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TRPCError } from '@trpc/server';
+import PQueue from 'p-queue';
 import type { Db } from '../db/index.ts';
 import { catalogState, installedModules, moduleSources } from '../db/schema.ts';
 import {
@@ -177,12 +178,7 @@ export function createCatalogService({
   available = () => [],
   deploy,
 }: CatalogOptions) {
-  let queue: Promise<unknown> = Promise.resolve();
-  const serialized = <T>(task: () => Promise<T>): Promise<T> => {
-    const result = queue.then(task);
-    queue = result.catch(() => undefined);
-    return result;
-  };
+  const queue = new PQueue({ concurrency: 1 });
 
   let closed = false;
   const watchers = new Set<AbortController>();
@@ -333,7 +329,7 @@ export function createCatalogService({
   }
 
   function addSource({ url }: { url: string }) {
-    return serialized(async () => {
+    return queue.add(async () => {
       if (!isAllowedGitUrl(url)) {
         throw invalidGitUrl();
       }
@@ -381,7 +377,7 @@ export function createCatalogService({
   }
 
   function syncSource({ id }: { id: string }) {
-    return serialized(async () => {
+    return queue.add(async () => {
       const [source] = await db.select().from(moduleSources).where(eq(moduleSources.id, id));
       if (!source) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
 
@@ -491,7 +487,7 @@ export function createCatalogService({
   }
 
   function removeSource({ id }: { id: string }) {
-    return serialized(async () => {
+    return queue.add(async () => {
       const [source] = await db.select().from(moduleSources).where(eq(moduleSources.id, id));
       if (!source) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
 
@@ -578,7 +574,7 @@ export function createCatalogService({
   }
 
   function installModule({ sourceId, name }: { sourceId: string; name: string }) {
-    return serialized(async () => {
+    return queue.add(async () => {
       assertCanModify(name);
       if (reservedNames.has(name)) throw new TRPCError({ code: 'CONFLICT', message: 'Module name is reserved' });
       if (hasLocalConflict(name)) {
@@ -617,7 +613,7 @@ export function createCatalogService({
   }
 
   function updateModule({ name }: { name: string }) {
-    return serialized(async () => {
+    return queue.add(async () => {
       assertCanModify(name);
 
       const [installed] = await db.select().from(installedModules).where(eq(installedModules.name, name));
@@ -654,7 +650,7 @@ export function createCatalogService({
   }
 
   function removeModule({ name }: { name: string }) {
-    return serialized(async () => {
+    return queue.add(async () => {
       assertCanModify(name);
 
       const [installed] = await db.select().from(installedModules).where(eq(installedModules.name, name));
@@ -731,7 +727,7 @@ export function createCatalogService({
   }
 
   function apply() {
-    return serialized(async () => {
+    return queue.add(async () => {
       if (isBuildRunning()) {
         throw new TRPCError({ code: 'CONFLICT', message: 'A catalog build is already running' });
       }

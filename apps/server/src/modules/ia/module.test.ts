@@ -441,15 +441,11 @@ void test('per-lane localTimeoutMs and cloudTimeoutMs override the lane defaults
   let localTimeout: number | undefined;
   const rawGate = createLlmGate();
   const spyGate = Object.assign(
-    <T>(
-      cap: number,
-      call: (signal: AbortSignal) => Promise<T>,
-      options?: { minIntervalMs?: number; counted?: boolean; front?: boolean; timeoutMs?: number },
-    ) => {
+    <T>(call: (signal: AbortSignal) => Promise<T>, options?: { front?: boolean; timeoutMs?: number }) => {
       localTimeout = options?.timeoutMs;
-      return rawGate(cap, call, options);
+      return rawGate(call, options);
     },
-    { used: rawGate.used, setStore: rawGate.setStore, setConcurrency: rawGate.setConcurrency },
+    { setConcurrency: rawGate.setConcurrency },
   );
   const service = createIaService({
     config: makeConfig(),

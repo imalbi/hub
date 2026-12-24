@@ -53,7 +53,7 @@ function count(output: string, label: string) {
 function checkModule(folder: string, name: string, scratch: string) {
   const format = formatModule(folder, false);
   if (format.status !== 0) return `${format.stdout}${format.stderr}`;
-  const tokens = lintTokens(folder).filter((v) => v.rule === 'numeric-width');
+  const tokens = lintTokens(folder).filter((v) => v.rule === 'numeric-width' || v.rule === 'uppercase');
   if (tokens.length) return tokens.map((v) => `${v.file}:${v.line}: ${v.rule} (${v.text})`).join('\n');
   const files = testFiles(folder);
   let tests = 0;

@@ -56,6 +56,7 @@ import type { DesktopNotification } from './node-protocol.ts';
 import type { ThemeValues } from './theme-values.ts';
 import { toolNameSchema } from './tool-name.ts';
 export { CloudLimiterError } from './cloud-limiter.ts';
+export { default as PQueue } from 'p-queue';
 export {
   LlmHttpError,
   type LlmMessage,

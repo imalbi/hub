@@ -121,13 +121,13 @@ export function PhoneCalendar({
               aria-current={day === today ? 'date' : undefined}
               onClick={() => onSelect(day)}
               className={`flex flex-1 cursor-pointer flex-col items-center gap-3xs rounded-lg py-xs text-caption transition-colors focus-visible:outline focus-visible:outline-accent ${
-                active ? 'text-accent-foreground bg-accent' : 'text-muted-foreground hover:bg-muted'
+                active ? 'bg-foreground/15 text-foreground' : 'text-muted-foreground hover:bg-muted'
               }`}
             >
               <span>{weekdayInitial}</span>
               <span
-                className={`text-body font-medium tabular-nums ${
-                  active ? 'text-accent-foreground' : 'text-foreground'
+                className={`rounded-full px-xs text-body tabular-nums ${
+                  day === today ? 'bg-foreground font-semibold text-background' : 'font-medium text-foreground'
                 }`}
               >
                 {dayNumber}
@@ -151,9 +151,7 @@ export function PhoneCalendar({
         <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pb-phone-clear">
           {list.map(({ day, entries }) => (
             <section key={day} className="flex flex-col gap-xs">
-              <h2 className="px-2xs text-caption font-semibold tracking-wider text-muted-foreground uppercase">
-                {daySectionHeading(day, today)}
-              </h2>
+              <h2 className="px-2xs text-caps text-muted-foreground">{daySectionHeading(day, today)}</h2>
               <div className="rounded-lg border border-border bg-surface px-md py-2xs">
                 <ul className="flex flex-col divide-y divide-dashed divide-border">
                   {entries.map((entry) => (

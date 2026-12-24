@@ -165,45 +165,131 @@ void test('reserve leaves headroom for unreserved calls and never deadlocks when
   assert.equal(await tiny.run(async () => 'ok', { reserve: 5 }), 'ok');
 });
 
-void test('front places interactive callers ahead of queued background callers', async () => {
-  const limiter = createCloudLimiter({ perMinute: 10 });
-  const order: string[] = [];
-  let release!: () => void;
-  let markStarted!: () => void;
-  const started = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
-  const first = limiter.run(
-    () =>
-      new Promise<void>((resolve) => {
-        order.push('first');
-        release = resolve;
-        markStarted();
+/** Calls that stay in flight until the test ends them, in start order. */
+function heldCalls() {
+  const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  return {
+    calls,
+    start: () =>
+      new Promise<void>((resolve, reject) => {
+        calls.push({ resolve, reject });
       }),
-  );
-  await started;
-  const bg1 = limiter.run(async () => {
-    order.push('bg-1');
-  });
-  const bg2 = limiter.run(async () => {
-    order.push('bg-2');
-  });
-  const front1 = limiter.run(
-    async () => {
-      order.push('front-1');
-    },
-    { front: true },
-  );
-  const front2 = limiter.run(
-    async () => {
-      order.push('front-2');
-    },
-    { front: true },
-  );
+  };
+}
+const refused = () => Object.assign(new Error('rate limited'), { status: 429 });
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-  release();
-  await Promise.all([first, bg1, bg2, front1, front2]);
-  assert.deepEqual(order, ['first', 'front-1', 'front-2', 'bg-1', 'bg-2']);
+void test('calls start together up to the cap, and the assistant starts while background calls wait', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const limiter = createCloudLimiter({ perMinute: 35 });
+  const held = heldCalls();
+  const background = Array.from({ length: 40 }, () => limiter.run(held.start, { reserve: 5 }));
+  await settled();
+  assert.equal(held.calls.length, 30);
+
+  const front = Array.from({ length: 5 }, () => limiter.run(held.start, { front: true }));
+  await settled();
+  assert.equal(held.calls.length, 35);
+  await assert.rejects(limiter.run(held.start, { front: true }), { kind: 'limit' });
+
+  t.mock.timers.tick(59_999);
+  await settled();
+  assert.equal(held.calls.length, 35);
+  t.mock.timers.tick(1);
+  await settled();
+  // The window is empty again: the 10 left start, although the first 35 are still in flight.
+  assert.equal(held.calls.length, 45);
+  for (const call of held.calls) call.resolve();
+  await Promise.all([...background, ...front]);
+});
+
+void test('calls refused together count as one refusal: a 60 s pause, not 8 minutes', async () => {
+  let clock = 1_000_000;
+  const limiter = createCloudLimiter({ perMinute: 35, now: () => clock });
+  const held = heldCalls();
+  const runs = Array.from({ length: 30 }, () => limiter.run(held.start));
+  await settled();
+  for (const call of held.calls) call.reject(refused());
+  const results = await Promise.allSettled(runs);
+  assert.ok(results.every((result) => result.status === 'rejected'));
+  assert.equal(limiter.status().pausedUntil, clock + 60_000);
+
+  // The next refusal, after the pause, doubles it once.
+  clock += 60_000;
+  await assert.rejects(limiter.run(() => Promise.reject(refused())));
+  assert.equal(limiter.status().pausedUntil, clock + 120_000);
+});
+
+void test('an answer to a call that left before the refusal does not end the pause', async () => {
+  const limiter = createCloudLimiter({ perMinute: 35, now: () => 1_000_000 });
+  const held = heldCalls();
+  const runs = [limiter.run(held.start), limiter.run(held.start)];
+  await settled();
+  held.calls[0]?.reject(refused());
+  await assert.rejects(runs[0] ?? Promise.resolve(), { kind: 'limit' });
+  held.calls[1]?.resolve();
+  await runs[1];
+  assert.equal(limiter.status().pausedUntil, 1_060_000);
+});
+
+void test('after a pause one call tries first and the others follow its result; the assistant does not wait', async () => {
+  let clock = 1_000_000;
+  const limiter = createCloudLimiter({ perMinute: 35, now: () => clock });
+  await assert.rejects(limiter.run(() => Promise.reject(refused())));
+  clock += 60_000;
+  const held = heldCalls();
+  const first = [1, 2, 3].map(() => limiter.run(held.start));
+  await settled();
+  assert.equal(held.calls.length, 1);
+  const front = limiter.run(held.start, { front: true });
+  await settled();
+  assert.equal(held.calls.length, 2);
+  held.calls[0]?.reject(refused());
+  const results = await Promise.allSettled(first);
+  assert.deepEqual(
+    results.map((result) => (result.status === 'rejected' ? result.reason.kind : result.status)),
+    ['limit', 'paused', 'paused'],
+  );
+  held.calls[1]?.resolve();
+  await front;
+
+  clock += 120_000;
+  const second = [1, 2, 3].map(() => limiter.run(held.start));
+  await settled();
+  assert.equal(held.calls.length, 3);
+  held.calls[2]?.resolve();
+  await settled();
+  assert.equal(held.calls.length, 5);
+  for (const call of held.calls) call.resolve();
+  await Promise.all(second);
+});
+
+void test('a slow call does not rest the cloud when it answered somebody else meanwhile', async () => {
+  let clock = 1_000_000;
+  const limiter = createCloudLimiter({ perMinute: 35, now: () => clock });
+  const held = heldCalls();
+  const slow = limiter.run(held.start);
+  clock += 10_000;
+  await limiter.run(async () => 'ok');
+  clock += 50_000;
+  held.calls[0]?.reject(new CloudLimiterError('timeout'));
+  await assert.rejects(slow, { kind: 'timeout' });
+  assert.equal(await limiter.run(async () => 'still open'), 'still open');
+});
+
+void test('cancelling stops the calls that wait for a place', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const limiter = createCloudLimiter({ perMinute: 2 });
+  const controller = new AbortController();
+  let ran = 0;
+  const run = () => limiter.run(async () => ++ran, { reserve: 1, signal: controller.signal });
+  await run();
+  const waiting = [run(), run()];
+  controller.abort();
+  for (const call of waiting) await assert.rejects(call, { name: 'AbortError' });
+  t.mock.timers.tick(120_000);
+  await settled();
+  assert.equal(ran, 1);
 });
 
 void test('429 pause is isolated per profile across profile switches and DB reopen', async (t) => {

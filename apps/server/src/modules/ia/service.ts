@@ -54,7 +54,8 @@ function localFailureReason(error: unknown): string {
 export function withTimeout<T>(
   timeoutMs: number,
   externalSignal: AbortSignal | undefined,
-  run: (signal: AbortSignal) => Promise<T>,
+  run: (signal: AbortSignal, onData: () => void) => Promise<T>,
+  silenceMs?: number,
 ): Promise<T> {
   if (externalSignal?.aborted) {
     return Promise.reject(externalSignal.reason);
@@ -65,20 +66,30 @@ export function withTimeout<T>(
   if (externalSignal) {
     externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  const timer = setTimeout(() => {
+  const giveUp = () => {
     timedOut = true;
     controller.abort();
-  }, timeoutMs);
+  };
+  const timer = setTimeout(giveUp, timeoutMs);
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const onData = () => {
+    clearTimeout(silence);
+    if (silenceMs !== undefined && !controller.signal.aborted) silence = setTimeout(giveUp, silenceMs);
+  };
+  onData();
+  const cleanUp = () => {
+    clearTimeout(timer);
+    clearTimeout(silence);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  };
   // A synchronous throw in run must still clear the timer and the listener.
-  return new Promise<T>((resolve) => resolve(run(controller.signal))).then(
+  return new Promise<T>((resolve) => resolve(run(controller.signal, onData))).then(
     (result) => {
-      clearTimeout(timer);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
+      cleanUp();
       return result;
     },
     (error: unknown) => {
-      clearTimeout(timer);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
+      cleanUp();
       if (timedOut && !externalSignal?.aborted) {
         throw new CloudLimiterError('timeout');
       }
@@ -162,12 +173,11 @@ export function createIaService({
     if (!local) return Promise.reject(new LlmUnavailableError('local'));
     const timeoutMs = options.localTimeoutMs ?? options.timeoutMs ?? DEFAULT_LOCAL_TIMEOUT_MS;
     return gate(
-      0,
       (gateSignal) => {
         const signal = options.signal ? AbortSignal.any([gateSignal, options.signal]) : gateSignal;
         return call(signal);
       },
-      { counted: false, front: Boolean(options.front), timeoutMs },
+      { front: Boolean(options.front), timeoutMs },
     );
   }
 
@@ -178,6 +188,7 @@ export function createIaService({
       signal: AbortSignal,
       target: { url: string; apiKey: string; reasoning: CloudReasoning },
       model: string,
+      onData: (() => void) | undefined,
     ) => Promise<T>,
   ): Promise<T> {
     const profile = snapshot.cloud;
@@ -185,7 +196,14 @@ export function createIaService({
     const timeoutMs = options.cloudTimeoutMs ?? options.timeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS;
     const target = { url: profile.url, apiKey: profile.apiKey ?? '', reasoning: profile.reasoning };
     return cloudLimiter.run(
-      () => withTimeout(timeoutMs, options.signal, (signal) => call(signal, target, profile.model)),
+      () =>
+        withTimeout(
+          timeoutMs,
+          options.signal,
+          (signal, onData) =>
+            call(signal, target, profile.model, options.cloudSilenceMs === undefined ? undefined : onData),
+          options.cloudSilenceMs,
+        ),
       {
         profile: profile.id,
         perMinute: profile.perMinute,
@@ -303,13 +321,14 @@ export function createIaService({
         },
         async () => {
           const cloudModel = snapshot.cloud?.model ?? '';
-          const result = await runCloud(snapshot, options, (signal, target, model) =>
+          const result = await runCloud(snapshot, options, (signal, target, model, onData) =>
             cloudChat(
               fetch,
               {
                 ...input,
                 model,
                 numCtx,
+                onData,
                 signal,
               },
               target,
@@ -350,13 +369,14 @@ export function createIaService({
         },
         async () => {
           const cloudModel = snapshot.cloud?.model ?? '';
-          const result = await runCloud(snapshot, options, (signal, target, model) =>
+          const result = await runCloud(snapshot, options, (signal, target, model, onData) =>
             cloudChatStream(
               fetch,
               {
                 ...wrappedInput,
                 model,
                 numCtx,
+                onData,
                 signal,
               },
               target,

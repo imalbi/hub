@@ -3,7 +3,7 @@ import { WebSocket as NodeWebSocket } from 'node:http';
 import { callTRPCProcedure, getTRPCErrorFromUnknown, TRPCError, type AnyRouter } from '@trpc/server';
 import type { AssistantAnswer } from './assistant.ts';
 import type { Client } from './auth.ts';
-import type { llmGate as defaultLlmGate } from './llm-gate.ts';
+import { createLlmGate, type LlmGate } from './llm-gate.ts';
 import { receivedError } from './errors.ts';
 import { isStreamingLlmBody, validateLlmFetchRequest } from './llm-remote.ts';
 import type { NodeHubLog } from './node-hub.ts';
@@ -145,7 +145,7 @@ export function createNodeLink({
   onNotify,
   onStatusChange,
   llmFetch = fetch,
-  llmGate,
+  llmGate = createLlmGate(),
   probeLocalLlm,
   log = silentLog,
   connectSocket = (url, init) => new NodeWebSocket(url, init),
@@ -166,7 +166,7 @@ export function createNodeLink({
   onNotify?: (notification: DesktopNotification) => void | Promise<void>;
   onStatusChange?: (connected: boolean) => void;
   llmFetch?: typeof fetch;
-  llmGate?: typeof defaultLlmGate;
+  llmGate?: LlmGate;
   probeLocalLlm?: () => Promise<boolean>;
   log?: NodeHubLog;
   connectSocket?: NodeSocketFactory;
@@ -192,7 +192,6 @@ export function createNodeLink({
   let reconnectTimer: NodeJS.Timeout | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
   let probeTimer: NodeJS.Timeout | undefined;
-  let llmQueue: Promise<void> = Promise.resolve();
   const inFlight = new Map<string, AbortController>();
   const pendingAssistant = new Map<
     string,
@@ -461,12 +460,9 @@ export function createNodeLink({
           signal,
         });
       try {
-        const res = await (llmGate
-          ? llmGate(0, (gateSignal) => runCall(AbortSignal.any([controller.signal, gateSignal])), {
-              counted: false,
-              timeoutMs: 120_000,
-            })
-          : runCall(controller.signal));
+        const res = await llmGate((gateSignal) => runCall(AbortSignal.any([controller.signal, gateSignal])), {
+          timeoutMs: 120_000,
+        });
         if (isStreamingLlmBody(frame.body) && res.ok && res.body) {
           const reader = res.body.getReader();
           const decoder = new TextDecoder();
@@ -757,11 +753,7 @@ export function createNodeLink({
         }
         const controller = new AbortController();
         inFlight.set(frame.reqId, controller);
-        if (llmGate) {
-          void executeLlmFetch(ws, frame, validation.urlName, controller);
-        } else {
-          llmQueue = llmQueue.then(() => executeLlmFetch(ws, frame, validation.urlName, controller));
-        }
+        void executeLlmFetch(ws, frame, validation.urlName, controller);
         return;
       }
       if (frame.t === 'sub-start') {

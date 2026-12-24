@@ -137,15 +137,18 @@ export type LlmOptions = {
   timeoutMs?: number;
   localTimeoutMs?: number;
   cloudTimeoutMs?: number;
+  /** Waits for a cloud that is working: it is left after this long without data, or at the cloud timeout. */
+  cloudSilenceMs?: number;
+  /** For the local engine only: the cloud follows its profile. With any reasoning Super-VL wrote for over 100 s and gave no Parere (2026-12-24). */
   reasoningEffort?: ReasoningEffort;
   front?: boolean;
   /** No other model can answer: the cloud is tried even while it rests after a timeout. */
   lastResort?: boolean;
 };
-export type LlmChatInput = Omit<ChatInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort'> & {
+export type LlmChatInput = Omit<ChatInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort' | 'onData'> & {
   numCtx?: number;
 };
-export type LlmChatStreamInput = Omit<ChatStreamInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort'> & {
+export type LlmChatStreamInput = Omit<ChatStreamInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort' | 'onData'> & {
   numCtx?: number;
 };
 export type LlmChatResult = ChatResult & { lane: LlmResolvedLane; model: string };

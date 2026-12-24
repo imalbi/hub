@@ -4,7 +4,7 @@ import { relative, resolve } from 'node:path';
 export type TokenViolation = {
   file: string;
   line: number;
-  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width';
+  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width' | 'uppercase';
   text: string;
 };
 
@@ -12,6 +12,19 @@ const ARBITRARY_UTILITY = /(^|[" :])(-?[a-z]+(-[a-z]+)*)-\[/u;
 // The spacing scale is reset: numeric widths other than zero have no generated CSS.
 const NUMERIC_WIDTH = /(?:^|[\s"'`:])(w-\d+(?:\.\d+)?)(?=$|[\s"'`}])/gu;
 const FONT_MONO = /\bfont-mono\b/u;
+const UPPERCASE_TOKEN = /(?:^|[\s:])uppercase(?=\s|$)/u;
+
+// The word is also plain English: it counts only inside a quoted run that reads as a class list.
+function handWrittenCaps(line: string): boolean {
+  return line
+    .split(/["'`{}]/u)
+    .some(
+      (part) =>
+        UPPERCASE_TOKEN.test(part) &&
+        !/[<>]/u.test(part) &&
+        (/^\s*(?:\S+:)?uppercase\s*$/u.test(part) || part.includes('-') || line.includes('className="')),
+    );
+}
 
 export function lintTokens(rootDir: string): TokenViolation[] {
   const base = resolve(rootDir);
@@ -53,6 +66,14 @@ export function lintTokens(rootDir: string): TokenViolation[] {
           line: index + 1,
           rule: 'font-mono',
           text: 'font-mono',
+        });
+      }
+      if (handWrittenCaps(line)) {
+        violations.push({
+          file: relative(process.cwd(), full).replaceAll('\\', '/') || posix,
+          line: index + 1,
+          rule: 'uppercase',
+          text: 'uppercase: use text-caps',
         });
       }
     }

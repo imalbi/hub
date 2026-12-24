@@ -56,9 +56,11 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
 // Safe context budget for the cloud model (Qwen4); requests above it go to the local path.
 const cloudPromptTokens = 24_000;
 const localChatTimeoutMs = 120_000;
-const cloudChatTimeoutMs = 30_000;
-// With a local model behind it, a slow cloud is left early: on 2026-12-23 every answer waited 30 s for nothing.
-const cloudFirstTimeoutMs = 12_000;
+// A cloud that is working is waited for, up to this ceiling; a silent one is left (owner, 2026-12-24).
+const cloudChatTimeoutMs = 120_000;
+const cloudSilenceMs = 12_000;
+// With no other model to answer, a silent cloud gets longer.
+const cloudLastSilenceMs = 30_000;
 const clarifyName = 'hub_askClarification';
 const answerName = 'hub_answer';
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
@@ -584,7 +586,8 @@ export function createAssistantRouter(
                   lane: 'cloud',
                   front: true,
                   lastResort,
-                  timeoutMs: lastResort ? cloudChatTimeoutMs : cloudFirstTimeoutMs,
+                  timeoutMs: cloudChatTimeoutMs,
+                  cloudSilenceMs: lastResort ? cloudLastSilenceMs : cloudSilenceMs,
                   signal: requestSignal,
                 },
               )
@@ -871,6 +874,7 @@ export function createAssistantRouter(
               // The plan came from the cloud, so only the cloud can finish this answer.
               lastResort: true,
               timeoutMs: cloudChatTimeoutMs,
+              cloudSilenceMs: cloudLastSilenceMs,
               signal: requestSignal,
             };
             // Only a streaming caller asks the provider for a stream; a plain `ask` keeps one whole reply.

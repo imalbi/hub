@@ -1,6 +1,8 @@
 import { clean, seed } from './calendar-data.ts';
 import { expect, test } from './fixtures.ts';
 import { answerQueries } from './desktop.ts';
+import { contrastRatio } from './contrast.ts';
+import { chooseTheme } from './themes.ts';
 
 const json = { 'content-type': 'application/json' };
 // Sunday 15 November 2026, 10:00: the month grid starts on Monday 26 October.
@@ -322,3 +324,37 @@ test('weekly shifts support editing a day, editing the series and removing one o
     page.getByRole('region', { name: 'mercoledì 25 novembre' }).getByText('Persona C', { exact: true }),
   ).toBeVisible();
 });
+
+for (const theme of ['Scuro', 'Chiaro']) {
+  test(`the phone day strip keeps today marked and the chosen day readable (${theme})`, async ({ page }) => {
+    await page.goto('/desk/settings/appearance');
+    await chooseTheme(page, theme);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/desk/calendar?day=2026-11-15');
+    const today = page.getByRole('button', { name: 'domenica 15 novembre' });
+    const other = page.getByRole('button', { name: 'martedì 10 novembre' });
+    const plain = page.getByRole('button', { name: 'mercoledì 11 novembre' });
+    const letter = (day: typeof today) => day.locator('span').nth(0);
+    const number = (day: typeof today) => day.locator('span').nth(1);
+    const clear = 'rgba(0, 0, 0, 0)';
+    const readable = async (day: typeof today) => {
+      await expect.poll(() => contrastRatio(number(day))).toBeGreaterThanOrEqual(4.5);
+      await expect.poll(() => contrastRatio(letter(day))).toBeGreaterThanOrEqual(4.5);
+    };
+
+    // Today chosen: both signs.
+    await expect(today).toHaveAttribute('aria-pressed', 'true');
+    await expect(today).not.toHaveCSS('background-color', clear);
+    await expect(number(today)).not.toHaveCSS('background-color', clear);
+    await readable(today);
+
+    await other.click();
+    await expect(other).toHaveAttribute('aria-pressed', 'true');
+    await expect(number(today)).not.toHaveCSS('background-color', clear);
+    await expect(today).toHaveCSS('background-color', clear);
+    await expect(number(plain)).toHaveCSS('background-color', clear);
+    await expect(other).not.toHaveCSS('background-color', clear);
+    await readable(other);
+    await readable(today);
+  });
+}

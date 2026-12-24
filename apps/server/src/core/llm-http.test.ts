@@ -426,3 +426,84 @@ void test('an error next to choices rejects a plain chat call too, and keeps the
     (error: unknown) => error instanceof LlmHttpError && error.detail === 'bad key [redacted]',
   );
 });
+
+const CLOUD = { url: 'https://cloud.example.com/v1', apiKey: 'sk-test-123' };
+const toolPiece = (...calls: object[]) => JSON.stringify({ choices: [{ delta: { tool_calls: calls } }] });
+const FINISHED = '{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}';
+const TWO_CALLS = [
+  toolPiece({ index: 0, id: 'a', function: { name: 'calendar_add', arguments: '' } }),
+  toolPiece({ index: 1, id: 'b', function: { name: 'notes_add', arguments: '{"te' } }),
+  toolPiece({ index: 0, function: { arguments: '{"title":"Den' } }),
+  toolPiece({ index: 1, function: { arguments: 'xt":"latte"}' } }, { index: 0, function: { arguments: 'tista"}' } }),
+];
+
+void test('tool calls streamed in interleaved pieces are put together (plan 271)', async () => {
+  for (const end of [[FINISHED, '[DONE]'], [FINISHED], ['[DONE]']]) {
+    const result = await cloudChatStream(async () => sse(...TWO_CALLS, ...end), STREAM_INPUT, CLOUD);
+    assert.deepEqual(result.calls, [
+      { function: { name: 'calendar_add', arguments: { title: 'Dentista' } } },
+      { function: { name: 'notes_add', arguments: { text: 'latte' } } },
+    ]);
+  }
+  // Gemini sends whole calls, each with its own id and the same index.
+  const sameIndex = await cloudChatStream(
+    async () =>
+      sse(
+        toolPiece({ index: 0, id: 'a', function: { name: 'hue_on', arguments: '{}' } }),
+        toolPiece({ index: 0, id: 'b', function: { name: 'hue_off', arguments: '' } }),
+        '[DONE]',
+      ),
+    STREAM_INPUT,
+    CLOUD,
+  );
+  assert.deepEqual(
+    sameIndex.calls.map((call) => call.function.name),
+    ['hue_on', 'hue_off'],
+  );
+});
+
+void test('a stream cut half way never gives half the actions (plan 271)', async () => {
+  // The first call is whole, the second one never came or stops mid-word.
+  for (const lines of [[TWO_CALLS[0]?.replace('"arguments":""', '"arguments":"{}"') ?? ''], TWO_CALLS.slice(0, 3)])
+    await assert.rejects(
+      cloudChatStream(async () => sse(...lines), STREAM_INPUT, CLOUD),
+      LlmHttpError,
+    );
+  await assert.rejects(
+    cloudChat(async () => sse(PIECE), { ...STREAM_INPUT, onData() {} }, CLOUD),
+    LlmHttpError,
+    'a whole reply was asked: cut text is an error too',
+  );
+});
+
+void test('cloudChat with onData streams, reports each data line and not the comments (plan 271)', async () => {
+  let seen = 0;
+  let body: Record<string, unknown> = {};
+  const result = await cloudChat(
+    async (_url, init) => {
+      body = bodyOf(init);
+      return new Response(`: keep-alive\n\ndata: ${PIECE}\n\n: keep-alive\n\ndata: ${FINISHED}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+    { ...STREAM_INPUT, onData: () => (seen += 1) },
+    CLOUD,
+  );
+  assert.equal(body.stream, true);
+  assert.equal(result.text, 'Ciao');
+  assert.equal(seen, 3);
+});
+
+void test(
+  'with onData the answer is ready at [DONE] even if the provider keeps the connection open (plan 271)',
+  { timeout: 2000 },
+  async () => {
+    const open = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(`data: ${PIECE}\n\ndata: [DONE]\n\n`));
+      },
+    });
+    const reply = async () => new Response(open, { headers: { 'content-type': 'text/event-stream' } });
+    assert.equal((await cloudChatStream(reply, { ...STREAM_INPUT, onData() {} }, CLOUD)).text, 'Ciao');
+  },
+);

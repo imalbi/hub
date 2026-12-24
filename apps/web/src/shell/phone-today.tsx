@@ -71,9 +71,7 @@ export function PhoneToday() {
       </header>
 
       <section className="rounded-lg border border-border bg-surface px-md py-sm">
-        <h2 className="mb-2xs text-caption font-semibold tracking-wider text-muted-foreground uppercase">
-          {m.phone_today_scheduled()}
-        </h2>
+        <h2 className="mb-2xs text-caps text-muted-foreground">{m.phone_today_scheduled()}</h2>
         {eventsQuery.isPending ? (
           <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />
         ) : todayEntries.length === 0 && actionLines.length === 0 && dueNotes.length === 0 ? (
@@ -126,9 +124,7 @@ export function PhoneToday() {
 
       {shownUpcoming.length > 0 && (
         <section className="rounded-lg border border-border bg-surface px-md py-sm">
-          <h2 className="mb-2xs text-caption font-semibold tracking-wider text-muted-foreground uppercase">
-            {m.phone_today_upcoming()}
-          </h2>
+          <h2 className="mb-2xs text-caps text-muted-foreground">{m.phone_today_upcoming()}</h2>
           <ul className="flex flex-col divide-y divide-dashed divide-border">
             {shownUpcoming.map(({ day, entry }) => (
               <li key={`${day}-${entry.id}`} className="min-w-0">

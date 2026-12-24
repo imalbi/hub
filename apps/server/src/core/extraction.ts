@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { TRPCError, type AnyRouter } from '@trpc/server';
 import { and, eq, sql } from 'drizzle-orm';
+import PQueue from 'p-queue';
 import { z } from 'zod';
 import { extractionReviews } from '../db/schema.ts';
 import { callAgentAction } from './agent-action.ts';
@@ -566,7 +567,7 @@ export function startAutoMailExtraction(
 ): () => void {
   let stopped = false;
   const seen = new Set<string>();
-  let chain = Promise.resolve();
+  const queue = new PQueue({ concurrency: 1 });
   const stop = mail.onNewMail(({ account, messageIds }) => {
     if (stopped) return;
     if (seen.size > 500) seen.clear();
@@ -574,7 +575,7 @@ export function startAutoMailExtraction(
       const key = `${account}:${id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      chain = chain.then(async () => {
+      void queue.add(async () => {
         if (stopped) return;
         try {
           await preview(

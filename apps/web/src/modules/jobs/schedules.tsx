@@ -558,7 +558,7 @@ export function SchedulesPage() {
     <div className="flex min-h-0 flex-1 gap-lg pb-xl">
       <section aria-label={m.schedules_title()} className="flex w-1/3 min-w-0 flex-col gap-sm">
         <div className="flex items-center justify-between gap-sm pl-md">
-          <h3 className="text-caps text-muted-foreground uppercase">{heading}</h3>
+          <h3 className="text-caps text-muted-foreground">{heading}</h3>
           <ActionButton
             variant="outline"
             label={m.schedules_add()}

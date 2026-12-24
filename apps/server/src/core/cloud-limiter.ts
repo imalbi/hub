@@ -73,6 +73,18 @@ function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function untilAborted(work: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    void work.then(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    });
+  });
+}
+
 function readDetail(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && 'detail' in error && typeof error.detail === 'string') {
     return error.detail;
@@ -106,25 +118,21 @@ export function classifyCloudFailure(error: unknown): { kind: CloudFailureKind; 
   return { kind: 'network', detail };
 }
 
-type QueueEntry = {
-  front: boolean;
-  grant: () => void;
-  abort: () => void;
-  signal?: AbortSignal;
-};
-
 type ProfileBucket = {
   calls: number[];
   pause: CloudPauseState;
+  /** Grows at each new pause: the outcome of a call that left before it says nothing about it. */
+  pauses: number;
   restUntil: number;
-  active: boolean;
-  queue: QueueEntry[];
+  lastAnswerAt: number;
+  /** The one background call that tries after a pause or a rest; the others wait for it to end. */
+  probe: Promise<void> | undefined;
 };
 
 /**
  * Rolling 60 s window and 429 pause per cloud profile.
- * Serializes calls per profile (`front: true` jumps ahead of background callers) and lets background callers
- * specify `reserve` so interactive turns keep headroom.
+ * Only starts are counted: calls run together, however many are still in flight. Background callers specify `reserve`
+ * and wait for a place, so interactive turns (`front: true`) find one at once.
  */
 export function createCloudLimiter({
   perMinute,
@@ -149,9 +157,10 @@ export function createCloudLimiter({
     const created: ProfileBucket = {
       calls: saved ? saved.calls.filter((stamp) => now() - stamp < windowMs) : [],
       pause: saved ? { ...saved.pause } : { ...initialCloudPause },
+      pauses: 0,
       restUntil: 0,
-      active: false,
-      queue: [],
+      lastAnswerAt: Number.NEGATIVE_INFINITY,
+      probe: undefined,
     };
     buckets.set(profile, created);
     return created;
@@ -167,46 +176,6 @@ export function createCloudLimiter({
     store?.write({ calls: [...bucket.calls], pause: { ...bucket.pause } }, t, profile);
   };
 
-  const acquireSlot = (bucket: ProfileBucket, front: boolean, signal?: AbortSignal): Promise<void> => {
-    if (signal?.aborted) return Promise.reject(abortError());
-    if (!bucket.active) {
-      bucket.active = true;
-      return Promise.resolve();
-    }
-    return new Promise((resolve, reject) => {
-      const entry: QueueEntry = {
-        front,
-        signal,
-        grant: () => {
-          signal?.removeEventListener('abort', entry.abort);
-          resolve();
-        },
-        abort: () => {
-          const index = bucket.queue.indexOf(entry);
-          if (index !== -1) bucket.queue.splice(index, 1);
-          reject(abortError());
-        },
-      };
-      if (front) {
-        const firstBackground = bucket.queue.findIndex((item) => !item.front);
-        if (firstBackground === -1) bucket.queue.push(entry);
-        else bucket.queue.splice(firstBackground, 0, entry);
-      } else {
-        bucket.queue.push(entry);
-      }
-      signal?.addEventListener('abort', entry.abort, { once: true });
-    });
-  };
-
-  const releaseSlot = (bucket: ProfileBucket) => {
-    const next = bucket.queue.shift();
-    if (next) {
-      next.grant();
-    } else {
-      bucket.active = false;
-    }
-  };
-
   return {
     async run<T>(call: () => Promise<T>, options?: CloudLimiterRunOptions): Promise<T> {
       const profile = options?.profile || DEFAULT_CLOUD_PROFILE;
@@ -215,58 +184,69 @@ export function createCloudLimiter({
       const signal = options?.signal;
       const reserve = Math.max(0, Math.floor(options?.reserve ?? 0));
 
-      await acquireSlot(bucket, front, signal);
-      let holding = true;
-      try {
-        for (;;) {
-          if (signal?.aborted) throw abortError();
-          const t = now();
-          prune(bucket, t);
-          if (isCloudPaused(bucket.pause, t) || (t < bucket.restUntil && !options?.lastResort)) {
-            throw new CloudLimiterError('paused');
-          }
-          const cap = resolveCap(options?.perMinute);
-          if (bucket.calls.length >= cap) {
-            throw new CloudLimiterError('limit');
-          }
-          const effectiveReserve = reserve > 0 ? Math.min(reserve, Math.max(0, cap - 1)) : 0;
-          const budget = cap - effectiveReserve;
-          if (effectiveReserve > 0 && bucket.calls.length >= budget) {
-            const oldestIndex = bucket.calls.length - budget;
-            const waitMs = Math.max(1, (bucket.calls[oldestIndex] ?? t) + windowMs - t);
-            holding = false;
-            releaseSlot(bucket);
-            await waitWithAbort(waitMs, signal);
-            await acquireSlot(bucket, front, signal);
-            holding = true;
-            continue;
-          }
-          bucket.calls.push(t);
-          persist(profile, bucket, t);
-          break;
+      let endProbe: (() => void) | undefined;
+      for (;;) {
+        if (signal?.aborted) throw abortError();
+        const t = now();
+        prune(bucket, t);
+        // The status tells a caller that the provider said "too many" from one that went silent.
+        if (isCloudPaused(bucket.pause, t)) throw new CloudLimiterError('paused', { status: 429 });
+        if (t < bucket.restUntil && !options?.lastResort) throw new CloudLimiterError('paused');
+        const recovering = bucket.pause.until !== 0 || bucket.restUntil !== 0;
+        if (recovering && bucket.probe && !front) {
+          await untilAborted(bucket.probe, signal);
+          continue;
         }
+        const cap = resolveCap(options?.perMinute);
+        if (bucket.calls.length >= cap) {
+          throw new CloudLimiterError('limit');
+        }
+        const budget = cap - Math.min(reserve, cap - 1);
+        if (reserve > 0 && bucket.calls.length >= budget) {
+          const oldestIndex = bucket.calls.length - budget;
+          await waitWithAbort(Math.max(1, (bucket.calls[oldestIndex] ?? t) + windowMs - t), signal);
+          continue;
+        }
+        // No await between the count and the push: calls that arrive together can never pass the cap.
+        bucket.calls.push(t);
+        persist(profile, bucket, t);
+        if (recovering && !bucket.probe) {
+          bucket.probe = new Promise((resolve) => {
+            endProbe = resolve;
+          });
+        }
+        break;
+      }
 
-        try {
-          const result = await call();
-          bucket.restUntil = 0;
-          if (bucket.pause.until !== 0 || bucket.pause.nextMs !== initialCloudPause.nextMs) {
-            bucket.pause = nextCloudPause(bucket.pause, now(), 'ok');
-            persist(profile, bucket, now());
-          }
-          return result;
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          const failure = classifyCloudFailure(error);
-          if (failure.kind === 'timeout') bucket.restUntil = now() + CLOUD_REST_MS;
-          if (failure.kind === 'limit' && failure.status === 429) {
-            const t = now();
-            bucket.pause = nextCloudPause(bucket.pause, t, '429');
-            persist(profile, bucket, t);
-          }
-          throw new CloudLimiterError(failure.kind, { status: failure.status, detail: failure.detail });
+      const startedAt = now();
+      const { pauses } = bucket;
+      try {
+        const result = await call();
+        bucket.lastAnswerAt = now();
+        bucket.restUntil = 0;
+        const paused = bucket.pause.until !== 0 || bucket.pause.nextMs !== initialCloudPause.nextMs;
+        if (paused && bucket.pauses === pauses) {
+          bucket.pause = nextCloudPause(bucket.pause, now(), 'ok');
+          persist(profile, bucket, now());
         }
+        return result;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        const failure = classifyCloudFailure(error);
+        // Slow is not silent: somebody who got an answer meanwhile proves the provider works.
+        if (failure.kind === 'timeout' && bucket.lastAnswerAt <= startedAt) bucket.restUntil = now() + CLOUD_REST_MS;
+        if (failure.kind === 'limit' && failure.status === 429 && bucket.pauses === pauses) {
+          const t = now();
+          bucket.pause = nextCloudPause(bucket.pause, t, '429');
+          bucket.pauses += 1;
+          persist(profile, bucket, t);
+        }
+        throw new CloudLimiterError(failure.kind, { status: failure.status, detail: failure.detail });
       } finally {
-        if (holding) releaseSlot(bucket);
+        if (endProbe) {
+          bucket.probe = undefined;
+          endProbe();
+        }
       }
     },
 

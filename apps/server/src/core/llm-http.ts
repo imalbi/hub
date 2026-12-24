@@ -143,6 +143,8 @@ export type ChatInput = {
   maxTokens?: number;
   /** How much the model reasons before answering; local defaults to `none`, cloud defaults to `low`. */
   reasoningEffort?: ReasoningEffort;
+  /** Called at each data line of a cloud reply, so the caller can tell a slow model from a silent one; comments do not count. */
+  onData?: () => void;
 };
 
 type OpenAiEndpoint = {
@@ -222,13 +224,13 @@ export async function localChat(fetcher: typeof fetch, input: ChatInput): Promis
   );
 }
 
-/** One chat call to the cloud provider's base URL (OpenAI-compatible); defaults reasoning_effort to `low`. */
+/** One chat call to the cloud provider's base URL (OpenAI-compatible); with `onData` the reply travels as a stream. */
 export function cloudChat(
   fetcher: typeof fetch,
   input: ChatInput,
   cloud: { url: string; apiKey: string; reasoning?: CloudReasoning },
 ): Promise<ChatResult> {
-  return openAiChat(fetcher, input, {
+  return (input.onData ? openAiChatStream : openAiChat)(fetcher, input, {
     url: `${cloud.url.replace(/\/+$/, '')}/chat/completions`,
     apiKey: cloud.apiKey,
     reasoningEffort: cloudReasoningEffort(cloud, input.reasoningEffort),
@@ -253,8 +255,21 @@ const openAiStreamChunkSchema = z.object({
         delta: z
           .object({
             content: z.string().nullable().optional(),
+            tool_calls: z
+              .array(
+                z.object({
+                  index: z.number().optional(),
+                  id: z.string().nullable().optional(),
+                  function: z
+                    .object({ name: z.string().nullable().optional(), arguments: z.string().nullable().optional() })
+                    .optional(),
+                }),
+              )
+              .nullable()
+              .optional(),
           })
           .optional(),
+        finish_reason: z.string().nullable().optional(),
       }),
     )
     .default([]),
@@ -270,6 +285,26 @@ const openAiStreamChunkSchema = z.object({
     .optional(),
 });
 
+type ToolCallPart = { index: number; id?: string; name: string; arguments: string };
+type ToolCallPiece = {
+  index?: number;
+  id?: string | null;
+  function?: { name?: string | null; arguments?: string | null };
+};
+
+/** Adds a streamed piece to its call. Some providers repeat an index with another id: that is a new call. */
+function addToolCallPiece(parts: ToolCallPart[], piece: ToolCallPiece) {
+  const index = piece.index ?? 0;
+  let part = parts.findLast((entry) => entry.index === index);
+  if (!part || (piece.id && part.id && piece.id !== part.id)) {
+    part = { index, name: '', arguments: '' };
+    parts.push(part);
+  }
+  if (piece.id) part.id = piece.id;
+  if (piece.function?.name) part.name = piece.function.name;
+  part.arguments += piece.function?.arguments ?? '';
+}
+
 const errorReplySchema = z.object({ error: z.unknown() });
 
 /** Parses a reply from an HTTP 200 answer: a provider can report a failure inside it, which must not read as empty. */
@@ -282,7 +317,8 @@ function parseReply(raw: string, status: number, endpoint: OpenAiEndpoint): unkn
   return body;
 }
 
-async function readTextLines(body: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
+/** Reads lines until the body ends or `onLine` returns false. */
+async function readTextLines(body: ReadableStream<Uint8Array>, onLine: (line: string) => boolean): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -295,7 +331,11 @@ async function readTextLines(body: ReadableStream<Uint8Array>, onLine: (line: st
       while (newlineIndex !== -1) {
         const rawLine = buffer.slice(0, newlineIndex);
         buffer = buffer.slice(newlineIndex + 1);
-        onLine(rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine);
+        if (!onLine(rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine)) {
+          // Not awaited: a provider that holds the connection open must not hold the answer.
+          void reader.cancel().catch(() => undefined);
+          return;
+        }
         newlineIndex = buffer.indexOf('\n');
       }
     }
@@ -360,27 +400,34 @@ async function openAiChatStream(
     let text = '';
     let calls: ChatResult['calls'] = [];
     let promptEvalCount: number | undefined;
+    let finished = false;
     let streamDone = false;
     let sawSse = false;
+    const parts: ToolCallPart[] = [];
     await readTextLines(response.body, (line) => {
-      if (streamDone) return;
-      if (line.length === 0 || line.startsWith(':')) return;
+      if (streamDone || line.length === 0 || line.startsWith(':')) return true;
       if (line.startsWith('data:')) {
         sawSse = true;
+        input.onData?.();
         const payload = line.slice('data:'.length).trimStart();
         if (payload === '[DONE]') {
+          finished = true;
           streamDone = true;
-          return;
+          // Only a caller that counts the silence stops here; for the others the body ends by itself, with no cancel sent.
+          return !input.onData;
         }
         const parsed = openAiStreamChunkSchema.parse(parseReply(payload, response.status, endpoint));
-        const piece = parsed.choices[0]?.delta?.content ?? '';
+        const choice = parsed.choices[0];
+        if (choice?.finish_reason) finished = true;
+        for (const callPiece of choice?.delta?.tool_calls ?? []) addToolCallPiece(parts, callPiece);
+        const piece = choice?.delta?.content ?? '';
         if (piece.length > 0) {
           text += piece;
           input.onChunk?.(piece);
         }
         const count = parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n;
         if (count !== undefined) promptEvalCount = count;
-        return;
+        return true;
       }
       // Remote WebSocket proxy strips content-type: allow a single non-SSE OpenAI JSON response.
       if (!sawSse && line.trimStart().startsWith('{')) {
@@ -396,8 +443,14 @@ async function openAiChatStream(
         }));
         const count = parsed.usage?.prompt_tokens ?? parsed.timings?.prompt_n;
         if (count !== undefined) promptEvalCount = count;
+        finished = true;
       }
+      return true;
     });
+    // A cut stream may miss an action or half of one; cut text is fine only for a caller that already showed it.
+    if (!finished && (parts.length > 0 || input.onData)) throw new LlmHttpError(response.status);
+    if (parts.length > 0)
+      calls = parts.map((part) => ({ function: { name: part.name, arguments: parseToolArgs(part.arguments) } }));
     return { text, calls, promptEvalCount };
   } catch (error) {
     if (error instanceof LlmHttpError || error instanceof TRPCError) throw error;

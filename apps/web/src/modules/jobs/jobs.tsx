@@ -161,7 +161,7 @@ export function JobsPage() {
       >
         {groupByDay(jobs, now).map((group) => (
           <div key={group.key} className="flex flex-col gap-xs">
-            <h3 className="px-md text-caps text-muted-foreground uppercase">{dayHeading(group.startedAt, now)}</h3>
+            <h3 className="px-md text-caps text-muted-foreground">{dayHeading(group.startedAt, now)}</h3>
             <ul className="flex flex-col rounded-lg border border-border p-2xs">
               <AnimatedRows>
                 {group.jobs.map((job, index) => {

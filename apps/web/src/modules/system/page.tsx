@@ -1,9 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { Fragment } from 'react';
 import { DeviceRow } from '../../components/device-row.tsx';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { Panel } from '../../components/panel.tsx';
 import { PcOffNote } from '../../components/pc-off-note.tsx';
+import { Readout } from '../../components/readout.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { useIsOn, useLiveModuleUIs } from '../../lib/enabled-modules.ts';
 import { useModuleOffline, useNodeState } from '../../lib/node-state.ts';
@@ -119,11 +121,25 @@ function PowerHolds() {
   );
 }
 
-function Figure({ label, caption, children }: { label: string; caption?: string; children: string }) {
+/** A reading is "number unit" pairs, as the messages write it ("212 W", "3 h 12 min"). */
+function Amounts({ text }: { text: string }) {
+  const words = text.split(' ');
+  return words.map((word, index) =>
+    index % 2 ? null : (
+      <Fragment key={words[index + 1]}>
+        {index > 0 && ' '}
+        <Readout unit={words[index + 1]}>{word}</Readout>
+      </Fragment>
+    ),
+  );
+}
+
+/** `value` changes and is set in the figure face; `note` is the words shown when there is none. */
+function Figure(props: { label: string; caption?: string; value: string | null; note?: string }) {
   return (
-    <section aria-label={label} className="flex min-w-0 flex-col gap-3xs">
-      <p className="text-caption text-muted-foreground tabular-nums">{caption ?? label}</p>
-      <p className="text-display tabular-nums">{children}</p>
+    <section aria-label={props.label} className="flex min-w-0 flex-col gap-3xs">
+      <p className="text-caption text-muted-foreground tabular-nums">{props.caption ?? props.label}</p>
+      <p className="text-display">{props.value === null ? props.note : <Amounts text={props.value} />}</p>
     </section>
   );
 }
@@ -140,21 +156,26 @@ function Readings({ powerOn, showServer = true }: { powerOn: boolean; showServer
   const showPower = powerOn && power.data !== null;
   if (!showPower && !showServer) return null;
   const { figure, today } = powerText(power.data);
-  const server = health.data
-    ? uptimeText(health.data.uptime)
-    : health.error
-      ? m.server_unreachable()
-      : m.server_connecting();
+  const uptime = health.data ? uptimeText(health.data.uptime) : null;
   return (
     <div
       className={`mt-auto grid gap-lg border-t border-dashed border-border pt-md ${!(showPower && showServer) ? 'grid-cols-1' : 'grid-cols-2'} ${stale ? 'opacity-60' : ''}`}
     >
       {showPower && (
-        <Figure label={m.power_title()} caption={m.power_label_today({ today })}>
-          {figure ?? m.power_not_measured()}
-        </Figure>
+        <Figure
+          label={m.power_title()}
+          caption={m.power_label_today({ today })}
+          value={figure}
+          note={m.power_not_measured()}
+        />
       )}
-      {showServer && <Figure label={m.server_panel_title()}>{server}</Figure>}
+      {showServer && (
+        <Figure
+          label={m.server_panel_title()}
+          value={uptime}
+          note={health.error ? m.server_unreachable() : m.server_connecting()}
+        />
+      )}
     </div>
   );
 }

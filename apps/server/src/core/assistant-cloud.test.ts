@@ -437,6 +437,119 @@ void test('with the PC off a slow cloud gets a second, longer try: there is no o
   assert.deepEqual([preferred.calls.cloud, res.cloud, res.text], [2, true, 'Non so rispondere.']);
 });
 
+/** A provider that streams: the test decides when each line leaves, and an abort closes it as fetch does. */
+function streamingCloud() {
+  let send: (line: string) => void = () => undefined;
+  let end: () => void = () => undefined;
+  const handler: CloudHandler = (_call, init) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          send = (line) => controller.enqueue(new TextEncoder().encode(`${line}\n\n`));
+          end = () => controller.close();
+          init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')), { once: true });
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream' } },
+    );
+  return { handler, send: (line: string) => send(line), end: () => end() };
+}
+const thinking = 'data: {"choices":[{"delta":{"reasoning_content":"..."}}]}';
+const answerCall = `data: ${JSON.stringify({
+  choices: [
+    {
+      delta: {
+        tool_calls: [
+          { index: 0, id: 'a', function: { name: 'hub_answer', arguments: '{"text":"Non so rispondere."}' } },
+        ],
+      },
+    },
+  ],
+})}`;
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+};
+
+void test('a slow cloud that keeps working is waited for, with no local call (plan 271)', async (t) => {
+  const stream = streamingCloud();
+  const preferred = setup({ mode: 'preferred', pc: 'plan', cloud: stream.handler });
+  t.after(preferred.close);
+  await preferred.state();
+
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const pendingAsk = preferred.ask('accendi la luce');
+  while (preferred.calls.cloud < 1) await settle();
+  for (let waited = 0; waited < 40; waited += 8) {
+    await settle();
+    t.mock.timers.tick(8_000);
+    stream.send(thinking);
+  }
+  stream.send(answerCall);
+  stream.send('data: [DONE]');
+  const res = askSchema.parse((await pendingAsk).json).result.data;
+  assert.deepEqual(
+    [preferred.calls.cloud, preferred.calls.pc, res.cloud, res.text],
+    [1, 0, true, 'Non so rispondere.'],
+  );
+});
+
+void test('a cloud that stops talking, or only sends keep-alives, is left after 12 s of silence (plan 271)', async (t) => {
+  const stream = streamingCloud();
+  const preferred = setup({ mode: 'preferred', pc: 'plan', cloud: stream.handler });
+  t.after(preferred.close);
+  await preferred.state();
+
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const pendingAsk = preferred.ask('accendi la luce');
+  while (preferred.calls.cloud < 1) await settle();
+  await settle();
+  t.mock.timers.tick(8_000);
+  stream.send(thinking);
+  await settle();
+  t.mock.timers.tick(8_000);
+  stream.send(': keep-alive');
+  await settle();
+  assert.equal(preferred.calls.pc, 0);
+  t.mock.timers.tick(4_000);
+  const res = askSchema.parse((await pendingAsk).json).result.data;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc, res.cloud], [1, 1, undefined]);
+  assert.equal(preferred.warnings[0]?.kind, 'timeout');
+});
+
+void test('a cloud that never stops thinking is left at 120 s (plan 271)', async (t) => {
+  const stream = streamingCloud();
+  const preferred = setup({ mode: 'preferred', pc: 'plan', cloud: stream.handler });
+  t.after(preferred.close);
+  await preferred.state();
+
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const pendingAsk = preferred.ask('accendi la luce');
+  while (preferred.calls.cloud < 1) await settle();
+  await settle();
+  for (let waited = 10; waited < 120; waited += 10) {
+    t.mock.timers.tick(10_000);
+    stream.send(thinking);
+    await settle();
+    assert.equal(preferred.calls.pc, 0, `${waited} s`);
+  }
+  t.mock.timers.tick(10_000);
+  await pendingAsk;
+  assert.deepEqual([preferred.calls.cloud, preferred.calls.pc], [1, 1]);
+});
+
+void test('a cloud stream cut half way proposes nothing of its own: the local model answers (plan 271)', async (t) => {
+  const stream = streamingCloud();
+  const preferred = setup({ mode: 'preferred', pc: 'plan', cloud: stream.handler });
+  t.after(preferred.close);
+  const pendingAsk = preferred.ask('accendi la luce');
+  while (preferred.calls.cloud < 1) await settle();
+  await settle();
+  stream.send(answerCall);
+  stream.end();
+  const res = askSchema.parse((await pendingAsk).json).result.data;
+  assert.deepEqual([preferred.calls.pc, res.cloud], [1, undefined]);
+});
+
 void test('221: boot with cloud.url set and empty apiKey logs ia.cloud.no_key once and reports cloud false', async (t) => {
   const noKey = setup({ pc: 'plan', apiKey: '' });
   t.after(noKey.close);

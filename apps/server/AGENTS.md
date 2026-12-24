@@ -34,6 +34,7 @@ The server runs `.ts` files directly with Node 24, so only erasable TypeScript i
 - Plain functions and factories over classes. Return values, throw `TRPCError` for client-facing failures.
 - External commands (`wpctl`, `playerctl`, `hyprctl`, `caelestia`) go through `ctx.run`, never `execFile` directly in a module. Their output is parsed defensively: missing devices and absent players are normal states, not crashes.
 - Log with `app.log` / `req.log`, not `console.log`.
+- Work that must run one at a time goes through `new PQueue({ concurrency: 1 })` (`p-queue`; `backup.ts`, `catalog.ts`, `settings-router.ts`), never a hand-chained promise. Counting cloud starts stays in `core/cloud-limiter.ts`: the library cannot restart from saved times, change its cap while running or keep places for the assistant. Modules import it as `PQueue` from `core/module.ts`.
 
 ## Action registry
 

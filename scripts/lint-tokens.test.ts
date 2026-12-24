@@ -66,3 +66,37 @@ void test('numeric widths require named tokens, while zero and fractions remain 
     );
   }
 });
+
+void test('a hand-written uppercase class is refused, the word in text is not', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-tokens-caps-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'Caps.tsx');
+  writeFileSync(
+    file,
+    [
+      'const initial = name.toUpperCase();',
+      '// only uppercase letters',
+      "void test('accept only two uppercase letters', () => {});",
+      '<p className="text-caps">Two uppercase letters</p>;',
+      '  only uppercase letters here',
+      '',
+    ].join('\n'),
+  );
+  mkdirSync(join(dir, 'components/ui'), { recursive: true });
+  writeFileSync(join(dir, 'components/ui/Log.tsx'), '<span className="uppercase" />;\n');
+  assert.deepEqual(lintTokens(dir), []);
+  for (const line of [
+    '<h2 className="text-caption uppercase" />;',
+    '<h2 className="uppercase" />;',
+    '<h2 className="flex md:uppercase" />;',
+    "const tone = sr ? 'sr-only' : 'text-caption uppercase';",
+    '<span className={`w-xl uppercase ${tone}`} />;',
+  ]) {
+    writeFileSync(file, `${line}\n`);
+    assert.deepEqual(
+      lintTokens(dir).map((v) => v.rule),
+      ['uppercase'],
+      line,
+    );
+  }
+});

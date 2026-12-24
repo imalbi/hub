@@ -1,7 +1,6 @@
 import { createLlmGate, llmGate } from './core/llm-gate.ts';
 import { createLocalEngineMemoryGuard, type LocalEngineMemoryReader } from './core/local-engine-memory.ts';
 import { localUrl } from './core/llm-http.ts';
-import { createLlmUsageStore } from './db/llm-usage.ts';
 import {
   runsOnNode,
   noopInbox,
@@ -199,10 +198,8 @@ export function buildServer({
   const effectiveIsLoopback: IsLoopback = config.server.trustLoopback ? isLoopback : () => false;
   const run = deps.run ?? realRun;
   const db = openDb(dbPath);
-  let parallel = config.assistant.parallel;
-  const gate = deps.llmGate ?? createLlmGate(undefined, { concurrency: () => parallel });
-  if (deps.llmGate === llmGate) gate.setConcurrency?.(() => parallel);
-  gate.setStore(createLlmUsageStore(db));
+  const gate = deps.llmGate ?? createLlmGate(config.assistant.parallel);
+  if (deps.llmGate === llmGate) gate.setConcurrency(config.assistant.parallel);
   const backup = createBackup({
     dbPath,
     core: db.$client,
@@ -631,8 +628,7 @@ export function buildServer({
         specialists,
         hasTool: deps.hasTool,
         onCoreSaved: (saved) => {
-          parallel = saved.assistant.parallel;
-          if (!deps.llmGate || deps.llmGate === llmGate) gate.setConcurrency?.(() => parallel);
+          if (!deps.llmGate || deps.llmGate === llmGate) gate.setConcurrency(saved.assistant.parallel);
         },
       },
     );

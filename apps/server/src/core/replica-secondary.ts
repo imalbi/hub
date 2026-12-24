@@ -1,6 +1,7 @@
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import PQueue from 'p-queue';
 import { readNodeTokenFile } from './node-token-file.ts';
 import {
   extractReplicaArchive,
@@ -133,19 +134,10 @@ export function createReplicaSecondary({
   maxArchiveBytes?: number;
 }) {
   const replicasDir = join(resolve(backupRoot), 'replicas', 'primary');
-  let pending = Promise.resolve();
+  const queue = new PQueue({ concurrency: 1 });
   let running: Promise<ReplicaPullResult> | undefined;
   // In memory on purpose: a restart pulls again as soon as the link is up, and until then `at` is the honest answer.
   let checkedMs: number | null = null;
-
-  function serial<T>(task: () => Promise<T>): Promise<T> {
-    const result = pending.then(task);
-    pending = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
-  }
 
   async function ensureSafeAncestors() {
     const ancestors = [replicasDir];
@@ -336,16 +328,16 @@ export function createReplicaSecondary({
   }
 
   return {
-    state: () => serial(readState),
-    latestReplica: () => serial(latestReplica),
+    state: () => queue.add(readState),
+    latestReplica: () => queue.add(latestReplica),
     pull() {
-      running ??= serial(doPull).finally(() => {
+      running ??= queue.add(doPull).finally(() => {
         running = undefined;
       });
       return running;
     },
     async close() {
-      await pending;
+      await queue.onIdle();
     },
   };
 }

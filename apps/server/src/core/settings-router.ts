@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { TRPCError } from '@trpc/server';
+import PQueue from 'p-queue';
 import { z } from 'zod';
 import { configSchema, type Config } from './config.ts';
 import { coreAssistantFormSchema, coreConfigSchema } from './config-schema.ts';
@@ -122,12 +123,7 @@ export function createSettingsRouter({
     return configPath;
   };
   // Saves are read-modify-write on one file: run them one after the other so none overwrites another's change.
-  let queue: Promise<unknown> = Promise.resolve();
-  const serialized = <T>(task: () => Promise<T>): Promise<T> => {
-    const result = queue.then(task);
-    queue = result.catch(() => undefined);
-    return result;
-  };
+  const queue = new PQueue({ concurrency: 1 });
   const known = (name: string) => {
     const info = states.get(name);
     if (!info) throw notFound();
@@ -149,7 +145,7 @@ export function createSettingsRouter({
       .input(editableCoreSchema)
       .use(async ({ getRawInput, next }) => next({ ctx: { corePatch: await getRawInput() } }))
       .mutation(({ ctx, input }) =>
-        serialized(async () => {
+        queue.add(async () => {
           const path = requirePath();
           const file = await readConfigJson(path);
           const next = { ...file };
@@ -231,7 +227,7 @@ export function createSettingsRouter({
       })
       .input(z.object({ module: z.string(), enabled: z.boolean().optional(), value: z.unknown().optional() }))
       .mutation(({ ctx, input }) =>
-        serialized(async () => {
+        queue.add(async () => {
           const info = known(input.module);
           const path = requirePath();
           const file = await readConfigJson(path);
@@ -299,7 +295,7 @@ export function createSettingsRouter({
       })
       .input(z.object({ confirmed: z.literal(true) }))
       .mutation(({ ctx }) =>
-        serialized(async () => {
+        queue.add(async () => {
           const backup = configPath && (await readFileText(`${configPath}.bak`));
           if (!configPath || backup === undefined)
             throw new TRPCError({ code: 'NOT_FOUND', message: 'There is no previous version' });

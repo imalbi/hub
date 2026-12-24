@@ -11,7 +11,11 @@ const thisPc = (page: import('@playwright/test').Page) => page.getByRole('region
 
 test('the Sistema zone shows the consumption of the fake powerstat dir and the server uptime', async ({ page }) => {
   const power = page.getByRole('region', { name: 'Consumo' });
-  await expect(power.getByText('212 W')).toBeVisible();
+  await expect(power.getByText('212 W', { exact: true })).toBeVisible();
+  await expect(power.locator('[data-readout]')).toHaveText('212 W');
+  await expect(page.getByRole('region', { name: 'Server' }).locator('[data-readout]').first()).toHaveText(
+    /^\d+ (s|min|h)$/,
+  );
   await expect(power.getByText('Consumo, 0,15 kWh oggi')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Server' })).toBeVisible();
 });

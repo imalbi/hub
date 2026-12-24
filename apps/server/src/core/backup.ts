@@ -1,6 +1,7 @@
 import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
+import PQueue from 'p-queue';
 import { z } from 'zod';
 import { moduleDbPath } from '../db/index.ts';
 import type { ReplicaState } from './replica-archive.ts';
@@ -107,18 +108,9 @@ export function createBackup({
   const io = { backup, rename, rm, ...operations };
   const modules = new Map<string, DatabaseSync>();
   let running: Promise<BackupState> | undefined;
-  let pending = Promise.resolve();
-  let failed = false;
-
   // State reads and recovery share the copy's queue, so a reader cannot inspect a publication gap.
-  function serial<T>(task: () => Promise<T>) {
-    const result = pending.then(task);
-    pending = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
-  }
+  const queue = new PQueue({ concurrency: 1 });
+  let failed = false;
 
   async function info(path: string) {
     try {
@@ -304,13 +296,13 @@ export function createBackup({
   }
 
   function state() {
-    return serial(inspect);
+    return queue.add(inspect);
   }
 
   /** A request while a copy or eligibility check is going shares that operation. */
   function start(task: () => Promise<BackupState>) {
     if (off) return state();
-    running ??= serial(task).finally(() => {
+    running ??= queue.add(task).finally(() => {
       running = undefined;
     });
     return running;
@@ -359,7 +351,7 @@ export function createBackup({
     },
     /** State validation and publication finish before source handles are closed. */
     async close() {
-      await pending;
+      await queue.onIdle();
     },
   };
 }
