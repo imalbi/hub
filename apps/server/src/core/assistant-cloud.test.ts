@@ -72,6 +72,8 @@ function setup(options: {
         confirmations = value;
       },
       run: createFakeDesktop(),
+      // The tests count warnings: a program this machine lacks must not add one.
+      hasTool: () => true,
       fetch: async (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.startsWith(cloudUrl)) {
@@ -673,6 +675,7 @@ void test('227: assistant.ask overlaps two local calls when assistant.parallel i
     }),
     deps: {
       run: createFakeDesktop(),
+      hasTool: () => true,
       fetch: async (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url !== localUrl) return new Response('unexpected', { status: 500 });

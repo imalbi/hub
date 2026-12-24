@@ -283,6 +283,7 @@ void test('227: system.localEngine reports idle at start and spilled after local
     }),
     deps: {
       run: createFakeDesktop(),
+      hasTool: () => true,
       readLocalEngineMemory: async () => ({ processGttMib: 1506, cardGttMib: 1800 }),
       fetch: async (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
