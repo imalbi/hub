@@ -58,6 +58,11 @@ function publishFixtures() {
   copyFileSync(new URL('../modules/theme/fixtures/scheme.json', import.meta.url), caelestiaScheme);
   mkdirSync(powerstatDir, { recursive: true });
   writeFileSync(join(powerstatDir, 'status.json'), JSON.stringify({ ts: 4_102_444_800, total_w: 212.4 }));
+  writeSamples();
+}
+
+/** Today's samples, written again at each local midnight so a run that crosses it still has them. */
+function writeSamples() {
   const today = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   const day = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
@@ -66,6 +71,8 @@ function publishFixtures() {
     (_, minute) => `${day}T${pad(8 + Math.floor(minute / 60))}:${pad(minute % 60)}:00,150.0`,
   );
   writeFileSync(join(powerstatDir, 'samples.csv'), ['iso,total_w', ...samples].join('\n'));
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  setTimeout(writeSamples, midnight.getTime() - today.getTime()).unref();
 }
 
 // Labels match the generic descriptions in the pw-dump fixture. The e2e Vite (see apps/e2e) is not a dev origin

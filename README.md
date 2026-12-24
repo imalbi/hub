@@ -25,6 +25,8 @@ pnpm demo
 
 Open the printed `/desk` or `/deck` URL. The demo binds to loopback, simulates desktop commands, seeds two weeks of invented events and notes, and uses temporary databases, configuration and empty module roots. It warms up `/desk` before printing the URLs (up to 60 s) so the first page opens without a long blank wait. Ctrl+C stops both processes and deletes the temporary data. It does not load your local configuration or installed modules.
 
+To include the optional public catalog modules (Studio, Lavoro, Posta, Musica, Siti and Meteo) on invented data and stand-ins, run `pnpm demo --full`. It shallow-clones `https://github.com/imalbi/hub-shared` into the gitignored `modules.demo/` folder (override with `HUB_DEMO_CATALOG`), installs module packages inside that folder with scripts disabled, links each stand-in into temporary storage, and leaves an existing clone untouched.
+
 ## How it fits together
 
 Modules can connect to each other: the job search module uses email to link recruiter messages to applications, while work and study events can appear in the same calendar.

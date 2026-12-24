@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { demoEnvironment, extractModuleImports, extractModuleScripts, formatDemoBanner, prepareDemo } from './demo.ts';
+import {
+  demoEnvironment,
+  extractModuleImports,
+  extractModuleScripts,
+  formatDemoBanner,
+  parseDemoArgs,
+  prepareDemo,
+} from './demo.ts';
 
 void test('demo overrides inherited real module roots, build, ports and fixture storage', (t) => {
   for (const key of [
@@ -135,4 +142,29 @@ void test('formatDemoBanner warns about slow first page only when warmup did not
   const slow = formatDemoBanner(5100, '/tmp/demo', false);
   assert.match(slow, /Demo: http:\/\/localhost:5100\/desk/);
   assert.match(slow, /first page may be slow/i);
+});
+
+void test('parseDemoArgs recognizes --full and rejects unknown flags', () => {
+  assert.deepEqual(parseDemoArgs([]), { full: false });
+  assert.deepEqual(parseDemoArgs(['--full']), { full: true });
+  assert.throws(() => parseDemoArgs(['--unknown']), /unknown/i);
+});
+
+void test('demoEnvironment accepts a temporary modulesRoot for --full without exposing personal folders', () => {
+  const customRoot = join('demo-data', 'modules');
+  const env = demoEnvironment('demo-data', 1234, 5678, customRoot);
+  assert.equal(env.HUB_MODULES_ROOT, customRoot);
+  assert.equal(env.HUB_INSTALLED_MODULES_ROOT, join('demo-data', 'empty'));
+  assert.equal(env.HUB_EXAMPLE_MODULES, '0');
+  const forbidden = ['local', 'installed', 'repos'].map((suffix) => `modules.${suffix}`);
+  for (const key of [
+    'HUB_MODULES_ROOT',
+    'HUB_INSTALLED_MODULES_ROOT',
+    'HUB_E2E_DIST',
+    'HUB_E2E_TMP',
+    'HUB_VITE_CACHE',
+  ]) {
+    const value = env[key] ?? '';
+    for (const dir of forbidden) assert.ok(!value.includes(dir), `${key} must not reference ${dir}`);
+  }
 });

@@ -194,10 +194,15 @@ void test('step start pulls every repository and pushes only the plan claim with
     f.git(peer, 'commit', '--quiet', '-m', 'Remote fixture change');
     f.git(peer, 'push', '--quiet');
   }
+  const utcDay = () => new Date().toISOString().slice(0, 10);
+  const before = utcDay();
   const result = f.run('start', '117', 'Codex');
+  const after = utcDay();
   assert.equal(result.status, 0, result.stderr);
-  const date = new Date().toISOString().slice(0, 10);
-  assert.equal(readFileSync(join(f.plans.path, 'README.md'), 'utf8'), claimPlanRow(readme, '117', 'Codex', date));
+  const claimedReadme = readFileSync(join(f.plans.path, 'README.md'), 'utf8');
+  // Midnight UTC can pass during the run: the claim is dated either side of it.
+  const date = claimedReadme === claimPlanRow(readme, '117', 'Codex', before) ? before : after;
+  assert.equal(claimedReadme, claimPlanRow(readme, '117', 'Codex', date));
   assert.equal(f.git(f.plans.path, 'log', '-1', '--format=%B'), 'chore(plans): claim step 117 for Codex');
   assert.equal(f.git(f.plans.path, 'rev-parse', 'HEAD'), f.git(f.remotes[1], 'rev-parse', 'refs/heads/main'));
   assert.equal(f.git(f.plans.path, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'), 'README.md');

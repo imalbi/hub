@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { prepareFullDemo, seedFullDemoLavoro, seedFullDemoStudy } from './demo-full.ts';
 import { seedDemo } from './demo-seed.ts';
 
 const WARMUP_TIMEOUT_MS = 60_000;
@@ -137,14 +138,28 @@ export async function prepareDemo({
   }
 }
 
-export function demoEnvironment(root: string, serverPort: number, webPort: number): NodeJS.ProcessEnv {
+export function parseDemoArgs(argv: readonly string[]): { full: boolean } {
+  let full = false;
+  for (const arg of argv) {
+    if (arg === '--full') full = true;
+    else throw new Error(`Unknown demo option: ${arg}`);
+  }
+  return { full };
+}
+
+export function demoEnvironment(
+  root: string,
+  serverPort: number,
+  webPort: number,
+  modulesRoot: string = join(root, 'empty'),
+): NodeJS.ProcessEnv {
   return {
     ...process.env,
     HUB_PORT: String(serverPort),
     HUB_E2E_WEB_PORT: String(webPort),
     HUB_E2E_TMP: root,
     HUB_E2E_DIST: join(root, 'empty'),
-    HUB_MODULES_ROOT: join(root, 'empty'),
+    HUB_MODULES_ROOT: modulesRoot,
     HUB_INSTALLED_MODULES_ROOT: join(root, 'empty'),
     HUB_EXAMPLE_MODULES: '0',
     HUB_E2E_ASSISTANT: '1',
@@ -163,14 +178,32 @@ async function freePort() {
 }
 
 async function runDemo() {
+  const { full } = parseDemoArgs(process.argv.slice(2));
   const root = await mkdtemp(join(tmpdir(), 'hub-demo-'));
   try {
     await mkdir(join(root, 'empty'));
+    const cwd = fileURLToPath(new URL('../', import.meta.url));
+    const fullDemo = full ? await prepareFullDemo({ hubRoot: cwd, demoRoot: root }) : null;
     const serverPort = await freePort();
     let webPort = await freePort();
     while (webPort === serverPort) webPort = await freePort();
-    const env = demoEnvironment(root, serverPort, webPort);
-    const cwd = fileURLToPath(new URL('../', import.meta.url));
+    const env = demoEnvironment(root, serverPort, webPort, fullDemo?.modulesRoot);
+    const seedImpl = async (baseUrl: string) => {
+      await seedDemo(baseUrl);
+      const seeds = [
+        { name: 'study', ready: fullDemo?.studyReady, seed: seedFullDemoStudy },
+        { name: 'lavoro', ready: fullDemo?.linkedModules.includes('lavoro'), seed: seedFullDemoLavoro },
+      ];
+      for (const { name, ready, seed } of seeds) {
+        if (!ready) continue;
+        try {
+          await seed(baseUrl);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          process.stdout.write(`Skipping demo ${name} data: ${reason}\n`);
+        }
+      }
+    };
     const children = [
       spawn(process.execPath, ['apps/server/src/testing/fake.ts'], { cwd, env, stdio: 'inherit' }),
       spawn(
@@ -200,6 +233,7 @@ async function runDemo() {
         prepareDemo({
           serverUrl: `http://localhost:${serverPort}`,
           webUrl: `http://localhost:${webPort}`,
+          seedImpl,
           signal: warmupAbort.signal,
         }).then((result) => ({ exited: false as const, ...result })),
         earlyExit,

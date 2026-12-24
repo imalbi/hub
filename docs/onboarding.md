@@ -16,7 +16,7 @@ pnpm check
 pnpm demo
 ```
 
-Installation sets up the Git hooks for privacy checks and verification. The demo seeds two weeks of invented events and notes, warms up `/desk` (up to 60 s), prints local desk/deck URLs and uses fake data and temporary storage; it does not control the desktop.
+Installation sets up the Git hooks for privacy checks and verification. The demo seeds two weeks of invented events and notes, warms up `/desk` (up to 60 s), prints local desk/deck URLs and uses fake data and temporary storage; it does not control the desktop. Pass `--full` (`pnpm demo --full`) to also clone the public `hub-shared` catalog into `modules.demo/` (or the address in `HUB_DEMO_CATALOG`) and load its six stand-ins with Studio's example plan.
 
 ## 2. Configure a real instance
 

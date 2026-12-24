@@ -5,6 +5,7 @@
 /* Tailwind scans apps/web only. Private module UI lives in the ignored module root, so name it here or its utilities never compile; a clone without the folder builds as before. */
 @source '../../../modules.local'; /* guard-private: allow Repository-local module directory */
 @source '../../../modules.installed';
+@source '../../../modules.demo';
 
 /* Tailwind's dark: variant follows Hub's active theme mode instead of OS prefers-color-scheme. */
 @custom-variant dark (&:where([data-theme-mode='dark'], [data-theme-mode='dark'] *));
