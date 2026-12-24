@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claimsDoneChange, isQuestion, namesReadDomain } from './assistant-guard.ts';
+import { claimsDoneChange, isQuestion, namesReadDomain, requestedModules } from './assistant-guard.ts';
 
 void test('claimsDoneChange catches past-tense claims of a change and spares refusals', () => {
   // 2026-12-11 turn 63
@@ -33,4 +33,17 @@ void test('namesReadDomain matches the modules the reads cover, misspellings inc
   assert.equal(namesReadDomain('Sono libero alle 15?'), true);
   assert.equal(namesReadDomain('Test'), false);
   assert.equal(namesReadDomain('Metti il volume al massimo'), false);
+});
+
+void test('requestedModules sends the time left today to study, and leaves other hours alone', () => {
+  for (const text of [
+    'mi sono svegliato tardi, ho tre ore',
+    'oggi ho solo due ore',
+    "mi resta un'ora",
+    'ho ancora 90 minuti',
+    'rifai la giornata',
+  ])
+    assert.equal(requestedModules(text).has('study'), true, text);
+  for (const text of ['metti un timer di due ore', 'domani alle 15 ho il dentista', 'ho trenta annunci da leggere'])
+    assert.equal(requestedModules(text).has('study'), false, text);
 });

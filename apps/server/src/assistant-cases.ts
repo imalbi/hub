@@ -79,4 +79,8 @@ export const assistantCases: AssistantCase[] = [
       }),
     ],
   },
+  // The time left for study today, in his words: the same card as "Rifai la giornata".
+  { sentence: 'mi sono svegliato tardi, ho tre ore', calls: [call('study.redoDay', { minutes: 180 })] },
+  { sentence: "oggi riesco a studiare solo un'ora e mezza", calls: [call('study.redoDay', { minutes: 90 })] },
+  { sentence: 'oggi niente studio, rifai la giornata', calls: [call('study.redoDay', { minutes: 0 })] },
 ];

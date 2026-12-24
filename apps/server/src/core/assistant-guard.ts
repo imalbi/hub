@@ -58,7 +58,11 @@ const moduleRes: ReadonlyArray<[string, RegExp]> = [
   ['notes', /\b(?:not[ae]\b|post-?it|promemoria|ricordami)/iu],
   ['lavoro', /\b(?:colloqu|collo\p{L}{2,4}hi|candidatur|annunc|offert|lavor|ricerc|parere|pareri)/iu],
   ['relazioni', peopleRe],
-  ['study', /\bstudi/iu],
+  // "Mi sono svegliato tardi, ho tre ore" is about the study day too, without the word.
+  [
+    'study',
+    /\bstudi|\bsvegliat[oa] tardi|\brif(?:ai|are|acciamo) la giornata|\b(?:ho|abbiamo|rest(?:a|ano)|riman(?:e|gono))\s+(?:(?:solo|ancora|appena|circa|al massimo)\s+)*(?:\d+|un['’]?|una|due|tre|quattro|cinque|sei|mezz['’]?)\s*(?:or[ae]\b|h\b|min)/iu,
+  ],
   ['mail', /\b(?:mail|posta|inviat[eoai]|conferma)/iu],
   // Mail to answer lives in Lavoro's mail check, the reads the owner asks for most.
   ['lavoro.mailCheck', /\b(?:mail|posta)/iu],
@@ -110,5 +114,12 @@ export function isRefusal(text: string) {
 export const proposalText = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Aggiungi.';
 /** The shifts card also takes shifts away, so its button says Salva (owner, 2026-12-23). */
 export const shiftsProposalText = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Salva.';
+/** Its button says what it moves ("Sposta 3 blocchi"), so the text names none. */
+export const redoProposalText = 'Ecco come cambierebbe la giornata. Niente cambia finché non confermi.';
+/** Cards whose button is not Aggiungi. */
+export const ownProposalText: Readonly<Record<string, string>> = {
+  'calendar.addShifts': shiftsProposalText,
+  'study.redoDay': redoProposalText,
+};
 export const proposalsText = (count: number) =>
   `Ho preparato ${count} proposte. Non sono ancora salvate: controlla e tocca Aggiungi su ognuna.`;

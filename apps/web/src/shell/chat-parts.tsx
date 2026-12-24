@@ -11,12 +11,14 @@ import {
   type QuestionAnswer,
 } from '../components/ui/clarifying-question.tsx';
 import { ThinkingTrace, type ThinkingStep, type ThinkingTraceLabels } from '../components/ui/thinking-trace.tsx';
+import { moduleUIs } from '../lib/modules.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
 import { moduleLabel } from '../settings/module-label.ts';
 import { AssistantText } from './assistant-markdown.ts';
 import { buildTurnTrace, type RawTurnStep } from './chat-trace.ts';
 import { ProposalCard } from './proposal-card.tsx';
+import { asRecord } from './proposal-fields.ts';
 import { SHIFTS_ACTION } from './proposal-shifts.ts';
 import { ShiftsCard } from './shifts-card.tsx';
 
@@ -167,6 +169,20 @@ export function ChatApprovalItem({
         input={approval.item.input}
         status={approval.status}
         onApprove={(edited) => onApprove(approval.item, edited)}
+        onDeny={() => onDeny(approval.item)}
+        onExpire={expire}
+      />
+    );
+
+  const OwnCard = approval.item.proposal
+    ? moduleUIs.find((module) => module.proposals?.[approval.item.action])?.proposals?.[approval.item.action]
+    : undefined;
+  if (OwnCard)
+    return (
+      <OwnCard
+        input={asRecord(approval.item.input)}
+        status={approval.status}
+        onApprove={() => onApprove(approval.item)}
         onDeny={() => onDeny(approval.item)}
         onExpire={expire}
       />

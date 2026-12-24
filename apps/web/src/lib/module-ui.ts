@@ -1,3 +1,4 @@
+import type { ApprovalStatus } from '../components/ui/approval-card.tsx';
 import type { CommandBadge } from '../components/ui/command-palette.tsx';
 import type { ComponentType } from 'react';
 import type { Icon } from '@phosphor-icons/react';
@@ -86,6 +87,15 @@ export type RecordSource = {
   /** Where "Vedi tutti" goes, with the query applied; absent when the page has no search of its own. */
   allHref?: (query: string) => string;
 };
+/** A change the chat prepared, drawn by the module that owns the action. Nothing is saved before `onApprove`. */
+export type ProposalCardProps = {
+  input: Record<string, unknown>;
+  status: ApprovalStatus;
+  /** Rejects when the server refuses the change, so the card can say so. */
+  onApprove: () => Promise<void>;
+  onDeny: () => void;
+  onExpire: () => void;
+};
 export type ModuleUI = {
   name: string;
   copy: Record<string, string>;
@@ -101,6 +111,8 @@ export type ModuleUI = {
   todayItems?: TodayLinesHook | TodayLinesHook[];
   /** Records the palette finds by typing, one group each, in module order while the module is on (step 64). */
   records?: RecordSource | RecordSource[];
+  /** Cards of its own for the changes the chat proposes, by action path (`study.redoDay`); the others get the form card. */
+  proposals?: Record<string, ComponentType<ProposalCardProps>>;
   /** Optional next tracks below the large core media widget. */
   mediaUpcoming?: ComponentType;
   /** Optional content beside Oggi's clock; omitted without an active contributor. */

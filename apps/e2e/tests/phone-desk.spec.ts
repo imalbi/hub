@@ -194,6 +194,37 @@ test('phone Oggi lists each today Post-it once, keeps empty-state false, and kee
   await expect(upcomingSection.getByText('Nota domani telefono')).toHaveCount(1);
 });
 
+test('a bottom sheet covers the page down to the keyboard and leaves room for the ring of its first field', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/desk');
+  await page.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Nuovo post-it' });
+  const field = sheet.getByRole('textbox').first();
+  await expect(field).toBeFocused();
+  // What `trackKeyboardInset` writes when the iPhone keyboard is open; Chromium has none.
+  await page.evaluate(() => document.documentElement.style.setProperty('--keyboard-inset', '330px'));
+  const measure = () =>
+    sheet.evaluate((dialog) => {
+      const panel = dialog.querySelector('[data-modal-panel]');
+      const input = dialog.querySelector('textarea');
+      const body = panel?.querySelector('.overflow-y-auto');
+      if (!panel || !input || !body) return null;
+      return {
+        surfaceBottom: Math.round(panel.getBoundingClientRect().bottom),
+        contentBottom: Math.round(body.getBoundingClientRect().bottom),
+        ringRoom: Math.round(input.getBoundingClientRect().top - body.getBoundingClientRect().top),
+      };
+    });
+  // The surface goes on behind the keyboard, what is written stays above it.
+  await expect.poll(async () => (await measure())?.surfaceBottom).toBe(812);
+  const box = await measure();
+  expect(box?.contentBottom).toBeLessThanOrEqual(812 - 330);
+  expect(box?.ringRoom).toBeGreaterThanOrEqual(4);
+  await page.screenshot({ path: testInfo.outputPath('sheet-keyboard.png') });
+});
+
 test('Impostazioni on the phone is one reduced page: this phone, the PC and the modules to check', async ({ page }) => {
   await page.route(/\/trpc\/[^?]*(settings\.modules|wake\.targets|push\.status)/, async (route) => {
     const names = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');

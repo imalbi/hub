@@ -175,6 +175,23 @@ async function main() {
     ['hue.setPower', 'Accendi o spegni la luce', { on: { type: 'boolean' } }],
     ['hue.setBrightness', 'Imposta luminosità', { percent: { type: 'number' } }],
     ['lavoro.raccogli', 'Cerca nuovi annunci di lavoro', {}],
+    [
+      'study.redoDay',
+      'Today only: when the user says how much time is left today ("mi sono svegliato tardi, ho tre ore", "oggi niente studio"), fit the study of today into those minutes and move the other blocks to the next study days',
+      {
+        minutes: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 720,
+          description: 'Minutes left for study today, breaks included: "tre ore" is 180, no study at all is 0',
+        },
+      },
+    ],
+    [
+      'study.setDayOff',
+      'Mark or unmark an upcoming date as a study day off',
+      { date: { type: 'string' }, off: { type: 'boolean' } },
+    ],
   ] as const)
     actions.push({
       path,

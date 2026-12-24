@@ -8,6 +8,7 @@ import { XIcon } from '@phosphor-icons/react';
 import { useNarrow } from '../../lib/use-narrow.ts';
 import { MODAL_ROOT, SCRIM, useModal } from './modal.ts';
 import {
+  SHEET_BODY_CLASS,
   SHEET_BOTTOM_OUTER_CLASS,
   SHEET_BOTTOM_PANEL_CLASS,
   SHEET_BOTTOM_SLIDE_WRAPPER_CLASS,
@@ -120,7 +121,7 @@ export function Dialog({
   const bodyClass = narrow
     ? flush
       ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain text-foreground'
-      : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-lg pb-md text-label text-foreground'
+      : SHEET_BODY_CLASS
     : flush
       ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain text-foreground'
       : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-lg py-xs text-label text-foreground';

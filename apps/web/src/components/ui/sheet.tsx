@@ -31,11 +31,17 @@ import {
 
 // The curve sheets slide on: a soft start and a long settle, like the system drawers on phones.
 export const SHEET_DRAWER_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-export const SHEET_BOTTOM_OUTER_CLASS =
-  'pointer-events-none absolute inset-x-0 bottom-[var(--keyboard-inset,0px)] flex justify-center';
+export const SHEET_BOTTOM_OUTER_CLASS = 'pointer-events-none absolute inset-x-0 bottom-0 flex justify-center';
 export const SHEET_BOTTOM_SLIDE_WRAPPER_CLASS = 'pointer-events-auto flex w-full justify-center will-change-transform';
+// The surface reaches the screen's edge behind the keyboard, which is translucent and has gaps around its bar on iOS;
+// the padding keeps the content above it.
 export const SHEET_BOTTOM_PANEL_CLASS =
-  'flex max-h-[calc(88dvh-var(--keyboard-inset,0px))] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[max(var(--spacing-md),calc(env(safe-area-inset-bottom)-var(--standalone-gap,0px)-var(--keyboard-inset,0px)))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
+  'flex max-h-[88dvh] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[calc(var(--keyboard-inset,0px)+max(var(--spacing-md),env(safe-area-inset-bottom)-var(--standalone-gap,0px)-var(--keyboard-inset,0px)))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
+
+// The empty line before the content, taken back by the margin, is room for the focus ring of a first field, which a
+// scroller clips. Not a padding: that would push sticky bars down and let the text show above them.
+export const SHEET_BODY_CLASS =
+  "-mt-2xs min-h-0 flex-1 overflow-y-auto overscroll-contain px-lg pb-md text-label text-foreground before:block before:h-2xs before:content-['']";
 
 export function useSheetDrag(side: 'right' | 'left' | 'bottom', close: () => void) {
   const panel = React.useRef<HTMLDivElement>(null);
@@ -291,7 +297,7 @@ export function Sheet({
                   </div>
                 )}
                 {children !== undefined && (
-                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-lg pb-md text-label text-foreground">
+                  <div className={SHEET_BODY_CLASS}>
                     {typeof children === 'function' ? children({ close }) : children}
                   </div>
                 )}
