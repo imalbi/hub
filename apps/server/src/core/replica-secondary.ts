@@ -12,6 +12,7 @@ import {
   type ReplicaManifest,
   type ReplicaState,
 } from './replica-archive.ts';
+import { serverPrivacySchema, type ServerPrivacy } from './server-privacy.ts';
 
 export const REPLICA_KEEP = 3;
 export const REPLICA_INTERVAL_MS = 3_600_000;
@@ -120,6 +121,7 @@ export function createReplicaSecondary({
   now = () => new Date(),
   log = silentLog,
   keep = REPLICA_KEEP,
+  onPrivacy,
   maxArchiveBytes,
 }: {
   backupRoot: string;
@@ -131,6 +133,7 @@ export function createReplicaSecondary({
   now?: () => Date;
   log?: Log;
   keep?: number;
+  onPrivacy?: (privacy: ServerPrivacy) => Promise<void>;
   maxArchiveBytes?: number;
 }) {
   const replicasDir = join(resolve(backupRoot), 'replicas', 'primary');
@@ -201,6 +204,18 @@ export function createReplicaSecondary({
     }
   }
 
+  /** Before the copy and apart from it: a change of the closed modules alone leaves every database equal. */
+  async function pullPrivacy(headers: Record<string, string>) {
+    if (!onPrivacy) return;
+    try {
+      const res = await fetchFn(new URL('/node/backup/privacy', primaryUrl), { headers });
+      if (!res.ok) throw new Error('Privacy request failed');
+      await onPrivacy(serverPrivacySchema.parse(await res.json()));
+    } catch {
+      log.warn({ outcome: 'failed' }, 'Closed modules of the server not read; the last known ones stay');
+    }
+  }
+
   async function doPull(): Promise<ReplicaPullResult> {
     const startedAt = now().getTime();
     let latest: { name: string; at: number; manifest: ReplicaManifest } | undefined;
@@ -234,6 +249,7 @@ export function createReplicaSecondary({
 
     const headers = { Authorization: `Bearer ${tokenResult.token}` };
     let partialDir: string | null = null;
+    await pullPrivacy(headers);
     try {
       const manifestRes = await fetchFn(new URL('/node/backup/manifest', primaryUrl), { headers });
       if (!manifestRes.ok) throw new Error('Manifest request failed');

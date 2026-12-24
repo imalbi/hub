@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { resolveNode } from './auth.ts';
 import { StageRestoreError, type ReplicaPrimary } from './replica-primary.ts';
+import type { ServerPrivacy } from './server-privacy.ts';
 import { RESTART_EXIT_CODE } from './settings-router.ts';
 
 function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
@@ -26,6 +27,7 @@ export function registerReplicaBackupRoutes({
   scope,
   app,
   replicaPrimary,
+  privacy,
   maxRestoreBytes,
   resolveNodeHeader,
   stripQuery,
@@ -34,6 +36,7 @@ export function registerReplicaBackupRoutes({
   scope: FastifyInstance;
   app: FastifyInstance;
   replicaPrimary: ReplicaPrimary;
+  privacy: () => ServerPrivacy;
   maxRestoreBytes: number;
   resolveNodeHeader: (authorization: string | undefined) => ReturnType<typeof resolveNode>;
   stripQuery: (url: string | undefined) => string;
@@ -59,6 +62,11 @@ export function registerReplicaBackupRoutes({
       backupScope.get('/manifest', async (_req, reply) => {
         reply.header('Cache-Control', 'no-store');
         return replicaPrimary.getManifest();
+      });
+      // Beside the manifest, not in it: its schema is strict, and an older PC would refuse the whole copy.
+      backupScope.get('/privacy', async (_req, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        return privacy();
       });
       backupScope.get('/latest', async (_req, reply) => {
         const { stream } = await replicaPrimary.openArchive();

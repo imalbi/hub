@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
 import { startNodePairFixture } from '../testing/node-pair-fixture.ts';
-import { emptyConfig, type Config } from './config.ts';
+import { configSchema, emptyConfig, type Config } from './config.ts';
 import { writeNodeTokenFile } from './node-token-file.ts';
 import {
   fallbackDirPath,
@@ -19,7 +19,9 @@ import {
   prepareServerBoot,
   restorePendingDirPath,
 } from './replica-boot.ts';
+import { createReplicaSecondary } from './replica-secondary.ts';
 import { RESTART_EXIT_CODE } from './settings-router.ts';
+import { readServerPrivacy, serverPrivacyPath, writeServerPrivacy } from './server-privacy.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -532,4 +534,123 @@ void test('fallback both-wrote: primary wins, PC copy saved to <date>-fallback, 
     trpcDataEnvelope.parse((await secondary.inject({ method: 'GET', url: '/trpc/nodes.state' })).json()).result.data,
   );
   assert.equal(afterDismiss.fallbackNotice, undefined);
+});
+
+void test('a module closed on the server stays closed on the PC that takes over (plan 264)', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-fallback-privacy-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const primaryDb = join(root, 'primary', 'hub.db');
+  const secondaryDb = join(root, 'secondary', 'hub.db');
+  const tokenPath = join(root, 'secondary', 'node.token');
+  await mkdir(join(root, 'primary'));
+  await mkdir(join(root, 'secondary'));
+  const primaryConfig: Config = {
+    ...emptyConfig,
+    server: { ...emptyConfig.server, role: 'primary', nodeId: 'hub' },
+    mcp: { ...emptyConfig.mcp, closedModules: ['notes'] },
+    privacy: { closedToAssistant: ['calendar'], changedAt: 1000 },
+  };
+  const token = await pairSecondaryToPrimary(primaryDb, primaryConfig, tokenPath);
+  const deps = { run: createFakeDesktop(), buildId: 'test-build', exit: () => {} };
+  const primary = buildServer({ dbPath: primaryDb, config: primaryConfig, deps });
+  t.after(() => primary.close());
+  await primary.listen({ host: '127.0.0.1', port: 0 });
+  const addr = primary.server.address();
+  assert.ok(addr && typeof addr === 'object');
+
+  // Only the paired PC may read the lists.
+  const read = (headers: Record<string, string>) => primary.inject({ url: '/node/backup/privacy', headers });
+  assert.equal((await read({})).statusCode, 403);
+  assert.equal((await read({ authorization: `Bearer ${token}` })).statusCode, 200);
+
+  // The PC's own list differs from the server's.
+  const configPath = join(root, 'secondary', 'config.json');
+  const own = { mcp: { closedModules: ['pomodoro'] } };
+  await writeFile(configPath, JSON.stringify(own));
+  const parsed = configSchema.parse(own);
+  const secondaryConfig: Config = {
+    ...parsed,
+    server: {
+      ...parsed.server,
+      role: 'secondary',
+      nodeId: 'pc',
+      fallbackAfterMs: 1000,
+      primary: { url: `http://127.0.0.1:${addr.port}`, tokenFile: tokenPath, reconnectMs: 1000 },
+    },
+  };
+  const secondary = buildServer({ dbPath: secondaryDb, config: secondaryConfig, deps });
+  t.after(() => secondary.close());
+  await secondary.listen({ host: '127.0.0.1', port: 0 });
+  const lists = serverPrivacyPath(secondaryDb);
+  await waitUntil(
+    async () => {
+      await secondary.inject({ method: 'POST', url: '/trpc/backup.run', payload: {} });
+      return (await readServerPrivacy(lists)) !== undefined;
+    },
+    4000,
+    'the closed modules on the PC',
+  );
+  await primary.close();
+  await waitUntil(() => existsSync(fallbackFilePath(secondaryDb)), 4000, 'fallback marker');
+  await secondary.close();
+
+  const boot = await prepareServerBoot({ dbPath: secondaryDb, config: secondaryConfig });
+  assert.ok(boot.fallback);
+  assert.deepEqual(boot.config.mcp.closedModules, ['pomodoro', 'notes']);
+  assert.deepEqual(boot.config.privacy, { closedToAssistant: ['calendar'], changedAt: 1000 });
+
+  const standIn = buildServer({
+    dbPath: boot.dbPath,
+    config: boot.config,
+    fallback: boot.fallback,
+    settings: { configPath },
+    deps,
+  });
+  t.after(() => standIn.close());
+  const post = (path: string, payload: object) => standIn.inject({ method: 'POST', url: `/trpc/${path}`, payload });
+  const page = async () => {
+    const res = await standIn.inject({ url: '/trpc/settings.privacy' });
+    return z
+      .object({ closedToAgents: z.array(z.string()), closedToAssistant: z.array(z.string()) })
+      .parse(trpcDataEnvelope.parse(res.json()).result.data);
+  };
+  assert.deepEqual(await page(), { closedToAgents: ['pomodoro', 'notes'], closedToAssistant: ['calendar'] });
+
+  // An IA save applies without a restart: it must not reopen anything.
+  assert.equal((await post('settings.save', { module: 'ia', value: {} })).statusCode, 200);
+  assert.deepEqual(boot.config.mcp.closedModules, ['pomodoro', 'notes']);
+
+  // The owner's own save on the PC wins while it stands in: what they reopen is open.
+  const saved = await post('settings.savePrivacy', { closedToAgents: ['notes'], closedToAssistant: [], fields: [] });
+  assert.equal(saved.statusCode, 200);
+  assert.deepEqual(await page(), { closedToAgents: ['notes'], closedToAssistant: [] });
+  const again = await prepareServerBoot({
+    dbPath: secondaryDb,
+    config: configSchema.parse({
+      ...secondaryConfig,
+      ...z.record(z.string(), z.unknown()).parse(JSON.parse(await readFile(configPath, 'utf8'))),
+      server: secondaryConfig.server,
+    }),
+  });
+  assert.deepEqual(again.config.mcp.closedModules, ['notes']);
+  assert.deepEqual(again.config.privacy.closedToAssistant, []);
+  assert.ok((again.config.privacy.changedAt ?? 0) > 1000);
+});
+
+void test('an older server without the list leaves the last known one in place', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-server-privacy-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'server-privacy.json');
+  assert.equal(await readServerPrivacy(path), undefined);
+  await writeServerPrivacy(path, { closedToAgents: ['notes'], closedToAssistant: [] });
+  const secondary = createReplicaSecondary({
+    backupRoot: join(root, 'backups'),
+    primaryUrl: 'https://hub.example.test',
+    tokenPath: join(root, 'node-token'),
+    readToken: async () => ({ ok: true, token: 'fake' }),
+    fetch: async () => new Response('Not found', { status: 404 }),
+    onPrivacy: (privacy) => writeServerPrivacy(path, privacy),
+  });
+  await secondary.pull();
+  assert.deepEqual((await readServerPrivacy(path))?.closedToAgents, ['notes']);
 });

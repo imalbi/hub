@@ -101,6 +101,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onInbox,
     push,
     specialists,
+    serverPrivacyPath,
     onCoreSaved,
     hasTool = hasToolInPath,
   }: {
@@ -129,6 +130,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onInbox?: (inbox: Inbox) => void;
     push?: PushService;
     specialists?: Map<string, RegisteredSpecialist>;
+    serverPrivacyPath?: string;
     onCoreSaved?: (config: Config) => void;
     hasTool?: ToolLookup;
   } = {},
@@ -306,6 +308,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const settings = createSettingsRouter({
     states,
     configPath,
+    serverPrivacyPath,
     onCoreSaved: (saved) => {
       liveAssistant = saved.assistant;
       config.assistant = saved.assistant;

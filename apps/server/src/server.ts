@@ -69,6 +69,7 @@ import {
   type FallbackRuntime,
 } from './core/replica-boot.ts';
 import { linkRefused, nodeTokenExpiring, tokenRefusedInFallback } from './core/node-copy.ts';
+import { privacyOf, serverPrivacyPath, writeServerPrivacy } from './core/server-privacy.ts';
 import { createFallbackEnterWatcher, createFallbackReturnWatcher, primaryIsUp } from './core/replica-fallback.ts';
 import { createReplicaPrimary } from './core/replica-primary.ts';
 import { registerReplicaBackupRoutes } from './core/replica-routes.ts';
@@ -582,6 +583,7 @@ export function buildServer({
             isLinkUp: () => nodeLink?.isConnected() ?? false,
             fetch: baseFetch,
             log: app.log,
+            onPrivacy: (privacy) => writeServerPrivacy(serverPrivacyPath(dbPath), privacy),
           })
         : undefined;
     const remoteAssistant: RemoteAssistant | undefined =
@@ -627,6 +629,7 @@ export function buildServer({
         push,
         specialists,
         hasTool: deps.hasTool,
+        serverPrivacyPath: fallback ? serverPrivacyPath(fallback.normalDbPath) : undefined,
         onCoreSaved: (saved) => {
           if (!deps.llmGate || deps.llmGate === llmGate) gate.setConcurrency(saved.assistant.parallel);
         },
@@ -651,6 +654,7 @@ export function buildServer({
         scope,
         app,
         replicaPrimary,
+        privacy: () => privacyOf(config),
         maxRestoreBytes,
         resolveNodeHeader,
         stripQuery,

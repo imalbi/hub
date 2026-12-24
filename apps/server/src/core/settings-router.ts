@@ -20,6 +20,7 @@ import {
 import { desc, notInArray } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
 import { agentCalls, agents } from '../db/schema.ts';
+import { privacyOf, readServerPrivacy, withServerPrivacy, writeServerPrivacy } from './server-privacy.ts';
 import { assertOpenToAgents, closedToAgentsText, internalCallers } from './agent-privacy.ts';
 import { activeCloud } from '../modules/ia/service.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, protectedProcedure, router } from './trpc.ts';
@@ -140,12 +141,18 @@ const issueList = (error: z.ZodError, info: ModuleInfo) =>
 export function createSettingsRouter({
   states,
   configPath,
+  serverPrivacyPath,
   onCoreSaved,
 }: {
   states: ModuleStates;
   configPath?: string;
+  /** Set only while the PC stands in for the server: its closed modules count on top of the PC's own. */
+  serverPrivacyPath?: string;
   onCoreSaved?: (config: Config) => void;
 }) {
+  const serverPrivacy = async () => (serverPrivacyPath ? readServerPrivacy(serverPrivacyPath) : undefined);
+  // A save applied without a restart (IA) must not reopen what the server closed.
+  const coreSaved = async (saved: Config) => onCoreSaved?.(withServerPrivacy(saved, await serverPrivacy()));
   const requirePath = () => {
     if (!configPath) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No config file is set up' });
     return configPath;
@@ -170,7 +177,7 @@ export function createSettingsRouter({
     /** Impostazioni > Privacy: who may use each module, the fields modules send there, and where data goes. */
     privacy: loopbackProcedure.meta({ pageOnly: true }).query(async ({ ctx }) => {
       const file = await readConfigJson(requirePath());
-      const core = coreConfigSchema.parse(file);
+      const core = withServerPrivacy(coreConfigSchema.parse(file), await serverPrivacy());
       const uses = agentUses(ctx.db);
       return {
         closedToAgents: core.mcp.closedModules,
@@ -217,7 +224,7 @@ export function createSettingsRouter({
           if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
           const path = requirePath();
           const file = await readConfigJson(path);
-          const before = coreConfigSchema.parse(file);
+          const before = withServerPrivacy(coreConfigSchema.parse(file), await serverPrivacy());
           const closedToAgents = [...new Set(input.closedToAgents)].toSorted();
           const closedToAssistant = [...new Set(input.closedToAssistant)].toSorted();
           const unknown =
@@ -254,7 +261,13 @@ export function createSettingsRouter({
             );
           if (issues.length > 0 || !parsed.success) return { ok: false as const, issues };
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
-          onCoreSaved?.(parsed.data);
+          if (serverPrivacyPath)
+            await writeServerPrivacy(serverPrivacyPath, {
+              ...privacyOf(withServerPrivacy(parsed.data, privacyOf(before))),
+              closedToAgents,
+              closedToAssistant,
+            });
+          await coreSaved(parsed.data);
           return { ok: true as const, restarting: ctx.restart() };
         }),
       ),
@@ -298,7 +311,7 @@ export function createSettingsRouter({
           const unknown = unknownModules(parsed.data.mcp.closedModules, before);
           if (unknown) return { ok: false as const, issues: [{ path: ['mcp', 'closedModules'], message: unknown }] };
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
-          onCoreSaved?.(parsed.data);
+          await coreSaved(parsed.data);
           return { ok: true as const, restarting: ctx.restart() };
         }),
       ),
@@ -412,7 +425,7 @@ export function createSettingsRouter({
           if (issues.length > 0) return { ok: false as const, issues };
 
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
-          if (info.name === 'ia' && fullParsed.success) onCoreSaved?.(fullParsed.data);
+          if (info.name === 'ia' && fullParsed.success) await coreSaved(fullParsed.data);
           // IA profile switches and model/tuning edits apply live through readLlmConfig; only module toggle needs restart.
           const restarting = info.name === 'ia' && input.enabled === undefined ? false : ctx.restart();
           return { ok: true as const, restarting };

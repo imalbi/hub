@@ -10,6 +10,7 @@ import {
   verifyReplicaDatabases,
   type ReplicaManifest,
 } from './replica-archive.ts';
+import { readServerPrivacy, serverPrivacyPath, withServerPrivacy } from './server-privacy.ts';
 
 export const fallbackMarkerSchema = z.strictObject({
   version: z.literal(1),
@@ -366,7 +367,7 @@ export async function prepareSecondaryBoot<TConfig extends CoreConfig>({
 
   return {
     dbPath: fallbackDbPath(dbPath),
-    config: standaloneConfig,
+    config: withServerPrivacy(standaloneConfig, await readServerPrivacy(serverPrivacyPath(dbPath))),
     fallback: {
       ...marker,
       returnToUrl: config.server.primary.url,
