@@ -23,7 +23,7 @@ pnpm install
 pnpm demo
 ```
 
-Open the printed `/desk` or `/deck` URL. The demo binds to loopback, simulates desktop commands and uses temporary databases, configuration and empty module roots. Ctrl+C stops both processes and deletes the temporary data. It does not load your local configuration or installed modules.
+Open the printed `/desk` or `/deck` URL. The demo binds to loopback, simulates desktop commands, seeds two weeks of invented events and notes, and uses temporary databases, configuration and empty module roots. It warms up `/desk` before printing the URLs (up to 60 s) so the first page opens without a long blank wait. Ctrl+C stops both processes and deletes the temporary data. It does not load your local configuration or installed modules.
 
 ## How it fits together
 

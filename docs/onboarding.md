@@ -16,7 +16,7 @@ pnpm check
 pnpm demo
 ```
 
-Installation sets up the Git hooks for privacy checks and verification. The demo prints local desk/deck URLs and uses fake data and temporary storage; it does not control the desktop.
+Installation sets up the Git hooks for privacy checks and verification. The demo seeds two weeks of invented events and notes, warms up `/desk` (up to 60 s), prints local desk/deck URLs and uses fake data and temporary storage; it does not control the desktop.
 
 ## 2. Configure a real instance
 
