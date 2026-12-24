@@ -8,7 +8,7 @@ const post = (request: APIRequestContext, path: string, data: unknown = {}) =>
 export const playPause = (pc: APIRequestContext) => post(pc, 'media.playPause');
 
 /**
- * Puts the shared fake desktop back to where it starts (playing at 0:12, first output). A test that fails halfway leaves it
+ * Puts the shared fake desktop back to where it starts (playing at 0:12, first output, volume 80%). A test that fails halfway leaves it
  * flipped, and without this every test after it would fail too, hiding which one is the cause.
  */
 export async function restoreDesktop(pc: APIRequestContext) {
@@ -22,6 +22,8 @@ export async function restoreDesktop(pc: APIRequestContext) {
   await post(pc, 'media.seek', { seconds: 12 });
   if ((await (await pc.get('/trpc/audio.state')).text()).includes('"current":{"label":"Casse"}'))
     await post(pc, 'audio.cycleOutput');
+  // The assistant turn "Cuffie" sets 45%, and the screenshots show the fixture's 80%.
+  await post(pc, 'audio.setVolume', { value: 0.8 });
 }
 
 const result = async (response: Awaited<ReturnType<typeof post>>) => (await response.json()).result.data;

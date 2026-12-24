@@ -95,6 +95,7 @@ In `docs/agents/verification.md`: read it before writing tests, running check/ve
 
 - Nothing is done until verified: `pnpm check` while working, one `pnpm verify` per group of steps (owner, 2026-12-22), and nothing is pushed without a green full verify.
 - Tests never touch the real desktop or personal data; system commands go through an injected fake.
+- A test born from a real request, message or event uses invented names, companies, days and times: never copy the original sentence. The guard only knows the names in `.private-words`.
 - Every bug gets a regression test first. Never weaken a test or update a baseline to get green unless the change is intended.
 
 ## Keeping these files current
