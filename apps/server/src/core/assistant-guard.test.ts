@@ -47,3 +47,15 @@ void test('requestedModules sends the time left today to study, and leaves other
   for (const text of ['metti un timer di due ore', 'domani alle 15 ho il dentista', 'ho trenta annunci da leggere'])
     assert.equal(requestedModules(text).has('study'), false, text);
 });
+
+void test('requestedModules offers a build for a wish about Hub itself, and for nothing else', () => {
+  for (const text of [
+    'Vorrei che in Oggi ci fosse anche il meteo di domani',
+    'vorrei che Hub mi mostrasse i turni',
+    'Hub, aggiungi un tasto per le pause',
+    'aggiungi a Hub un conto alla rovescia',
+  ])
+    assert.equal(requestedModules(text).has('sviluppo.builds'), true, text);
+  for (const text of ['aggiungi il dentista domani alle 15', 'vorrei che domani piovesse', 'come funziona Hub?'])
+    assert.equal(requestedModules(text).has('sviluppo.builds'), false, text);
+});

@@ -8,6 +8,8 @@ import { ChatNotice } from '../components/ui/chat-notice.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
 import { PromptComposer } from '../components/ui/prompt-composer.tsx';
 import { ThinkingTrace } from '../components/ui/thinking-trace.tsx';
+import { useIsOn } from '../lib/module-enabled.ts';
+import { moduleUIs } from '../lib/modules.ts';
 import { formatPeerError, isPeerOfflineError } from '../lib/peer-error.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
@@ -83,6 +85,7 @@ function ChatViewContent({
 }: ChatViewProps & { state: AssistantStateValue }) {
   const narrow = useNarrow();
   const reduced = useReducedMotion();
+  const isOn = useIsOn();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
   const focusedPanelRef = useRef(false);
@@ -368,6 +371,8 @@ function ChatViewContent({
             />
           </div>
         ) : null}
+
+        {moduleUIs.map(({ name, chatFooter: Footer }) => (Footer && isOn(name) ? <Footer key={name} /> : null))}
 
         {hideInlineComposer && pcOffline && !pcOff ? (
           <p className="mt-auto px-2xs text-caption text-muted-foreground">{m.phone_voice_pc_off()}</p>

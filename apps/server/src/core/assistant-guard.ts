@@ -63,6 +63,11 @@ const moduleRes: ReadonlyArray<[string, RegExp]> = [
     'study',
     /\bstudi|\bsvegliat[oa] tardi|\brif(?:ai|are|acciamo) la giornata|\b(?:ho|abbiamo|rest(?:a|ano)|riman(?:e|gono))\s+(?:(?:solo|ancora|appena|circa|al massimo)\s+)*(?:\d+|un['’]?|una|due|tre|quattro|cinque|sei|mezz['’]?)\s*(?:or[ae]\b|h\b|min)/iu,
   ],
+  // A wish about Hub itself: the only tool that changes the app, so it asks for Hub or "vorrei che in ... ci fosse".
+  [
+    'sviluppo.builds',
+    /\bvorrei che (?:hub\b|(?:in|nel|nella|sul|sulla)\s.{0,60}?\b(?:ci foss|comparisse|si vedesse))|^hub\b[,:]?\s+(?:aggiungi|metti|fai|cambia|togli|sposta|vorrei)|\b(?:aggiungi|metti|cambia|togli)\b.*\b(?:a|in) hub\b/iu,
+  ],
   ['mail', /\b(?:mail|posta|inviat[eoai]|conferma)/iu],
   // Mail to answer lives in Lavoro's mail check, the reads the owner asks for most.
   ['lavoro.mailCheck', /\b(?:mail|posta)/iu],
@@ -120,6 +125,7 @@ export const redoProposalText = 'Ecco come cambierebbe la giornata. Niente cambi
 export const ownProposalText: Readonly<Record<string, string>> = {
   'calendar.addShifts': shiftsProposalText,
   'study.redoDay': redoProposalText,
+  'sviluppo.builds.start': 'Ecco la richiesta. Non parte niente finché non tocchi Comincia.',
 };
 export const proposalsText = (count: number) =>
   `Ho preparato ${count} proposte. Non sono ancora salvate: controlla e tocca Aggiungi su ognuna.`;

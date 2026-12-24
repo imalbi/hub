@@ -113,6 +113,8 @@ export type ModuleUI = {
   records?: RecordSource | RecordSource[];
   /** Cards of its own for the changes the chat proposes, by action path (`study.redoDay`); the others get the form card. */
   proposals?: Record<string, ComponentType<ProposalCardProps>>;
+  /** A card at the end of the chat for work of the module's own that outlives the conversation; null when none. */
+  chatFooter?: ComponentType;
   /** Optional next tracks below the large core media widget. */
   mediaUpcoming?: ComponentType;
   /** Optional content beside Oggi's clock; omitted without an active contributor. */
