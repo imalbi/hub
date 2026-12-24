@@ -170,6 +170,8 @@ test('A4: /chat conversation flow, clarification, confirmation hold, new convers
     await page.getByPlaceholder('Chiedi a Hub').fill('prepara la scrivania');
     await page.getByRole('button', { name: 'Invia' }).click();
     await expect(page.getByRole('paragraph').filter({ hasText: 'Quale uscita audio vuoi usare?' })).toBeVisible();
+    // Nothing to choose from: a plain question, not a card with a lone "Altro".
+    await expect(page.getByRole('radio')).toHaveCount(0);
     await page.getByPlaceholder('Chiedi a Hub').fill('Cuffie');
     await page.getByRole('button', { name: 'Invia' }).click();
     await expect(page.getByPlaceholder('Chiedi a Hub')).toHaveValue('');
@@ -428,10 +430,10 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
 
     const clearRes = await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
     expect(clearRes.ok()).toBe(true);
-    await expect(page.getByText('Niente di nuovo')).toBeVisible();
-    await expect(
-      page.getByText('Qui arriva il Brief del mattino. Più avanti anche i messaggi degli agenti.'),
-    ).toBeVisible();
+    // With no message left, a specialist can still be found and asked.
+    await page.getByRole('button', { name: 'Calendario, Agenda, impegni e proposte della segretaria' }).click();
+    await expect(page.getByPlaceholder('Chiedi a Calendario')).toBeVisible();
+    await page.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
     await expect(inboxTab).not.toContainText('1');
   } finally {
     await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } }).catch(() => {});

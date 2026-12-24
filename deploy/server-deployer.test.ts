@@ -22,6 +22,7 @@ import {
   parseDeployConfig,
   parseTarget,
   runServerDeploy,
+  runServerRollback,
   type DeployRun,
   type DeployRunResult,
 } from './server-deployer.ts';
@@ -1012,13 +1013,150 @@ void test('a swap that fails with Hub stopped starts the version in place again'
   assert.equal(phone.read('hub/apps/server/src/index.ts'), 'old version\n');
 });
 
-void test('a failed health check only reports and names the previous folder', async (t) => {
+const NEW_VERSION = 'console.log("hub");\n';
+const OLD_VERSION = 'old version\n';
+const SERVER_FILE = 'hub/apps/server/src/index.ts';
+const isHealth = (cmd: string) => cmd.includes('/trpc/health');
+
+function rollbackOn(run: DeployRun, apply = true) {
+  return runServerRollback({
+    moduleRoots: [],
+    deployConfig: { kind: 'termux', target: 'hub@192.0.2.10:8022', remoteDir: 'hub', healthPort: 4180 },
+    apply,
+    pollAttempts: 1,
+    pollDelayMs: 0,
+    sleep: async () => {},
+    run,
+  });
+}
+
+void test('a new version that never answers gives way to the previous one, and the deploy still fails', async (t) => {
   const { repo, moduleRoots } = createFixtureRepo(t);
   const phone = createPhone(t);
   installHub(phone);
-  const run = phoneRun(phone, { fail: (_, cmd) => cmd.includes('/trpc/health') });
-  await assert.rejects(deployTo(repo, moduleRoots, run), /hub\.prev[\s\S]*last-log-line|last-log-line[\s\S]*hub\.prev/);
-  assert.equal(phone.read('hub/apps/server/src/index.ts'), 'console.log("hub");\n');
+  phone.put('hub/build-id', 'oldbuild\n');
+  // Copies left by older deploys say nothing about this one.
+  phone.put('.local/state/hub/hub.db.pre-migrate-older/snapshot.db', 'x');
+  const run = phoneRun(phone, {
+    fail: (_, cmd) => {
+      if (!isHealth(cmd) || phone.read(SERVER_FILE) === OLD_VERSION) return false;
+      phone.put('hub/config.local.json', 'saved by the new version\n');
+      return true;
+    },
+  });
+  await assert.rejects(
+    deployTo(repo, moduleRoots, run),
+    /last-log-line[\s\S]*Went back to the previous version \(oldbuild\)/,
+  );
+  assert.equal(phone.read(SERVER_FILE), OLD_VERSION);
+  assert.equal(phone.read('hub/config.local.json'), 'saved by the new version\n');
+  assert.equal(phone.read('hub.prev/apps/server/src/index.ts'), NEW_VERSION);
+  assert.equal(phone.has('hub.next'), false);
+  assert.equal(phone.read('.local/state/hub/hub-run.sh'), 'old supervisor\n');
+  assert.match(phone.read('.local/state/hub/hub-run.sh.prev'), /HUB_SUPERVISED=1/);
+});
+
+void test('when both versions stay silent the message does not claim the previous one answers', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  const run = phoneRun(phone, { fail: (_, cmd) => isHealth(cmd) });
+  await assert.rejects(deployTo(repo, moduleRoots, run), (error: Error) => {
+    assert.match(error.message, /Going back did not finish: Health check failed/);
+    assert.doesNotMatch(error.message, /which answers/);
+    return true;
+  });
+  assert.equal(phone.read(SERVER_FILE), OLD_VERSION);
+});
+
+void test('a deploy that migrated the core or a module database stays, and names the copy', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  for (const copy of ['hub.db.pre-migrate-abc', 'modules/alpha.db.pre-migrate-abc']) {
+    const phone = createPhone(t);
+    installHub(phone);
+    const run = phoneRun(phone, {
+      fail: (_, cmd) => {
+        if (isHealth(cmd)) phone.put(`.local/state/hub/${copy}/snapshot.db`, 'x');
+        return isHealth(cmd);
+      },
+    });
+    await assert.rejects(deployTo(repo, moduleRoots, run), (error: Error) => {
+      assert.ok(error.message.includes(`/${copy}/snapshot.db`), error.message);
+      assert.match(error.message, /pnpm server:rollback --apply/);
+      return true;
+    });
+    assert.equal(phone.read(SERVER_FILE), NEW_VERSION);
+    assert.equal(phone.read('hub.prev/apps/server/src/index.ts'), OLD_VERSION);
+  }
+});
+
+void test('an unreadable list of copies is not taken for "no migration": the new version is started again', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  const calls: string[] = [];
+  const run = phoneRun(phone, { calls, fail: (_, cmd) => isHealth(cmd) || cmd.startsWith('for f in') });
+  await assert.rejects(deployTo(repo, moduleRoots, run), /Going back did not finish: ssh list snapshots/);
+  assert.equal(phone.read(SERVER_FILE), NEW_VERSION);
+  assert.match(calls.at(-1) ?? '', /setsid sh "\$SUPERVISOR"/);
+});
+
+void test('a first deploy that never answers has nothing to go back to and is not stopped', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  const calls: string[] = [];
+  const run = phoneRun(phone, { calls, fail: (_, cmd) => isHealth(cmd) });
+  await assert.rejects(deployTo(repo, moduleRoots, run), /There is no previous version/);
+  assert.equal(
+    calls.slice(calls.findIndex(isHealth)).some((call) => call.includes('hub.pid')),
+    false,
+  );
+  assert.equal(phone.read(SERVER_FILE), NEW_VERSION);
+});
+
+void test('rollback goes back, and run again goes forward, with the settings of the running version', async (t) => {
+  const { repo, moduleRoots } = createFixtureRepo(t);
+  const phone = createPhone(t);
+  installHub(phone);
+  await deployTo(repo, moduleRoots, phoneRun(phone));
+  phone.put('hub/config.local.json', 'saved after the deploy\n');
+  phone.put('hub.next/leftover', 'x\n');
+
+  assert.match(await rollbackOn(phoneRun(phone)), /Running version: unknown/);
+  assert.equal(phone.read(SERVER_FILE), OLD_VERSION);
+  assert.equal(phone.read('hub/config.local.json'), 'saved after the deploy\n');
+  assert.equal(phone.read('.local/state/hub/hub-run.sh'), 'old supervisor\n');
+  assert.equal(phone.has('hub.next'), false);
+
+  assert.match(await rollbackOn(phoneRun(phone)), /Running version: abc123def456/);
+  assert.equal(phone.read(SERVER_FILE), NEW_VERSION);
+  assert.match(phone.read('.local/state/hub/hub-run.sh'), /HUB_SUPERVISED=1/);
+});
+
+void test('rollback without a previous version changes nothing, and its preview makes no remote call', async (t) => {
+  const phone = createPhone(t);
+  installHub(phone);
+  const before = phone.tree('hub');
+  const calls: string[] = [];
+  assert.match(await rollbackOn(phoneRun(phone, { calls }), false), /^Preview/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(rollbackOn(phoneRun(phone, { calls })), /No previous version/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(phone.tree('hub'), before);
+});
+
+void test('a swap back cut after the first rename starts the previous version', async (t) => {
+  const phone = createPhone(t);
+  installHub(phone);
+  phone.put('hub.prev/apps/server/src/index.ts', 'older version\n');
+  // Only the first rename of PREV fails; the recovery's own one works.
+  phone.stub(
+    'mv',
+    'case "$1" in */hub.prev) if [ ! -e "$HOME/cut" ]; then : > "$HOME/cut"; exit 1; fi ;; esac\nexec /usr/bin/mv "$@"',
+  );
+  await assert.rejects(rollbackOn(phoneRun(phone)), /ssh swap back/);
+  assert.match(await phone.waitStarted(), /\/hub\/apps\/server\/src\/index\.ts/);
+  assert.equal(phone.read(SERVER_FILE), 'older version\n');
 });
 
 void test('after a failed install the next deploy installs again, and the one after that skips', async (t) => {

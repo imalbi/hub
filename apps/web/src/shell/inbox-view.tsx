@@ -58,7 +58,7 @@ export type InboxViewProps = {
   insetBottom?: boolean;
 };
 
-/** Renders one row per inbox writer ordered newest-first, with unread badge and latest snippet. */
+/** One row per inbox writer, newest first, then the specialists that can be asked and have not written yet. */
 export function InboxView({
   items,
   unreadByWriter,
@@ -82,15 +82,17 @@ export function InboxView({
     );
   }
 
-  if (items.length === 0) {
+  const groups = groupInboxByWriter(items, unreadByWriter);
+  // A specialist may never write first: without a row nobody could find who to ask.
+  const silent = specialists.filter((s) => s.chat && !groups.some((group) => group.writer === s.name));
+
+  if (groups.length === 0 && silent.length === 0) {
     return (
       <div className={`flex flex-1 items-center justify-center py-lg ${padClass}`}>
         <EmptyState scene="inbox" title={m.inbox_empty_title()} description={m.inbox_empty_description()} />
       </div>
     );
   }
-
-  const groups = groupInboxByWriter(items, unreadByWriter);
 
   function openWriter(group: WriterThreadGroup<InboxItem>) {
     if (group.unread > 0) markWriterRead.mutate({ writer: group.writer });
@@ -142,6 +144,26 @@ export function InboxView({
                   </span>
                 ) : null}
               </div>
+            </div>
+          </button>
+        );
+      })}
+      {silent.map(({ name, description }) => {
+        const label = writerDisplayName(name, specialists);
+        return (
+          <button
+            key={name}
+            type="button"
+            className="inbox-th"
+            aria-label={`${label}, ${description}`}
+            onClick={() => onSelectWriter(name)}
+          >
+            <div className="inbox-av" aria-hidden="true">
+              <WriterAvatar writer={name} size={18} />
+            </div>
+            <div className="inbox-bd">
+              <span className="inbox-nm">{label}</span>
+              <span className="inbox-tx">{description}</span>
             </div>
           </button>
         );

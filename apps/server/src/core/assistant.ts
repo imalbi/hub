@@ -13,10 +13,12 @@ import {
   namesReadDomain,
   offersPath,
   notCheckedText,
+  outsideHubText,
   pcOffCloudText,
   proposalText,
   proposalsText,
   questionBlockedText,
+  unclearText,
   shiftsProposalText,
   requestedModules,
 } from './assistant-guard.ts';
@@ -48,6 +50,7 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
       ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
       action.path.replaceAll('.', '_') !== clarifyName &&
       action.path.replaceAll('.', '_') !== answerName &&
+      action.path.replaceAll('.', '_') !== handoffName &&
       action.assistant &&
       !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
   );
@@ -63,6 +66,15 @@ const cloudSilenceMs = 12_000;
 const cloudLastSilenceMs = 30_000;
 const clarifyName = 'hub_askClarification';
 const answerName = 'hub_answer';
+const handoffName = 'hub_handoff';
+const helperNames: ReadonlySet<string> = new Set([clarifyName, answerName, handoffName]);
+const confirmationOnlySchema = z.object({
+  type: z.literal('object'),
+  properties: z.strictObject({ confirmed: z.unknown() }),
+});
+function takesOnlyConfirmation(schema: unknown) {
+  return confirmationOnlySchema.safeParse(schema).success;
+}
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
 const answerSchema = z.strictObject({ text: z.string().trim().min(1).max(6000) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
@@ -353,6 +365,7 @@ export function createAssistantRouter(
     input: z.infer<typeof askInputSchema>,
     requestSignal?: AbortSignal,
     onChunk?: (chunk: string) => void,
+    handedOff = false,
   ): Promise<AssistantAnswer> {
     const config = ctx.config.assistant;
     if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
@@ -387,7 +400,7 @@ export function createAssistantRouter(
           }
         : {}),
     });
-    const askedIn = { turnId: turn.id, writer: activeSpecialist?.name ?? null };
+    const askedIn = { turnId: turn.id, writer: handedOff ? null : (activeSpecialist?.name ?? null) };
     const stopPlanning = turn.time('planningMs');
     let stopExecution: (() => void) | undefined;
     const steps: AssistantStep[] = [];
@@ -504,6 +517,18 @@ export function createAssistantRouter(
           },
         },
       );
+      const handoffs = activeSpecialist
+        ? []
+        : [...(specialists?.values() ?? [])].filter((item) => item.handoff !== undefined && item.chat !== false);
+      if (handoffs.length > 0)
+        tools.push({
+          type: 'function',
+          function: {
+            name: handoffName,
+            description: `Pass the request, as it is, to the specialist that can answer it. ${handoffs.map((item) => `${item.name}: ${item.handoff}`).join(' ')}`,
+            parameters: z.toJSONSchema(z.strictObject({ to: z.enum(handoffs.map((item) => item.name)) })),
+          },
+        });
       const clarify = (question: string, options?: AssistantOption[]) =>
         respond(input.clarification ? 'no_action' : 'clarification', {
           steps,
@@ -619,17 +644,33 @@ export function createAssistantRouter(
           const matching = source.offered.filter((item) => item.path.replaceAll('.', '_') === call.function.name);
           const args = { ...call.function.arguments };
           delete args.confirmed;
-          return { args, action: matching.length === 1 ? matching[0] : undefined };
+          const action = matching.length === 1 ? matching[0] : undefined;
+          // "Spegni il pc" takes no value and Hub asks before running it: a field the model adds is dropped, not a reason
+          // to refuse the request.
+          return { args: action?.danger && takesOnlyConfirmation(action.schema) ? {} : args, action };
         });
         let valid = kept.length <= 3;
-        if (valid && !kept.some((call) => call.function.name === clarifyName || call.function.name === answerName)) {
+        if (valid && !kept.some((call) => helperNames.has(call.function.name))) {
           try {
             for (const { action, args } of prepared) {
               if (!action) throw new Error('Unavailable action');
               await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
             }
-          } catch {
+          } catch (error) {
             valid = false;
+            // Names only: the values are the owner's words.
+            log.warn(
+              {
+                event: 'assistant.invalid_plan',
+                cloud: source.cloud,
+                calls: kept.map((call) => ({
+                  name: call.function.name,
+                  fields: Object.keys(call.function.arguments),
+                })),
+                reason: error instanceof z.ZodError ? error.issues.map((issue) => issue.path.join('.')) : String(error),
+              },
+              'Assistant plan refused by the action input check',
+            );
           }
         }
         return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
@@ -678,12 +719,7 @@ export function createAssistantRouter(
       }
       turn.update({
         unknownTools: answer.calls
-          .filter(
-            (call, index) =>
-              call.function.name !== clarifyName &&
-              call.function.name !== answerName &&
-              !answer.prepared[index]?.action,
-          )
+          .filter((call, index) => !helperNames.has(call.function.name) && !answer.prepared[index]?.action)
           .map((call) => call.function.name),
       });
       if (!viaCloud && (answer.promptEvalCount === undefined || answer.promptEvalCount >= config.numCtx - 512))
@@ -695,6 +731,19 @@ export function createAssistantRouter(
       if (answer.blocked > 0) {
         log.warn({ event: 'assistant.blocked_mutation' }, 'Assistant question tried to run a mutation; dropped');
         if (answer.calls.length === 0) return respond('no_action', { steps, text: questionBlockedText });
+      }
+      const handoff = answer.calls.find((call) => call.function.name === handoffName);
+      if (handoff) {
+        const target = handoffs.find((item) => item.name === handoff.function.arguments.to);
+        if (!target) return clarify(unclearText);
+        // Same turn and same conversation: the owner asked here and reads the answer here.
+        return await runAsk(
+          { ...ctx, assistantTurn: turn },
+          { ...input, text: asked, specialist: target.name, ...(conversationId ? { conversationId } : {}) },
+          requestSignal,
+          onChunk,
+          true,
+        );
       }
       const clarificationCalls = answer.calls.filter((call) => call.function.name === clarifyName);
       if (clarificationCalls.length) {
@@ -732,8 +781,7 @@ export function createAssistantRouter(
         });
       }
       if (answer.calls.length > 3) return clarify('Puoi limitare la richiesta a tre azioni?');
-      if (!answer.valid)
-        return clarify('Puoi precisare le azioni e i valori da usare? Nessuna azione è stata eseguita.');
+      if (!answer.valid) return clarify(unclearText);
       const calls = answer.prepared;
       stopPlanning();
       if (calls.length) stopExecution = turn.time('executionMs');
@@ -966,7 +1014,7 @@ export function createAssistantRouter(
           { event: 'assistant.blocked_free_text' },
           'Assistant answered with free text instead of a tool; replaced',
         );
-        plainAnswer = notCheckedText;
+        plainAnswer = outsideHubText;
         plainFollowUp = undefined;
         blockedPlain = true;
       }

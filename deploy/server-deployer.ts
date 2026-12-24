@@ -362,6 +362,13 @@ function buildRemoteStartCommand(remoteDir: string): string {
   ].join('\n');
 }
 
+// `openDatabase` leaves one of these before it migrates a database that has data, the core's or a module's.
+const LIST_SNAPSHOTS = [
+  'for f in "$HOME/.local/state/hub"/*.pre-migrate-* "$HOME/.local/state/hub/modules"/*.pre-migrate-*; do',
+  `  if [ -d "$f" ]; then printf '%s\\n' "$f"; fi`,
+  'done',
+];
+
 // Three folders: LIVE runs, NEXT is being prepared, PREV is the version before.
 function folderLines(remoteDir: string): string[] {
   return ['set -eu', `LIVE="$HOME/${remoteDir}"`, 'NEXT="$LIVE.next"', 'PREV="$LIVE.prev"'];
@@ -382,13 +389,13 @@ function buildRemotePrepareCommand(remoteDir: string): string {
 }
 
 // Files the PC does not have and Hub may rewrite while it runs: taken again once it is stopped.
-function buildRemoteLocalFilesCommand(remoteDir: string): string {
+function buildRemoteLocalFilesCommand(remoteDir: string, into: 'NEXT' | 'PREV'): string {
   const copy = 'set -eu; next=$1; shift; for f; do mkdir -p "$next/${f%/*}"; cp -a "$f" "$next/$f"; done';
   return [
     ...folderLines(remoteDir),
     'if [ -d "$LIVE" ]; then',
     '  cd "$LIVE"',
-    `  find . -name node_modules -prune -o ! -type d \\( -name '*.local.*' -o -name paths.local.json \\) -exec sh -c '${copy}' _ "$NEXT" {} +`,
+    `  find . -name node_modules -prune -o ! -type d \\( -name '*.local.*' -o -name paths.local.json \\) -exec sh -c '${copy}' _ "$${into}" {} +`,
     'fi',
   ].join('\n');
 }
@@ -409,6 +416,31 @@ function buildRemoteSwapCommand(remoteDir: string, supervisorPath: string): stri
     `SUPERVISOR="$HOME/${supervisorPath}"`,
     'if [ -f "$SUPERVISOR" ]; then mv "$SUPERVISOR" "$SUPERVISOR.prev"; fi',
     'mv "$SUPERVISOR.next" "$SUPERVISOR"',
+    ...LIST_SNAPSHOTS,
+  ].join('\n');
+}
+
+function buildRemoteHasPreviousCommand(remoteDir: string): string {
+  return [...folderLines(remoteDir), 'if [ -d "$LIVE" ] && [ -d "$PREV" ]; then echo yes; else echo no; fi'].join('\n');
+}
+
+// The two versions change places, so running it again goes forward. A cut after the first rename leaves no LIVE: the
+// boot script and the next deploy then put PREV in place.
+function buildRemoteSwapBackCommand(remoteDir: string, supervisorPath: string): string {
+  return [
+    ...folderLines(remoteDir),
+    // `mv` into an existing folder would put LIVE inside it.
+    '[ ! -e "$NEXT" ] || { echo "$NEXT is in the way" >&2; exit 1; }',
+    'mv "$LIVE" "$NEXT"',
+    'mv "$PREV" "$LIVE"',
+    'mv "$NEXT" "$PREV"',
+    `SUPERVISOR="$HOME/${supervisorPath}"`,
+    'if [ -f "$SUPERVISOR.prev" ]; then',
+    '  mv "$SUPERVISOR" "$SUPERVISOR.next"',
+    '  mv "$SUPERVISOR.prev" "$SUPERVISOR"',
+    '  mv "$SUPERVISOR.next" "$SUPERVISOR.prev"',
+    'fi',
+    'cat "$LIVE/build-id" 2>/dev/null || echo unknown',
   ].join('\n');
 }
 
@@ -569,6 +601,123 @@ export async function pollRemoteHealth({
   throw new Error(`Health check failed after ${pollAttempts} attempt(s). Last hub.log lines:\n${tail}`);
 }
 
+type RemoteHub = { run: DeployRun; target: ParsedTarget; remoteDir: string; supervisorPath: string };
+
+/** Puts the previous version in place of the running one, with Hub already stopped, and starts it. Returns its build. */
+async function startPreviousVersion({ run, target, remoteDir, supervisorPath }: RemoteHub): Promise<string> {
+  const ssh = (command: string, label: string) => execOrThrow(run, 'ssh', sshArgsFor(target, command), label);
+  let build: string;
+  try {
+    await ssh(buildRemoteLocalFilesCommand(remoteDir, 'PREV'), 'ssh copy local files');
+    build = (await ssh(buildRemoteSwapBackCommand(remoteDir, supervisorPath), 'ssh swap back')).stdout.trim();
+  } catch (error) {
+    await run('ssh', sshArgsFor(target, buildRemoteRecoverCommand(remoteDir)));
+    await run('ssh', sshArgsFor(target, buildRemoteStartCommand(remoteDir)));
+    throw error;
+  }
+  await ssh(buildRemoteStartCommand(remoteDir), 'ssh start hub');
+  return build;
+}
+
+/** After a deploy that does not answer: goes back unless a database was migrated. Returns what happened, never throws. */
+async function goBackAfterFailedHealth(
+  hub: RemoteHub,
+  snapshotsBefore: readonly string[],
+  pollHealth: () => Promise<number>,
+): Promise<string> {
+  const { run, target, remoteDir } = hub;
+  const ssh = (command: string, label: string) => execOrThrow(run, 'ssh', sshArgsFor(target, command), label);
+  const startCmd = buildRemoteStartCommand(remoteDir);
+  try {
+    const previous = await ssh(buildRemoteHasPreviousCommand(remoteDir), 'ssh look for the previous version');
+    if (previous.stdout.trim() !== 'yes') return 'There is no previous version to go back to; the new one is in place.';
+    // Stopped first: a supervisor retrying after a crash could still migrate after the list is read.
+    await ssh(buildRemoteStopCommand(), 'ssh stop hub');
+    let snapshots: string[];
+    try {
+      const list = await ssh(LIST_SNAPSHOTS.join('\n'), 'ssh list snapshots');
+      snapshots = list.stdout.split('\n').filter((line) => line !== '' && !snapshotsBefore.includes(line));
+    } catch (error) {
+      await run('ssh', sshArgsFor(target, startCmd));
+      throw error;
+    }
+    if (snapshots.length > 0) {
+      await ssh(startCmd, 'ssh start hub');
+      return [
+        'This deploy migrated a database, so nothing goes back by itself: the new version is in place, started again.',
+        'Copies taken before the migration:',
+        ...snapshots.map((path) => `  ${path}/snapshot.db`),
+        'To run the previous version on the migrated database: pnpm server:rollback --apply',
+      ].join('\n');
+    }
+    const build = await startPreviousVersion(hub);
+    await pollHealth();
+    return `Went back to the previous version (${build}), which answers. The one that failed is in $HOME/${remoteDir}.prev.`;
+  } catch (error) {
+    return `Going back did not finish: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+export async function runServerRollback({
+  moduleRoots,
+  deployConfig,
+  envTarget,
+  apply,
+  run = defaultDeployRun,
+  pollAttempts = 30,
+  pollDelayMs = 1000,
+  sleep = (ms) => delay(ms),
+}: {
+  moduleRoots: readonly string[];
+  deployConfig: DeployConfig | null;
+  envTarget?: string;
+  apply: boolean;
+  run?: DeployRun;
+  pollAttempts?: number;
+  pollDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<string> {
+  const { profile, target, remoteDir, healthPort } = resolveDeployTarget(deployConfig, envTarget);
+  const live = `$HOME/${remoteDir}`;
+  const lines = [
+    apply ? 'Apply server rollback' : 'Preview: no files or remote processes changed',
+    `Target: ${target.destination} (port ${target.port})`,
+    'Commands:',
+    `  1. Check that ${live}.prev exists, and remove a leftover ${live}.next`,
+    '  2. Stop Hub and wait until it is gone',
+    `  3. Copy the local files (*.local.*, paths.local.json) into ${live}.prev`,
+    `  4. ${live} and ${live}.prev change places, hub-run.sh too; the databases stay as they are`,
+    '  5. Start Hub, poll its health and check the modules',
+  ];
+  if (!apply) return lines.join('\n');
+
+  const ssh = (command: string, label: string, options?: DeployRunOptions) =>
+    execOrThrow(run, 'ssh', sshArgsFor(target, command), label, options);
+  const previous = await ssh(buildRemoteHasPreviousCommand(remoteDir), 'ssh look for the previous version');
+  if (previous.stdout.trim() !== 'yes') {
+    throw new Error(`No previous version in ${live}.prev: nothing was stopped or changed`);
+  }
+  await ssh([...folderLines(remoteDir), 'rm -rf "$NEXT"'].join('\n'), 'ssh remove leftover', {
+    timeoutMs: FOLDER_TIMEOUT_MS,
+  });
+  await ssh(buildRemoteStopCommand(), 'ssh stop hub');
+  const build = await startPreviousVersion({
+    run,
+    target,
+    remoteDir,
+    supervisorPath: profile.supervisorRemotePath,
+  });
+  const running = `Running version: ${build}. The other one is in ${live}.prev; the same command goes back to it.`;
+  try {
+    const attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
+    const deployedModules = discoverModuleFolders(moduleRoots);
+    const toolWarnings = await checkRemoteModuleStates({ run, target, healthPort, deployedModules });
+    return [...lines, `Health: OK on attempt ${attempt}`, 'Modules state: OK', running, ...toolWarnings].join('\n');
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${running}`, { cause: error });
+  }
+}
+
 export async function runServerDeploy({
   repo,
   moduleRoots,
@@ -578,7 +727,8 @@ export async function runServerDeploy({
   envTarget,
   apply,
   run = defaultDeployRun,
-  pollAttempts = 10,
+  // Generous: giving up here undoes the deploy, and the phone can be slow to start.
+  pollAttempts = 30,
   pollDelayMs = 1000,
   sleep = (ms) => delay(ms),
 }: {
@@ -648,6 +798,7 @@ export async function runServerDeploy({
     `Swap folders: $HOME/${remoteDir} becomes $HOME/${remoteDir}.prev, $HOME/${nextDir} becomes $HOME/${remoteDir}`,
     'Start Hub (detached setsid/nohup, supervised by hub-run.sh)',
     `Poll ${healthCmd}`,
+    'If it never answers and no database was migrated: go back to the previous version',
     ...(modules.length > 0 ? [`Check deployed module states via ${moduleStatesCmd}`] : []),
   ];
 
@@ -839,9 +990,11 @@ export async function runServerDeploy({
     timeoutMs: FOLDER_TIMEOUT_MS,
   });
   await execOrThrow(run, 'ssh', sshArgs(buildRemoteStopCommand()), 'ssh stop hub');
+  let snapshotsBefore: string[];
   try {
-    await execOrThrow(run, 'ssh', sshArgs(buildRemoteLocalFilesCommand(remoteDir)), 'ssh copy local files');
-    await execOrThrow(run, 'ssh', sshArgs(buildRemoteSwapCommand(remoteDir, profile.supervisorRemotePath)), 'ssh swap');
+    await execOrThrow(run, 'ssh', sshArgs(buildRemoteLocalFilesCommand(remoteDir, 'NEXT')), 'ssh copy local files');
+    const swapCmd = buildRemoteSwapCommand(remoteDir, profile.supervisorRemotePath);
+    snapshotsBefore = (await execOrThrow(run, 'ssh', sshArgs(swapCmd), 'ssh swap')).stdout.split('\n');
   } catch (error) {
     // Hub is stopped: start whatever is in place rather than leave it down. The first error is the one to report.
     await run('ssh', sshArgs(recoverCmd));
@@ -850,15 +1003,15 @@ export async function runServerDeploy({
   }
   await execOrThrow(run, 'ssh', sshArgs(startCmd), 'ssh start hub');
 
+  const pollHealth = () => pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
   let attempt: number;
   try {
-    attempt = await pollRemoteHealth({ run, target, healthPort, pollAttempts, pollDelayMs, sleep });
+    attempt = await pollHealth();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `${message}\n\nThe version before this deploy, if there was one, is in $HOME/${remoteDir}.prev; it is not restored automatically.`,
-      { cause: error },
-    );
+    const hub = { run, target, remoteDir, supervisorPath: profile.supervisorRemotePath };
+    const outcome = await goBackAfterFailedHealth(hub, snapshotsBefore, pollHealth);
+    throw new Error(`${message}\n\n${outcome}`, { cause: error });
   }
   const toolWarnings = await checkRemoteModuleStates({ run, target, healthPort, deployedModules: modules });
   return [

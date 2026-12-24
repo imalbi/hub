@@ -135,6 +135,8 @@ export type ModuleSpecialistSpec<D = ModuleCreateDeps> = {
   chat?: boolean;
   /** Optional ceiling for the specialist context summary, at most 40,000 characters. */
   maxContextChars?: number;
+  /** Which requests of the general chat to pass here, in English for the model, e.g. "questions about ...". */
+  handoff?: string;
 };
 
 export type RegisteredSpecialist = {
@@ -145,6 +147,7 @@ export type RegisteredSpecialist = {
   label?: string;
   chat?: boolean;
   maxContextChars?: number;
+  handoff?: string;
 };
 
 /** What a discovered (private or example) module gets: never the core database. */
@@ -253,6 +256,7 @@ export function defineModule<
         label: specialistDef.label,
         chat: specialistDef.chat,
         ...(specialistDef.maxContextChars !== undefined ? { maxContextChars: specialistDef.maxContextChars } : {}),
+        ...(specialistDef.handoff !== undefined ? { handoff: specialistDef.handoff } : {}),
         ...(specialistContext
           ? {
               context(deps: ModuleCreateDeps) {

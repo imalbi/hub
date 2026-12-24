@@ -350,7 +350,11 @@ export function ChatTurnItem({
           labels={traceLabels}
         />
       )}
-      {awaitingClarification && clarificationText ? (
+      {/* With nothing to choose from the question reads as a message: the composer below already answers it. */}
+      {awaitingClarification && clarificationText && mappedOptions.length === 0 ? (
+        <AssistantText text={clarificationText} className="text-label leading-relaxed font-normal text-foreground" />
+      ) : null}
+      {awaitingClarification && clarificationText && mappedOptions.length > 0 ? (
         <ClarifyingQuestion
           question={clarificationText}
           options={mappedOptions}

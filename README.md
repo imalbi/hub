@@ -55,7 +55,7 @@ A chat on the desk and on the phone answers from Hub's data (calendar, notes, jo
 
 ## An always-on server
 
-Hub can run as two nodes: an always-on server (in my case a spare Android phone under Termux) holds the data and the modules, and the PC joins it for the desktop actions and the local model. The PC keeps a verified hourly copy of the server databases and takes over when the server is down. `pnpm server:deploy` and `pnpm server:migrate` preview by default and only act with `--apply`. A single PC on its own (`standalone`) remains the default.
+Hub can run as two nodes: an always-on server (in my case a spare Android phone under Termux) holds the data and the modules, and the PC joins it for the desktop actions and the local model. The PC keeps a verified hourly copy of the server databases and takes over when the server is down. `pnpm server:deploy`, `pnpm server:rollback` and `pnpm server:migrate` preview by default and only act with `--apply`. A single PC on its own (`standalone`) remains the default.
 
 ## Run on your desktop
 

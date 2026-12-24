@@ -71,6 +71,7 @@ const definitionSchema = z.object({
       label: z.string().trim().min(1).max(160).optional(),
       chat: z.boolean().optional(),
       maxContextChars: z.number().int().positive().max(MAX_SPECIALIST_CONTEXT_CHARS).optional(),
+      handoff: z.string().trim().min(1).max(300).optional(),
     })
     .optional(),
   // A relative path would resolve against the server's working directory.
@@ -330,6 +331,7 @@ export async function discoverModules({
           label: definition.specialist.label,
           chat: definition.specialist.chat,
           maxContextChars: definition.specialist.maxContextChars,
+          ...(definition.specialist.handoff !== undefined ? { handoff: definition.specialist.handoff } : {}),
           ...(specContext ? { context: () => specContext(moduleDeps) } : {}),
         });
       }

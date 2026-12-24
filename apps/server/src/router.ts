@@ -268,6 +268,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
         ...(definition.specialist.maxContextChars !== undefined
           ? { maxContextChars: definition.specialist.maxContextChars }
           : {}),
+        ...(definition.specialist.handoff !== undefined ? { handoff: definition.specialist.handoff } : {}),
         ...(specContext ? { context: () => specContext(createdModuleDeps) } : {}),
       });
     }

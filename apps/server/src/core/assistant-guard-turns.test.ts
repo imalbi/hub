@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { configSchema } from './config.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
+import { defineModule } from './module.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
 const bodySchema = z.object({
@@ -172,4 +173,82 @@ void test('"Sì" picks up the last request also when the conversation already ha
   assert.equal((await ask('Aggiungi il colloquio domani alle 11')).text, "Non l'ho fatto. Vuoi che lo faccia?");
   await ask('Sì');
   assert.equal(asked.at(-1), 'Aggiungi il colloquio domani alle 11');
+});
+
+void test('"Spegni il pc" with a field the model made up gets as far as the confirmation', async (t) => {
+  const { app, ask } = setup([{ content: '', calls: [{ name: 'system_powerOff', arguments: { reason: 'spegni' } }] }]);
+  t.after(() => app.close());
+  const answer = await ask('Spegni il pc');
+  // "failed" only because no screen is connected here to confirm on: refused, it would have no step at all.
+  assert.deepEqual(answer.steps, [{ path: 'system.powerOff', status: 'failed' }]);
+});
+
+void test('a made-up field on an action without confirmation is still refused, in words the owner can use', async (t) => {
+  const { app } = setup([{ content: '', calls: [{ name: 'system_lock', arguments: { minutes: 10 } }] }]);
+  t.after(() => app.close());
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'blocca il pc tra dieci minuti' },
+  });
+  assert.deepEqual(res.json().result.data.steps, []);
+  assert.equal(res.json().result.data.clarification, 'Non ho capito cosa devo fare. Me lo riscrivi in un altro modo?');
+});
+
+void test('an answer from outside Hub does not ask to try again', async (t) => {
+  const { app, ask } = setup([{ content: 'La capitale del Portogallo è Lisbona.' }]);
+  t.after(() => app.close());
+  assert.equal(
+    (await ask('Qual è la capitale del Portogallo?')).text,
+    "A questo non so rispondere: mi occupo solo di quello che c'è in Hub.",
+  );
+});
+
+void test('the general chat passes a request to the specialist that asked for it, and answers in the same turn', async (t) => {
+  const sent: Array<{ system: string; asked: string; tools: string[] }> = [];
+  const replies = [
+    { name: 'hub_handoff', arguments: { to: 'tutor' } },
+    { name: 'hub_answer', arguments: { text: 'Zero gradi e 1 bar (gas.pdf, pagina 2).' } },
+  ];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      testModules: [
+        defineModule({
+          name: 'tutor',
+          specialist: { description: 'Materie', prompt: 'Sei il tutor.', handoff: 'questions about a subject.' },
+          create: () => ({ router: router({}) }),
+        }),
+        defineModule({
+          name: 'other',
+          specialist: { description: 'Altro', prompt: 'Sei altro.' },
+          create: () => ({ router: router({}) }),
+        }),
+      ],
+      fetch: async (_url, init) => {
+        const body = bodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        sent.push({
+          system: body.messages[0]?.content ?? '',
+          asked: body.messages.at(-1)?.content ?? '',
+          tools: (body.tools ?? []).map((tool) => tool.function.name),
+        });
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [{ message: { content: '', tool_calls: [{ function: replies.shift() }] } }],
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+  const question = 'Quali sono le condizioni standard dei gas?';
+  const res = await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: question } });
+  assert.equal(res.json().result.data.text, 'Zero gradi e 1 bar (gas.pdf, pagina 2).');
+  assert.ok(sent[0]?.tools.includes('hub_handoff'));
+  assert.match(sent[1]?.system ?? '', /^Sei il tutor\./);
+  assert.equal(sent[1]?.asked, question);
+  assert.equal(sent[1]?.tools.includes('hub_handoff'), false);
+  const history = await app.inject({ method: 'GET', url: '/trpc/assistant.history' });
+  assert.equal(history.json().result.data.length, 1);
 });

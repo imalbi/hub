@@ -9,7 +9,7 @@ import { buildServer } from '../../server.ts';
 import { createFakeDesktop } from '../../testing/fake-desktop.ts';
 import { createDeviceSockets } from '../../core/auth.ts';
 import { buildAssistantContextSummary, MAX_CONTEXT_SUMMARY_CHARS } from '../../core/assistant-context.ts';
-import { claimBlockedText, notCheckedText } from '../../core/assistant-guard.ts';
+import { claimBlockedText, outsideHubText } from '../../core/assistant-guard.ts';
 import { configSchema } from '../../core/config.ts';
 import { createFiles } from '../../core/files.ts';
 import { createJobRunner } from '../../core/jobs.ts';
@@ -324,7 +324,7 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
     payload: { text: 'ciao come va?' },
   });
   assert.equal(freeRes.statusCode, 200, freeRes.body);
-  assert.equal(freeRes.json().result.data.text, notCheckedText);
+  assert.equal(freeRes.json().result.data.text, outsideHubText);
   assert.equal(seenRequests[0]?.url, localUrl);
   assert.equal(seenRequests[0]?.body.tool_choice, 'required');
   assert.ok(seenRequests[0]?.body.tools?.some((tool) => tool.function.name === 'hub_answer'));

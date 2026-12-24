@@ -1,6 +1,8 @@
 // Server-side checks on what the model says, so a reply never claims more than the turn did.
 export const claimBlockedText = "Non l'ho fatto. Vuoi che lo faccia?";
 export const notCheckedText = 'Non ho controllato: chiedimelo di nuovo.';
+export const outsideHubText = "A questo non so rispondere: mi occupo solo di quello che c'è in Hub.";
+export const unclearText = 'Non ho capito cosa devo fare. Me lo riscrivi in un altro modo?';
 export const questionBlockedText = 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.';
 export const pcOffCloudText = 'PC spento e modello cloud non raggiungibile.';
 export const cloudLimitText = 'Limite del modello cloud raggiunto per oggi.';

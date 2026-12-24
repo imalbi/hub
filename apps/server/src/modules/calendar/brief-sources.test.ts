@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { openDb } from '../../db/index.ts';
 import { briefState } from '../../db/schema.ts';
 import { createNotes } from '../notes/notes.ts';
-import { createBrief } from './brief.ts';
+import { collectNoteItems, createBrief } from './brief.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from '../../core/capabilities.ts';
 import { configSchema } from '../../core/config.ts';
 
@@ -122,4 +122,17 @@ void test('the prompt tells the model that planned items are plans, never things
   const { system } = await briefFor(() => undefined);
   assert.match(system, /pianificat/i);
   assert.match(system, /non .*(già|gia).*(fatt|svolt)/i);
+});
+
+void test('a note left for Claude stays out of the Brief', async () => {
+  const db = openDb(':memory:');
+  const notes = createNotes(db, () => at);
+  await notes.add({ text: 'Compra il latte', forDay: '2026-01-05' }, 'desk');
+  await notes.add({ text: 'Controlla la CI', forDay: '2026-01-05', forClaude: true }, 'agent:test');
+  assert.deepEqual(
+    collectNoteItems(db, { forDay: '2026-01-05', forOwner: true }).map((note) => note.text),
+    ['Compra il latte'],
+  );
+  assert.equal(collectNoteItems(db, { forDay: '2026-01-05' }).length, 2);
+  db.$client.close();
 });
