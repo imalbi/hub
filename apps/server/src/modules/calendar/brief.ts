@@ -122,6 +122,7 @@ export function createBrief({
   capabilities,
   schedule = defaultSchedule,
   hours = { monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9, sunday: 9 },
+  isClosed = () => false,
 }: {
   db: Db;
   config: CoreConfig['assistant'];
@@ -138,6 +139,8 @@ export function createBrief({
   schedule?: (fn: () => void, ms: number) => () => void;
   /** Delivery hour per weekday (`brief` in the core config). */
   hours?: CoreConfig['brief'];
+  /** Modules the owner keeps from the model: their items stay in the Brief, copied as they are. */
+  isClosed?: (module: string) => boolean;
 }) {
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
   const hourOf = (at: Date) => hours[weekdays[at.getDay()] ?? 'monday'];
@@ -235,6 +238,17 @@ export function createBrief({
     return summarySchema.parse(JSON.parse(answer.text)).bullets.join('\n');
   }
 
+  /** The model writes about the open modules only; the others follow in the plain words of their own item. */
+  async function write(day: string, items: z.infer<typeof itemsSchema>) {
+    // Lavoro's items are the requests found in the owner's mail, so they also follow Posta.
+    const closed = items.filter((item) =>
+      isClosed(item.source === 'brief:lavoro' ? 'lavoro.mailCheck' : item.source.replace(/^brief:/u, '')),
+    );
+    const open = items.filter((item) => !closed.includes(item));
+    const lines = closed.map((item) => item.text.replace(/\s+/gu, ' '));
+    return [...(open.length > 0 ? [await summarize(day, open)] : []), ...lines].join('\n');
+  }
+
   const EMPTY_BRIEF_SUMMARY = 'Oggi niente in calendario e nessun Post-it.';
 
   // Times and titles only, no model; the same calm rules as the written Brief.
@@ -295,7 +309,7 @@ export function createBrief({
       return latest();
     }
     try {
-      const summaryText = await summarize(day, items);
+      const summaryText = await write(day, items);
       db.update(briefState)
         .set({ status: 'ready', summary: summaryText, generatedAt: now(), lastCursorAt: at })
         .where(eq(briefState.id, 1))
@@ -342,7 +356,7 @@ export function createBrief({
         const stored = db.select().from(briefPrepared).where(eq(briefPrepared.day, day)).get();
         if (stored?.fingerprint === fingerprint) continue;
         try {
-          const summary = await summarize(day, items);
+          const summary = await write(day, items);
           db.insert(briefPrepared)
             .values({ day, fingerprint, summary, preparedAt: now() })
             .onConflictDoUpdate({ target: briefPrepared.day, set: { fingerprint, summary, preparedAt: now() } })

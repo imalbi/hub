@@ -88,6 +88,8 @@
   --spacing-calendar: 18rem;
   /* The Musica page: its library column, and the artist banner. */
   --spacing-library-col: 21rem;
+  /* Impostazioni > Privacy: the module, then one column per switch. */
+  --grid-template-columns-privacy: minmax(0, 1fr) 9rem 9rem;
   --spacing-artist-banner: 14rem;
   /* The notch and the home indicator of the iPhone, zero everywhere else. Only the deck shell uses them. */
   --spacing-safe-top: env(safe-area-inset-top);

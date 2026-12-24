@@ -8,6 +8,7 @@ import { peers } from './db/schema.ts';
 import { coreConfigSchema, type NodeRole } from './core/config-schema.ts';
 import type { Config } from './core/config.ts';
 import { llmGate } from './core/llm-gate.ts';
+import { isClosedToAssistant } from './core/agent-privacy.ts';
 /* oxlint-disable no-underscore-dangle -- Compose the existing typed router record with registry discovery. */
 import { moduleDbPath, openDatabase } from './db/index.ts';
 import { router } from './core/trpc.ts';
@@ -172,8 +173,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     }
     return liveAssistant;
   };
+  // Read from the live config: a choice saved in Impostazioni counts from the next model call.
+  const closedToAssistant = (target: string) =>
+    isClosedToAssistant({ privacy: coreConfigSchema.shape.privacy.parse(config.privacy) }, target);
   const moduleBaseDeps = {
     ...deps,
+    isClosedToAssistant: closedToAssistant,
     briefHours: parsedCore.brief,
     briefDelivery,
     llmConfig: readLlmConfig,
@@ -187,6 +192,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       schema: configSchemaOf(definition.settingsSchema ?? definition.config),
       configPath: definition.name === 'ia' ? ['assistant'] : [definition.name],
       setupNote: definition.setupNote,
+      personalData: definition.personalData,
     } as const;
     // A module that is off is not created: no router, no timers. tRPC answers NOT_FOUND for its paths, and
     // `settings.modules` (the states) is how clients learn it is off.
@@ -304,6 +310,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       liveAssistant = saved.assistant;
       config.assistant = saved.assistant;
       config.mcp = saved.mcp;
+      config.privacy = saved.privacy;
       if (gate === llmGate) gate.setConcurrency(saved.assistant.parallel);
       onCoreSaved?.(saved);
     },
@@ -346,6 +353,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     gate,
     deps.log,
     llm,
+    closedToAssistant,
   );
   if (assistantConfig.enabled) {
     const mail = deps.capabilities.get('mail');
@@ -353,7 +361,8 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       onClose(
         startAutoMailExtraction(
           mail,
-          (previewCtx, selection, mode) => extractionService.preview(previewCtx, selection, mode),
+          (previewCtx, selection, mode) =>
+            closedToAssistant('mail') ? Promise.resolve(null) : extractionService.preview(previewCtx, selection, mode),
           deps.db,
           deps.log,
         ),
@@ -396,6 +405,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     effectiveSpecialists,
     llm,
     buildCoreContextLines,
+    (name) => states.get(name)?.personalData,
   );
   effectiveInbox.setSpecialists(
     [...effectiveSpecialists.values()].map(({ name, description, label, chat }) => ({

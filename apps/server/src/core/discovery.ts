@@ -61,6 +61,9 @@ const definitionSchema = z.object({
     ])
     .optional() satisfies z.ZodType<ModuleRunsOn | undefined>,
   setupNote: z.custom<NonNullable<ModuleInfo['setupNote']>>((value) => typeof value === 'function').optional(),
+  personalData: z
+    .object({ label: z.string().trim().min(1).max(60), holds: z.string().trim().min(1).max(200) })
+    .optional(),
   specialist: z
     .object({
       description: z.string().trim().min(1).max(160),
@@ -182,6 +185,7 @@ export async function discoverModules({
           schema: configSchemaOf(definition.settingsSchema ?? definition.config),
           configPath: ['modules', definition.name],
           setupNote: definition.setupNote,
+          personalData: definition.personalData,
         };
         // Importing reads the definition only; `create` (database, timers, routes) never runs for an off module.
         if (definition.runsOn) onRunsOn?.(definition.name, definition.runsOn);

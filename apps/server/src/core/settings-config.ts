@@ -132,11 +132,11 @@ export function restoreSchemaSecrets(schema: z.ZodType, incoming: unknown, store
   return mapSecrets(formSchema(schema), incoming, stored, true);
 }
 
-/** Property paths marked `.meta({ secret: true })`, at any depth through objects and unions. */
-export function secretPaths(schema: z.ZodType): string[][] {
+/** Property paths whose schema carries `.meta({ [mark]: true })`, at any depth through objects and unions. */
+function markedPaths(schema: z.ZodType, mark: 'secret' | 'privacy'): string[][] {
   const walk = (node: unknown, path: string[]): string[][] => {
     if (!isObject(node)) return [];
-    if (node.secret === true) return [path];
+    if (node[mark] === true) return [path];
     const branches = [node.anyOf, node.oneOf, node.allOf].flatMap((list) => (Array.isArray(list) ? list : []));
     return [
       ...(isObject(node.properties)
@@ -146,6 +146,15 @@ export function secretPaths(schema: z.ZodType): string[][] {
     ];
   };
   return walk(formSchema(schema), []);
+}
+
+export const secretPaths = (schema: z.ZodType) => markedPaths(schema, 'secret');
+/** Fields a module sends to Impostazioni > Privacy. A secret keeps its own write-only control on the module's page. */
+export function privacyPaths(schema: z.ZodType) {
+  const secrets = secretPaths(schema);
+  return markedPaths(schema, 'privacy').filter(
+    (path) => !secrets.some((secret) => path.every((key, index) => secret[index] === key)),
+  );
 }
 
 export function getAt(value: unknown, path: readonly string[]): unknown {

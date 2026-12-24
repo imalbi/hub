@@ -27,6 +27,7 @@ import { Route as DeskSettingsModuleRouteImport } from './routes/desk.settings.$
 import { Route as DeskSettingsAppearanceRouteImport } from './routes/desk.settings.appearance'
 import { Route as DeskSettingsCatalogRouteImport } from './routes/desk.settings.catalog'
 import { Route as DeskSettingsCoreRouteImport } from './routes/desk.settings.core'
+import { Route as DeskSettingsPrivacyRouteImport } from './routes/desk.settings.privacy'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -118,6 +119,11 @@ const DeskSettingsCoreRoute = DeskSettingsCoreRouteImport.update({
   path: '/core',
   getParentRoute: () => DeskSettingsRoute,
 } as any)
+const DeskSettingsPrivacyRoute = DeskSettingsPrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => DeskSettingsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -137,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/desk/settings/appearance': typeof DeskSettingsAppearanceRoute
   '/desk/settings/catalog': typeof DeskSettingsCatalogRoute
   '/desk/settings/core': typeof DeskSettingsCoreRoute
+  '/desk/settings/privacy': typeof DeskSettingsPrivacyRoute
   '/desk/settings/': typeof DeskSettingsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -155,6 +162,7 @@ export interface FileRoutesByTo {
   '/desk/settings/appearance': typeof DeskSettingsAppearanceRoute
   '/desk/settings/catalog': typeof DeskSettingsCatalogRoute
   '/desk/settings/core': typeof DeskSettingsCoreRoute
+  '/desk/settings/privacy': typeof DeskSettingsPrivacyRoute
   '/desk/settings': typeof DeskSettingsIndexRoute
 }
 export interface FileRoutesById {
@@ -176,6 +184,7 @@ export interface FileRoutesById {
   '/desk/settings/appearance': typeof DeskSettingsAppearanceRoute
   '/desk/settings/catalog': typeof DeskSettingsCatalogRoute
   '/desk/settings/core': typeof DeskSettingsCoreRoute
+  '/desk/settings/privacy': typeof DeskSettingsPrivacyRoute
   '/desk/settings/': typeof DeskSettingsIndexRoute
 }
 export interface FileRouteTypes {
@@ -198,6 +207,7 @@ export interface FileRouteTypes {
     | '/desk/settings/appearance'
     | '/desk/settings/catalog'
     | '/desk/settings/core'
+    | '/desk/settings/privacy'
     | '/desk/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -216,6 +226,7 @@ export interface FileRouteTypes {
     | '/desk/settings/appearance'
     | '/desk/settings/catalog'
     | '/desk/settings/core'
+    | '/desk/settings/privacy'
     | '/desk/settings'
   id:
     | '__root__'
@@ -236,6 +247,7 @@ export interface FileRouteTypes {
     | '/desk/settings/appearance'
     | '/desk/settings/catalog'
     | '/desk/settings/core'
+    | '/desk/settings/privacy'
     | '/desk/settings/'
   fileRoutesById: FileRoutesById
 }
@@ -374,6 +386,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DeskSettingsCoreRouteImport
       parentRoute: typeof DeskSettingsRoute
     }
+    '/desk/settings/privacy': {
+      id: '/desk/settings/privacy'
+      path: '/privacy'
+      fullPath: '/desk/settings/privacy'
+      preLoaderRoute: typeof DeskSettingsPrivacyRouteImport
+      parentRoute: typeof DeskSettingsRoute
+    }
   }
 }
 
@@ -382,6 +401,7 @@ interface DeskSettingsRouteChildren {
   DeskSettingsAppearanceRoute: typeof DeskSettingsAppearanceRoute
   DeskSettingsCatalogRoute: typeof DeskSettingsCatalogRoute
   DeskSettingsCoreRoute: typeof DeskSettingsCoreRoute
+  DeskSettingsPrivacyRoute: typeof DeskSettingsPrivacyRoute
   DeskSettingsIndexRoute: typeof DeskSettingsIndexRoute
 }
 
@@ -390,6 +410,7 @@ const DeskSettingsRouteChildren: DeskSettingsRouteChildren = {
   DeskSettingsAppearanceRoute: DeskSettingsAppearanceRoute,
   DeskSettingsCatalogRoute: DeskSettingsCatalogRoute,
   DeskSettingsCoreRoute: DeskSettingsCoreRoute,
+  DeskSettingsPrivacyRoute: DeskSettingsPrivacyRoute,
   DeskSettingsIndexRoute: DeskSettingsIndexRoute,
 }
 

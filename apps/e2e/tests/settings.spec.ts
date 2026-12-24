@@ -8,7 +8,7 @@ import { deskRem } from './desk-scale.ts';
 // socket reconnects with a back-off, so waiting for it is slower than any other assertion here.
 const RESTARTED = { timeout: 30_000 };
 const example = process.env.HUB_EXAMPLE_MODULES === '1';
-const GENERAL_LINKS = ['Aspetto', 'Sistema e agenti', 'Catalogo'];
+const GENERAL_LINKS = ['Aspetto', 'Sistema e agenti', 'Privacy', 'Catalogo'];
 
 // What the fake server's public modules read as, sorted by label; the example pass adds its own module.
 const EXPECTED_MODULES = [
@@ -145,22 +145,14 @@ if (!example) {
       await mcp.getByRole('switch', { name: 'Attivo' }).uncheck();
       await mcp.getByLabel('Client').click();
       await page.getByRole('option', { name: 'Codex' }).click();
-      const closed = mcp.getByRole('combobox', { name: 'Moduli chiusi agli agenti' });
-      await closed.fill('posta');
-      await closed.press('Enter');
-      await page.getByRole('button', { name: 'Salva e riavvia' }).click();
-      await expect(mcp.getByText(/^Modulo sconosciuto: posta\. Nomi validi: /)).toBeVisible();
-      await mcp.getByRole('button', { name: 'Rimuovi posta' }).click();
-      await closed.fill('notes');
-      await closed.press('Enter');
+      // Impostazioni > Privacy owns the closed modules (`privacy.spec.ts`).
+      await expect(mcp.getByText('Moduli chiusi agli agenti')).toHaveCount(0);
       await page.getByRole('button', { name: 'Aumenta Job simultanei' }).click();
       await page.getByRole('button', { name: 'Salva e riavvia' }).click();
       await expect(page.getByText('Impostazioni salvate, Hub è di nuovo attivo')).toBeVisible(RESTARTED);
       await expect
         .poll(async () => core(), RESTARTED)
         .toEqual({ mcp: false, mcpClient: 'codex', jobs: original.jobs + 1 });
-      await page.goto('/desk/settings/core');
-      await expect(mcp.getByText('notes', { exact: true }).first()).toBeVisible();
       await page.goto('/desk/devices');
       const command = page.getByText('codex mcp add hub --url http://127.0.0.1:4180/mcp', { exact: true });
       await expect(command).toBeVisible();
@@ -172,7 +164,7 @@ if (!example) {
     } finally {
       await pc.post('/trpc/settings.saveCore', {
         data: {
-          mcp: { enabled: original.mcp, client: original.mcpClient, closedModules: [] },
+          mcp: { enabled: original.mcp, client: original.mcpClient },
           jobs: { maxConcurrent: original.jobs },
         },
       });
@@ -215,13 +207,14 @@ if (!example) {
     const list = page.getByRole('navigation', { name: 'Sezioni' });
     await expect(list.getByRole('link', { name: /^Aspetto/ })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { level: 2, name: 'Aspetto' })).toBeVisible();
-    // After the three general rows: by label, so a module sits where its Italian name falls, not its id. Read once the
+    // After the general rows: by label, so a module sits where its Italian name falls, not its id. Read once the
     // list has loaded (it read an empty list under the parallel verify).
     await expect(list.getByRole('link')).toHaveCount(EXPECTED_MODULES.length + GENERAL_LINKS.length);
     const rows = (await list.getByRole('link').allTextContents()).map((text) => text.replace(/\s*Attivo$/, '').trim());
     expect(rows.slice(0, GENERAL_LINKS.length)).toEqual([
       expect.stringMatching(/^Aspetto/),
       'Sistema e agenti',
+      'Privacy',
       'Catalogo',
     ]);
     expect(rows.slice(GENERAL_LINKS.length)).toEqual(EXPECTED_MODULES);
@@ -624,7 +617,7 @@ if (example) {
 }
 
 test('settings details keep the section rail without a redundant back link', async ({ page }) => {
-  for (const route of ['appearance', 'core', 'catalog', 'pomodoro']) {
+  for (const route of ['appearance', 'core', 'privacy', 'catalog', 'pomodoro']) {
     await page.goto(`/desk/settings/${route}`);
     await expect(page.getByRole('navigation', { name: 'Sezioni' })).toBeVisible();
     await expect(page.getByRole('main').getByRole('link', { name: 'Impostazioni', exact: true })).toHaveCount(0);
@@ -652,6 +645,8 @@ for (const viewport of [
         await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeChecked();
       } else if (route.endsWith('/core')) {
         await expect(page.getByText('Job simultanei', { exact: true })).toBeVisible();
+      } else if (route.endsWith('/privacy')) {
+        await expect(page.getByRole('switch', { name: 'Calendario: chat di Hub' })).toBeVisible();
       } else if (route.endsWith('/catalog')) {
         await expect(page.getByRole('textbox')).toBeVisible();
       } else {

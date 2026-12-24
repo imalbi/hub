@@ -161,6 +161,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     numCtx = 8192,
     log?: { warn: (obj: Record<string, unknown>, msg: string) => void },
     llm?: LlmCapability,
+    isClosed?: (target: string) => boolean,
   ) =>
     createExtraction(
       () => app,
@@ -171,6 +172,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
       createLlmGate(),
       log,
       llm,
+      isClosed,
     );
   const service = make();
   async function preview() {
@@ -790,4 +792,23 @@ void test('extraction answers through cloud lane when local engine is down', asy
   const result = await service.preview(f.ctx, selection);
   assert.equal(result.reviews.length, values.length);
   assert.deepEqual({ localAttempts, cloudAttempts }, { localAttempts: 1, cloudAttempts: 1 });
+});
+
+void test('modules closed to the assistant: a mail is not sent, a closed target is neither offered nor accepted', async (t) => {
+  const f = await fixture(t);
+  const closed = new Set(['mail', 'notes']);
+  const service = f.make(8192, undefined, undefined, (target) => closed.has(target.split('.')[0] ?? ''));
+  await assert.rejects(service.preview(f.ctx, { kind: f.source().kind, source: f.source().source, id: f.source().id }));
+  assert.equal(f.requests.length, 0);
+
+  closed.clear();
+  closed.add('lavoro');
+  const { reviews } = await service.preview(f.ctx, {
+    kind: f.source().kind,
+    source: f.source().source,
+    id: f.source().id,
+  });
+  // The output schema keeps its fixed list of action names: what must be gone is the record and the offered action.
+  assert.doesNotMatch(JSON.stringify(f.requests), /Engineer at Example|Fixture matching/);
+  assert.ok(reviews.find(({ kind }) => kind === 'job')?.blocked);
 });

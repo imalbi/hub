@@ -19,11 +19,12 @@ export const calendarModule = defineModule({
   name: 'calendar',
   coreDb: true,
   provides: ['calendar', 'people'],
+  personalData: { label: 'Calendario', holds: 'Impegni, turni, persone e luoghi' },
   specialist: {
     description: 'Agenda, impegni e proposte della segretaria',
     prompt: CALENDAR_SPECIALIST_PROMPT,
     label: 'Calendario',
-    context: ({ db }) => (db ? buildCoreContextSummary(db) : ''),
+    context: ({ db, isClosedToAssistant }) => (db ? buildCoreContextSummary(db, new Date(), isClosedToAssistant) : ''),
   },
   config: configSchema,
   create({
@@ -38,6 +39,7 @@ export const calendarModule = defineModule({
     onCapability,
     briefHours,
     briefDelivery = true,
+    isClosedToAssistant,
     config,
   }) {
     const { calendar, capability } = createLinkedCalendar(db);
@@ -62,6 +64,7 @@ export const calendarModule = defineModule({
       inbox: briefDelivery ? inbox : undefined,
       onCapability,
       hours: briefHours,
+      isClosed: isClosedToAssistant,
     });
     if (nodeRole !== 'secondary' && briefDelivery) brief.start();
     const secretary = createCalendarSecretary({

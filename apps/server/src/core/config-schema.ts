@@ -219,6 +219,8 @@ export const coreConfigSchema = z.object({
         }),
       closedModules: z.array(z.string().trim().toLowerCase().min(1)).default([]).meta({
         manual: true,
+        // Drawn by Impostazioni > Privacy, not by Sistema e agenti.
+        hidden: true,
         title: 'Moduli chiusi agli agenti',
         description:
           'Nomi dei moduli che gli agenti collegati non possono leggere né usare, per esempio relazioni. La chat di Hub continua a usarli.',
@@ -226,6 +228,18 @@ export const coreConfigSchema = z.object({
     })
     .default({ enabled: true, client: 'claude', closedModules: [] })
     .meta({ title: 'MCP', description: 'Collegamento degli agenti a Hub.' }),
+  privacy: z
+    .object({
+      closedToAssistant: z.array(z.string().trim().toLowerCase().min(1)).default([]).meta({
+        manual: true,
+        title: 'Moduli chiusi alla chat',
+        description: 'Nomi dei moduli di cui la chat di Hub e il Brief scritto dal modello non ricevono i dati.',
+      }),
+      // Set by Hub when the list changes: older chat turns may quote a module that is closed now.
+      changedAt: z.number().int().nonnegative().optional().meta({ manual: true }),
+    })
+    .default({ closedToAssistant: [] })
+    .meta({ title: 'Privacy', description: 'Chi può usare i dati dei moduli.' }),
   jobs: z
     .object({
       maxConcurrent: z

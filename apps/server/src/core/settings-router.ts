@@ -10,14 +10,19 @@ import {
   formSchema,
   getAt,
   hasManualChanges,
+  privacyPaths,
   isObject,
   redactSchema,
   restoreSchemaSecrets,
   secretPaths,
   setAt,
 } from './settings-config.ts';
-import { assertOpenToAgents } from './agent-privacy.ts';
-import { agentOrLoopbackProcedure, protectedProcedure, router } from './trpc.ts';
+import { desc, notInArray } from 'drizzle-orm';
+import type { Db } from '../db/index.ts';
+import { agentCalls, agents } from '../db/schema.ts';
+import { assertOpenToAgents, closedToAgentsText, internalCallers } from './agent-privacy.ts';
+import { activeCloud } from '../modules/ia/service.ts';
+import { agentOrLoopbackProcedure, loopbackProcedure, protectedProcedure, router } from './trpc.ts';
 
 /** Exit code that asks the service manager for a new start (`Restart=on-failure` restarts on any non-zero code). */
 export const RESTART_EXIT_CODE = 75;
@@ -54,6 +59,28 @@ function noteOf(setupNote: ModuleInfo['setupNote'], config: unknown) {
     return undefined;
   }
 }
+
+/** The last served and the last refused call of each module by a connected agent, from the 30-day log. */
+function agentUses(db: Db) {
+  const uses = new Map<string, { used?: AgentUse; refused?: AgentUse }>();
+  const rows = db
+    .select({ name: agentCalls.name, action: agentCalls.action, result: agentCalls.result, at: agentCalls.createdAt })
+    .from(agentCalls)
+    .where(notInArray(agentCalls.name, [...internalCallers]))
+    .orderBy(desc(agentCalls.id))
+    .all();
+  for (const { name, action, result, at } of rows) {
+    const module = action.split('.')[0] ?? '';
+    const entry = uses.get(module) ?? {};
+    const kind = result.startsWith('{"error":') && result.includes(closedToAgentsText) ? 'refused' : 'used';
+    entry[kind] ??= { name, at: at.getTime() };
+    uses.set(module, entry);
+  }
+  return uses;
+}
+type AgentUse = { name: string; at: number };
+
+const moduleNames = z.array(z.string().trim().toLowerCase().min(1).max(40)).max(100);
 
 const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'No such module' });
 
@@ -131,7 +158,106 @@ export function createSettingsRouter({
     return info;
   };
 
+  const unknownModules = (closed: readonly string[], before: readonly string[]) => {
+    const names = states.list().map(({ name }) => name);
+    const unknown = closed.filter((name) => !before.includes(name) && !names.includes(name));
+    return unknown.length > 0
+      ? `Modulo sconosciuto: ${unknown.join(', ')}. Nomi validi: ${names.toSorted().join(', ')}.`
+      : undefined;
+  };
+
   return router({
+    /** Impostazioni > Privacy: who may use each module, the fields modules send there, and where data goes. */
+    privacy: loopbackProcedure.meta({ pageOnly: true }).query(async ({ ctx }) => {
+      const file = await readConfigJson(requirePath());
+      const core = coreConfigSchema.parse(file);
+      const uses = agentUses(ctx.db);
+      return {
+        closedToAgents: core.mcp.closedModules,
+        closedToAssistant: core.privacy.closedToAssistant,
+        modules: states
+          .list()
+          .filter(({ status }) => status !== 'off')
+          .map(({ name, personalData, schema, configPath: at }) => {
+            const fields = schema ? privacyPaths(schema) : [];
+            return {
+              name,
+              holds: personalData?.holds ?? null,
+              fields,
+              schema: schema && fields.length > 0 ? formSchema(schema) : null,
+              // Only the marked fields leave the server: the rest of the slice belongs to the module's own page.
+              value: fields.reduce<Record<string, unknown>>(
+                (value, path) => setAt(value, path, getAt(getAt(file, at), path)),
+                {},
+              ),
+              used: uses.get(name)?.used ?? null,
+              refused: uses.get(name)?.refused ?? null,
+            };
+          }),
+        cloud: activeCloud(core.assistant)?.name ?? null,
+        agents: ctx.db.select({ id: agents.id }).from(agents).all().length,
+        mcp: core.mcp.enabled,
+        backup: core.backup.enabled,
+      };
+    }),
+    /** One write and one restart for the whole page, or nothing at all. */
+    savePrivacy: loopbackProcedure
+      .meta({ label: 'Salva privacy', description: 'Save who may use each module', pageOnly: true })
+      .input(
+        z.object({
+          closedToAgents: moduleNames,
+          closedToAssistant: moduleNames,
+          fields: z
+            .array(z.object({ module: z.string(), path: z.array(z.string()).min(1), value: z.unknown().optional() }))
+            .max(200),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        queue.add(async () => {
+          if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the PC can do this' });
+          const path = requirePath();
+          const file = await readConfigJson(path);
+          const before = coreConfigSchema.parse(file);
+          const closedToAgents = [...new Set(input.closedToAgents)].toSorted();
+          const closedToAssistant = [...new Set(input.closedToAssistant)].toSorted();
+          const unknown =
+            unknownModules(closedToAgents, before.mcp.closedModules) ??
+            unknownModules(closedToAssistant, before.privacy.closedToAssistant);
+          if (unknown)
+            return { ok: false as const, issues: [{ module: '', path: new Array<string>(), message: unknown }] };
+          let next = setAt(file, ['mcp', 'closedModules'], closedToAgents);
+          if (closedToAssistant.join() !== before.privacy.closedToAssistant.toSorted().join())
+            next = setAt(next, ['privacy'], { closedToAssistant, changedAt: Date.now() });
+          const touched = new Set<ModuleInfo>();
+          for (const field of input.fields) {
+            const info = known(field.module);
+            const allowed = info.schema ? privacyPaths(info.schema) : [];
+            if (!allowed.some((item) => item.join('\0') === field.path.join('\0')))
+              throw new TRPCError({ code: 'BAD_REQUEST', message: 'Not a privacy field' });
+            next = setAt(next, [...info.configPath, ...field.path], field.value);
+            touched.add(info);
+          }
+          const parsed = configSchema.safeParse(next);
+          const issues = [...touched].flatMap((info) => {
+            const own = info.schema?.safeParse(getAt(next, info.configPath)).error;
+            return own
+              ? own.issues.map((issue) => ({ module: info.name, path: issue.path.map(String), message: issue.message }))
+              : [];
+          });
+          if (issues.length === 0 && parsed.error)
+            issues.push(
+              ...parsed.error.issues.map((issue) => ({
+                module: '',
+                path: issue.path.map(String),
+                message: issue.message,
+              })),
+            );
+          if (issues.length > 0 || !parsed.success) return { ok: false as const, issues };
+          await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
+          onCoreSaved?.(parsed.data);
+          return { ok: true as const, restarting: ctx.restart() };
+        }),
+      ),
     core: agentOrLoopbackProcedure
       .meta({ label: 'Leggi sistema', description: 'Read non-sensitive core settings and their schema' })
       .query(async () => {
@@ -169,20 +295,8 @@ export function createSettingsRouter({
             };
           // A mistyped name would leave the module open while the page says closed. One closed earlier may be gone since.
           const before = editableCoreSchema.parse(file).mcp.closedModules;
-          const names = states.list().map(({ name }) => name);
-          const unknown = parsed.data.mcp.closedModules.filter(
-            (name) => !before.includes(name) && !names.includes(name),
-          );
-          if (unknown.length > 0)
-            return {
-              ok: false as const,
-              issues: [
-                {
-                  path: ['mcp', 'closedModules'],
-                  message: `Modulo sconosciuto: ${unknown.join(', ')}. Nomi validi: ${names.toSorted().join(', ')}.`,
-                },
-              ],
-            };
+          const unknown = unknownModules(parsed.data.mcp.closedModules, before);
+          if (unknown) return { ok: false as const, issues: [{ path: ['mcp', 'closedModules'], message: unknown }] };
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           onCoreSaved?.(parsed.data);
           return { ok: true as const, restarting: ctx.restart() };

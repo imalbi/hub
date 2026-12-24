@@ -5,6 +5,7 @@ import { callAgentAction } from './agent-action.ts';
 import {
   claimBlockedText,
   claimsDoneChange,
+  closedModuleText,
   cloudFailedText,
   cloudLimitText,
   defaultActions,
@@ -27,6 +28,8 @@ import { assistantTools } from './assistant-tools.ts';
 import { matchInstant } from './assistant-instant.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
 import type { RegisteredSpecialist } from './module.ts';
+import { isClosedToAssistant } from './agent-privacy.ts';
+import type { PersonalData } from './module-states.ts';
 import { isPeerOffline } from './errors.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import type { createAssistantHistory } from './assistant-history.ts';
@@ -48,9 +51,7 @@ export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
   return listActions(app, hidden).filter(
     (action) =>
       ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
-      action.path.replaceAll('.', '_') !== clarifyName &&
-      action.path.replaceAll('.', '_') !== answerName &&
-      action.path.replaceAll('.', '_') !== handoffName &&
+      !helperNames.has(action.path.replaceAll('.', '_')) &&
       action.assistant &&
       !deniedPrefixes.includes(action.path.split('.')[0] ?? ''),
   );
@@ -67,7 +68,8 @@ const cloudLastSilenceMs = 30_000;
 const clarifyName = 'hub_askClarification';
 const answerName = 'hub_answer';
 const handoffName = 'hub_handoff';
-const helperNames: ReadonlySet<string> = new Set([clarifyName, answerName, handoffName]);
+const closedName = 'hub_closedModule';
+const helperNames: ReadonlySet<string> = new Set([clarifyName, answerName, handoffName, closedName]);
 const confirmationOnlySchema = z.object({
   type: z.literal('object'),
   properties: z.strictObject({ confirmed: z.unknown() }),
@@ -144,6 +146,8 @@ export const assistantAnswerSchema = z.strictObject({
   options: z.array(assistantOptionSchema).max(5).optional(),
   historyId: z.number().int().positive().nullable().optional(),
   cloud: z.boolean().optional(),
+  /** Hub did not look because the owner closed this module to the chat: the desk offers Impostazioni > Privacy. */
+  closedModule: z.string().optional(),
 });
 
 export const askInputSchema = z.strictObject({
@@ -282,7 +286,11 @@ function clearRunTimers(run: StreamRun) {
   }
 }
 
-export type CoreContext = (db: Context['db'], now: Date) => { today: string; lines: string[] };
+export type CoreContext = (
+  db: Context['db'],
+  now: Date,
+  isClosed: (target: string) => boolean,
+) => { today: string; lines: string[] };
 
 export function createAssistantRouter(
   app: () => AnyRouter,
@@ -297,6 +305,7 @@ export function createAssistantRouter(
   llm?: LlmCapability | null,
   // The dated calendar and notes lines come from the Calendario module, wired by router.ts.
   coreContext: CoreContext = (_db, now) => ({ today: localDay(now), lines: [] }),
+  personalDataOf: (module: string) => PersonalData | undefined = () => undefined,
 ) {
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
@@ -415,7 +424,14 @@ export function createAssistantRouter(
       });
       return { ...result, ...(viaCloud ? { cloud: true } : {}), historyId: turn.id };
     }
+    // Closed means its data never reaches a model, and the answer says so instead of "there is nothing".
+    const isClosed = (target: string) => isClosedToAssistant(ctx.config, target);
+    const closedModules = ctx.config.privacy.closedToAssistant;
+    const labelOf = (name: string) => personalDataOf(name)?.label ?? name;
+    const closedAnswer = (name: string) =>
+      respond('no_action', { steps, text: closedModuleText(labelOf(name)), closedModule: name });
     try {
+      if (activeSpecialist && isClosed(activeSpecialist.name)) return closedAnswer(activeSpecialist.name);
       const allActions = assistantActions(app(), await hidden());
       if (!input.clarification && !activeSpecialist) {
         const instant = matchInstant(input.text);
@@ -463,14 +479,18 @@ export function createAssistantRouter(
           return respond('success', { steps, text: instant.reply(true) });
         }
       }
-      const recentTurns = conversationId ? history.recentContextTurns(conversationId, turn.id, 6) : [];
+      const recentTurns = conversationId
+        ? history.recentContextTurns(conversationId, turn.id, 6, ctx.config.privacy.changedAt)
+        : [];
       // "Sì" to "Non l'ho fatto. Vuoi che lo faccia?" means the request before it: run that one again (turn 90).
       const last = recentTurns.at(-1);
       const asked =
         last && last.outcome === claimBlockedText && yesRe.test(input.text.trim()) ? last.request : input.text;
       // A question runs reads only: mutations are not even offered, and one the model names anyway is dropped.
       const questionTurn = isQuestion(asked);
-      const questionActions = questionTurn ? allActions.filter((action) => action.kind === 'query') : allActions;
+      // Instant commands above are the owner's own buttons in words: only what a model sees is filtered.
+      const openActions = allActions.filter((action) => !isClosed(action.path));
+      const questionActions = questionTurn ? openActions.filter((action) => action.kind === 'query') : openActions;
       // One filter for the local and the cloud model: the modules the request names, else a small default set.
       const request = `${asked} ${input.clarification?.reply ?? ''}`;
       function namedIn(text: string) {
@@ -519,7 +539,9 @@ export function createAssistantRouter(
       );
       const handoffs = activeSpecialist
         ? []
-        : [...(specialists?.values() ?? [])].filter((item) => item.handoff !== undefined && item.chat !== false);
+        : [...(specialists?.values() ?? [])].filter(
+            (item) => item.handoff !== undefined && item.chat !== false && !isClosed(item.name),
+          );
       if (handoffs.length > 0)
         tools.push({
           type: 'function',
@@ -527,6 +549,16 @@ export function createAssistantRouter(
             name: handoffName,
             description: `Pass the request, as it is, to the specialist that can answer it. ${handoffs.map((item) => `${item.name}: ${item.handoff}`).join(' ')}`,
             parameters: z.toJSONSchema(z.strictObject({ to: z.enum(handoffs.map((item) => item.name)) })),
+          },
+        });
+      if (closedModules.length > 0 && !activeSpecialist)
+        tools.push({
+          type: 'function',
+          function: {
+            name: closedName,
+            description:
+              'Call this alone when the request needs data or actions of a closed module listed in the system message.',
+            parameters: z.toJSONSchema(z.strictObject({ module: z.enum(closedModules) })),
           },
         });
       const clarify = (question: string, options?: AssistantOption[]) =>
@@ -546,13 +578,25 @@ export function createAssistantRouter(
           : '';
         systemPrompt = specialistAssistantPrompt(now, activeSpecialist.prompt, contextSummary);
       } else {
-        contextSummary = await buildAssistantContextSummary({
+        const openSummary = await buildAssistantContextSummary({
           router: app(),
           ctx,
-          availablePaths: new Set(allActions.map((action) => action.path)),
-          coreContext: () => coreContext(ctx.db, now),
+          availablePaths: new Set(openActions.map((action) => action.path)),
+          coreContext: () => coreContext(ctx.db, now, isClosed),
           signal: requestSignal,
         });
+        contextSummary = [
+          ...(closedModules.length > 0
+            ? [
+                `Moduli chiusi alla chat dall'utente: ${closedModules
+                  .map((name) => `${name} = ${labelOf(name)} (${personalDataOf(name)?.holds ?? 'tutti i suoi dati'})`)
+                  .join(
+                    '; ',
+                  )}. Non hai i loro dati e non sono vuoti: se la richiesta li riguarda chiama ${closedName}.`,
+              ]
+            : []),
+          openSummary,
+        ].join('\n');
         systemPrompt = assistantPrompt(now, contextSummary);
       }
       const basePromptTokens =
@@ -744,6 +788,11 @@ export function createAssistantRouter(
           onChunk,
           true,
         );
+      }
+      const closedCall = answer.calls.find((call) => call.function.name === closedName);
+      if (closedCall) {
+        const name = closedModules.find((item) => item === closedCall.function.arguments.module);
+        return name === undefined ? clarify(unclearText) : closedAnswer(name);
       }
       const clarificationCalls = answer.calls.filter((call) => call.function.name === clarifyName);
       if (clarificationCalls.length) {

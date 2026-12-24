@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, isNotNull, isNull, like, lt, ne, notInArray, notLike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNotNull, isNull, like, lt, ne, notInArray, notLike, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { scanContent } from '../../../../scripts/private-scanner.ts';
 import type { Db } from '../db/index.ts';
@@ -376,13 +376,14 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
         throw new Error('History unavailable');
       }
     },
-    recentContextTurns(conversationId: string, excludeId: number | null, limit = 6) {
+    recentContextTurns(conversationId: string, excludeId: number | null, limit = 6, since = 0) {
       try {
         const conditions = [
           eq(assistantTurns.conversationId, conversationId),
           isNotNull(assistantTurns.request),
           isNotNull(assistantTurns.outcome),
           notInArray(assistantTurns.status, [...NON_CONTEXT_STATUSES]),
+          gte(assistantTurns.startedAt, new Date(since)),
         ];
         if (excludeId !== null) conditions.push(ne(assistantTurns.id, excludeId));
         return db

@@ -61,6 +61,9 @@ function DeskSettings() {
           <Link to="/desk/settings/core" className={rowClass} activeProps={rowActive}>
             <span className="grow">{m.settings_core()}</span>
           </Link>
+          <Link to="/desk/settings/privacy" className={rowClass} activeProps={rowActive}>
+            <span className="grow">{m.privacy_title()}</span>
+          </Link>
           <Link to="/desk/settings/catalog" className={rowClass} activeProps={rowActive}>
             <span className="grow">{m.catalog_title()}</span>
             {catalogAttention && (

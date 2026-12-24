@@ -4,8 +4,22 @@ import { localDay } from '../../core/day.ts';
 import { collectCalendarItems, collectNoteItems } from './brief.ts';
 import { createCalendar, type Who } from './calendar.ts';
 
-export function buildCoreContextLines(db: Db, now: Date): { today: string; lines: string[] } {
+export function buildCoreContextLines(
+  db: Db,
+  now: Date,
+  isClosed: (target: string) => boolean = () => false,
+): { today: string; lines: string[] } {
   const today = localDay(now);
+  return {
+    today,
+    lines: [
+      ...(isClosed('calendar') ? [] : calendarLines(db, now, today)),
+      ...(isClosed('notes') ? [] : noteLines(db)),
+    ],
+  };
+}
+
+function calendarLines(db: Db, now: Date, today: string) {
   const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
   const to = localDay(endDate);
   const todayPeople = createCalendar(db)
@@ -14,8 +28,6 @@ export function buildCoreContextLines(db: Db, now: Date): { today: string; lines
     .map((person) => person.name);
   const who: Who = todayPeople.length > 0 ? ['owner', ...todayPeople] : 'owner';
   const calendarItems = collectCalendarItems(db, today, to, who, 40);
-  const noteItems = collectNoteItems(db, { limit: 20 });
-
   const lines: string[] = [`Calendario (${today} .. ${to}, giorni non elencati = nessun impegno):`];
   if (calendarItems.length === 0) {
     lines.push('- Nessun impegno nei prossimi 7 giorni.');
@@ -27,7 +39,12 @@ export function buildCoreContextLines(db: Db, now: Date): { today: string; lines
     }
   }
 
-  lines.push('Post-it aperti:');
+  return lines;
+}
+
+function noteLines(db: Db) {
+  const noteItems = collectNoteItems(db, { limit: 20 });
+  const lines = ['Post-it aperti:'];
   if (noteItems.length === 0) {
     lines.push('- Nessun post-it aperto.');
   } else {
@@ -36,10 +53,10 @@ export function buildCoreContextLines(db: Db, now: Date): { today: string; lines
     }
   }
 
-  return { today, lines };
+  return lines;
 }
 
 /** Builds the core calendar and open post-its summary from a database handle (used by offline replay). */
-export function buildCoreContextSummary(db: Db, now = new Date()): string {
-  return capLines(buildCoreContextLines(db, now).lines, MAX_CONTEXT_SUMMARY_CHARS);
+export function buildCoreContextSummary(db: Db, now = new Date(), isClosed?: (target: string) => boolean): string {
+  return capLines(buildCoreContextLines(db, now, isClosed).lines, MAX_CONTEXT_SUMMARY_CHARS);
 }

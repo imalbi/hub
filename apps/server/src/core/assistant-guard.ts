@@ -6,6 +6,8 @@ export const unclearText = 'Non ho capito cosa devo fare. Me lo riscrivi in un a
 export const questionBlockedText = 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.';
 export const pcOffCloudText = 'PC spento e modello cloud non raggiungibile.';
 export const cloudLimitText = 'Limite del modello cloud raggiunto per oggi.';
+export const closedModuleText = (label: string) =>
+  `Il modulo ${label} è chiuso alla chat, quindi non posso guardarci. Puoi riaprirlo da Privacy, in Impostazioni.`;
 export const cloudFailedText = 'Il modello cloud non ha risposto.';
 
 const changeStems = 'aggiunt|creat|segnat|salvat|rimoss|cancellat|spostat|modificat|impostat|collegat';

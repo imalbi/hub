@@ -18,7 +18,7 @@ const reply = () => Response.json({ choices: [{ message: { content: JSON.stringi
 type Source = { items: (day: string) => { text: string; time: string | null }[] };
 
 /** Runs one Brief for 2026-01-05 with one Post-it and returns what the model was sent. */
-async function briefFor(setup: (registry: CapabilityRegistry) => void) {
+async function briefFor(setup: (registry: CapabilityRegistry) => void, isClosed?: (module: string) => boolean) {
   const db = openDb(':memory:');
   await createNotes(db, () => at).add({ text: 'Post-it', forDay: '2026-01-05' }, 'desk');
   const registry = createCapabilityRegistry();
@@ -39,6 +39,7 @@ async function briefFor(setup: (registry: CapabilityRegistry) => void) {
     log: { warn: (...args: unknown[]) => void warns.push(args) },
     now: () => at,
     capabilities: registry,
+    isClosed,
   });
   const state = await brief.ensureToday();
   const row = db.select().from(briefState).get();
@@ -135,4 +136,17 @@ void test('a note left for Claude stays out of the Brief', async () => {
   );
   assert.equal(collectNoteItems(db, { forDay: '2026-01-05' }).length, 2);
   db.$client.close();
+});
+
+void test('closing Posta keeps the requests found in the mail from the model, and still lists them', async () => {
+  const { sent, state } = await briefFor(
+    (registry) => {
+      registry.register('brief:lavoro', {
+        items: () => [{ text: 'Da fare: Manda il modulo (Ottone)', time: null }],
+      } satisfies Source);
+    },
+    (target) => target.startsWith('lavoro.mailCheck'),
+  );
+  assert.deepEqual(sent?.items, [{ source: 'notes', text: 'Post-it' }]);
+  assert.match(JSON.stringify(state), /Manda il modulo/);
 });

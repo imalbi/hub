@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { z } from 'zod';
 import { openDb } from './db/index.ts';
 import { agentCalls } from './db/schema.ts';
+import { isClosedToAgents } from './core/agent-privacy.ts';
 import { callAgentAction } from './core/agent-action.ts';
 import { createDeviceSockets } from './core/auth.ts';
 import { configSchema, emptyConfig } from './core/config.ts';
@@ -116,6 +117,12 @@ void test('A1: settings and job output do not give back what a closed module hol
 
   const jobId = (await desk('demo.job')).json().result.data.jobId;
   assert.match((await call('jobs_output', { jobId })).text, closed);
+});
+
+void test('A1: closing Posta also closes the mail Lavoro has read', () => {
+  const config = { ...emptyConfig, mcp: { ...emptyConfig.mcp, closedModules: ['mail'] } };
+  assert.equal(isClosedToAgents(config, 'lavoro.mailCheck.todos'), true);
+  assert.equal(isClosedToAgents(config, 'lavoro.shortlist'), false);
 });
 
 void test('A2: the owner keeps every action of a closed module', async (t) => {

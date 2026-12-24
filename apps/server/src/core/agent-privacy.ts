@@ -1,15 +1,34 @@
 import { TRPCError } from '@trpc/server';
 import type { CoreConfig } from './config-schema.ts';
 
-/** `target` is a module name or an action path. Read on every call: the owner's change counts at once. */
+/** The modules whose data `target` (a module name or an action path) carries. */
+function modulesOf(target: string) {
+  const name = target.split('.')[0] ?? '';
+  // Lavoro's mail check answers with the text of the owner's mail: closing Posta closes it too.
+  return target.startsWith('lavoro.mailCheck') ? [name, 'mail'] : [name];
+}
+
+const closedIn = (closed: readonly string[], target: string) => modulesOf(target).find((name) => closed.includes(name));
+
+/** Read on every call: the owner's change counts at once. */
 export const isClosedToAgents = (config: CoreConfig, target: string) =>
-  config.mcp.closedModules.includes(target.split('.')[0] ?? '');
+  closedIn(config.mcp.closedModules, target) !== undefined;
+
+/** Hub's own chat, the Brief written by a model, specialists and extraction (plan 264). Pages and buttons never ask. */
+export const isClosedToAssistant = (config: Pick<CoreConfig, 'privacy'>, target: string) =>
+  closedIn(config.privacy.closedToAssistant, target) !== undefined;
+
+/** Hub's own names in the agent log: the assistant and extraction, which no token identifies. */
+export const internalCallers: readonly string[] = ['assistente', 'extractor'];
+
+export const closedToAgentsText = 'closed to agents';
 
 /** The owner's choice in Impostazioni, for connected agents only: Hub's own assistant and the desk never ask here. */
 export function assertOpenToAgents(config: CoreConfig, target: string) {
-  if (isClosedToAgents(config, target))
+  const closed = closedIn(config.mcp.closedModules, target);
+  if (closed !== undefined)
     throw new TRPCError({
       code: 'FORBIDDEN',
-      message: `The module "${target.split('.')[0]}" is closed to agents, by the owner's choice in Impostazioni`,
+      message: `The module "${closed}" is ${closedToAgentsText}, by the owner's choice in Impostazioni`,
     });
 }

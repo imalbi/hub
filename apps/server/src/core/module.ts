@@ -1,3 +1,4 @@
+import type { PersonalData } from './module-states.ts';
 import type { AnyProcedure, AnyRouter } from '@trpc/server';
 import { createCapabilityRegistry, type CapabilityRegistry } from './capabilities.ts';
 export {
@@ -175,6 +176,8 @@ export type DiscoveredDeps = {
   localEngineMemory?: LocalEngineMemorySource;
   onCapability?: (capability: string, listener: () => void) => () => void;
   invokeAction?: (action: string, input?: unknown) => Promise<unknown>;
+  /** The owner closed this module (or action) to Hub's own model calls: leave its data out of the prompt. */
+  isClosedToAssistant?: (target: string) => boolean;
   reportToPrimary?: (action: string, input?: unknown) => boolean;
 };
 /** What a public module gets: the discovered deps plus the core database. */
@@ -195,6 +198,7 @@ export type ModuleDefinition = {
   tools?: readonly string[];
   runsOn?: ModuleRunsOn;
   setupNote?: (config: unknown) => string | undefined;
+  personalData?: PersonalData;
   specialist?: ModuleSpecialistSpec;
   migrations?: string;
   create: (deps: ModuleDeps & { config: unknown }) => ModuleInstance;
@@ -228,6 +232,8 @@ export function defineModule<
   runsOn?: ModuleRunsOn;
   /** Impostazioni shows this note in the module's row while it is on and still unusable (Italian text, like a schema `title`). */
   setupNote?: (config: unknown) => string | undefined;
+  /** The owner's data this module keeps, for Impostazioni > Privacy (Italian). Fields marked `privacy: true` go there too. */
+  personalData?: PersonalData;
   specialist?: ModuleSpecialistSpec<
     DiscoveredDeps &
       (NoInfer<M> extends string ? { db: Db } : NoInfer<C> extends true ? { db: Db } : unknown) & {
@@ -310,5 +316,6 @@ export { TRPCError } from '@trpc/server';
 export { errorReason, invalidGitUrl, isPeerOffline, peerOffline, receivedError, type ErrorReason } from './errors.ts';
 export { PinnedHttpError, pinnedRequest, type PinnedResponse, type PinnedTarget } from './pinned-http.ts';
 export { z };
+export type { PersonalData };
 
 export { localDay } from './day.ts';

@@ -1,4 +1,5 @@
 import { ArrowUpIcon } from '@phosphor-icons/react';
+import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
@@ -10,6 +11,7 @@ import {
   type QuestionAnswer,
 } from '../components/ui/clarifying-question.tsx';
 import { ThinkingTrace, type ThinkingStep, type ThinkingTraceLabels } from '../components/ui/thinking-trace.tsx';
+import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
 import { moduleLabel } from '../settings/module-label.ts';
 import { AssistantText } from './assistant-markdown.ts';
@@ -36,6 +38,7 @@ export interface LiveTurnExtras {
   clarification?: string;
   followUp?: string;
   cloud?: boolean;
+  closedModule?: string;
 }
 
 export interface TrackedApproval {
@@ -257,6 +260,7 @@ export function ChatTurnItem({
   const [openStepIndex, setOpenStepIndex] = useState<number | null>(null);
   const traceLabels = getThinkingTraceLabels();
   const clarifyLabels = getClarifyingLabels();
+  const narrow = useNarrow();
   const liveSteps = extras?.steps;
 
   // Hide the pending awaiting-confirmation step pill when its inline ApprovalCard renders directly below.
@@ -374,6 +378,15 @@ export function ChatTurnItem({
       ) : null}
       {outcome ? (
         <AssistantText text={outcome} className="text-label leading-relaxed font-normal text-foreground" />
+      ) : null}
+      {/* The phone has no Privacy page: there the sentence stands alone. */}
+      {extras?.closedModule && !narrow ? (
+        <Link
+          to="/desk/settings/privacy"
+          className="inline-flex min-h-touch items-center self-start rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent"
+        >
+          {m.privacy_open()}
+        </Link>
       ) : null}
       {extras?.cloud ? <p className="m-0 text-label text-muted-foreground">{m.assistant_cloud_note()}</p> : null}
       {approvals.map((approval) => (

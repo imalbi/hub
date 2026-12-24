@@ -147,6 +147,7 @@ export default defineConfig<Options>({
               'audio-error.spec.ts',
               'music.spec.ts',
               'settings.spec.ts',
+              'privacy.spec.ts',
               'primary-role.spec.ts',
               'node-status.spec.ts',
               'node-link.spec.ts',

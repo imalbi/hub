@@ -236,6 +236,8 @@ export function createExtraction(
   gate = llmGate,
   log?: { warn: (obj: Record<string, unknown>, msg: string) => void },
   llm?: LlmCapability | null,
+  /** Modules the owner closed to Hub's own model calls (plan 264). */
+  isClosed: (target: string) => boolean = () => false,
 ) {
   const numCtx = z.number().int().min(1024).max(8192).parse(options.numCtx);
   const activeLlm: LlmCapability =
@@ -253,7 +255,8 @@ export function createExtraction(
           log: log ?? { warn() {} },
         }).capability);
   async function sourceFor(selection: Selection) {
-    const source = extractionSourceSchema.parse(await adapter.read(selection));
+    const read = extractionSourceSchema.parse(await adapter.read(selection));
+    const source = { ...read, targets: read.targets.filter((item) => !isClosed(item.source.split('-')[0] ?? '')) };
     if (!sameRef(source, selection) || source.kind !== selection.kind) throw new Error('Source identity mismatch');
     new Intl.DateTimeFormat('en', { timeZone: source.timezone }).resolvedOptions();
     return source;
@@ -267,7 +270,8 @@ export function createExtraction(
     if (!source.text.includes(proposal.evidence))
       throw new BlockedProposalError('Missing source evidence', 'missing_evidence');
     const action = listActions(app()).find(
-      (action) => action.path === proposal.action && !action.pageOnly && action.kind === 'mutation',
+      (action) =>
+        action.path === proposal.action && !action.pageOnly && action.kind === 'mutation' && !isClosed(action.path),
     );
     if (!action) throw new BlockedProposalError('Target module unavailable', 'module_unavailable');
     const targets = source.targets.filter((target) => proposal.target && sameRef(target, proposal.target));
@@ -397,6 +401,8 @@ export function createExtraction(
     ) {
       owner(ctx);
       const selection = extractionSelectionSchema.parse(rawSelection);
+      if (isClosed(selection.kind === 'mail' ? 'mail' : 'notes'))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'This module is closed to the assistant' });
       const source = await sourceFor(selection);
       const chat = (temperature: number) =>
         activeLlm.chat(
@@ -418,6 +424,7 @@ export function createExtraction(
                     (action) =>
                       Object.values(expectedActions).flat().includes(action.path) &&
                       !action.pageOnly &&
+                      !isClosed(action.path) &&
                       action.kind === 'mutation',
                   ),
                 }),

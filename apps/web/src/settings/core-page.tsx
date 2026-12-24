@@ -96,7 +96,8 @@ const editableSchema = z.object({
   assistant: z.object({
     enabled: z.boolean(),
   }),
-  mcp: z.object({ enabled: z.boolean(), client: z.enum(['claude', 'codex']), closedModules: z.array(z.string()) }),
+  // `closedModules` is left out: Impostazioni > Privacy owns it, and the server keeps what a save does not send.
+  mcp: z.object({ enabled: z.boolean(), client: z.enum(['claude', 'codex']) }),
   jobs: z.object({ maxConcurrent: z.number() }),
   // An emptied folder field means "next to the database": leave it out rather than send an empty string.
   backup: z.object({
