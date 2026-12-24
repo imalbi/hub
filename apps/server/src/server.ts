@@ -11,6 +11,7 @@ import {
 } from './core/module.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from './core/capabilities.ts';
 import { createDesktopNotify } from './core/desktop-notify.ts';
+import { createPill } from './core/pill.ts';
 import { createFocusHistory } from './core/focus-history.ts';
 import { peerOffline } from './core/errors.ts';
 import { createFiles } from './core/files.ts';
@@ -331,6 +332,8 @@ export function buildServer({
     log: app.log,
     notifyRemote: nodeHub.notifyDesktop,
   });
+  const pill = createPill({ role: config.server.role, send: nodeHub.sendPill });
+  if (config.server.role === 'primary') nodeHub.onCapability('desktop', pill.resend);
   let warnBeforeExpiry: (peer: NonNullable<Awaited<ReturnType<typeof resolveNode>>>) => void = () => {};
   const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
   const confirmations = createConfirmations(Date.now, ({ name }) => {
@@ -462,6 +465,7 @@ export function buildServer({
       briefHours: config.brief,
       invokeAction,
       desktopNotify: desktopNotify.notify,
+      showPill: pill.show,
       ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
       ...(config.server.role === 'secondary'
         ? { reportToPrimary: (action: string, input?: unknown) => nodeLink?.report(action, input) ?? false }
@@ -496,6 +500,7 @@ export function buildServer({
       'schedules',
       'catalog',
       'nodes',
+      'pill',
     ];
     const registerModuleRoutes = (name: string, routes: NonNullable<ModuleInstance['routes']>) => {
       scope.register(
@@ -633,6 +638,7 @@ export function buildServer({
         push,
         specialists,
         hasTool: deps.hasTool,
+        pill,
         serverPrivacyPath: fallback ? serverPrivacyPath(fallback.normalDbPath) : undefined,
         onCoreSaved: (saved) => {
           if (!deps.llmGate || deps.llmGate === llmGate) gate.setConcurrency(saved.assistant.parallel);
@@ -753,7 +759,9 @@ export function buildServer({
           restart: () => false,
         },
         onNotify: desktopNotify.sendLocal,
+        onPill: pill.receive,
         onStatusChange: (connected) => {
+          if (!connected) pill.show(null);
           enterWatcher?.notifyConnected(connected);
           replicaSchedule?.notifyConnected(connected);
         },

@@ -904,6 +904,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   });
   let callNum = 0;
   const seenHeaders: Array<RequestInit['headers'] | undefined> = [];
+  const seenBodies: Array<RequestInit['body'] | undefined> = [];
 
   const link = createNodeLink({
     nodeId: 'pc-llm',
@@ -913,6 +914,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
     llmFetch: async (url, init) => {
       callNum += 1;
       seenHeaders.push(init?.headers);
+      seenBodies.push(init?.body);
       activeCalls += 1;
       maxConcurrent = Math.max(maxConcurrent, activeCalls);
       try {
@@ -997,6 +999,7 @@ void test('A3: secondary advertises local-llm only when probe succeeds, serializ
   // req-1 completed, req-queued-cancel skipped, req-3 is now in flight; cancel req-3.
   assert.equal(maxConcurrent, 1);
   assert.deepEqual(seenHeaders, [{ 'content-type': 'application/json' }, undefined]);
+  assert.deepEqual(seenBodies, ['{"prompt":"SECRET_PROMPT_1"}', '{"prompt":"abort-in-flight"}']);
   const res1 = z.record(z.string(), z.unknown()).parse(JSON.parse(ws.sent[2] ?? '{}'));
   assert.equal(res1.t, 'llm-res');
   assert.equal(res1.reqId, 'req-1');

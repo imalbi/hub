@@ -1,8 +1,9 @@
+import { pillSchema, type Pill } from './pill.ts';
 import { z } from 'zod';
 import { themeValuesSchema } from './theme-values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
-export const NODE_PROTOCOL = 6;
+export const NODE_PROTOCOL = 7;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 /** The receiver closes the whole link on a larger frame, so each sender must refuse it first. */
@@ -221,11 +222,17 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
     body: z.string().max(300),
     sound: z.boolean(),
   }),
+  z.strictObject({
+    t: z.literal('pill'),
+    pill: pillSchema.nullable(),
+    sentAtMs: z.number().int().positive(),
+  }),
   llmFetchFrameSchema,
   assistantResFrameSchema,
 ]);
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;
+export type DesktopPill = { pill: Pill | null; sentAtMs: number };
 export type DesktopNotification = { title: string; body: string; sound: boolean };
 
 function rawToUtf8(raw: unknown): string | null {

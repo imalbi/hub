@@ -21,6 +21,7 @@ import {
   skewFor,
   type ClockSkew,
   type DesktopNotification,
+  type DesktopPill,
   type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
@@ -864,6 +865,11 @@ export function createNodeHub({
     return sendFrame(conn.socket, { t: 'notify', ...notification });
   }
 
+  function sendPill(frame: DesktopPill): boolean {
+    const conn = findCapabilityPeer('desktop');
+    return conn ? sendFrame(conn.socket, { t: 'pill', ...frame }) : false;
+  }
+
   function llmFetch({
     url,
     method,
@@ -1082,6 +1088,7 @@ export function createNodeHub({
     request,
     openSubscription,
     notifyDesktop,
+    sendPill,
     llmFetch,
     setAssistantAsk,
     setReportTarget,

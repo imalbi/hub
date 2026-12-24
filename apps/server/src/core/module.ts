@@ -1,3 +1,4 @@
+import type { Pill } from './pill.ts';
 import type { PersonalData } from './module-states.ts';
 import type { AnyProcedure, AnyRouter } from '@trpc/server';
 import { createCapabilityRegistry, type CapabilityRegistry } from './capabilities.ts';
@@ -172,6 +173,8 @@ export type DiscoveredDeps = {
   wakeTargets?: WakeTargets;
   sendUdp?: SendUdp;
   desktopNotify: DesktopNotify;
+  /** The line in the desktop bar's pill; null takes it away. */
+  showPill?: (pill: Pill | null) => void;
   remoteCaelestia?: RemoteCaelestia;
   localEngineMemory?: LocalEngineMemorySource;
   onCapability?: (capability: string, listener: () => void) => () => void;

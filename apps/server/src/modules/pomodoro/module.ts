@@ -7,13 +7,14 @@ export const pomodoroModule = defineModule({
   provides: ['pomodoro-durations'],
   coreDb: true,
   config: configSchema,
-  create({ db, config, log, focusHistory, capabilities, desktopNotify }) {
+  create({ db, config, log, focusHistory, capabilities, desktopNotify, showPill }) {
     const live = createPomodoro(
       db,
       desktopNotify,
       config,
       (err) => log.error({ err }, 'Pomodoro deadline failed'),
       (tag) => focusHistory.changed(tag),
+      showPill,
     );
     capabilities.register('pomodoro-durations', { get: live.durations, subscribe: live.subscribeDurations });
     return { router: createPomodoroRouter(live), close: () => live.close() };

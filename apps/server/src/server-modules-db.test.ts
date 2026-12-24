@@ -107,6 +107,7 @@ void test('a discovered module without migrations gets no database', async (t) =
     'log',
     'run',
     'seedSchedule',
+    'showPill',
     'trackJob',
     'zones',
   ]);

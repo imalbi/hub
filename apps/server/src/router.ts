@@ -20,6 +20,7 @@ import { buildCoreContextLines } from './modules/calendar/context.ts';
 import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
 import { createPush, createPushRouter, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
+import { createPill, createPillRouter } from './core/pill.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
 import { forwardToPc } from './core/pc-forward.ts';
@@ -103,6 +104,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     specialists,
     serverPrivacyPath,
     onCoreSaved,
+    pill = createPill({ role, send: () => false }),
     hasTool = hasToolInPath,
   }: {
     onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
@@ -132,6 +134,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     specialists?: Map<string, RegisteredSpecialist>;
     serverPrivacyPath?: string;
     onCoreSaved?: (config: Config) => void;
+    pill?: ReturnType<typeof createPill>;
     hasTool?: ToolLookup;
   } = {},
 ) {
@@ -477,6 +480,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     extraction: createExtractionRouter(extractionService, deps.capabilities, extractionAdapter),
     nodes: createNodesRouter(effectiveNodeHub),
     schedules: schedulesRouter,
+    pill: createPillRouter(pill),
   });
   finalRouter = appRouter;
   if (role === 'primary' && invokeAction) {

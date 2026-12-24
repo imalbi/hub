@@ -21,8 +21,8 @@ const validScheme = {
   },
 };
 
-void test('R1: NODE_PROTOCOL is 6 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
-  assert.equal(NODE_PROTOCOL, 6);
+void test('R1: NODE_PROTOCOL is 7 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
+  assert.equal(NODE_PROTOCOL, 7);
 
   const notify = parsePrimaryFrame(
     JSON.stringify({ t: 'notify', title: 'Concentrazione completata', body: '', sound: true }),

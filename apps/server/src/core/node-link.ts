@@ -14,6 +14,7 @@ import {
   NODE_PROTOCOL,
   parsePrimaryFrame,
   type DesktopNotification,
+  type DesktopPill,
   type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
@@ -143,6 +144,7 @@ export function createNodeLink({
   router,
   baseContext,
   onNotify,
+  onPill,
   onStatusChange,
   llmFetch = fetch,
   llmGate = createLlmGate(),
@@ -164,6 +166,7 @@ export function createNodeLink({
   router?: AnyRouter;
   baseContext?: Omit<Context, 'client' | 'remoteAddress'>;
   onNotify?: (notification: DesktopNotification) => void | Promise<void>;
+  onPill?: (frame: DesktopPill) => void;
   onStatusChange?: (connected: boolean) => void;
   llmFetch?: typeof fetch;
   llmGate?: LlmGate;
@@ -460,9 +463,14 @@ export function createNodeLink({
           signal,
         });
       try {
-        const res = await llmGate((gateSignal) => runCall(AbortSignal.any([controller.signal, gateSignal])), {
-          timeoutMs: 120_000,
-        });
+        const res = await llmGate(
+          (gateSignal) => {
+            // Cancelled while it waited in the queue: the model must not start it.
+            controller.signal.throwIfAborted();
+            return runCall(AbortSignal.any([controller.signal, gateSignal]));
+          },
+          { timeoutMs: 120_000 },
+        );
         if (isStreamingLlmBody(frame.body) && res.ok && res.body) {
           const reader = res.body.getReader();
           const decoder = new TextDecoder();
@@ -774,6 +782,10 @@ export function createNodeLink({
           .catch((err: unknown) => {
             log.warn({ err, nodeId }, 'Desktop notification handler failed');
           });
+        return;
+      }
+      if (frame.t === 'pill') {
+        onPill?.({ pill: frame.pill, sentAtMs: frame.sentAtMs });
         return;
       }
       if (frame.t === 'sub-stop') {

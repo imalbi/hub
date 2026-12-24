@@ -21,6 +21,7 @@ export const HARD_DENIED_PREFIXES: ReadonlySet<string> = new Set([
   'nodes',
   'jobs',
   'schedules',
+  'pill',
 ]);
 
 /** Core routers a `pc` caller may reach on the secondary (the router's own procedures still run as the PC). */
