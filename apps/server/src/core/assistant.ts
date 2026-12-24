@@ -432,7 +432,7 @@ export function createAssistantRouter(
             { kind: 'agent', agentId: 0, name: 'assistente' },
             instantAction.path,
             instant.args,
-            { propose: instantAction.propose, askedIn },
+            { internal: true, propose: instantAction.propose, askedIn },
           );
           const pending = pendingSchema.safeParse(result.result);
           const stepStatus = result.isError ? 'failed' : pending.success ? 'awaiting confirmation' : 'done';
@@ -843,6 +843,7 @@ export function createAssistantRouter(
           action.path,
           args,
           {
+            internal: true,
             propose: action.propose,
             askedIn,
             onConfirmed: (saved, value) => {

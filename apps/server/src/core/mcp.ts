@@ -15,6 +15,7 @@ import { extractToken, hasAgentPcAccess, isHostTokenPeer, resolveAgent, type IsL
 import type { Db } from '../db/index.ts';
 import { listActions } from './registry.ts';
 import { callAgentAction } from './agent-action.ts';
+import { isClosedToAgents } from './agent-privacy.ts';
 import type { Context } from './trpc.ts';
 import type { createConfirmations } from './confirmations.ts';
 
@@ -47,6 +48,7 @@ export function registerMcp(
     // oxlint-disable-next-line no-underscore-dangle
     const procedures = router._def.procedures;
     const resources = Object.entries(procedures).flatMap(([path, procedure]) => {
+      if (isClosedToAgents(baseContext.config, path)) return [];
       const separator = path.lastIndexOf('.');
       const parent = path.slice(0, separator);
       const field = path.slice(separator + 1);
@@ -92,7 +94,12 @@ export function registerMcp(
       const launchers = await hasAgentPcAccess(db, client);
       return {
         tools: listActions(router, await hidden())
-          .filter((action) => !action.pageOnly && (!action.ownerOnly || (action.desktopLauncher && launchers)))
+          .filter(
+            (action) =>
+              !action.pageOnly &&
+              !isClosedToAgents(baseContext.config, action.path) &&
+              (!action.ownerOnly || (action.desktopLauncher && launchers)),
+          )
           .map((action) =>
             ToolSchema.parse({
               name: mcpToolName(action.path),

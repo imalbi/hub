@@ -303,6 +303,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     onCoreSaved: (saved) => {
       liveAssistant = saved.assistant;
       config.assistant = saved.assistant;
+      config.mcp = saved.mcp;
       if (gate === llmGate) gate.setConcurrency(saved.assistant.parallel);
       onCoreSaved?.(saved);
     },

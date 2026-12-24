@@ -372,7 +372,10 @@ for (const [paused, via] of [
       const after = await timeText(page).textContent();
       expect(after).not.toBe('25:00');
       // What the owner sees are the rolling digits, not the screen reader text: once they settle they must agree.
-      await expect.poll(() => shownDigits(page), { timeout: 5000 }).toBe(await timeText(page).textContent());
+      // Both are read at every try: the clock goes on, a time read once would never come back.
+      await expect
+        .poll(async () => (await shownDigits(page)) === (await timeText(page).textContent()), { timeout: 5000 })
+        .toBe(true);
       // Paused, the time is frozen; running, it has gone on by at most a few seconds.
       const secondsOf = (text: string | null) => Number(text?.slice(0, 2)) * 60 + Number(text?.slice(3));
       const gone = secondsOf(before) - secondsOf(after);

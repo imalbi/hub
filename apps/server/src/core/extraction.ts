@@ -514,6 +514,7 @@ export function createExtraction(
         review.action,
         review.input,
         {
+          internal: true,
           confirmedExecution: {
             deviceForbidden: true,
             run: async (invoke) => {

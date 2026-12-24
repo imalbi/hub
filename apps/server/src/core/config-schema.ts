@@ -217,8 +217,14 @@ export const coreConfigSchema = z.object({
           description: 'Quale agente usare per collegarsi a Hub e avviare le skill.',
           optionLabels: { claude: 'Claude Code', codex: 'Codex' },
         }),
+      closedModules: z.array(z.string().trim().toLowerCase().min(1)).default([]).meta({
+        manual: true,
+        title: 'Moduli chiusi agli agenti',
+        description:
+          'Nomi dei moduli che gli agenti collegati non possono leggere né usare, per esempio relazioni. La chat di Hub continua a usarli.',
+      }),
     })
-    .default({ enabled: true, client: 'claude' })
+    .default({ enabled: true, client: 'claude', closedModules: [] })
     .meta({ title: 'MCP', description: 'Collegamento degli agenti a Hub.' }),
   jobs: z
     .object({

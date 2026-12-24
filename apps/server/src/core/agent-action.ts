@@ -4,6 +4,7 @@ import type { Context } from './trpc.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { recordAgentCall } from './agent-audit.ts';
+import { assertOpenToAgents } from './agent-privacy.ts';
 
 export async function callAgentAction(
   router: AnyRouter,
@@ -13,11 +14,14 @@ export async function callAgentAction(
   name: string,
   args: Record<string, unknown> = {},
   {
+    internal = false,
     propose = false,
     askedIn,
     onConfirmed,
     confirmedExecution,
   }: {
+    /** Hub's own assistant and extraction. Anyone else is a connected agent, kept out of the modules closed to agents. */
+    internal?: boolean;
     /** The assistant's changes to the owner's data: wait for a human tap, which may edit the input. */
     propose?: boolean;
     /** The assistant's message this call answers, so its card stands under it. */
@@ -35,6 +39,7 @@ export async function callAgentAction(
   let result: unknown;
   let isError = false;
   try {
+    if (!internal) assertOpenToAgents(context.config, name);
     if (!action) throw new Error('Unknown tool');
     const input = action.schema === null ? undefined : (args ?? {});
     const ctx: Context = { ...context, client };
@@ -62,6 +67,8 @@ export async function callAgentAction(
           await validateActionInput(router, action.path, z.record(z.string(), z.unknown()).parse(edited));
         },
         run: async (edited) => {
+          // It runs as the owner: closed while waiting, nothing further on would stop it.
+          if (!internal) assertOpenToAgents(context.config, action.path);
           const chosen = edited ?? input;
           const execute = () =>
             invoke(

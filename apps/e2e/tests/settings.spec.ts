@@ -145,12 +145,22 @@ if (!example) {
       await mcp.getByRole('switch', { name: 'Attivo' }).uncheck();
       await mcp.getByLabel('Client').click();
       await page.getByRole('option', { name: 'Codex' }).click();
+      const closed = mcp.getByRole('combobox', { name: 'Moduli chiusi agli agenti' });
+      await closed.fill('posta');
+      await closed.press('Enter');
+      await page.getByRole('button', { name: 'Salva e riavvia' }).click();
+      await expect(mcp.getByText(/^Modulo sconosciuto: posta\. Nomi validi: /)).toBeVisible();
+      await mcp.getByRole('button', { name: 'Rimuovi posta' }).click();
+      await closed.fill('notes');
+      await closed.press('Enter');
       await page.getByRole('button', { name: 'Aumenta Job simultanei' }).click();
       await page.getByRole('button', { name: 'Salva e riavvia' }).click();
       await expect(page.getByText('Impostazioni salvate, Hub è di nuovo attivo')).toBeVisible(RESTARTED);
       await expect
         .poll(async () => core(), RESTARTED)
         .toEqual({ mcp: false, mcpClient: 'codex', jobs: original.jobs + 1 });
+      await page.goto('/desk/settings/core');
+      await expect(mcp.getByText('notes', { exact: true }).first()).toBeVisible();
       await page.goto('/desk/devices');
       const command = page.getByText('codex mcp add hub --url http://127.0.0.1:4180/mcp', { exact: true });
       await expect(command).toBeVisible();
@@ -161,7 +171,10 @@ if (!example) {
       expect((await pc.get(`${server}/mcp`)).status()).toBe(404);
     } finally {
       await pc.post('/trpc/settings.saveCore', {
-        data: { mcp: { enabled: original.mcp, client: original.mcpClient }, jobs: { maxConcurrent: original.jobs } },
+        data: {
+          mcp: { enabled: original.mcp, client: original.mcpClient, closedModules: [] },
+          jobs: { maxConcurrent: original.jobs },
+        },
       });
       await expect.poll(async () => core().catch(() => null), RESTARTED).toEqual(original);
     }

@@ -16,6 +16,7 @@ import {
   secretPaths,
   setAt,
 } from './settings-config.ts';
+import { assertOpenToAgents } from './agent-privacy.ts';
 import { agentOrLoopbackProcedure, protectedProcedure, router } from './trpc.ts';
 
 /** Exit code that asks the service manager for a new start (`Restart=on-failure` restarts on any non-zero code). */
@@ -166,6 +167,22 @@ export function createSettingsRouter({
               ok: false as const,
               issues: parsed.error.issues.map(({ path, message }) => ({ path: path.map(String), message })),
             };
+          // A mistyped name would leave the module open while the page says closed. One closed earlier may be gone since.
+          const before = editableCoreSchema.parse(file).mcp.closedModules;
+          const names = states.list().map(({ name }) => name);
+          const unknown = parsed.data.mcp.closedModules.filter(
+            (name) => !before.includes(name) && !names.includes(name),
+          );
+          if (unknown.length > 0)
+            return {
+              ok: false as const,
+              issues: [
+                {
+                  path: ['mcp', 'closedModules'],
+                  message: `Modulo sconosciuto: ${unknown.join(', ')}. Nomi validi: ${names.toSorted().join(', ')}.`,
+                },
+              ],
+            };
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           onCoreSaved?.(parsed.data);
           return { ok: true as const, restarting: ctx.restart() };
@@ -201,6 +218,7 @@ export function createSettingsRouter({
       .input(z.object({ module: z.string() }))
       .query(async ({ ctx, input }) => {
         const info = known(input.module);
+        if (ctx.client.kind === 'agent') assertOpenToAgents(ctx.config, info.name);
         const path = requirePath();
         const paths = info.schema ? secretPaths(info.schema) : [];
         const file = await readConfigJson(path);
@@ -229,6 +247,7 @@ export function createSettingsRouter({
       .mutation(({ ctx, input }) =>
         queue.add(async () => {
           const info = known(input.module);
+          if (ctx.client.kind === 'agent') assertOpenToAgents(ctx.config, info.name);
           const path = requirePath();
           const file = await readConfigJson(path);
           let next = file;
