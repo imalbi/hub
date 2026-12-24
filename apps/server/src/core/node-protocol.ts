@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { themeValuesSchema } from './theme-values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
-export const NODE_PROTOCOL = 7;
+export const NODE_PROTOCOL = 8;
+export const BAR_SEARCH_MAX_ROWS = 6;
+export const BAR_SEARCH_MAX_TITLE = 160;
+export const BAR_SEARCH_MAX_EXCERPT = 200;
+export const BAR_SEARCH_HREF_PATTERN = /^\/desk(?:[/?].*)?$/;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 3_000;
 /** The receiver closes the whole link on a larger frame, so each sender must refuse it first. */
@@ -135,6 +139,45 @@ export const assistantAskFrameSchema = z.strictObject({
 
 export type AssistantAskFrame = z.infer<typeof assistantAskFrameSchema>;
 
+export const searchBarRowSchema = z.strictObject({
+  module: z.string().min(1).max(64),
+  title: z.string().min(1).max(BAR_SEARCH_MAX_TITLE),
+  excerpt: z.string().max(BAR_SEARCH_MAX_EXCERPT),
+  day: z.string().max(32).nullable(),
+  href: z.string().regex(BAR_SEARCH_HREF_PATTERN),
+});
+
+export type SearchBarRow = z.infer<typeof searchBarRowSchema>;
+
+const cut = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : value);
+
+/** Keeps at most 6 valid bar-search rows: long texts are cut, a foreign href is dropped. */
+export function filterSearchBarRows(rows: readonly unknown[]): SearchBarRow[] {
+  const out: SearchBarRow[] = [];
+  for (const raw of rows) {
+    if (out.length >= BAR_SEARCH_MAX_ROWS) break;
+    if (typeof raw !== 'object' || raw === null) continue;
+    const candidate = {
+      module: 'module' in raw ? raw.module : undefined,
+      title: 'title' in raw ? cut(raw.title, BAR_SEARCH_MAX_TITLE) : undefined,
+      excerpt: 'excerpt' in raw ? cut(raw.excerpt, BAR_SEARCH_MAX_EXCERPT) : undefined,
+      day: 'day' in raw ? raw.day : undefined,
+      href: 'href' in raw ? raw.href : undefined,
+    };
+    const parsed = searchBarRowSchema.safeParse(candidate);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+export const searchAskFrameSchema = z.strictObject({
+  t: z.literal('search-ask'),
+  reqId: z.string().min(1),
+  query: z.string().trim().min(1).max(100),
+});
+
+export type SearchAskFrame = z.infer<typeof searchAskFrameSchema>;
+
 export const reportFrameSchema = z.strictObject({
   t: z.literal('report'),
   action: z.string().min(1),
@@ -153,6 +196,7 @@ export const secondaryFrameSchema = z.discriminatedUnion('t', [
   llmChunkFrameSchema,
   llmResFrameSchema,
   assistantAskFrameSchema,
+  searchAskFrameSchema,
   reportFrameSchema,
   cancelFrameSchema,
 ]);
@@ -192,6 +236,25 @@ export const assistantResFrameSchema = z.discriminatedUnion('ok', [
 
 export type AssistantResFrame = z.infer<typeof assistantResFrameSchema>;
 
+const searchResOkFrameSchema = z.strictObject({
+  t: z.literal('search-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(true),
+  rows: z.array(searchBarRowSchema).max(BAR_SEARCH_MAX_ROWS),
+});
+
+const searchResErrFrameSchema = z.strictObject({
+  t: z.literal('search-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(false),
+  code: z.string().min(1),
+  message: z.string().max(300),
+});
+
+export const searchResFrameSchema = z.discriminatedUnion('ok', [searchResOkFrameSchema, searchResErrFrameSchema]);
+
+export type SearchResFrame = z.infer<typeof searchResFrameSchema>;
+
 export const primaryFrameSchema = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('req'),
@@ -229,6 +292,7 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
   }),
   llmFetchFrameSchema,
   assistantResFrameSchema,
+  searchResFrameSchema,
 ]);
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;

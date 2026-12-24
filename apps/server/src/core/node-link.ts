@@ -4,7 +4,7 @@ import { callTRPCProcedure, getTRPCErrorFromUnknown, TRPCError, type AnyRouter }
 import type { AssistantAnswer } from './assistant.ts';
 import type { Client } from './auth.ts';
 import { createLlmGate, type LlmGate } from './llm-gate.ts';
-import { receivedError } from './errors.ts';
+import { peerOffline, receivedError } from './errors.ts';
 import { isStreamingLlmBody, validateLlmFetchRequest } from './llm-remote.ts';
 import type { NodeHubLog } from './node-hub.ts';
 import {
@@ -19,6 +19,7 @@ import {
   type HelloFrame,
   type PeerModuleInfo,
   type PrimaryFrame,
+  type SearchBarRow,
 } from './node-protocol.ts';
 import { readNodeTokenFile } from './node-token-file.ts';
 import { checkRemotePolicy, type RemotePolicy } from './remote-policy.ts';
@@ -27,6 +28,7 @@ import { themeValuesSchema } from './theme-values.ts';
 
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const ASSISTANT_ASK_TIMEOUT_MS = 45_000;
+const SEARCH_ASK_TIMEOUT_MS = 4_000;
 const DEFAULT_RECONNECT_MS = 5_000;
 // At boot the hub can start before the local LLM engine answers; keep probing so the link can announce local-llm later.
 const DEFAULT_PROBE_RETRY_MS = 15_000;
@@ -207,6 +209,14 @@ export function createNodeLink({
     }
   >();
   const subscriptions = new Map<string, AbortController>();
+  let pendingSearch: {
+    reqId: string;
+    timer: NodeJS.Timeout;
+    startedAt: number;
+    resolve: (rows: SearchBarRow[]) => void;
+    reject: (error: unknown) => void;
+    cleanupSignal?: () => void;
+  } | null = null;
   let caelestiaAbort: AbortController | null = null;
 
   function abortInFlight() {
@@ -237,9 +247,21 @@ export function createNodeLink({
     caelestiaAbort = null;
   }
 
+  function rejectPendingSearch(error: unknown, outcome: 'offline' | 'cancelled', sendCancel: boolean) {
+    const entry = pendingSearch;
+    if (!entry) return;
+    pendingSearch = null;
+    clearTimeout(entry.timer);
+    entry.cleanupSignal?.();
+    if (sendCancel && socket) sendFrame(socket, { t: 'cancel', reqId: entry.reqId });
+    log.info({ nodeId, outcome, durationMs: Date.now() - entry.startedAt }, 'Forwarded search-ask');
+    entry.reject(error);
+  }
+
   function abortAllWork() {
     abortInFlight();
     rejectPendingAssistant();
+    rejectPendingSearch(peerOffline(), 'offline', false);
     abortSubscriptions();
     abortCaelestia();
   }
@@ -810,6 +832,22 @@ export function createNodeLink({
         }
         log.warn({ nodeId, outcome: 'error', code: frame.code, durationMs }, 'Forwarded assistant-ask');
         entry.reject(receivedError(frame.code, frame.message));
+        return;
+      }
+      if (frame.t === 'search-res') {
+        const entry = pendingSearch;
+        if (!entry || entry.reqId !== frame.reqId) return;
+        pendingSearch = null;
+        clearTimeout(entry.timer);
+        entry.cleanupSignal?.();
+        const durationMs = Date.now() - entry.startedAt;
+        if (frame.ok) {
+          log.info({ nodeId, outcome: 'ok', durationMs, count: frame.rows.length }, 'Forwarded search-ask');
+          entry.resolve(frame.rows);
+          return;
+        }
+        log.warn({ nodeId, outcome: 'error', code: frame.code, durationMs }, 'Forwarded search-ask');
+        entry.reject(receivedError(frame.code, frame.message));
       }
     });
 
@@ -947,13 +985,62 @@ export function createNodeLink({
     });
   }
 
+  function searchBar(query: string, signal?: AbortSignal): Promise<SearchBarRow[]> {
+    rejectPendingSearch(new DOMException('Superseded by newer search', 'AbortError'), 'cancelled', true);
+    if (signal?.aborted) {
+      return Promise.reject(
+        signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'),
+      );
+    }
+    const ws = socket;
+    if (stopped || !ws || ws.readyState !== WS_OPEN) {
+      return Promise.reject(peerOffline());
+    }
+    const reqId = randomUUID();
+    const startedAt = Date.now();
+    return new Promise((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => {
+        if (pendingSearch?.reqId !== reqId) return;
+        const reason =
+          signal?.reason instanceof Error
+            ? signal.reason
+            : new DOMException('The operation was aborted.', 'AbortError');
+        rejectPendingSearch(reason, 'cancelled', true);
+      };
+      const cleanupSignal = signal
+        ? () => {
+            signal.removeEventListener('abort', onAbort);
+          }
+        : undefined;
+      timer = setTimeout(() => {
+        if (pendingSearch?.reqId !== reqId) return;
+        pendingSearch = null;
+        cleanupSignal?.();
+        sendFrame(ws, { t: 'cancel', reqId });
+        log.warn({ nodeId, outcome: 'timeout', durationMs: Date.now() - startedAt }, 'Forwarded search-ask');
+        reject(new TRPCError({ code: 'TIMEOUT', message: 'Primary search request timed out' }));
+      }, SEARCH_ASK_TIMEOUT_MS);
+      timer.unref();
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      pendingSearch = { reqId, timer, startedAt, resolve, reject, cleanupSignal };
+      if (!sendFrame(ws, { t: 'search-ask', reqId, query })) {
+        pendingSearch = null;
+        clearTimeout(timer);
+        cleanupSignal?.();
+        log.warn({ nodeId, outcome: 'offline', durationMs: Date.now() - startedAt }, 'Forwarded search-ask');
+        reject(peerOffline());
+      }
+    });
+  }
+
   function report(action: string, input?: unknown): boolean {
     const ws = socket;
     if (!ws) return false;
     return sendFrame(ws, { t: 'report', action, ...(input !== undefined && { input }) });
   }
 
-  return { start, stop, isConnected, askAssistant, report };
+  return { start, stop, isConnected, askAssistant, searchBar, report };
 }
 
 export type NodeLink = ReturnType<typeof createNodeLink>;

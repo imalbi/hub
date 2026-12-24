@@ -367,6 +367,7 @@ void test('A3: privacy filters closed modules before counting for assistant and 
     agentRequest: true,
   });
   await assert.rejects(() => confirmedAgentCaller.search.all({ query: 'alfa' }), /Only the PC can do this/);
+  await assert.rejects(() => confirmedAgentCaller.search.bar({ query: 'alfa' }), /FORBIDDEN|Only the PC/);
 });
 
 void test('A4: throwing, hanging, or off modules do not stop other modules', async (t) => {

@@ -789,3 +789,99 @@ void test('a request too large for one frame is refused here and never sent, so 
   assert.equal(socket.sent.length, before);
   assert.equal(socket.readyState, 1);
 });
+
+void test('A1/A2: node-hub drops bad search rows, cancels superseded search, and never logs query or titles', async (t) => {
+  const { db, rows } = setupDb(t);
+  const logs: Array<Record<string, unknown>> = [];
+  const hub = createNodeHub({
+    db,
+    role: 'primary',
+    hubVersion: '1.0.0',
+    buildId: 'abc',
+    log: { info: (obj) => logs.push(obj), warn: (obj) => logs.push(obj), error: (obj) => logs.push(obj) },
+  });
+  t.after(() => hub.close());
+
+  let releaseFirst!: () => void;
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstAborted = false;
+
+  hub.setSearch(async (query, signal) => {
+    if (query === 'SECRET_OLD_QUERY') {
+      return await new Promise((resolve) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            firstAborted = true;
+            resolve([]);
+          },
+          { once: true },
+        );
+        void firstBlocked.then(() =>
+          resolve([
+            {
+              module: 'notes',
+              title: 'SECRET_OLD_TITLE',
+              excerpt: 'stale',
+              day: '2026-12-01',
+              href: '/desk?module=notes',
+            },
+          ]),
+        );
+      });
+    }
+    return [
+      {
+        module: 'study',
+        title: 'SECRET_NEW_TITLE',
+        excerpt: 'ok',
+        day: '2026-12-20',
+        href: '/desk?module=study',
+      },
+      {
+        module: 'notes',
+        title: 'BAD_FOREIGN_HREF',
+        excerpt: 'drop',
+        day: null,
+        href: 'https://evil.example/desk',
+      },
+    ];
+  });
+
+  const peer = { peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() };
+  const socket = new FakeNodeSocket();
+  hub.attach(peer, socket);
+  socket.receive(validHello());
+
+  socket.receive({ t: 'search-ask', reqId: 's-old', query: 'SECRET_OLD_QUERY' });
+  socket.receive({ t: 'search-ask', reqId: 's-new', query: 'SECRET_NEW_QUERY' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  releaseFirst();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(firstAborted, true);
+  assert.equal(socket.sent.length, 1);
+  assert.deepEqual(JSON.parse(socket.sent[0] ?? '{}'), {
+    t: 'search-res',
+    reqId: 's-new',
+    ok: true,
+    rows: [
+      {
+        module: 'study',
+        title: 'SECRET_NEW_TITLE',
+        excerpt: 'ok',
+        day: '2026-12-20',
+        href: '/desk?module=study',
+      },
+    ],
+  });
+
+  const serializedLogs = JSON.stringify(logs);
+  assert.equal(serializedLogs.includes('SECRET_OLD_QUERY'), false);
+  assert.equal(serializedLogs.includes('SECRET_NEW_QUERY'), false);
+  assert.equal(serializedLogs.includes('SECRET_OLD_TITLE'), false);
+  assert.equal(serializedLogs.includes('SECRET_NEW_TITLE'), false);
+  assert.equal(serializedLogs.includes('BAD_FOREIGN_HREF'), false);
+});

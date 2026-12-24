@@ -17,6 +17,7 @@ import {
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
   NODE_PROTOCOL,
+  filterSearchBarRows,
   parseSecondaryFrame,
   skewFor,
   type ClockSkew,
@@ -25,6 +26,7 @@ import {
   type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
+  type SearchBarRow,
 } from './node-protocol.ts';
 
 const MAX_MANIFEST_BYTES = 8192;
@@ -124,6 +126,7 @@ type PendingLlmRequest = {
 };
 
 type AssistantAskHandler = (text: string, signal: AbortSignal) => Promise<AssistantAnswer>;
+type SearchBarHandler = (query: string, signal: AbortSignal) => Promise<SearchBarRow[]>;
 
 type ReportTarget = {
   router: AnyRouter;
@@ -156,6 +159,7 @@ type ActiveConnection = {
   pendingLlm: Map<string, PendingLlmRequest>;
   assistantQueue: Promise<void>;
   inFlightAssistant: Map<string, AbortController>;
+  inFlightSearch: Map<string, AbortController>;
   subscriptions: Map<string, DesiredSubscription>;
   cleanup: () => void;
 };
@@ -271,6 +275,7 @@ export function createNodeHub({
   const desiredSubs = new Map<string, DesiredSubscription>();
   const capabilityListeners = new Map<string, Set<() => void>>();
   let assistantAskHandler: AssistantAskHandler | undefined;
+  let searchHandler: SearchBarHandler | undefined;
   let reportTarget: ReportTarget | undefined;
   let currentFallback: FallbackStateInfo | undefined;
   let currentFallbackNotice: FallbackNoticeInfo | undefined;
@@ -338,6 +343,10 @@ export function createNodeHub({
     }
     for (const [reqId, controller] of conn.inFlightAssistant) {
       conn.inFlightAssistant.delete(reqId);
+      controller.abort();
+    }
+    for (const [reqId, controller] of conn.inFlightSearch) {
+      conn.inFlightSearch.delete(reqId);
       controller.abort();
     }
   }
@@ -495,6 +504,7 @@ export function createNodeHub({
         pendingLlm: new Map(),
         assistantQueue: Promise.resolve(),
         inFlightAssistant: new Map(),
+        inFlightSearch: new Map(),
         subscriptions: new Map(),
         cleanup: disposeListeners,
       };
@@ -590,6 +600,64 @@ export function createNodeHub({
         });
       } finally {
         if (conn.inFlightAssistant.get(reqId) === controller) conn.inFlightAssistant.delete(reqId);
+      }
+    }
+
+    async function executeSearchAsk(conn: ActiveConnection, reqId: string, query: string, controller: AbortController) {
+      if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+        if (conn.inFlightSearch.get(reqId) === controller) conn.inFlightSearch.delete(reqId);
+        return;
+      }
+      const startedAt = Date.now();
+      if (!searchHandler) {
+        log.warn({ nodeId: conn.nodeId, outcome: 'unavailable', durationMs: 0 }, 'Handled search-ask');
+        sendFrame(conn.socket, {
+          t: 'search-res',
+          reqId,
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          message: 'Search unavailable',
+        });
+        if (conn.inFlightSearch.get(reqId) === controller) conn.inFlightSearch.delete(reqId);
+        return;
+      }
+      try {
+        const rawRows = await searchHandler(query, controller.signal);
+        if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+          log.info(
+            { nodeId: conn.nodeId, outcome: 'cancelled', durationMs: Date.now() - startedAt },
+            'Handled search-ask',
+          );
+          return;
+        }
+        const rows = filterSearchBarRows(rawRows);
+        log.info(
+          { nodeId: conn.nodeId, outcome: 'ok', durationMs: Date.now() - startedAt, count: rows.length },
+          'Handled search-ask',
+        );
+        sendFrame(conn.socket, { t: 'search-res', reqId, ok: true, rows });
+      } catch (error) {
+        if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+          log.info(
+            { nodeId: conn.nodeId, outcome: 'cancelled', durationMs: Date.now() - startedAt },
+            'Handled search-ask',
+          );
+          return;
+        }
+        const trpcError = getTRPCErrorFromUnknown(error);
+        log.warn(
+          { nodeId: conn.nodeId, outcome: 'error', code: trpcError.code, durationMs: Date.now() - startedAt },
+          'Handled search-ask',
+        );
+        sendFrame(conn.socket, {
+          t: 'search-res',
+          reqId,
+          ok: false,
+          code: trpcError.code,
+          message: trpcError.message.slice(0, 300),
+        });
+      } finally {
+        if (conn.inFlightSearch.get(reqId) === controller) conn.inFlightSearch.delete(reqId);
       }
     }
 
@@ -693,6 +761,11 @@ export function createNodeHub({
           activeConn.inFlightAssistant.delete(frame.reqId);
           controller.abort();
         }
+        const searchController = activeConn.inFlightSearch.get(frame.reqId);
+        if (searchController) {
+          activeConn.inFlightSearch.delete(frame.reqId);
+          searchController.abort();
+        }
         return;
       }
       if (frame.t === 'assistant-ask' && activeConn) {
@@ -703,6 +776,18 @@ export function createNodeHub({
         conn.assistantQueue = conn.assistantQueue.then(() =>
           executeAssistantAsk(conn, frame.reqId, frame.text, controller),
         );
+        return;
+      }
+      if (frame.t === 'search-ask' && activeConn) {
+        const conn = activeConn;
+        // A newer search on the same link cancels any older one.
+        for (const [oldId, oldController] of conn.inFlightSearch) {
+          conn.inFlightSearch.delete(oldId);
+          oldController.abort();
+        }
+        const controller = new AbortController();
+        conn.inFlightSearch.set(frame.reqId, controller);
+        void executeSearchAsk(conn, frame.reqId, frame.query, controller);
         return;
       }
       if (frame.t === 'report' && activeConn) {
@@ -1041,6 +1126,10 @@ export function createNodeHub({
     assistantAskHandler = handler;
   }
 
+  function setSearch(handler: SearchBarHandler) {
+    searchHandler = handler;
+  }
+
   function setReportTarget(target: ReportTarget) {
     reportTarget = target;
   }
@@ -1091,6 +1180,7 @@ export function createNodeHub({
     sendPill,
     llmFetch,
     setAssistantAsk,
+    setSearch,
     setReportTarget,
     setFallback,
     setFallbackNotice,

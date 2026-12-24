@@ -83,6 +83,7 @@ import { createNodeHub, resolveCaelestiaSchemePath, type NodeHub } from './core/
 import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
 import { createNodeLink, type NodeLink } from './core/node-link.ts';
 import type { RemoteAssistant } from './core/voice-router.ts';
+import type { RemoteSearch } from './core/search-router.ts';
 import { listActionCapabilities } from './core/remote-policy.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
@@ -610,6 +611,16 @@ export function buildServer({
             },
           }
         : undefined;
+    const remoteSearch: RemoteSearch | undefined =
+      config.server.role === 'secondary' && config.server.primary
+        ? {
+            isConnected: () => nodeLink?.isConnected() ?? false,
+            search: (query, signal) => {
+              if (!nodeLink) return Promise.reject(peerOffline());
+              return nodeLink.searchBar(query, signal);
+            },
+          }
+        : undefined;
     const appRouter = createAppRouter(
       [...publicModules, ...(deps.testModules ?? [])],
       moduleDeps,
@@ -635,6 +646,7 @@ export function buildServer({
         scheduler,
         assistantFetch: effectiveFetch,
         remoteAssistant,
+        remoteSearch,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
         briefDelivery: deps.briefDelivery,

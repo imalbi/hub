@@ -35,7 +35,8 @@ import type { ReplicaSecondary } from './core/replica-secondary.ts';
 import { createJobsRouter } from './core/jobs-router.ts';
 import { streamSpawn } from './core/exec.ts';
 import { createSearchIndex, type SearchIndex } from './core/search.ts';
-import { createSearchRouter } from './core/search-router.ts';
+import { createSearchRouter, type RemoteSearch } from './core/search-router.ts';
+import { BAR_SEARCH_MAX_ROWS, filterSearchBarRows } from './core/node-protocol.ts';
 import { createSettingsRouter, createEnabledRouter } from './core/settings-router.ts';
 import { createCatalogService, type CatalogService } from './core/catalog.ts';
 import { createCatalogRouter } from './core/catalog-router.ts';
@@ -97,6 +98,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     scheduler,
     assistantFetch = deps.fetch,
     remoteAssistant,
+    remoteSearch,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
     briefDelivery = true,
@@ -128,6 +130,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     scheduler?: Scheduler;
     assistantFetch?: typeof fetch;
     remoteAssistant?: RemoteAssistant;
+    remoteSearch?: RemoteSearch;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
     briefDelivery?: boolean;
@@ -344,7 +347,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   if (!catalog) onClose(() => effectiveCatalog.close());
   const llm = deps.capabilities.get('llm') ?? null;
   const inboxRouter = createInboxRouter(effectiveInbox, () => finalRouter);
-  const searchRouter = createSearchRouter(effectiveSearchIndex);
+  const searchRouter = createSearchRouter(effectiveSearchIndex, remoteSearch);
   const registered = router({
     ...app._def.record,
     inbox: inboxRouter,
@@ -437,6 +440,12 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     remoteAssistant ? () => remoteAssistant.isConnected() : undefined,
   );
   onClose(() => voice.close());
+  if (role === 'primary') {
+    effectiveNodeHub.setSearch(async (query) => {
+      const result = await effectiveSearchIndex.search({ query, limit: BAR_SEARCH_MAX_ROWS, newest: false });
+      return filterSearchBarRows(result.rows);
+    });
+  }
   if (role === 'primary' && voiceContext) {
     effectiveNodeHub.setAssistantAsk(async (text, signal) => {
       if (!parsedCore.assistant.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });

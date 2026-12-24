@@ -1482,3 +1482,80 @@ void test('a long subscription keeps no value it already forwarded, and abort st
   await running;
   assert.equal(returned, 1);
 });
+
+void test('A2: node-link searchBar returns rows, cancels older search, enforces 4s timeout, handles offline, and hides query/title from logs', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const tokenPath = await createTokenFixture(t, 'tok_search_bar');
+  const logs: Array<Record<string, unknown>> = [];
+  const sockets: FakeClientSocket[] = [];
+  const link = createNodeLink({
+    nodeId: 'pc-main',
+    primaryUrl: 'https://hub.example.test',
+    tokenPath,
+    log: { info: (obj) => logs.push(obj), warn: (obj) => logs.push(obj), error: (obj) => logs.push(obj) },
+    connectSocket: (url, init) => {
+      const sock = new FakeClientSocket(url, init.headers);
+      sockets.push(sock);
+      return sock;
+    },
+  });
+  t.after(() => link.stop());
+
+  await assert.rejects(() => link.searchBar('offline'), { code: 'PRECONDITION_FAILED' });
+
+  assert.equal(await link.start(), true);
+  const ws = sockets[0];
+  ws.open();
+
+  // First search is superseded by the second before answering.
+  const firstPromise = link.searchBar('SECRET_QUERY_OLD');
+  const firstFrame = z
+    .object({ t: z.literal('search-ask'), reqId: z.string(), query: z.string() })
+    .parse(JSON.parse(ws.sent[1] ?? '{}'));
+  assert.equal(firstFrame.query, 'SECRET_QUERY_OLD');
+
+  const secondPromise = link.searchBar('SECRET_QUERY_NEW');
+  await assert.rejects(firstPromise, { name: 'AbortError' });
+
+  const cancelOld = JSON.parse(ws.sent[2] ?? '{}');
+  assert.deepEqual(cancelOld, { t: 'cancel', reqId: firstFrame.reqId });
+  const secondFrame = z
+    .object({ t: z.literal('search-ask'), reqId: z.string(), query: z.string() })
+    .parse(JSON.parse(ws.sent[3] ?? '{}'));
+  assert.equal(secondFrame.query, 'SECRET_QUERY_NEW');
+
+  // Late response for the old reqId is ignored.
+  ws.receive({
+    t: 'search-res',
+    reqId: firstFrame.reqId,
+    ok: true,
+    rows: [{ module: 'notes', title: 'STALE', excerpt: '', day: null, href: '/desk' }],
+  });
+
+  const expectedRows = [
+    {
+      module: 'study',
+      title: 'SECRET_RESULT_TITLE',
+      excerpt: 'capitolo 2',
+      day: '2026-12-20',
+      href: '/desk?module=study',
+    },
+  ];
+  ws.receive({ t: 'search-res', reqId: secondFrame.reqId, ok: true, rows: expectedRows });
+  assert.deepEqual(await secondPromise, expectedRows);
+
+  // Timeout after 4 s sends cancel.
+  const timeoutPromise = link.searchBar('never-answers');
+  const timeoutFrame = z
+    .object({ t: z.literal('search-ask'), reqId: z.string(), query: z.string() })
+    .parse(JSON.parse(ws.sent[4] ?? '{}'));
+  mock.timers.tick(4_000);
+  await assert.rejects(timeoutPromise, { code: 'TIMEOUT' });
+  assert.deepEqual(JSON.parse(ws.sent[5] ?? '{}'), { t: 'cancel', reqId: timeoutFrame.reqId });
+
+  const serializedLogs = JSON.stringify(logs);
+  assert.equal(serializedLogs.includes('SECRET_QUERY_OLD'), false);
+  assert.equal(serializedLogs.includes('SECRET_QUERY_NEW'), false);
+  assert.equal(serializedLogs.includes('SECRET_RESULT_TITLE'), false);
+  assert.equal(serializedLogs.includes('never-answers'), false);
+});

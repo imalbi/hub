@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NODE_PROTOCOL, parsePrimaryFrame, parseSecondaryFrame } from './node-protocol.ts';
+import { NODE_PROTOCOL, filterSearchBarRows, parsePrimaryFrame, parseSecondaryFrame } from './node-protocol.ts';
 import { localUrl } from './llm-http.ts';
 
 const validScheme = {
@@ -21,8 +21,8 @@ const validScheme = {
   },
 };
 
-void test('R1: NODE_PROTOCOL is 7 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
-  assert.equal(NODE_PROTOCOL, 7);
+void test('R1: NODE_PROTOCOL is 8 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
+  assert.equal(NODE_PROTOCOL, 8);
 
   const notify = parsePrimaryFrame(
     JSON.stringify({ t: 'notify', title: 'Concentrazione completata', body: '', sound: true }),
@@ -233,4 +233,146 @@ void test('186: report frames validate strictly', () => {
   assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'report', action: '' })), null);
   assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'report', action: 'music.recordPlayed', extra: 1 })), null);
   assert.equal(parsePrimaryFrame(JSON.stringify({ t: 'report', action: 'music.recordPlayed' })), null);
+});
+
+void test('A1: search-ask and search-res validate strictly and filter bad rows', () => {
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: '  entalpia  ' })), {
+    t: 'search-ask',
+    reqId: 's-1',
+    query: 'entalpia',
+  });
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: '' })), null);
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: '   ' })), null);
+  assert.equal(parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: 'a'.repeat(101) })), null);
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: 'entalpia', module: 'study' })),
+    null,
+  );
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: 'entalpia', limit: 20 })),
+    null,
+  );
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ t: 'search-ask', reqId: 's-1', query: 'entalpia', extra: true })),
+    null,
+  );
+
+  const validRow = {
+    module: 'study',
+    title: 'Dispensa entalpia',
+    excerpt: 'Pagina 12 definizione di entalpia',
+    day: '2026-12-20',
+    href: '/desk?module=study&doc=d1',
+  };
+  assert.deepEqual(parsePrimaryFrame(JSON.stringify({ t: 'search-res', reqId: 's-1', ok: true, rows: [validRow] })), {
+    t: 'search-res',
+    reqId: 's-1',
+    ok: true,
+    rows: [validRow],
+  });
+  assert.deepEqual(
+    parsePrimaryFrame(
+      JSON.stringify({ t: 'search-res', reqId: 's-1', ok: false, code: 'TIMEOUT', message: 'Timed out' }),
+    ),
+    { t: 'search-res', reqId: 's-1', ok: false, code: 'TIMEOUT', message: 'Timed out' },
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: [{ ...validRow, href: 'https://evil.example/phish' }],
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: [{ ...validRow, href: '/desktop/fake' }],
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: [{ ...validRow, href: 'javascript:alert(1)' }],
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: [{ ...validRow, title: 't'.repeat(161) }],
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: [{ ...validRow, excerpt: 'e'.repeat(201) }],
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: Array.from({ length: 7 }, (_, i) => ({ ...validRow, title: `Row ${i}` })),
+      }),
+    ),
+    null,
+  );
+  assert.equal(
+    parsePrimaryFrame(
+      JSON.stringify({
+        t: 'search-res',
+        reqId: 's-1',
+        ok: true,
+        rows: [{ ...validRow, extra: 1 }],
+      }),
+    ),
+    null,
+  );
+
+  const filtered = filterSearchBarRows([
+    { ...validRow, id: 'ignored-id', href: '/desk' },
+    { ...validRow, title: 'Foreign', href: 'https://example.test/desk' },
+    { ...validRow, title: 'Wrong prefix', href: '/deskfoo' },
+    { ...validRow, title: 'x'.repeat(161), href: '/desk?m=1' },
+    { ...validRow, excerpt: 'y'.repeat(201), href: '/desk?m=2' },
+    { ...validRow, title: 'Valid path', href: '/desk/notes/1' },
+    { ...validRow, title: 'Row 3', href: '/desk?m=3' },
+    { ...validRow, title: 'Row 4', href: '/desk?m=4' },
+    { ...validRow, title: 'Row 5', href: '/desk?m=5' },
+    { ...validRow, title: 'Row 6', href: '/desk?m=6' },
+    { ...validRow, title: 'Row 7', href: '/desk?m=7' },
+  ]);
+  assert.equal(filtered.length, 6);
+  assert.deepEqual(
+    filtered.map((row) => row.href),
+    ['/desk', '/desk?m=1', '/desk?m=2', '/desk/notes/1', '/desk?m=3', '/desk?m=4'],
+  );
+  // A long text is cut, never a reason to lose the row.
+  assert.equal(filtered[1]?.title.length, 160);
+  assert.equal(filtered[2]?.excerpt.length, 200);
 });
