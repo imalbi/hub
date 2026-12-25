@@ -3,6 +3,8 @@
   "pairing_title": "Abbina questo dispositivo",
   "pairing_hint": "Sul PC apri Hub, premi Genera codice e scrivi qui le 6 cifre.",
   "pairing_desk_hint": "Genera un codice dal server Hub e scrivi qui le 6 cifre.",
+  "guest_nothing": "Qui non c'è ancora niente per te.",
+  "pairing_guest_hint": "Scrivi qui le 6 cifre che ti ha dato chi usa Hub.",
   "pairing_code": "Codice",
   "pairing_name": "Nome del dispositivo",
   "pairing_default_name": "iPhone",

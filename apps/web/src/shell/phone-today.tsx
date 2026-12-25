@@ -37,8 +37,8 @@ export function PhoneToday() {
   const showUndo = useEventUndo();
 
   const { probes, linesOf } = useTodayLines(useLiveModuleUIs(), TODAY);
-  // Only lines with something to do: the others repeat the events above or belong to their module's own page.
-  const actionLines = linesOf('today').filter((line) => line.action);
+  // Only lines with something to do or to know: the others repeat the events above or belong to their module's own page.
+  const actionLines = linesOf('today').filter((line) => line.action || line.news);
 
   const byDay = entriesByDay(eventsQuery.data ?? [], contributions.items);
   // Today's post-its are rendered via `dueNotes` below (which also includes older undone notes).

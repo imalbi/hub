@@ -68,7 +68,8 @@ void test('a guest reaches guest procedures only, whatever the module', async (t
   assert.equal(scope, 'guest');
   assert.deepEqual((await call('GET', 'pairing.session', token)).json().result.data, { kind: 'guest' });
   assert.equal((await call('GET', 'probe.forGuest', token)).json().result.data, 'hello');
-  assert.equal((await call('GET', 'probe.forDevices', token)).statusCode, 401);
+  // 403, not 401: a 401 makes the page forget its token, and one stray call would unpair the phone.
+  assert.equal((await call('GET', 'probe.forDevices', token)).statusCode, 403);
 
   // Neither the owner nor another device passes for a guest.
   const deck = await pair('deck');
@@ -125,7 +126,7 @@ void test('a guest token is never a device, and a revoked or expired one is noth
   const second = await pair('guest');
   await db.update(devices).set({ createdAt: new Date(Date.now() - 91 * 86_400_000) });
   assert.equal(await resolveGuest(db, peer, second.token), null);
-  assert.equal((await call('GET', 'probe.forGuest', second.token)).statusCode, 403);
+  assert.equal((await call('GET', 'probe.forGuest', second.token)).statusCode, 401);
 
   const third = await pair('guest');
   const list = z
@@ -133,5 +134,5 @@ void test('a guest token is never a device, and a revoked or expired one is noth
     .parse((await call('GET', 'devices.list')).json()).result.data;
   assert.equal(list.at(-1)?.scope, 'guest');
   await call('POST', 'devices.revoke', undefined, { id: list.at(-1)?.id, confirmed: true });
-  assert.equal((await call('GET', 'probe.forGuest', third.token)).statusCode, 403);
+  assert.equal((await call('GET', 'probe.forGuest', third.token)).statusCode, 401);
 });

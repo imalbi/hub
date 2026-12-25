@@ -8,21 +8,20 @@ import { DeckFrame } from '../../shell/deck-frame.tsx';
 const field = 'flex flex-col gap-xs text-label';
 const input = 'rounded-md border border-border bg-surface p-md';
 
-export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' | 'chat' }) {
+export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' | 'chat' | 'guest' }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   // Storing the token is what swaps this screen for the tiles (or the desk).
   const redeem = useMutation(
     trpc.pairing.redeem.mutationOptions({
-      onSuccess: async ({ token }) => {
-        await replaceToken(token);
+      onSuccess: async ({ token, scope }) => {
+        await replaceToken(token, scope === 'guest');
         await queryClient.invalidateQueries();
       },
     }),
   );
   // The Home screen app on iOS does not share storage with Safari, so a token stored from Safari would be lost.
-  const safari =
-    (variant === 'deck' || variant === 'chat') && 'standalone' in navigator && navigator.standalone === false;
+  const safari = variant !== 'desk' && 'standalone' in navigator && navigator.standalone === false;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,14 +37,20 @@ export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' 
     return code === 'BAD_REQUEST' ? m.pairing_wrong_code() : m.pairing_failed();
   }
 
+  const hints = {
+    deck: m.pairing_hint,
+    guest: m.pairing_guest_hint,
+    desk: m.pairing_desk_hint,
+    chat: m.pairing_desk_hint,
+  };
+  const hint = hints[variant]();
+
   const form = (
     <form onSubmit={submit} className={`flex flex-col gap-lg ${safari ? 'opacity-60' : ''}`}>
       {!safari && (
         <div className="flex flex-col gap-xs">
           <h1 className="text-heading">{m.pairing_title()}</h1>
-          <p className="text-body text-muted-foreground">
-            {variant === 'deck' ? m.pairing_hint() : m.pairing_desk_hint()}
-          </p>
+          <p className="text-body text-muted-foreground">{hint}</p>
         </div>
       )}
       <label className={field}>

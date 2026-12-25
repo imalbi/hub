@@ -67,6 +67,8 @@ export type TodayLine = {
   dismiss?: { label: string; run: () => void };
   /** A button beside the text, also on a row with `href`. Oggi compares rows without functions: put what `run` depends on in `id`. */
   action?: { label: string; run: () => Promise<unknown> };
+  /** News the phone's Oggi shows too, with nothing to do on it: it leaves out the other lines without an `action`. */
+  news?: boolean;
 };
 /** A hook Oggi calls per day it shows; null or [] when the module has nothing to say about that day. */
 export type TodayLinesHook = (day: TodayDay) => TodayLine[] | null;
@@ -159,4 +161,9 @@ export type ModuleUI = {
    * does not exist skips the section (logged once at startup).
    */
   sections?: ModuleSection[];
+  /**
+   * What a guest (someone else's phone, paired with a `guest` code) sees at `/ospite`, inside a `DeckFrame`. It may call
+   * the module's `guestProcedure`s only. One module has it: the first in module order wins.
+   */
+  guestPage?: ComponentType;
 };

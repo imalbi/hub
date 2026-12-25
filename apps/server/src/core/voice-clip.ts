@@ -25,7 +25,8 @@ export const transcribeClipInputSchema = z.strictObject({
 export type TranscribeClipInput = z.infer<typeof transcribeClipInputSchema>;
 
 export const transcribeClipOutputSchema = z.strictObject({
-  text: z.string().min(1).max(300),
+  // Thirty seconds of fast speech: an oral exam's answer is far longer than a command.
+  text: z.string().min(1).max(2000),
 });
 
 const MIME_EXTENSIONS: Record<VoiceClipMimeType, string> = {

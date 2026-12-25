@@ -22,6 +22,7 @@ const cleanModules = [
   'lavoro',
   'relazioni',
   'passaggi',
+  'insieme',
 ];
 const cleanServer = privateFolder === undefined || cleanModules.includes(basename(dirname(privateFolder)));
 // Example mode loads modules.example through the private-module root, the same path a private module takes
@@ -197,7 +198,7 @@ export default defineConfig<Options>({
             testDir: privateFolder,
             testMatch: '*.spec.ts',
             snapshotPathTemplate: join(privateFolder, '__screenshots__{/projectName}/{arg}{ext}'),
-            use: { baseURL: PC_URL, viewport: { width: 1920, height: 1080 } },
+            use: deskUse,
           },
         ]
       : []),

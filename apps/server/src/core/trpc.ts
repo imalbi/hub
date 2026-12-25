@@ -119,6 +119,8 @@ export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
     client.kind === 'loopback' ||
     client.kind === 'agent' ||
     (client.kind === 'device' && Date.now() < client.expiresAt);
+  // Not UNAUTHORIZED: that tells the page its pairing is gone, and one stray call would unpair the guest's phone.
+  if (client.kind === 'guest') throw new TRPCError({ code: 'FORBIDDEN', message: 'Not for a guest' });
   if (!known) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Pair this device first' });
   return next();
 });
@@ -130,6 +132,9 @@ export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
 export const guestProcedure = publicProcedure
   .meta({ guest: true, pageOnly: true, assistant: false, deviceForbidden: true })
   .use(({ ctx, next }) => {
+    // A revoked guest is nobody: UNAUTHORIZED sends the phone back to the pairing screen.
+    if (ctx.client.kind === 'anonymous')
+      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Pair this device first' });
     if (ctx.agentRequest || ctx.client.kind !== 'guest')
       throw new TRPCError({ code: 'FORBIDDEN', message: 'Only a guest can do this' });
     if (Date.now() >= ctx.client.expiresAt)

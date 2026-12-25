@@ -4,9 +4,9 @@ import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-qu
 import { createTRPCClient, httpBatchLink, httpLink, splitLink, wsLink } from '@trpc/client';
 import type { AppRouter } from '@hub/server';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
-import { StrictMode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getToken } from './lib/auth.ts';
+import { getToken, useIsGuest } from './lib/auth.ts';
 import { routeTree } from './routeTree.gen.ts';
 import { toast } from './components/ui/toast-stack.tsx';
 import { shouldToastQueryError, type QueryErrorMeta } from './lib/query-error.ts';
@@ -75,15 +75,23 @@ declare module '@tanstack/react-router' {
   }
 }
 
+/** What the whole app reads at startup, all of it closed to a guest: their page asks for nothing but its own data. */
+function OwnerState({ children }: { children: ReactNode }) {
+  if (useIsGuest()) return children;
+  return (
+    <ModuleAvailabilityProvider>
+      <NodeStateProvider>{children}</NodeStateProvider>
+    </ModuleAvailabilityProvider>
+  );
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
-        <ModuleAvailabilityProvider>
-          <NodeStateProvider>
-            <RouterProvider router={router} />
-          </NodeStateProvider>
-        </ModuleAvailabilityProvider>
+        <OwnerState>
+          <RouterProvider router={router} />
+        </OwnerState>
       </TRPCProvider>
     </QueryClientProvider>
   </StrictMode>,

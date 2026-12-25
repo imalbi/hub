@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as DeckRouteImport } from './routes/deck'
 import { Route as DeskRouteImport } from './routes/desk'
+import { Route as OspiteRouteImport } from './routes/ospite'
 import { Route as DeskIndexRouteImport } from './routes/desk.index'
 import { Route as DeskModuleRouteImport } from './routes/desk.$module'
 import { Route as DeskAssistantRouteImport } from './routes/desk.assistant'
@@ -47,6 +48,11 @@ const DeckRoute = DeckRouteImport.update({
 const DeskRoute = DeskRouteImport.update({
   id: '/desk',
   path: '/desk',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OspiteRoute = OspiteRouteImport.update({
+  id: '/ospite',
+  path: '/ospite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeskIndexRoute = DeskIndexRouteImport.update({
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
   '/desk': typeof DeskRouteWithChildren
+  '/ospite': typeof OspiteRoute
   '/desk/$module': typeof DeskModuleRoute
   '/desk/assistant': typeof DeskAssistantRoute
   '/desk/devices': typeof DeskDevicesRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
+  '/ospite': typeof OspiteRoute
   '/desk/$module': typeof DeskModuleRoute
   '/desk/assistant': typeof DeskAssistantRoute
   '/desk/devices': typeof DeskDevicesRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/chat': typeof ChatRoute
   '/deck': typeof DeckRoute
   '/desk': typeof DeskRouteWithChildren
+  '/ospite': typeof OspiteRoute
   '/desk/$module': typeof DeskModuleRoute
   '/desk/assistant': typeof DeskAssistantRoute
   '/desk/devices': typeof DeskDevicesRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/deck'
     | '/desk'
+    | '/ospite'
     | '/desk/$module'
     | '/desk/assistant'
     | '/desk/devices'
@@ -214,6 +224,7 @@ export interface FileRouteTypes {
     | '/'
     | '/chat'
     | '/deck'
+    | '/ospite'
     | '/desk/$module'
     | '/desk/assistant'
     | '/desk/devices'
@@ -234,6 +245,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/deck'
     | '/desk'
+    | '/ospite'
     | '/desk/$module'
     | '/desk/assistant'
     | '/desk/devices'
@@ -256,6 +268,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRoute
   DeckRoute: typeof DeckRoute
   DeskRoute: typeof DeskRouteWithChildren
+  OspiteRoute: typeof OspiteRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -286,6 +299,13 @@ declare module '@tanstack/react-router' {
       path: '/desk'
       fullPath: '/desk'
       preLoaderRoute: typeof DeskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ospite': {
+      id: '/ospite'
+      path: '/ospite'
+      fullPath: '/ospite'
+      preLoaderRoute: typeof OspiteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/desk/': {
@@ -449,6 +469,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRoute,
   DeckRoute: DeckRoute,
   DeskRoute: DeskRouteWithChildren,
+  OspiteRoute: OspiteRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

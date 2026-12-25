@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute, useRouterState } from '@tanstack/react-router';
+import { Navigate, createFileRoute, useRouterState } from '@tanstack/react-router';
 import { Toaster } from '../components/ui/toast-stack.tsx';
-import { useToken } from '../lib/auth.ts';
+import { useIsGuest, useToken } from '../lib/auth.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { DeckForbiddenNotice } from '../modules/devices/deck-forbidden-notice.tsx';
 import { PairingScreen } from '../modules/devices/pairing-screen.tsx';
@@ -11,9 +11,13 @@ import { useLayout } from '../shell/use-layout.ts';
 import { ThemeProvider } from '../theme/theme.tsx';
 
 export const Route = createFileRoute('/desk')({
-  component: DeskGate,
+  component: Desk,
   notFoundComponent: () => <p className="col-span-12 text-body text-muted-foreground">{m.page_not_found()}</p>,
 });
+
+function Desk() {
+  return useIsGuest() ? <Navigate to="/ospite" replace /> : <DeskGate />;
+}
 
 function DeskGate() {
   useLayout('desk');

@@ -30,9 +30,9 @@ document.addEventListener('visibilitychange', recoverVisibleConnection);
 import.meta.hot?.dispose(() => document.removeEventListener('visibilitychange', recoverVisibleConnection));
 
 /** Pair (a token) or unpair (`null`): the socket in use was authenticated with the old token, so it is closed first and the next subscription opens a new one. */
-export async function replaceToken(token: string | null) {
+export async function replaceToken(token: string | null, guest = false) {
   await wsClient.close();
-  setToken(token);
+  setToken(token, guest);
 }
 
 export const authLink = createAuthLink(getToken, () => replaceToken(null));

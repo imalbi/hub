@@ -144,6 +144,10 @@ void test('/desk, /desk/*, /chat, and /chat/* rewrite the PWA manifest link to d
       assert.match(desk.headers['content-security-policy'] ?? '', /worker-src 'self'/);
     }
 
+    // A guest's Home screen icon opens the guest's page, not the deck.
+    const guest = await deskApp.inject({ method: 'GET', url: '/ospite' });
+    assert.match(guest.body, /href="\/guest\.webmanifest"/);
+
     const sw = await deskApp.inject({ method: 'GET', url: '/chat-sw.js' });
     assert.equal(sw.statusCode, 200);
     assert.equal(sw.headers['cache-control'], 'no-cache');
