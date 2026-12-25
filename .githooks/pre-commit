@@ -18,4 +18,7 @@ if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; t
   echo "pre-commit: stage or stash unstaged/untracked files before committing" >&2
   exit 1
 fi
+# Git exports GIT_DIR and friends to a hook. The catalog tests run git in folders of their own, and with those set
+# they wrote into this repository instead (a commit made from a worktree, 2026-12-25).
+unset $(git rev-parse --local-env-vars)
 HUB_GUARD_STAGED=1 exec pnpm verify

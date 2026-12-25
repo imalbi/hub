@@ -1,46 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contrastFailures } from './contrast.ts';
-import { deriveColors, defaultSeed } from './derive.ts';
-import { colorsOf, editorStateOf, roles, valuesOf } from './editor-state.ts';
+import { defaultSeed, deriveColors, seedFromHue } from './derive.ts';
+import { hueOfTheme, isHandMade, valuesFor } from './editor-state.ts';
 
-const derived = deriveColors('dark', defaultSeed);
-const seeded = {
-  mode: 'dark' as const,
-  colors: { ...derived, border: `${derived.foreground}1a` },
-  seed: defaultSeed,
-  manual: [],
-};
+const made = valuesFor('dark', 145);
 
-void test('a theme with no seed opens with every role by hand and round-trips unchanged', () => {
-  const legacy = { mode: 'dark' as const, colors: { ...derived, accent: '#ff8800' } };
-  const state = editorStateOf(legacy);
-  assert.deepEqual(Object.keys(state.manual).toSorted(), roles.toSorted());
-  assert.deepEqual(colorsOf(state), legacy.colors);
+void test('one colour and a mode make the whole theme, with nothing set by hand', () => {
+  assert.deepEqual(made, {
+    mode: 'dark',
+    seed: seedFromHue(145),
+    colors: deriveColors('dark', seedFromHue(145)),
+    manual: [],
+  });
+  assert.equal(isHandMade(made), false);
+  assert.equal(hueOfTheme(made), 145);
 });
 
-void test('a seeded theme starts with no manual role, and changing the seed moves every derived role', () => {
-  const state = editorStateOf(seeded);
-  assert.deepEqual(valuesOf(state).manual, []);
-  const moved = colorsOf({ ...state, seed: { ...state.seed, baseHue: 330, baseChroma: 0.02, accentHue: 35 } });
-  assert.notEqual(moved.surface, derived.surface);
-  assert.notEqual(moved.accent, derived.accent);
+void test('a theme with no seed, roles by hand or a seed that says more than one colour is hand made', () => {
+  assert.equal(isHandMade({ mode: 'dark', colors: made.colors }), true);
+  assert.equal(isHandMade({ ...made, manual: ['accent'] }), true);
+  for (const patch of [{ baseHue: 265 }, { baseChroma: 0 }, { contrast: 100 }])
+    assert.equal(isHandMade({ ...made, seed: { ...seedFromHue(145), ...patch } }), true, JSON.stringify(patch));
 });
 
-void test('a role set by hand survives seed changes, is listed as manual and is released by deleting it', () => {
-  const state = editorStateOf(seeded);
-  const byHand = { ...state, manual: { accent: '#ff8800' } };
-  const changed = colorsOf({ ...byHand, seed: { ...byHand.seed, accentHue: 35, baseHue: 80 } });
-  assert.equal(changed.accent, '#ff8800');
-  assert.deepEqual(valuesOf(byHand).manual, ['accent']);
-  assert.equal(colorsOf({ ...byHand, manual: {} }).accent, derived.accent);
-  assert.deepEqual(editorStateOf(valuesOf(byHand)).manual, { accent: '#ff8800' });
-});
-
-void test('the hairline follows a manual text color, and manual roles are covered by the contrast checks', () => {
-  const state = editorStateOf(seeded);
-  const dim = { ...state, manual: { foreground: '#202020' } };
-  assert.equal(colorsOf(dim).border, '#2020201a');
-  const failures = contrastFailures(colorsOf(dim));
-  assert.ok(failures.some(({ text, on }) => text === 'foreground' && on === 'background'));
+void test('the colour of a theme is its accent: from the seed, or read from the accent set by hand', () => {
+  const colors = deriveColors('light', defaultSeed);
+  assert.equal(hueOfTheme({ mode: 'light', colors, seed: defaultSeed, manual: [] }), 190);
+  const red = { ...made, colors: { ...made.colors, accent: '#ff0000' } };
+  assert.equal(hueOfTheme({ ...red, manual: ['accent'] }), 29);
+  assert.equal(hueOfTheme({ mode: 'dark', colors: red.colors }), 29);
+  // A grey accent has no hue: the maker starts from the default one.
+  assert.equal(hueOfTheme({ mode: 'dark', colors: { ...made.colors, accent: '#888888' } }), defaultSeed.accentHue);
 });

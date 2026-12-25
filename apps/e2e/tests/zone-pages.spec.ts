@@ -462,7 +462,7 @@ test('shared scrolling reserves gutters only on large settings and devices panes
 
   await page.goto('/desk/settings/appearance');
   await page.getByRole('button', { name: 'Crea un tema' }).click();
-  const form = page.getByRole('form', { name: 'Nuovo tema' });
+  const form = page.getByRole('form', { name: 'Il tuo tema' });
   await expect(form.locator('.overflow-y-auto')).toHaveCSS('scrollbar-gutter', 'auto');
   await page.keyboard.press('Escape');
 });

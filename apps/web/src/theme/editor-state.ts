@@ -1,45 +1,21 @@
-import type { Colors } from './contrast.ts';
-import { deriveColors, type Mode, type Seed, defaultSeed } from './derive.ts';
+import { defaultSeed, deriveColors, hueOf, seedFromHue, type Mode } from './derive.ts';
 import type { ThemeValues } from './themes.ts';
 
-export const roles = [
-  'background',
-  'surface',
-  'surfaceRaised',
-  'muted',
-  'foreground',
-  'mutedForeground',
-  'border',
-  'primary',
-  'primaryForeground',
-  'accent',
-  'success',
-  'danger',
-] as const satisfies ReadonlyArray<keyof Colors>;
-
-/** What the editor holds: the seed, and the roles set by hand on top of what the seed derives. */
-export type EditorState = { mode: Mode; seed: Seed; manual: Partial<Colors> };
-
-/** A theme saved before seeds existed has none: every role stays as stored, by hand. */
-export function editorStateOf({ mode, colors, seed, manual }: ThemeValues): EditorState {
-  if (!seed) return { mode, seed: defaultSeed, manual: { ...colors } };
-  const kept = new Set<string>(manual);
-  const byHand: Partial<Colors> = {};
-  for (const role of roles) if (kept.has(role)) byHand[role] = colors[role];
-  return { mode, seed, manual: byHand };
+/** Everything the maker saves: one colour and dark or light. */
+export function valuesFor(mode: Mode, hue: number): ThemeValues {
+  const seed = seedFromHue(hue);
+  return { mode, colors: deriveColors(mode, seed), seed, manual: [] };
 }
 
-export function colorsOf({ mode, seed, manual }: EditorState): Colors {
-  const colors = { ...deriveColors(mode, seed), ...manual };
-  // The hairline follows the text color, as in the built-in themes, unless it was set by hand.
-  return manual.border ? colors : { ...colors, border: `${colors.foreground.slice(0, 7)}1a` };
+/** The colour of a theme is its accent; a seed still knows it exactly unless the accent was set by hand. */
+export function hueOfTheme({ colors, seed, manual }: ThemeValues) {
+  if (seed && !manual?.includes('accent')) return seed.accentHue;
+  return Math.round(hueOf(colors.accent) ?? defaultSeed.accentHue);
 }
 
-export function valuesOf(state: EditorState): ThemeValues {
-  return {
-    mode: state.mode,
-    colors: colorsOf(state),
-    seed: state.seed,
-    manual: roles.filter((role) => state.manual[role] !== undefined),
-  };
+/** Saved with more than one colour and a mode can give back: the maker leaves it alone until the colour moves. */
+export function isHandMade({ seed, manual }: ThemeValues) {
+  if (!seed || (manual?.length ?? 0) > 0) return true;
+  const plain = seedFromHue(seed.accentHue);
+  return seed.baseHue !== plain.baseHue || seed.baseChroma !== plain.baseChroma || seed.contrast !== plain.contrast;
 }

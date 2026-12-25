@@ -40,15 +40,30 @@ const rootVar = (page: Page, name: string) =>
 const radiusOf = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).borderTopLeftRadius);
 const blurOf = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).backdropFilter);
 
-const editorOf = (page: Page) => page.getByRole('form', { name: 'Nuovo tema' });
-/** A swatch or a theme row is a label around a visually hidden radio: click the label, as a user does. */
+const makerOf = (page: Page, name = 'Il tuo tema') => page.getByRole('form', { name });
+/** A colour dot or a theme row is a label around a visually hidden radio: click the label, as a user does. */
 const pick = (page: Page, name: string) =>
   page.locator('label', { has: page.getByRole('radio', { name, exact: true }) }).click();
-/** The color input of one of the 12 roles, inside the Colori derivati list. */
-const role = (editor: Locator, name: string) => editor.locator('details').getByLabel(name, { exact: true });
-const setSlider = async (scope: Locator, name: string, key: string) => {
-  await scope.getByRole('slider', { name, exact: true }).focus();
-  await scope.page().keyboard.press(key);
+const hueSlider = (maker: Locator) => maker.getByRole('slider', { name: 'Un colore', exact: true });
+const handMadeLine = 'Questo tema ha colori scelti a mano. Se cambi colore, li sostituisci.';
+const storedThemes = async (pc: APIRequestContext) => (await (await pc.get('/trpc/theme.list')).json()).result.data;
+
+const darkCustom = {
+  mode: 'dark',
+  colors: {
+    background: '#101418',
+    foreground: '#e0e3e8',
+    surface: '#1c2024',
+    surfaceRaised: '#262a2f',
+    muted: '#31353a',
+    mutedForeground: '#c0c7cd',
+    border: '#ffffff1a',
+    primary: '#e0e3e8',
+    primaryForeground: '#101418',
+    accent: '#8ecff2',
+    success: '#7dd69a',
+    danger: '#ffb4ab',
+  },
 };
 
 test.beforeEach(async ({ page }) => {
@@ -109,11 +124,11 @@ test('the rows are a radio group: arrow keys choose, and the choice survives a r
 });
 
 for (const theme of [
-  { name: 'Notte', id: 'night', accent: 'Ambra' },
-  { name: 'Brace', id: 'ember', accent: 'Corallo' },
-  { name: 'Laguna', id: 'lagoon', accent: 'Rosa' },
+  { name: 'Notte', id: 'night', hue: '75', dot: 'Ambra' },
+  { name: 'Brace', id: 'ember', hue: '35', dot: undefined },
+  { name: 'Laguna', id: 'lagoon', hue: '350', dot: 'Rosa' },
 ]) {
-  test(`${theme.name} applies on click, survives a reload and a theme created from it starts from its seed`, async ({
+  test(`${theme.name} applies on click, survives a reload and a theme created from it starts from its colour`, async ({
     page,
   }) => {
     const html = page.locator('html');
@@ -125,66 +140,65 @@ for (const theme of [
     await expect(html).toHaveCSS('color-scheme', 'dark');
 
     await page.getByRole('button', { name: 'Crea un tema' }).click();
-    const editor = editorOf(page);
-    await expect(editor.getByRole('radio', { name: theme.accent, exact: true })).toBeChecked();
-    await expect(editor.getByRole('slider', { name: 'Contrasto', exact: true })).toHaveValue('70');
-    await expect(editor.getByText('Contrasto sufficiente su tutte le coppie')).toBeVisible();
-    await editor.getByRole('button', { name: 'Annulla' }).click();
+    const maker = makerOf(page);
+    await expect(hueSlider(maker)).toHaveValue(theme.hue);
+    if (theme.dot) await expect(maker.getByRole('radio', { name: theme.dot, exact: true })).toBeChecked();
+    await expect(maker.getByRole('button', { name: 'Scuro' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(maker.getByLabel('Nome')).toHaveValue(`${theme.name} personale`);
+    await expect(maker.getByText(/^Si legge bene, \d+,\d:1$/)).toBeVisible();
+    await maker.getByRole('button', { name: 'Annulla' }).click();
     await chooseTheme(page, 'Scuro');
   });
 }
 
-test('the editor recolors the desk live, refuses weak contrast with its reason, saves the seed and reopens it', async ({
+test('one colour and dark or light make a theme: live on the desk, saved, and the same when reopened', async ({
   page,
   pc,
 }) => {
   try {
     await createFrom(page, 'Muschio');
-    const editor = editorOf(page);
-    await expect(editor).toBeVisible();
+    const maker = makerOf(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'draft');
-    await expect(editor.getByText('Contrasto sufficiente su tutte le coppie')).toBeVisible();
-    await expect(editor.getByText('AAA', { exact: true }).first()).toBeVisible();
+    await expect(maker.getByRole('radio', { name: 'Verde', exact: true })).toBeChecked();
+    // Nothing else to set: one slider, seven ready colours, dark or light.
+    await expect(maker.getByRole('slider')).toHaveCount(1);
+    await expect(maker.getByRole('radio')).toHaveCount(7);
+    await expect(maker.locator('input[type="color"]')).toHaveCount(0);
 
-    // Base, accent and contrast each move the colors of the page behind the sheet.
     const before = { surface: await rootVar(page, '--surface'), accent: await rootVar(page, '--accent') };
-    await pick(page, 'Prugna');
+    await pick(page, 'Viola');
     await expect.poll(() => rootVar(page, '--surface')).not.toBe(before.surface);
-    await pick(page, 'Corallo');
     await expect.poll(() => rootVar(page, '--accent')).not.toBe(before.accent);
-    const foreground = await rootVar(page, '--foreground');
-    await setSlider(editor, 'Contrasto', 'Home');
-    await expect.poll(() => rootVar(page, '--foreground')).not.toBe(foreground);
+    // Keyboard: the arrows move between the dots and along the spectrum.
+    await maker.getByRole('radio', { name: 'Viola', exact: true }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(maker.getByRole('radio', { name: 'Rosa', exact: true })).toBeChecked();
+    await hueSlider(maker).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(hueSlider(maker)).toHaveValue('349');
+    await expect(maker.getByRole('radio', { checked: true })).toHaveCount(0);
 
-    // At the weak end the text is below AA: the badge says so, the reason is listed and saving is off.
-    await expect(editor.getByText('Basso', { exact: true }).first()).toBeVisible();
-    await expect(editor.getByText(/serve almeno 4,5:1$/).first()).toBeVisible();
-    await expect(editor.getByRole('button', { name: 'Salva' })).toBeDisabled();
-
-    await setSlider(editor, 'Contrasto', 'End');
-    await expect(editor.getByText('AAA', { exact: true }).first()).toBeVisible();
-    await expect(editor.getByRole('button', { name: 'Salva' })).toBeEnabled();
-    await editor.getByLabel('Nome').fill('Bosco');
-    await pick(page, 'Neutro');
-    await pick(page, 'Prugna');
-    await editor.getByRole('button', { name: 'Chiaro' }).click();
-    await editor.getByRole('button', { name: 'Scuro' }).click();
-    await editor.getByRole('button', { name: 'Salva' }).click();
-    await expect(editor).toBeHidden();
+    await themeSettled(page);
+    const dark = await rootVar(page, '--background');
+    await maker.getByRole('button', { name: 'Chiaro' }).click();
+    await expect.poll(() => rootVar(page, '--background')).not.toBe(dark);
+    await maker.getByLabel('Nome').fill('Bosco');
+    await themeSettled(page);
+    const chosen = { background: await rootVar(page, '--background'), accent: await rootVar(page, '--accent') };
+    await maker.getByRole('button', { name: 'Salva' }).click();
+    await expect(maker).toBeHidden();
 
     await expect(page.getByRole('radio', { name: 'Bosco', exact: true })).toBeChecked();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', /^custom-\d+$/);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', /^custom-\d+$/);
+    await expect.poll(() => rootVar(page, '--background')).toBe(chosen.background);
+    await expect.poll(() => rootVar(page, '--accent')).toBe(chosen.accent);
 
-    // The same seed comes back: the chosen presets and the contrast at the strong end.
     await page.getByRole('button', { name: 'Modifica Bosco' }).click();
-    await expect(page.getByRole('form', { name: 'Modifica tema' })).toBeVisible();
-    const reopened = page.getByRole('form', { name: 'Modifica tema' });
-    await expect(reopened.getByRole('radio', { name: 'Prugna', exact: true })).toBeChecked();
-    await expect(reopened.getByRole('radio', { name: 'Corallo', exact: true })).toBeChecked();
-    await expect(reopened.getByRole('slider', { name: 'Contrasto', exact: true })).toHaveValue('100');
-    await expect(reopened.getByRole('button', { name: 'Scuro' })).toHaveAttribute('aria-pressed', 'true');
+    const reopened = makerOf(page, 'Modifica tema');
+    await expect(hueSlider(reopened)).toHaveValue('349');
+    await expect(reopened.getByRole('button', { name: 'Chiaro' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(reopened.getByText(handMadeLine)).toHaveCount(0);
     await reopened.getByRole('button', { name: 'Annulla' }).click();
 
     // Deleting needs a hold; the device then falls back to Scuro.
@@ -199,77 +213,110 @@ test('the editor recolors the desk live, refuses weak contrast with its reason, 
   }
 });
 
-test('a role set by hand is marked manual, can return to its computed color and counts in the contrast check', async ({
+test('a theme made by hand keeps its colors when renamed, and gives them up only when the colour moves', async ({
   page,
+  pc,
 }) => {
-  await createFrom(page, 'Scuro');
-  const editor = editorOf(page);
-  await expect(editor.getByText('manuale', { exact: true })).toHaveCount(0);
-  const roles = editor.locator('details');
-  await expect(roles).not.toHaveAttribute('open', '');
-  await roles.getByText('Colori derivati').click();
-  await expect(roles.locator('li')).toHaveCount(12);
-
-  const computed = await role(editor, 'Accento').inputValue();
-  await role(editor, 'Accento').fill('#ff8800');
-  await expect(editor.getByText('manuale', { exact: true })).toHaveCount(1);
-  // The seed keeps moving the derived roles but not the one set by hand.
-  await pick(page, 'Indaco');
-  await expect(role(editor, 'Accento')).toHaveValue('#ff8800');
-  await editor.getByRole('button', { name: 'Ripristina Accento' }).click();
-  await expect(editor.getByText('manuale', { exact: true })).toHaveCount(0);
-  await expect(role(editor, 'Accento')).not.toHaveValue(computed);
-
-  // Text set to the color of its ground fails the same check the seed does, and saving stays off until it is released.
-  const ground = await role(editor, 'Fondo').inputValue();
-  await role(editor, 'Testo').fill(ground);
-  await expect(editor.getByText('manuale', { exact: true })).toHaveCount(1);
-  await expect(editor.getByText(/^Testo su Fondo: 1:1, serve almeno 4,5:1$/)).toBeVisible();
-  await expect(editor.getByRole('button', { name: 'Salva' })).toBeDisabled();
-  await editor.getByRole('button', { name: 'Ripristina Testo' }).click();
-  await expect(editor.getByRole('button', { name: 'Salva' })).toBeEnabled();
-  await editor.getByRole('button', { name: 'Annulla' }).click();
-});
-
-test('a theme saved before seeds existed opens with every role by hand and still saves', async ({ page, pc }) => {
-  const legacy = {
-    mode: 'dark',
-    colors: {
-      background: '#101418',
-      foreground: '#e0e3e8',
-      surface: '#1c2024',
-      surfaceRaised: '#262a2f',
-      muted: '#31353a',
-      mutedForeground: '#c0c7cd',
-      border: '#ffffff1a',
-      primary: '#e0e3e8',
-      primaryForeground: '#101418',
-      accent: '#8ecff2',
-      success: '#7dd69a',
-      danger: '#ffb4ab',
-    },
-  };
   try {
     const saved = await pc.post('/trpc/theme.save', {
-      data: { name: 'Vecchio', base: 'ink', values: legacy },
+      data: { name: 'Vecchio', base: 'ink', values: darkCustom },
       headers: json,
     });
     expect(saved.ok()).toBe(true);
+    const [{ values: original }] = await storedThemes(pc);
     await page.reload();
     await page.getByRole('button', { name: 'Modifica Vecchio' }).click();
-    const editor = page.getByRole('form', { name: 'Modifica tema' });
-    await expect(editor.locator('details')).toHaveAttribute('open', '');
-    await expect(editor.getByText('manuale', { exact: true })).toHaveCount(12);
-    await expect(role(editor, 'Accento')).toHaveValue('#8ecff2');
-    await editor.getByRole('button', { name: 'Salva' }).click();
-    await expect(editor).toBeHidden();
-    await expect(page.getByRole('radio', { name: 'Vecchio', exact: true })).toBeChecked();
-    // The colors did not move.
+    const maker = makerOf(page, 'Modifica tema');
+    await expect(maker.getByText(handMadeLine)).toBeVisible();
+    await expect(maker.getByRole('radio', { checked: true })).toHaveCount(0);
     await expect.poll(() => rootVar(page, '--accent')).toBe('rgb(142, 207, 242)');
+    // The mode already in use is not a change.
+    await maker.getByRole('button', { name: 'Scuro' }).click();
+    await expect(maker.getByText(handMadeLine)).toBeVisible();
+    await maker.getByLabel('Nome').fill('Antico');
+    await maker.getByRole('button', { name: 'Salva' }).click();
+    await expect(maker).toBeHidden();
+    await expect(page.getByRole('radio', { name: 'Antico', exact: true })).toBeChecked();
+    expect((await storedThemes(pc))[0].values).toEqual(original);
+
+    await page.getByRole('button', { name: 'Modifica Antico' }).click();
+    await maker.getByRole('button', { name: 'Chiaro' }).click();
+    await expect(maker.getByText(handMadeLine)).toHaveCount(0);
+    await maker.getByRole('button', { name: 'Scuro' }).click();
+    await pick(page, 'Corallo');
+    await maker.getByRole('button', { name: 'Salva' }).click();
+    await expect(maker).toBeHidden();
+    const [{ values: made }] = await storedThemes(pc);
+    expect(made.seed).toEqual({ baseHue: 25, baseChroma: 0.022, accentHue: 25, contrast: 70 });
+    expect(made.manual).toEqual([]);
+    expect(made.colors.accent).not.toBe(darkCustom.colors.accent);
   } finally {
     await deleteCustomThemes(pc);
   }
 });
+
+test('a colour taken from the screen is used, a cancelled pick changes nothing and a grey is refused', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // Grey, then cancelled, then red.
+    const picks = ['#808080', undefined, '#ff0000'];
+    Object.defineProperty(window, 'EyeDropper', {
+      configurable: true,
+      value: class {
+        open() {
+          const sRGBHex = picks.shift();
+          return sRGBHex ? Promise.resolve({ sRGBHex }) : Promise.reject(new DOMException('', 'AbortError'));
+        }
+      },
+    });
+  });
+  await page.reload();
+  await createFrom(page, 'Muschio');
+  const maker = makerOf(page);
+  const button = maker.getByRole('button', { name: 'Prendi un colore dallo schermo' });
+  const grey = maker.getByText('Quel colore è quasi grigio: scegline uno più acceso.');
+  await button.click();
+  await expect(grey).toBeVisible();
+  await expect(hueSlider(maker)).toHaveValue('145');
+  await button.click();
+  await expect(hueSlider(maker)).toHaveValue('145');
+  await button.click();
+  await expect(hueSlider(maker)).toHaveValue('29');
+  await expect(grey).toHaveCount(0);
+  await maker.getByRole('button', { name: 'Annulla' }).click();
+});
+
+test('without the EyeDropper API the button is not drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'EyeDropper');
+  });
+  await page.reload();
+  await createFrom(page, 'Scuro');
+  await expect(hueSlider(makerOf(page))).toBeVisible();
+  await expect(makerOf(page).getByRole('button', { name: 'Prendi un colore dallo schermo' })).toHaveCount(0);
+});
+
+// Under phone width Impostazioni is the phone page, which only picks a theme: the maker is a desk thing.
+for (const viewport of [
+  { width: 1920, height: 1080 },
+  { width: 3840, height: 2160 },
+]) {
+  test(`the theme maker fits at ${viewport.width}x${viewport.height} with no sideways scroll`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await createFrom(page, 'Scuro');
+    const maker = makerOf(page);
+    await expect(maker.getByRole('button', { name: 'Salva' })).toBeInViewport({ ratio: 1 });
+    await expect(maker.getByLabel('Nome')).toBeInViewport({ ratio: 1 });
+    await expect(maker.getByText('Secondario', { exact: true })).toBeVisible();
+    expect(
+      await maker.evaluate((form) =>
+        [form, ...form.querySelectorAll('div, ul')].every((element) => element.scrollWidth <= element.clientWidth),
+      ),
+    ).toBe(true);
+    await maker.getByRole('button', { name: 'Annulla' }).click();
+  });
+}
 
 test('Angoli scales the surface and panel radius, leaves pills alone and persists per device', async ({ page }) => {
   const surface = page.locator('[data-page-surface]');
@@ -487,24 +534,6 @@ test('the Caelestia theme follows the scheme file live and falls back when its t
     restoreScheme();
   }
 });
-
-const darkCustom = {
-  mode: 'dark',
-  colors: {
-    background: '#101418',
-    foreground: '#e0e3e8',
-    surface: '#1c2024',
-    surfaceRaised: '#262a2f',
-    muted: '#31353a',
-    mutedForeground: '#c0c7cd',
-    border: '#ffffff1a',
-    primary: '#e0e3e8',
-    primaryForeground: '#101418',
-    accent: '#8ecff2',
-    success: '#7dd69a',
-    danger: '#ffb4ab',
-  },
-};
 
 test('the tab bar recess shadow follows the Hub theme mode instead of the OS color scheme', async ({ page, pc }) => {
   const lightShadow = /rgba\(0, 0, 0, 0\.09\).*rgba\(255, 255, 255, 0\.7\)/;

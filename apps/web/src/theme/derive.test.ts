@@ -1,64 +1,43 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contrast, contrastFailures, type Colors } from './contrast.ts';
-import {
-  accentPresets,
-  basePresets,
-  builtInSeeds,
-  deriveColors,
-  oklchHex,
-  rate,
-  textRatio,
-  type Mode,
-} from './derive.ts';
+import { contrastFailures, type Colors } from './contrast.ts';
+import { builtInSeeds, deriveColors, hueOf, oklchHex, seedFromHue, textRatio, type Mode } from './derive.ts';
 
 const modes: Mode[] = ['dark', 'light'];
-const seedOf = (base: (typeof basePresets)[number], accent: (typeof accentPresets)[number], level: number) => ({
-  baseHue: base.hue,
-  baseChroma: base.chroma,
-  accentHue: accent.hue,
-  contrast: level,
+// Tinted bases, neutral included, and accents far from each other: what old themes and the ready ones are made of.
+const bases = [
+  { baseHue: 0, baseChroma: 0 },
+  { baseHue: 150, baseChroma: 0.016 },
+  { baseHue: 265, baseChroma: 0.022 },
+];
+const accents = [35, 75, 145, 190, 265, 350];
+
+void test('one colour is enough: every hue passes every contrast check in both modes', () => {
+  assert.deepEqual(seedFromHue(25), { baseHue: 25, baseChroma: 0.022, accentHue: 25, contrast: 70 });
+  for (const mode of modes)
+    for (let hue = 0; hue < 360; hue++)
+      assert.deepEqual(contrastFailures(deriveColors(mode, seedFromHue(hue))), [], `${mode} ${hue}`);
 });
 
-void test('every preset combination at the default contrast passes every contrast check', () => {
+void test('the contrast ends are weak and strong, and more contrast never lowers the text ratio', () => {
   for (const mode of modes)
-    for (const base of basePresets)
-      for (const accent of accentPresets) {
-        const colors = deriveColors(mode, seedOf(base, accent, 70));
-        const where = `${mode} ${base.id} ${accent.id}`;
-        assert.deepEqual(contrastFailures(colors), [], where);
-        for (const ground of ['background', 'surface', 'muted'] as const)
-          assert.ok(contrast(colors.foreground, colors[ground]) >= 4.5, `${where} on ${ground}`);
+    for (const base of bases) {
+      let last = 0;
+      for (let level = 0; level <= 100; level += 10) {
+        const ratio = textRatio(deriveColors(mode, { ...base, accentHue: 190, contrast: level }));
+        assert.ok(ratio >= last, `${mode} ${base.baseHue} at ${level}`);
+        if (level === 0) assert.ok(ratio < 4.5);
+        last = ratio;
       }
-});
-
-void test('the slider ends are weak and strong: Basso at 0, AAA at 100, in both modes and for every base', () => {
-  for (const mode of modes)
-    for (const base of basePresets) {
-      const [accent] = accentPresets;
-      assert.equal(rate(textRatio(deriveColors(mode, seedOf(base, accent, 0)))), 'low', `${mode} ${base.id} at 0`);
-      assert.equal(rate(textRatio(deriveColors(mode, seedOf(base, accent, 100)))), 'aaa', `${mode} ${base.id} at 100`);
+      assert.ok(last >= 7);
     }
-});
-
-void test('more contrast never lowers the text ratio', () => {
-  const [base] = basePresets;
-  const [accent] = accentPresets;
-  for (const mode of modes) {
-    let last = 0;
-    for (let level = 0; level <= 100; level += 10) {
-      const ratio = textRatio(deriveColors(mode, seedOf(base, accent, level)));
-      assert.ok(ratio >= last, `${mode} at ${level}`);
-      last = ratio;
-    }
-  }
 });
 
 void test('success and danger keep their colors whatever the seed', () => {
   for (const mode of modes) {
-    const [first, ...rest] = basePresets.flatMap((base) =>
-      accentPresets.map((accent) => deriveColors(mode, seedOf(base, accent, 40))),
+    const [first, ...rest] = bases.flatMap((base) =>
+      accents.map((accentHue) => deriveColors(mode, { ...base, accentHue, contrast: 40 })),
     );
     for (const colors of rest) {
       assert.equal(colors.success, first?.success);
@@ -67,14 +46,13 @@ void test('success and danger keep their colors whatever the seed', () => {
   }
 });
 
-void test('the accent follows the hue and the tinted base follows its own', () => {
-  const [coral, green] = [accentPresets[2], accentPresets[1]];
-  const plum = basePresets[5];
-  const a = deriveColors('dark', seedOf(plum, coral, 70));
-  const b = deriveColors('dark', seedOf(plum, green, 70));
-  assert.notEqual(a.accent, b.accent);
-  assert.equal(a.surface, b.surface);
-  assert.notEqual(a.surface, deriveColors('dark', seedOf(basePresets[0], coral, 70)).surface);
+void test('a hue read back from its hex is the hue it was made from, and a grey has none', () => {
+  for (let hue = 0; hue < 360; hue += 5) {
+    const read = hueOf(oklchHex(0.7, 0.1, hue));
+    assert.ok(read !== null, `${hue}`);
+    assert.ok(Math.abs(((read - hue + 540) % 360) - 180) < 1.5, `${hue} read as ${read}`);
+  }
+  for (const grey of ['#000000', '#808080', '#ffffff', '#7d8084', 'not a color']) assert.equal(hueOf(grey), null, grey);
 });
 
 void test('OKLCH converts to the known sRGB values, and an out of gamut chroma is reduced rather than clipped', () => {
@@ -84,18 +62,6 @@ void test('OKLCH converts to the known sRGB values, and an out of gamut chroma i
   // Pure sRGB red is about L 0.628, C 0.2577, hue 29.2.
   assert.equal(oklchHex(0.628, 0.2577, 29.23), '#ff0000');
   assert.match(oklchHex(0.95, 0.4, 265), /^#[\da-f]{6}$/);
-});
-
-void test('ratings split at 4.5 and 7', () => {
-  assert.deepEqual([4.4, 4.5, 6.9, 7].map(rate), ['low', 'aa', 'aa', 'aaa']);
-});
-
-void test('any hue the sliders reach passes at the default contrast', () => {
-  for (const mode of modes)
-    for (let hue = 0; hue <= 360; hue += 15) {
-      const colors = deriveColors(mode, { baseHue: hue, baseChroma: 0.022, accentHue: hue, contrast: 70 });
-      assert.deepEqual(contrastFailures(colors), [], `${mode} ${hue}`);
-    }
 });
 
 void test('Notte, Brace and Laguna in index.css are exactly what their seeds derive, and pass every contrast check', () => {

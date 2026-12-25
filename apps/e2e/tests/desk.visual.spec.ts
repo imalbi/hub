@@ -1,7 +1,7 @@
 import { dockOf } from './dock.ts';
 import { expect, test, type Page } from './fixtures.ts';
 import { freezePomodoro, pausedPomodoro } from './pomodoro-visual.ts';
-import { chooseTheme, createFrom } from './themes.ts';
+import { chooseTheme, createFrom, themeSettled } from './themes.ts';
 import { answerQueries } from './desktop.ts';
 import { PC_URL } from './hosts.ts';
 
@@ -200,16 +200,11 @@ test('Media in paper frosts the floating controls and matches the baseline', asy
 });
 
 // Other built-in themes are checked by number (contrast in themes.spec.ts), not by picture: ink and paper stand for them.
-test('the theme editor flags unreadable text and matches the baseline', async ({ page }) => {
+test('the theme maker matches the baseline', async ({ page }) => {
   await page.goto('/desk/settings/appearance');
   await createFrom(page, 'Pietra');
-  const editor = page.getByRole('form', { name: 'Nuovo tema' });
-  const contrast = editor.getByRole('slider', { name: 'Contrasto', exact: true });
-  await contrast.focus();
-  await page.keyboard.press('Home');
-  await expect(editor.getByText(/serve almeno 4,5:1$/).first()).toBeVisible();
-  // The value bubble hides 700 ms after the key: the shot raced it. Blur ends it at once.
-  await contrast.blur();
+  await expect(page.getByRole('form', { name: 'Il tuo tema' })).toBeVisible();
+  await themeSettled(page);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot('desk-theme-editor.png', { animations: 'disabled' });
 });

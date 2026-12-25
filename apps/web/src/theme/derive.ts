@@ -1,4 +1,4 @@
-import { contrast, type Colors } from './contrast.ts';
+import { contrast, linear, parseHex, type Colors } from './contrast.ts';
 
 export type Mode = 'dark' | 'light';
 
@@ -6,26 +6,6 @@ export type Mode = 'dark' | 'light';
 export type Seed = { baseHue: number; baseChroma: number; accentHue: number; contrast: number };
 
 export const defaultSeed: Seed = { baseHue: 0, baseChroma: 0, accentHue: 190, contrast: 70 };
-
-export const basePresets = [
-  { id: 'neutral', hue: 0, chroma: 0 },
-  { id: 'stone', hue: 240, chroma: 0.012 },
-  { id: 'moss', hue: 150, chroma: 0.016 },
-  { id: 'sand', hue: 80, chroma: 0.014 },
-  { id: 'night', hue: 265, chroma: 0.022 },
-  { id: 'plum', hue: 330, chroma: 0.016 },
-  { id: 'sea', hue: 200, chroma: 0.016 },
-] as const;
-
-export const accentPresets = [
-  { id: 'cyan', hue: 190 },
-  { id: 'green', hue: 145 },
-  { id: 'coral', hue: 35 },
-  { id: 'amber', hue: 75 },
-  { id: 'indigo', hue: 265 },
-  { id: 'rose', hue: 350 },
-  { id: 'lime', hue: 115 },
-] as const;
 
 const hex2 = (channel: number) =>
   Math.round(Math.min(1, Math.max(0, channel)) * 255)
@@ -59,6 +39,25 @@ export function oklchHex(l: number, c: number, h: number) {
     rgb = oklchToRgb(l, chroma, h);
   }
   return `#${rgb.map(hex2).join('')}`;
+}
+
+/** The OKLCH hue of a `#rrggbb`; null for a grey, which has none, and for anything that is not a color. */
+export function hueOf(hex: string) {
+  const rgb = parseHex(hex);
+  if (!rgb) return null;
+  const [r, g, b] = [linear(rgb[0]), linear(rgb[1]), linear(rgb[2])];
+  const l = Math.cbrt(0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b);
+  const m = Math.cbrt(0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b);
+  const s = Math.cbrt(0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b);
+  const x = 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s;
+  const y = 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s;
+  if (Math.hypot(x, y) < 0.03) return null;
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/** The seed of a theme made from one colour: it tints the base and gives the accent. */
+export function seedFromHue(hue: number): Seed {
+  return { baseHue: hue, baseChroma: 0.022, accentHue: hue, contrast: 70 };
 }
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
@@ -107,9 +106,6 @@ export function deriveColors(mode: Mode, { baseHue: h, baseChroma: c, accentHue,
 export function textRatio({ foreground, background, surface, muted }: Colors) {
   return Math.min(contrast(foreground, background), contrast(foreground, surface), contrast(foreground, muted));
 }
-
-export type Rating = 'aaa' | 'aa' | 'low';
-export const rate = (ratio: number): Rating => (ratio >= 7 ? 'aaa' : ratio >= 4.5 ? 'aa' : 'low');
 
 /** The closest seed to each built-in theme, so duplicating one starts from something that looks like it. */
 export const builtInSeeds: Record<string, { mode: Mode; seed: Seed }> = {

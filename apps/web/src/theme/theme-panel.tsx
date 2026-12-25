@@ -8,7 +8,8 @@ import { Dialog } from '../components/ui/dialog.tsx';
 import { Switch } from '../components/ui/switch.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
-import { builtInSeeds, deriveColors } from './derive.ts';
+import { builtInSeeds } from './derive.ts';
+import { hueOfTheme, valuesFor } from './editor-state.ts';
 import { ThemeEditor, type Draft } from './theme-editor.tsx';
 import { backdrops, radii, useTheme, type Backdrop, type Radius } from './theme.tsx';
 import { builtInThemes, caelestiaId, customId, type ThemeValues } from './themes.ts';
@@ -20,7 +21,7 @@ type Row = {
   id: string;
   label: string;
   note?: string;
-  /** Present for themes held as data (Caelestia, custom); built-in ones are derived from their seed when a new theme starts from them. */
+  /** Present for themes held as data (Caelestia, custom); built-in ones are known by their seed. */
   values?: ThemeValues;
   customId?: number;
   /** A note that explains why the row cannot be chosen. */
@@ -47,11 +48,11 @@ const builtInNotes: Record<string, () => string> = {
   lagoon: m.theme_note_lagoon,
 };
 
+/** A new theme starts from the colour and mode of the one in use. */
 function startingValues(row: Row): ThemeValues | undefined {
   const preset = builtInSeeds[row.id];
-  if (preset)
-    return { mode: preset.mode, colors: deriveColors(preset.mode, preset.seed), seed: preset.seed, manual: [] };
-  return row.values;
+  if (preset) return valuesFor(preset.mode, preset.seed.accentHue);
+  return row.values && valuesFor(row.values.mode, hueOfTheme(row.values));
 }
 
 export function ThemePanel({ className = '' }: { className?: string }) {
