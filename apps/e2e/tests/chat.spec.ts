@@ -1,5 +1,6 @@
 import type { Browser } from '@playwright/test';
 import { expect, TEST_NOW, test, type APIRequestContext, type Page } from './fixtures.ts';
+import { dockOf, settled } from './dock.ts';
 import { revokeDevices } from './desktop.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
 import { addProposal } from './proposal.ts';
@@ -948,5 +949,40 @@ test('decision 6: /desk/assistant and /desk pill composer textareas do not clip 
     await revokeDevices(pc, deviceName);
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
     await context.close();
+  }
+});
+
+test('an answer that searched Hub lists the records it used, and a tap opens one', async ({ page, pc }) => {
+  const added = await pc.post('/trpc/calendar.add', {
+    data: { title: 'Dentista Ferri', day: '2027-01-08', start: '15:30' },
+  });
+  expect(added.ok()).toBe(true);
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/chat');
+    await page.getByPlaceholder('Chiedi a Hub').fill('quando ho il dentista?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    const row = page.getByRole('link', { name: 'Dentista Ferri Calendario · 08/01/2027' });
+    await expect(page.getByText('Trovato in Hub')).toBeVisible();
+    await expect(row).toBeVisible();
+
+    await page.reload();
+    await expect(row).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('sources-phone.png') });
+
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    await expect(row).toBeVisible();
+    await settled(page);
+    await page.screenshot({ path: test.info().outputPath('sources-desk.png') });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/chat');
+    await row.click();
+    await expect(page).toHaveURL(/\/desk\/calendar\?day=2027-01-08/);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });

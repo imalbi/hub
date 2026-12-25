@@ -1,5 +1,6 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
+import type { TurnSource } from '../core/assistant-sources.ts';
 
 export const agents = sqliteTable('agents', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -49,6 +50,7 @@ export const assistantTurns = sqliteTable('assistant_turns', {
   }).notNull(),
   outcome: text('outcome'),
   followUp: text('follow_up'),
+  sources: text('sources', { mode: 'json' }).$type<TurnSource[]>(),
   actions: text('actions', { mode: 'json' })
     .$type<
       {

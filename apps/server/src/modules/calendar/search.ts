@@ -1,10 +1,74 @@
 import { createHash } from 'node:crypto';
 import { asc, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/index.ts';
-import { calendarEventPeople, calendarEvents, calendarPeople } from '../../db/schema.ts';
+import {
+  calendarEventPeople,
+  calendarEvents,
+  calendarPeople,
+  calendarSeries,
+  calendarSeriesSkips,
+} from '../../db/schema.ts';
+import { localDay } from '../../core/day.ts';
 import type { ModuleSearchSource, SearchRow } from '../../core/module.ts';
+import { expandSeries } from './series.ts';
 
-function eventsDigest(db: Db): string {
+// Raise it when `rows` gives something different from the same data: the index on disk outlives a new release and is
+// read again only when the version changes.
+const ROWS_FORMAT = 1;
+
+// The widest range `expandSeries` walks in one call.
+const RANGE_DAYS = 400;
+
+const weekdayName = new Intl.DateTimeFormat('it-IT', { weekday: 'long', timeZone: 'UTC' });
+const longDate = new Intl.DateTimeFormat('it-IT', { dateStyle: 'long', timeZone: 'UTC' });
+const list = new Intl.ListFormat('it-IT');
+
+type SeriesRow = typeof calendarSeries.$inferSelect;
+
+const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
+const addDays = (day: string, days: number) => new Date(utc(day) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The rule in the words a person would type: "ogni settimana, ogni lunedì e giovedì, fino al 7 giugno 2027". */
+function ruleWords(series: SeriesRow): string {
+  const every = series.every ?? 7;
+  const weekdays = series.days.map((day) =>
+    // 2024-01-01 was a Monday, ISO weekday 1.
+    series.every ? addDays(series.fromDay, day.offset ?? 0) : addDays('2024-01-01', (day.weekday ?? 1) - 1),
+  );
+  const names = list.format(new Set(weekdays.toSorted().map((day) => weekdayName.format(utc(day)))));
+  const rule =
+    every % 7 !== 0
+      ? `ogni ${every} giorni`
+      : every === 7
+        ? `ogni settimana, ogni ${names}`
+        : `ogni ${every / 7} settimane, ${names}`;
+  return series.untilDay ? `${rule}, fino al ${longDate.format(utc(series.untilDay))}` : rule;
+}
+
+/** The next day the series happens from `today`, else the last one; `moved` are its occurrences edited on their own. */
+function seriesDay(row: SeriesRow, skips: string[], moved: string[], today: string): string | undefined {
+  const series = { ...row, kind: row.kind === 'shift' ? ('shift' as const) : ('event' as const) };
+  const from = today > row.fromDay ? today : row.fromDay;
+  const next = [
+    expandSeries(series, from, addDays(from, RANGE_DAYS), skips)[0]?.day,
+    ...moved.filter((day) => day >= today),
+  ].filter((day) => day !== undefined);
+  if (next.length > 0) return next.toSorted()[0];
+  const yesterday = addDays(today, -1);
+  const end = row.untilDay && row.untilDay < yesterday ? row.untilDay : yesterday;
+  return [expandSeries(series, addDays(end, -RANGE_DAYS), end, skips).at(-1)?.day, ...moved]
+    .filter((day) => day !== undefined)
+    .toSorted()
+    .at(-1);
+}
+
+const href = (day: string) => `/desk/calendar?day=${encodeURIComponent(day)}`;
+
+function joinText(parts: (string | null | undefined)[]): string {
+  return parts.filter((part) => part).join(' ');
+}
+
+function calendarDigest(db: Db, today: string): string {
   const events = db
     .select({
       n: sql<number>`count(*)`,
@@ -25,16 +89,22 @@ function eventsDigest(db: Db): string {
     .from(calendarEventPeople)
     .orderBy(asc(calendarEventPeople.eventId), asc(calendarEventPeople.position), asc(calendarEventPeople.personId))
     .all();
-  const hash = createHash('sha256');
-  hash.update(JSON.stringify(events ?? {}));
+  const series = db.select().from(calendarSeries).orderBy(asc(calendarSeries.id)).all();
+  const skips = db
+    .select()
+    .from(calendarSeriesSkips)
+    .orderBy(asc(calendarSeriesSkips.seriesId), asc(calendarSeriesSkips.day))
+    .all();
+  const hash = createHash('sha256').update(`format:${ROWS_FORMAT}|day:${today}|`);
+  hash.update(JSON.stringify([events, series, skips]));
   for (const person of people) hash.update(`|p:${person.id}:${person.name}`);
   for (const link of links) hash.update(`|l:${link.eventId}:${link.personId}`);
   return hash.digest('hex');
 }
 
-export function calendarSearchSource(db: Db): ModuleSearchSource {
+export function calendarSearchSource(db: Db, now: () => Date = () => new Date()): ModuleSearchSource {
   return {
-    version: () => eventsDigest(db),
+    version: () => calendarDigest(db, localDay(now())),
     rows(): SearchRow[] {
       const peopleById = new Map(
         db
@@ -58,9 +128,10 @@ export function calendarSearchSource(db: Db): ModuleSearchSource {
         if (list) list.push(name);
         else linkedByEvent.set(link.eventId, [name]);
       }
-      return db
+      const events = db
         .select({
           id: calendarEvents.id,
+          seriesId: calendarEvents.seriesId,
           title: calendarEvents.title,
           day: calendarEvents.day,
           start: calendarEvents.start,
@@ -71,22 +142,40 @@ export function calendarSearchSource(db: Db): ModuleSearchSource {
         })
         .from(calendarEvents)
         .where(isNull(calendarEvents.removedAt))
-        .all()
-        .map((event) => {
-          const ownerPerson = event.personId ? peopleById.get(event.personId) : event.person;
-          const participants = linkedByEvent.get(event.id) ?? [];
-          const timePart = [event.start, event.end].filter(Boolean).join('-');
-          const text = [event.title, event.day, timePart, event.place, ownerPerson, ...participants]
-            .filter((part): part is string => typeof part === 'string' && part.length > 0)
-            .join(' ');
-          return {
-            id: event.id,
-            title: event.title,
-            text,
-            day: event.day,
-            href: `/desk/calendar?day=${encodeURIComponent(event.day)}`,
-          };
+        .all();
+      const rows: SearchRow[] = events.map((event) => {
+        const ownerPerson = event.personId ? peopleById.get(event.personId) : event.person;
+        const participants = linkedByEvent.get(event.id) ?? [];
+        const timePart = [event.start, event.end].filter(Boolean).join('-');
+        return {
+          id: event.id,
+          title: event.title,
+          text: joinText([event.title, event.day, timePart, event.place, ownerPerson, ...participants]),
+          day: event.day,
+          href: href(event.day),
+        };
+      });
+
+      const today = localDay(now());
+      const skips = db.select().from(calendarSeriesSkips).all();
+      for (const series of db.select().from(calendarSeries).where(isNull(calendarSeries.removedAt)).all()) {
+        const day = seriesDay(
+          series,
+          skips.filter((skip) => skip.seriesId === series.id).map((skip) => skip.day),
+          events.filter((event) => event.seriesId === series.id).map((event) => event.day),
+          today,
+        );
+        const person = series.personId ? peopleById.get(series.personId) : series.person;
+        const times = new Set(series.days.map((pair) => [pair.start, pair.end].filter(Boolean).join('-')));
+        rows.push({
+          id: `series:${series.id}`,
+          title: series.title,
+          text: joinText([series.title, ...times, person, ruleWords(series)]),
+          day: day ?? null,
+          href: day ? href(day) : '/desk/calendar',
         });
+      }
+      return rows;
     },
   };
 }

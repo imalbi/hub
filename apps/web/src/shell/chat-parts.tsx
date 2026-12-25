@@ -10,6 +10,7 @@ import {
   type ClarifyingQuestionLabels,
   type QuestionAnswer,
 } from '../components/ui/clarifying-question.tsx';
+import { TodayLineLink } from '../components/today-row.tsx';
 import { ThinkingTrace, type ThinkingStep, type ThinkingTraceLabels } from '../components/ui/thinking-trace.tsx';
 import { moduleUIs } from '../lib/modules.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
@@ -20,6 +21,8 @@ import { buildTurnTrace, type RawTurnStep } from './chat-trace.ts';
 import { ProposalCard } from './proposal-card.tsx';
 import { asRecord } from './proposal-fields.ts';
 import { SHIFTS_ACTION } from './proposal-shifts.ts';
+import { HubResultLines, hubResultClass } from './hub-result.tsx';
+import { hubDay } from './use-hub-search.ts';
 import { ShiftsCard } from './shifts-card.tsx';
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
@@ -394,6 +397,24 @@ export function ChatTurnItem({
       ) : null}
       {outcome ? (
         <AssistantText text={outcome} className="text-label leading-relaxed font-normal text-foreground" />
+      ) : null}
+      {turn.sources?.length ? (
+        <div className="flex flex-col gap-2xs">
+          <p className="m-0 text-caption text-muted-foreground">{m.chat_sources()}</p>
+          <ul className="-mx-xs flex flex-col gap-2xs">
+            {turn.sources.map((source) => (
+              <li key={`${source.href} ${source.title}`} className="min-w-0">
+                <TodayLineLink href={source.href} className={hubResultClass}>
+                  <HubResultLines
+                    title={source.title}
+                    titleClassName="truncate"
+                    meta={[moduleLabel(source.module), hubDay(source.day)].filter(Boolean).join(' · ')}
+                  />
+                </TodayLineLink>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {/* The phone has no Privacy page: there the sentence stands alone. */}
       {extras?.closedModule && !narrow ? (

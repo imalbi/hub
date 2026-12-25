@@ -15,6 +15,7 @@ type Patch = Partial<
     | 'status'
     | 'outcome'
     | 'followUp'
+    | 'sources'
     | 'actions'
     | 'unknownTools'
     | 'captureMs'
@@ -231,6 +232,11 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
           if (safe[key] !== undefined)
             safe[key] = safeText(safe[key], key === 'outcome' ? 6000 : key === 'followUp' ? 60 : 1000);
         }
+        if (safe.sources)
+          safe.sources = safe.sources
+            .filter(({ href }) => href.startsWith('/desk') && href.length <= 500)
+            .slice(0, 3)
+            .map((source) => ({ ...source, title: safeText(source.title, 200) ?? '[redacted]' }));
         if (safe.actions)
           safe.actions = safe.actions.slice(0, 3).map(({ path, status }) => ({
             path: safeText(path, 100) ?? '[redacted]',

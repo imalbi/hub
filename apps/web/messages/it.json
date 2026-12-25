@@ -889,6 +889,7 @@
   "system_local_engine": "Motore locale",
   "system_local_engine_spilled": "Il motore locale usa la RAM: più lento",
   "module_ia": "IA",
+  "module_search": "Ricerca",
   "ia_status_title": "Stato dei modelli",
   "ia_status_local": "Motore locale",
   "ia_status_cloud": "Modello cloud",
@@ -983,6 +984,7 @@
   "search_hint": "Eventi, note, mail, studio e lavoro",
   "search_loading": "Cerco",
   "search_empty": "Niente con queste parole",
+  "chat_sources": "Trovato in Hub",
   "search_incomplete": "Sto ancora leggendo alcuni file, riprova tra poco",
   "search_failed": "Ricerca non riuscita",
   "search_retry": "Riprova"

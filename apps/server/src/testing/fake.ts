@@ -248,9 +248,11 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       const chunks =
         userPrompt === 'controlla calendario e post-it'
           ? ['In calendario ', 'non ci sono impegni ', "e c'è un post-it aperto."]
-          : userPrompt === 'controlla calendario e audio rotto'
-            ? ['Ho letto il calendario, ', 'ma non riesco ', "a cambiare l'uscita audio."]
-            : ['Hai un post-it ', 'aperto per oggi ', 'da controllare.'];
+          : userPrompt === 'quando ho il dentista?'
+            ? ['Il dentista Ferri è ', "l'8 gennaio alle 15:30."]
+            : userPrompt === 'controlla calendario e audio rotto'
+              ? ['Ho letto il calendario, ', 'ma non riesco ', "a cambiare l'uscita audio."]
+              : ['Hai un post-it ', 'aperto per oggi ', 'da controllare.'];
       let closed = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let wake: (() => void) | null = null;
@@ -328,92 +330,94 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
     const calls =
       text === 'riassumi le note'
         ? [{ name: 'notes_open', arguments: {} }]
-        : text === 'controlla calendario e post-it'
-          ? [
-              { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-15' } },
-              { name: 'notes_open', arguments: {} },
-            ]
-          : text === 'cosa dicono le note chiuse?'
-            ? [{ name: 'hub_closedModule', arguments: { module: 'notes' } }]
-            : text === 'controlla calendario e audio rotto'
-              ? [
-                  { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-15' } },
-                  { name: 'audio_setOutput', arguments: { label: 'Uscita inesistente' } },
-                ]
-              : text === 'segna quanto ho chiesto prima'
+        : text === 'quando ho il dentista?'
+          ? [{ name: 'search_records', arguments: { query: 'dentista' } }]
+          : text === 'controlla calendario e post-it'
+            ? [
+                { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-15' } },
+                { name: 'notes_open', arguments: {} },
+              ]
+            : text === 'cosa dicono le note chiuse?'
+              ? [{ name: 'hub_closedModule', arguments: { module: 'notes' } }]
+              : text === 'controlla calendario e audio rotto'
                 ? [
-                    {
-                      name: 'notes_add',
-                      arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
-                    },
+                    { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-15' } },
+                    { name: 'audio_setOutput', arguments: { label: 'Uscita inesistente' } },
                   ]
-                : text?.startsWith('Vorrei che ')
-                  ? [{ name: 'sviluppo_builds_start', arguments: { request: text } }]
-                  : text?.startsWith('aggiungi il colloquio')
-                    ? [
-                        {
-                          name: 'calendar_add',
-                          arguments: {
-                            title: 'Colloquio conoscitivo 30 min (Google Meet)',
-                            day: '2026-12-14',
-                            start: '11:15',
-                          },
-                        },
-                      ]
-                    : text === 'mi sono svegliato tardi, ho un’ora'
-                      ? [{ name: 'study_redoDay', arguments: { minutes: 60 } }]
-                      : text?.startsWith('Nives: ')
-                        ? [
-                            {
-                              name: 'calendar_addShifts',
-                              arguments: {
-                                person: 'Nives',
-                                days: text.includes('settimana')
-                                  ? [
-                                      { day: '2027-01-04', start: '08:00', end: '14:00' },
-                                      { day: '2027-01-05', start: '08:00', end: '14:00' },
-                                      { day: '2027-01-06', start: null, end: null },
-                                      { day: '2027-01-07', start: '08:00', end: '15:00' },
-                                      { day: '2027-01-08', start: '15:00', end: '19:00' },
-                                      { day: '2027-01-09', start: '09:00', end: '13:00' },
-                                    ]
-                                  : [{ day: '2026-12-31', start: '08:00', end: '15:00' }],
-                              },
+                : text === 'segna quanto ho chiesto prima'
+                  ? [
+                      {
+                        name: 'notes_add',
+                        arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
+                      },
+                    ]
+                  : text?.startsWith('Vorrei che ')
+                    ? [{ name: 'sviluppo_builds_start', arguments: { request: text } }]
+                    : text?.startsWith('aggiungi il colloquio')
+                      ? [
+                          {
+                            name: 'calendar_add',
+                            arguments: {
+                              title: 'Colloquio conoscitivo 30 min (Google Meet)',
+                              day: '2026-12-14',
+                              start: '11:15',
                             },
-                          ]
-                        : text?.startsWith('segna ')
-                          ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
-                          : text === 'prepara la scrivania'
-                            ? [
-                                {
-                                  name: 'hub_askClarification',
-                                  arguments: { question: 'Quale uscita audio vuoi usare?' },
+                          },
+                        ]
+                      : text === 'mi sono svegliato tardi, ho un’ora'
+                        ? [{ name: 'study_redoDay', arguments: { minutes: 60 } }]
+                        : text?.startsWith('Nives: ')
+                          ? [
+                              {
+                                name: 'calendar_addShifts',
+                                arguments: {
+                                  person: 'Nives',
+                                  days: text.includes('settimana')
+                                    ? [
+                                        { day: '2027-01-04', start: '08:00', end: '14:00' },
+                                        { day: '2027-01-05', start: '08:00', end: '14:00' },
+                                        { day: '2027-01-06', start: null, end: null },
+                                        { day: '2027-01-07', start: '08:00', end: '15:00' },
+                                        { day: '2027-01-08', start: '15:00', end: '19:00' },
+                                        { day: '2027-01-09', start: '09:00', end: '13:00' },
+                                      ]
+                                    : [{ day: '2026-12-31', start: '08:00', end: '15:00' }],
                                 },
-                              ]
-                            : text === 'Cuffie'
+                              },
+                            ]
+                          : text?.startsWith('segna ')
+                            ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
+                            : text === 'prepara la scrivania'
                               ? [
-                                  { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
-                                  { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                                  {
+                                    name: 'hub_askClarification',
+                                    arguments: { question: 'Quale uscita audio vuoi usare?' },
+                                  },
                                 ]
-                              : text === 'spegni il pc'
-                                ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                                : text === 'accendi il forno' ||
-                                    text === 'come funziona Hub?' ||
-                                    text === 'come funziona il seguito?' ||
-                                    text === 'Sì, preparamele' ||
-                                    text === 'mostra un elenco formattato' ||
-                                    slowAnswer
-                                  ? []
-                                  : text === "metti su d'autobank"
-                                    ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
-                                    : text?.startsWith('metti su quella canzone dei Kraftwerk')
-                                      ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
-                                      : text &&
-                                          [...fakeMusicSongs, ...fakeLongMusicSongs].some(
-                                            (song) => `${song.title} - ${song.artist}` === text,
-                                          )
-                                        ? [{ name: 'music_playByName', arguments: { query: text } }]
-                                        : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+                              : text === 'Cuffie'
+                                ? [
+                                    { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+                                    { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                                  ]
+                                : text === 'spegni il pc'
+                                  ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+                                  : text === 'accendi il forno' ||
+                                      text === 'come funziona Hub?' ||
+                                      text === 'come funziona il seguito?' ||
+                                      text === 'Sì, preparamele' ||
+                                      text === 'mostra un elenco formattato' ||
+                                      slowAnswer
+                                    ? []
+                                    : text === "metti su d'autobank"
+                                      ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                                      : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                                        ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                                        : text &&
+                                            [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                                              (song) => `${song.title} - ${song.artist}` === text,
+                                            )
+                                          ? [{ name: 'music_playByName', arguments: { query: text } }]
+                                          : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     const content =
       text === 'come funziona Hub?'
         ? 'Hub controlla il PC dalla scrivania o dal telefono.'

@@ -6,6 +6,9 @@ import { moduleLabel } from '../settings/module-label.ts';
 const MIN = 2;
 const DELAY = 250;
 
+/** `2026-11-08` as a result writes it. */
+export const hubDay = (day: string | null) => day?.split('-').toReversed().join('/');
+
 /** Hub's own search (`search.all`) for a field being typed in: the last answer stays while the next one is on its way. */
 export function useHubSearch(query: string, { limit, enabled }: { limit: number; enabled: boolean }) {
   const trpc = useTRPC();
@@ -48,7 +51,7 @@ export function useHubSearch(query: string, { limit, enabled }: { limit: number;
         excerpt: row.excerpt,
         href: row.href,
         module: moduleLabel(row.module),
-        date: row.day?.split('-').toReversed().join('/'),
+        date: hubDay(row.day),
       })),
     retry: () => void answer.refetch(),
   };

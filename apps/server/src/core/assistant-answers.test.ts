@@ -942,3 +942,51 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
   assert.equal(cloudConv.turns[0].outcome, 'Risposta dal cloud.');
   assert.equal(cloudConv.turns[0].followUp, 'Sì, preparamele');
 });
+
+void test('an answer read from search.records keeps the rows it used on the turn', async (t) => {
+  let reply = '';
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_url, init) =>
+        parseBody(init).messages.some((message) => message.role === 'tool')
+          ? llmReply(500, { content: reply })
+          : llmReply(400, {
+              content: '',
+              tool_calls: [{ function: { name: 'search_records', arguments: { query: 'dentista' } } }],
+            }),
+    },
+  });
+  t.after(() => app.close());
+  const added = await app.inject({
+    method: 'POST',
+    url: '/trpc/calendar.add',
+    payload: { title: 'Dentista Ferri', day: '2026-11-08' },
+  });
+  assert.equal(added.statusCode, 200, added.body);
+
+  const turns = async () => {
+    const res = await app.inject({ method: 'GET', url: '/trpc/assistant.conversation' });
+    return res.json().result.data;
+  };
+  const ask = async (text: string) => {
+    reply = text;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'quando ho il dentista?', conversationId: (await turns()).conversationId },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().result.data.sources, undefined);
+    return (await turns()).turns.at(-1);
+  };
+
+  const found = await ask("Il dentista Ferri è l'8 novembre.");
+  assert.deepEqual(found.sources, [
+    { module: 'calendar', title: 'Dentista Ferri', day: '2026-11-08', href: '/desk/calendar?day=2026-11-08' },
+  ]);
+  const unrelated = await ask('Non ho trovato nulla.');
+  assert.deepEqual(unrelated.sources, []);
+});

@@ -4,6 +4,7 @@ import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { SearchInput } from '../components/ui/search-input.tsx';
 import { Sheet } from '../components/ui/sheet.tsx';
 import { m } from '../paraglide/messages.js';
+import { HubResultLines, hubResultClass } from './hub-result.tsx';
 import { useHubSearch } from './use-hub-search.ts';
 
 const LIMIT = 20;
@@ -69,15 +70,14 @@ export function PhoneSearch({ open, onOpenChange }: { open: boolean; onOpenChang
                     onOpenChange(false);
                     router.history.push(row.href);
                   }}
-                  className="flex min-h-touch w-full cursor-pointer flex-col gap-2xs rounded-lg px-xs py-xs text-left transition-colors hover:bg-muted/60 focus-visible:outline focus-visible:outline-accent"
+                  className={hubResultClass}
                 >
-                  <span className="line-clamp-2 text-body text-foreground">{row.title}</span>
-                  {row.excerpt && row.excerpt !== row.title && (
-                    <span className="line-clamp-2 text-label text-muted-foreground">{row.excerpt}</span>
-                  )}
-                  <span className="text-caption text-muted-foreground">
-                    {[row.module, row.date].filter(Boolean).join(' · ')}
-                  </span>
+                  <HubResultLines
+                    title={row.title}
+                    titleClassName="line-clamp-2"
+                    excerpt={row.excerpt}
+                    meta={[row.module, row.date].filter(Boolean).join(' · ')}
+                  />
                 </button>
               </li>
             ))}

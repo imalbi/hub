@@ -24,6 +24,7 @@ import {
   requestedModules,
 } from './assistant-guard.ts';
 import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
+import { pickSources } from './assistant-sources.ts';
 import { assistantTools } from './assistant-tools.ts';
 import { matchInstant } from './assistant-instant.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
@@ -204,6 +205,17 @@ const MAX_PLAN_TOKENS = 1024;
 const MAX_REPLY_TOKENS = 2048;
 const MAX_REMEMBERED_TURNS = 50;
 const savedIdSchema = z.object({ id: z.string() });
+const foundRowsSchema = z.object({
+  rows: z.array(
+    z.object({
+      module: z.string(),
+      title: z.string(),
+      excerpt: z.string(),
+      day: z.string().nullable(),
+      href: z.string().startsWith('/desk'),
+    }),
+  ),
+});
 type Proposal = { path: string; input: unknown; saved?: boolean; savedId?: string };
 
 /** The model's view of a turn that proposed changes: what was saved, with its id, instead of "non è ancora salvata". */
@@ -841,6 +853,8 @@ export function createAssistantRouter(
         content: string;
         ok: boolean;
       }> = [];
+      const foundRows: z.infer<typeof foundRowsSchema>['rows'] = [];
+      const searchedWords: unknown[] = [];
       let proposed = 0;
       let musicAnswer: string | undefined;
       let musicClarification: string | undefined;
@@ -870,6 +884,11 @@ export function createAssistantRouter(
             value = {
               error: error instanceof TRPCError && error.cause === undefined ? error.message : 'Query failed',
             };
+          }
+          const found = action.path === 'search.records' && !isError ? foundRowsSchema.safeParse(value) : undefined;
+          if (found?.success) {
+            foundRows.push(...found.data.rows);
+            searchedWords.push(args.query);
           }
           const content = boundedResult(value);
           steps.push({
@@ -1031,6 +1050,9 @@ export function createAssistantRouter(
         const readBody = parsedRead.text.trim();
         answerText = readBody || 'Nessuna informazione trovata.';
         readFollowUp = readBody ? parsedRead.followUp : undefined;
+        // Every row matches the question and the searched words, so neither says which rows the reply used.
+        if (foundRows.length > 0)
+          turn.update({ sources: pickSources(answerText, [asked, ...searchedWords].join(' '), foundRows) });
       } else if (executedReads.length > 0 && executedReads.every((entry) => !entry.ok)) {
         answerText = 'Non sono riuscito a leggere i dati richiesti.';
       } else if (proposed > 0 && !requestSignal?.aborted && !steps.some((step) => step.status === 'failed')) {
