@@ -112,7 +112,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     pill = createPill({ role, send: () => false }),
     hasTool = hasToolInPath,
   }: {
-    onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
+    onRoutes?: (name: string, instance: Pick<ModuleInstance, 'routes' | 'keyRoutes'>) => void;
     states?: ModuleStates;
     off?: readonly string[];
     role?: NodeRole;
@@ -293,7 +293,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       });
     }
     if (instance.close) onClose(instance.close);
-    if (instance.routes) onRoutes?.(definition.name, instance.routes);
+    onRoutes?.(definition.name, instance);
     if (instance.search) effectiveSearchIndex.register(definition.name, instance.search);
     const missingTools = findMissingTools(definition.tools, hasTool);
     for (const tool of missingTools) {

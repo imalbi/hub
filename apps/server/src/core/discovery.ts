@@ -89,6 +89,7 @@ const instanceSchema = z.object({
     (value) => typeof value === 'object' && value !== null && '_def' in value && 'createCaller' in value,
   ),
   routes: z.custom<NonNullable<ModuleInstance['routes']>>((value) => typeof value === 'function').optional(),
+  keyRoutes: z.custom<NonNullable<ModuleInstance['keyRoutes']>>((value) => typeof value === 'function').optional(),
   close: z.custom<NonNullable<ModuleInstance['close']>>((value) => typeof value === 'function').optional(),
   search: z
     .object({
@@ -141,7 +142,7 @@ export async function discoverModules({
   role?: NodeRole;
   /** Gets each discovered module's own open database (never the core one) with its name. */
   onDb?: (name: string, db: DatabaseSync) => void;
-  onRoutes?: (name: string, routes: NonNullable<ModuleInstance['routes']>) => void;
+  onRoutes?: (name: string, instance: Pick<ModuleInstance, 'routes' | 'keyRoutes'>) => void;
   available?: readonly string[];
   /** Set on a primary with paired nodes: a module bound to a node capability is forwarded there instead of turned off. */
   remoteNodes?: NodeHub;
@@ -334,7 +335,7 @@ export async function discoverModules({
         if (!capabilities.has(name)) throw new Error('Declared capability was not registered');
       for (const name of capabilities.list())
         if (!deps.capabilities.has(name)) deps.capabilities.register(name, capabilities.get(name));
-      if (parsed.routes) onRoutes?.(definition.name, parsed.routes);
+      onRoutes?.(definition.name, parsed);
       if (parsed.search) onSearch?.(definition.name, parsed.search);
       routers[definition.name] = parsed.router;
       if (definition.specialist) {

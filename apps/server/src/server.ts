@@ -506,29 +506,45 @@ export function buildServer({
       'pill',
       'search',
     ];
-    const registerModuleRoutes = (name: string, routes: NonNullable<ModuleInstance['routes']>) => {
-      scope.register(
-        async (moduleScope) => {
-          moduleScope.addHook('onRequest', async (req, reply) => {
-            if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, allowlist))
-              return reply.code(403).send({ error: 'Origin not allowed' });
-            if (req.headers['sec-fetch-site'] === 'cross-site')
-              return reply.code(403).send({ error: 'Cross-site request not allowed' });
-            const client = await resolveClient(
-              db,
-              effectiveIsLoopback,
-              req,
-              extractToken(req.headers.authorization, null),
-              config.server.deviceTokenTtlDays,
-              hostToken,
-            );
-            if (client.kind === 'anonymous') return reply.code(401).send({ error: 'Pair this device first' });
-            return undefined;
-          });
-          routes(moduleScope);
-        },
-        { prefix: `/m/${name}` },
-      );
+    const refuseForeignPage = async (req: FastifyRequest, reply: FastifyReply) => {
+      if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, allowlist))
+        return reply.code(403).send({ error: 'Origin not allowed' });
+      if (req.headers['sec-fetch-site'] === 'cross-site')
+        return reply.code(403).send({ error: 'Cross-site request not allowed' });
+      return undefined;
+    };
+    const registerModuleRoutes = (
+      name: string,
+      { routes, keyRoutes }: Pick<ModuleInstance, 'routes' | 'keyRoutes'>,
+    ) => {
+      if (routes)
+        scope.register(
+          async (moduleScope) => {
+            moduleScope.addHook('onRequest', refuseForeignPage);
+            moduleScope.addHook('onRequest', async (req, reply) => {
+              const client = await resolveClient(
+                db,
+                effectiveIsLoopback,
+                req,
+                extractToken(req.headers.authorization, null),
+                config.server.deviceTokenTtlDays,
+                hostToken,
+              );
+              if (client.kind === 'anonymous') return reply.code(401).send({ error: 'Pair this device first' });
+              return undefined;
+            });
+            routes(moduleScope);
+          },
+          { prefix: `/m/${name}` },
+        );
+      if (keyRoutes)
+        scope.register(
+          async (keyScope) => {
+            keyScope.addHook('onRequest', refuseForeignPage);
+            keyRoutes(keyScope);
+          },
+          { prefix: `/m/${name}/key` },
+        );
     };
     const discoveredRunsOn = new Map<string, ModuleRunsOn>();
     const specialists = new Map<string, RegisteredSpecialist>();

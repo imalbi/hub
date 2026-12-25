@@ -168,7 +168,7 @@ void test('module HTTP routes are scoped and protected, and unknown module paths
   const trpc = JSON.stringify(new URL('./core/trpc.ts', import.meta.url).href);
   await writeFile(
     join(root, 'sample', 'server.ts'),
-    `import { defineModule } from ${api}; import { router } from ${trpc}; export default defineModule({ name: 'sample', create: () => ({ router: router({}), routes: (scope) => { scope.get('/ping', () => ({ ok: true })); } }) });`,
+    `import { defineModule } from ${api}; import { router } from ${trpc}; export default defineModule({ name: 'sample', create: () => ({ router: router({}), routes: (scope) => { scope.get('/ping', () => ({ ok: true })); }, keyRoutes: (scope) => { scope.get('/ping', () => ({ own: true })); } }) });`,
   );
   const webRoot = join(root, 'web');
   await mkdir(webRoot);
@@ -208,7 +208,13 @@ void test('module HTTP routes are scoped and protected, and unknown module paths
     .data.token;
   assert.equal((await request({ host: '127.0.0.1', authorization: `Bearer ${token}` })).statusCode, 200);
   assert.equal((await request({ host: '127.0.0.1', authorization: 'Bearer invalid' })).statusCode, 401);
-  for (const path of ['/m', '/m/sample/missing', '/m/absent/ping', '/ping']) {
+  // `keyRoutes`: no paired device is asked for, the module checks its own key; another site's page still gets nothing.
+  const keyed = '/m/sample/key/ping';
+  assert.deepEqual((await request({ host: '127.0.0.1' }, keyed)).json(), { own: true });
+  assert.equal((await request({ host: 'evil.example' }, keyed)).statusCode, 421);
+  assert.equal((await request({ host: '127.0.0.1', origin: 'https://evil.example' }, keyed)).statusCode, 403);
+  assert.equal((await request({ host: '127.0.0.1', 'sec-fetch-site': 'cross-site' }, keyed)).statusCode, 403);
+  for (const path of ['/m', '/m/sample/missing', '/m/sample/key/missing', '/m/absent/ping', '/ping']) {
     const response = await request({ host: 'localhost' }, path);
     assert.equal(response.statusCode, path === '/ping' ? 200 : 404);
     if (path.startsWith('/m')) assert.doesNotMatch(response.body, /Hub SPA/);

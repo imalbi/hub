@@ -203,6 +203,11 @@ export type ModuleInstance = {
   router: AnyRouter | AnyProcedure;
   close?: () => void | Promise<void>;
   routes?: (scope: FastifyInstance) => void;
+  /**
+   * Routes under `/m/<module>/key/` for a caller that is no paired device (an Apple Shortcut). Hub checks only the
+   * origin there: the module must check its own key before anything else, and never read or list the owner's data.
+   */
+  keyRoutes?: (scope: FastifyInstance) => void;
   search?: ModuleSearchSource;
 };
 export type ModuleDefinition = {
