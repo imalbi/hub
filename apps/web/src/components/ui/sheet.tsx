@@ -39,7 +39,7 @@ export const SHEET_BOTTOM_PANEL_CLASS =
   'flex max-h-[88dvh] w-full max-w-[40rem] flex-col rounded-t-[1.75rem] border-t border-border bg-surface pb-[calc(var(--keyboard-inset,0px)+max(var(--spacing-md),env(safe-area-inset-bottom)-var(--standalone-gap,0px)-var(--keyboard-inset,0px)))] shadow-[0_-20px_60px_rgb(0_0_0/0.45)] outline-none';
 
 // The empty line before the content, taken back by the margin, is room for the focus ring of a first field, which a
-// scroller clips. Not a padding: that would push sticky bars down and let the text show above them.
+// scroller clips.
 export const SHEET_BODY_CLASS =
   "-mt-2xs min-h-0 flex-1 overflow-y-auto overscroll-contain px-lg pb-md text-label text-foreground before:block before:h-2xs before:content-['']";
 
@@ -163,6 +163,8 @@ export interface SheetProps {
   ariaLabel?: string;
   description?: React.ReactNode;
   children?: React.ReactNode | ((api: { close: () => void }) => React.ReactNode);
+  /** Controls that stay put above the scrolling content. Never a sticky bar inside it: iOS paints a line of the text over one. */
+  bar?: React.ReactNode;
   footer?: React.ReactNode | ((api: { close: () => void }) => React.ReactNode);
   /** Accessible name of the close button (visually hidden on bottom sheets). */
   closeLabel?: string;
@@ -185,6 +187,7 @@ export function Sheet({
   ariaLabel,
   description,
   children,
+  bar,
   footer,
   closeLabel = 'Chiudi',
   initialFocus,
@@ -296,6 +299,7 @@ export function Sheet({
                     )}
                   </div>
                 )}
+                {bar !== undefined && <div className="shrink-0 px-lg">{bar}</div>}
                 {children !== undefined && (
                   <div className={SHEET_BODY_CLASS}>
                     {typeof children === 'function' ? children({ close }) : children}
