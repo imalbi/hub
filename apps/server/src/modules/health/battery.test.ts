@@ -13,7 +13,13 @@ const SAMPLE = JSON.stringify({
 });
 
 void test('parseBatteryStatus parses valid termux-battery-status JSON', () => {
-  assert.deepEqual(parseBatteryStatus(SAMPLE), { level: 82, temperatureC: 31.4 });
+  assert.deepEqual(parseBatteryStatus(SAMPLE), { level: 82, temperatureC: 31.4, charging: true });
+});
+
+void test('parseBatteryStatus reads charging from plugged, and leaves it out when absent', () => {
+  const reading = { percentage: 50, temperature: 30 };
+  assert.equal(parseBatteryStatus(JSON.stringify({ ...reading, plugged: 'UNPLUGGED' }))?.charging, false);
+  assert.deepEqual(parseBatteryStatus(JSON.stringify(reading)), { level: 50, temperatureC: 30 });
 });
 
 void test('parseBatteryStatus returns null on malformed or incomplete input', () => {
@@ -33,7 +39,7 @@ void test('readBatteryStatus calls termux-battery-status with fixed argv and 3s 
   };
 
   const result = await readBatteryStatus(fakeRun);
-  assert.deepEqual(result, { level: 82, temperatureC: 31.4 });
+  assert.deepEqual(result, { level: 82, temperatureC: 31.4, charging: true });
   assert.deepEqual(calls, [{ bin: 'termux-battery-status', args: [], timeoutMs: 3000 }]);
 });
 

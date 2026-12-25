@@ -113,6 +113,10 @@ In `docs/agents/server-llm.md`: read it before touching `core/llm-gate.ts`, the 
 
 In `docs/agents/server-tests.md`: read it before writing or changing server tests.
 
+## Server watch
+
+- `core/server-watch.ts` (primary with `autoBackup` only) writes battery, heat, disk and copy problems to the Inbox as writer `system`. An episode is open while its item has no outcome (`inbox.openKeys`), keys carry the start time, clearing sets "Rientrato"; the 30-day Inbox prune lets a lasting problem speak again. A failed reading (`undefined`) never opens or closes an episode.
+
 ## Backup
 
 In `docs/agents/server-backup.md`: read it before touching backup.

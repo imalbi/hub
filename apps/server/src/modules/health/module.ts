@@ -4,12 +4,13 @@ import { defineModule } from '../../core/module.ts';
 import { protectedProcedure } from '../../core/trpc.ts';
 import { readBatteryStatus } from './battery.ts';
 
-async function readFreeDiskBytes(): Promise<number> {
+/** Undefined when the read fails, so that it is never mistaken for a full disk. */
+export async function readFreeDiskBytes(): Promise<number | undefined> {
   try {
     const stats = await statfs(homedir());
     return stats.bavail * stats.bsize;
   } catch {
-    return 0;
+    return undefined;
   }
 }
 
@@ -23,8 +24,8 @@ export const healthModule = defineModule({
         ok: true,
         role: ctx.config.server.role,
         uptime: Math.round(process.uptime()),
-        freeDiskBytes,
-        ...(battery ? { battery } : {}),
+        freeDiskBytes: freeDiskBytes ?? 0,
+        ...(battery ? { battery: { level: battery.level, temperatureC: battery.temperatureC } } : {}),
       };
     }),
   }),

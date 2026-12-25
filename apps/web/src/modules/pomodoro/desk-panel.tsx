@@ -115,9 +115,9 @@ function InstrumentTimer({
 }) {
   return (
     <section aria-label={m.pomodoro_title()} className="flex flex-col items-center gap-lg">
-      <div className="flex w-full justify-between gap-sm text-caps text-muted-foreground">
-        <h3>{m.pomodoro_title()}</h3>
-        <span className="flex items-center gap-xs">
+      <div className="flex w-full items-center justify-between gap-sm">
+        <h3 className="text-title">{m.pomodoro_title()}</h3>
+        <span className="flex items-center gap-xs text-caption text-muted-foreground">
           {timer.phaseLabel}
           <PomodoroSettings settings={timer.state?.settings} />
         </span>

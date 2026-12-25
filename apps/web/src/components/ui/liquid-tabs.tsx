@@ -176,6 +176,8 @@ export function LiquidTabs({
     const m = motion.current;
     const rest = s.rest.get();
     const height = m.bottom - m.top;
+    // Hub: hidden tabs measure 0 high, and the path would divide by it.
+    if (!height) return;
     const most = rest + height * REACH;
     let left = s.left.get();
     let right = s.right.get();

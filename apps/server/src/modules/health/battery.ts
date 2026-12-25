@@ -4,11 +4,14 @@ import type { Run } from '../../core/exec.ts';
 export type BatteryStatus = {
   level: number;
   temperatureC: number;
+  /** Whether a charger is connected, when termux says. */
+  charging?: boolean;
 };
 
 const batterySchema = z.object({
   percentage: z.number().min(0).max(100),
   temperature: z.number(),
+  plugged: z.string().optional(),
 });
 
 /** Parses `termux-battery-status` JSON output; returns null on malformed or incomplete output. */
@@ -24,6 +27,7 @@ export function parseBatteryStatus(raw: string): BatteryStatus | null {
   return {
     level: Math.round(parsed.data.percentage),
     temperatureC: Math.round(parsed.data.temperature * 10) / 10,
+    ...(parsed.data.plugged === undefined ? {} : { charging: parsed.data.plugged !== 'UNPLUGGED' }),
   };
 }
 

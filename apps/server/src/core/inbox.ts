@@ -457,6 +457,16 @@ export function createInbox({
     return resolveById(existing.id, outcome, undo);
   }
 
+  /** Dedupe keys of the writer's items that have no outcome yet. */
+  function openKeys(writer: string): string[] {
+    return db
+      .select({ dedupeKey: agentResults.dedupeKey })
+      .from(agentResults)
+      .where(and(eq(agentResults.writer, normalizeWriter(writer)), isNull(agentResults.outcome)))
+      .all()
+      .flatMap((row) => (row.dedupeKey === null ? [] : [row.dedupeKey]));
+  }
+
   function reopenById(id: number): InboxItem | null {
     const updated = db
       .update(agentResults)
@@ -501,6 +511,7 @@ export function createInbox({
     markWriterRead,
     resolveById,
     resolveByDedupeKey,
+    openKeys,
     reopenById,
     reopenByDedupeKey,
     setSpecialists,

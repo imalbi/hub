@@ -65,6 +65,9 @@ import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts
 import { createModuleStates } from './core/module-states.ts';
 import type { ToolLookup } from './core/module-tools.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
+import { startServerWatch } from './core/server-watch.ts';
+import { readBatteryStatus } from './modules/health/battery.ts';
+import { readFreeDiskBytes } from './modules/health/module.ts';
 import { DEFAULT_MAX_ARCHIVE_BYTES } from './core/replica-archive.ts';
 import {
   clearFallbackNotice,
@@ -685,6 +688,18 @@ export function buildServer({
     if (config.server.role !== 'secondary') scheduler.start();
     onClose(() => scheduler.close());
     if (autoBackup) onClose(startDailyCheck(backup).stop);
+    // Only the real server speaks about itself: a test database is in memory.
+    if (autoBackup && config.server.role === 'primary' && dbPath !== ':memory:') {
+      const watch = startServerWatch({
+        inbox,
+        readBattery: () => readBatteryStatus(run),
+        readFreeDisk: readFreeDiskBytes,
+        backup,
+        uptime: () => process.uptime(),
+        log: app.log,
+      });
+      onClose(watch.stop);
+    }
     if (config.server.role === 'primary') {
       const maxRestoreBytes = deps.maxRestoreBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
       const replicaPrimary = createReplicaPrimary({

@@ -1,6 +1,8 @@
+import { CalendarDotsIcon } from '@phosphor-icons/react';
 import { Link, useRouter } from '@tanstack/react-router';
 import { Panel } from '../../components/panel.tsx';
 import { Readout } from '../../components/readout.tsx';
+import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { addDays, localDay } from '../../lib/day.ts';
 import { useNow } from '../../lib/use-now.ts';
@@ -62,7 +64,11 @@ export function CalendarWidget({ size }: { size: WidgetSize }) {
           />
           <div className="mt-auto flex min-w-0 flex-col gap-2xs">
             {!next ? (
-              <p className="text-body text-muted-foreground">{m.calendar_empty()}</p>
+              <EmptyState
+                variant="compact"
+                icon={<CalendarDotsIcon className="size-icon-lg" aria-hidden="true" />}
+                title={m.calendar_empty()}
+              />
             ) : next.kind === 'timed' ? (
               <>
                 <p>
@@ -104,7 +110,12 @@ export function CalendarWidget({ size }: { size: WidgetSize }) {
       >
         <div className="flex min-h-0 flex-1 flex-col gap-xs">
           {visible.length === 0 ? (
-            <p className="mt-auto text-body text-muted-foreground">{m.calendar_empty()}</p>
+            <EmptyState
+              variant="compact"
+              icon={<CalendarDotsIcon className="size-icon-lg" aria-hidden="true" />}
+              title={m.calendar_empty()}
+              className="m-auto"
+            />
           ) : (
             <ul className={`flex min-w-0 flex-col ${size === 'medium' ? 'mt-auto' : ''}`}>
               {visible.map((entry) => {

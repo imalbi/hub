@@ -680,3 +680,21 @@ for (const viewport of [
     expect(statusBox!.y).toBeGreaterThan(railBox!.y + railBox!.height / 2);
   });
 }
+
+test('tabs hidden from the start draw no broken highlight', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = '[role="tablist"] { display: none !important; }';
+      document.head.append(style);
+    });
+  });
+  await page.goto('/desk/system');
+  await expect(page.getByRole('region', { name: 'Questo PC' })).toBeVisible();
+  await expect(page.getByRole('tablist', { includeHidden: true })).toHaveCount(1);
+  expect(errors.filter((error) => error.includes('<path>'))).toEqual([]);
+});

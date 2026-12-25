@@ -231,6 +231,19 @@ export function createBackup({
     }
   }
 
+  /** When the newest copy that still verifies was made. */
+  async function newestValid() {
+    try {
+      for (const name of (await dates()).toReversed()) {
+        const path = join(folder, name);
+        if (await valid(path)) return (await lstat(path)).mtimeMs;
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+
   async function copy(): Promise<BackupState> {
     const date = localDate(now());
     const partial = join(folder, `${date}.partial`);
@@ -335,6 +348,7 @@ export function createBackup({
       return list;
     },
     state,
+    lastGood: () => queue.add(newestValid),
     run: () => start(copy),
     /** Makes today's copy unless it verifies against the current registered database set. */
     async ensureToday() {

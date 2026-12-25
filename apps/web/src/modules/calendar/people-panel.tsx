@@ -1,4 +1,5 @@
 import { Panel } from '../../components/panel.tsx';
+import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { m } from '../../paraglide/messages.js';
@@ -23,7 +24,7 @@ export function PeoplePanel() {
       ) : people.isError ? (
         <p className="text-body text-muted-foreground">{m.tile_unavailable()}</p>
       ) : people.data.length === 0 ? (
-        <p className="text-body text-muted-foreground">{m.calendar_people_empty()}</p>
+        <EmptyState scene="calendar" title={m.calendar_people_empty()} />
       ) : (
         <ul className="flex flex-col gap-md">
           {people.data.map((person: CalendarPerson) => (
