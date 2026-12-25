@@ -2,7 +2,7 @@ import type { PairingCodes } from './codes.ts';
 import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { hasPcAccess, hashToken, isOwner, newToken } from '../../core/auth.ts';
+import { hasPcAccess, hashGuestToken, hashToken, isOwner, newToken } from '../../core/auth.ts';
 import { DEVICE_SCOPES, devices, peers, type DeviceScope } from '../../db/schema.ts';
 import { ownerProcedure, publicProcedure, router } from '../../core/trpc.ts';
 
@@ -16,6 +16,7 @@ export function createPairingRouter(pairing: PairingCodes) {
           scope: ctx.client.scope ?? 'deck',
           pcAccess: await hasPcAccess(ctx.db, ctx.client),
         };
+      if (ctx.client.kind === 'guest') return { kind: 'guest' as const };
       if (ctx.client.kind === 'agent') return { kind: 'agent' as const };
       return { kind: 'anonymous' as const };
     }),
@@ -28,6 +29,7 @@ export function createPairingRouter(pairing: PairingCodes) {
       .input(z.object({ scope: z.enum([...DEVICE_SCOPES, 'node']).optional() }).optional())
       .mutation(({ ctx, input }) => {
         const scope = input?.scope ?? 'deck';
+        // A guest code comes from the owner only, like a desk code.
         // A node code is host only. A desk code also comes from a paired desk (owner, 2026-12-14): an always-on
         // server's host has no screen, so the PC could otherwise never link a new desk.
         if ((scope === 'node' || (scope === 'owner-desk' && !isOwner(ctx.client))) && ctx.client.kind !== 'loopback') {
@@ -60,7 +62,7 @@ export function createPairingRouter(pairing: PairingCodes) {
         const scope: DeviceScope = result.scope;
         await ctx.db.insert(devices).values({
           name: input.deviceName,
-          tokenHash: hashToken(token),
+          tokenHash: scope === 'guest' ? hashGuestToken(token) : hashToken(token),
           scope,
           createdAt: now,
           lastSeenAt: now,

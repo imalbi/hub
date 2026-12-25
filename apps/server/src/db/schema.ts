@@ -97,7 +97,8 @@ export const pomodoroSettings = sqliteTable('pomodoro_settings', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
-export const DEVICE_SCOPES = ['deck', 'owner-desk'] as const;
+/** `guest`: someone who is not the owner (`core/auth.ts`, `resolveGuest`). */
+export const DEVICE_SCOPES = ['deck', 'owner-desk', 'guest'] as const;
 export type DeviceScope = (typeof DEVICE_SCOPES)[number];
 
 // A paired phone, tablet, or remote owner browser. Only the SHA-256 of its token is stored, so a leaked database cannot be replayed.

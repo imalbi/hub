@@ -20,6 +20,8 @@ export type ActionMeta = {
   primaryOnly?: boolean;
   /** Paired devices cannot execute or approve this action. */
   deviceForbidden?: boolean;
+  /** Set by `guestProcedure`: the only procedures a guest can call. */
+  guest?: boolean;
   /** Set by the owner and host-local base procedures: an agent is refused unless `desktopLauncher` and its `pc_access` allow it. */
   ownerOnly?: boolean;
   /** Opens something on the PC (a file, a folder, a terminal): an agent the owner switched "Può usare il PC" on may call it even though it is owner-only. */
@@ -109,12 +111,31 @@ const announceChange = t.middleware(async ({ ctx, path, type, next }) => {
 /** Anyone, even an unpaired device. Only `pairing.redeem` uses it. */
 export const publicProcedure = t.procedure.use(confirmDanger).use(announceChange);
 
-/** The PC or a paired device. */
+/** The PC, a paired device or an agent. Never a guest. */
 export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
-  if (ctx.client.kind === 'anonymous' || (ctx.client.kind === 'device' && Date.now() >= ctx.client.expiresAt))
-    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Pair this device first' });
+  // Named one by one: a new kind of caller is refused until someone decides about it here.
+  const { client } = ctx;
+  const known =
+    client.kind === 'loopback' ||
+    client.kind === 'agent' ||
+    (client.kind === 'device' && Date.now() < client.expiresAt);
+  if (!known) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Pair this device first' });
   return next();
 });
+
+/**
+ * A guest only (someone who is not the owner, paired with a `guest` code), and nothing else a guest can reach. Answer
+ * from an allowlist of fields. `router-guest.test.ts` calls every procedure as a guest and lists the ones that answer.
+ */
+export const guestProcedure = publicProcedure
+  .meta({ guest: true, pageOnly: true, assistant: false, deviceForbidden: true })
+  .use(({ ctx, next }) => {
+    if (ctx.agentRequest || ctx.client.kind !== 'guest')
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Only a guest can do this' });
+    if (Date.now() >= ctx.client.expiresAt)
+      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Pair this device first' });
+    return next();
+  });
 
 /** Binds a declared job's registry path and timeout to the handler's fixed command. */
 export const jobProcedure = protectedProcedure.use(({ ctx, meta, path, next }) => {

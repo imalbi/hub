@@ -48,6 +48,12 @@ export function usePairing() {
 }
 type Pairing = ReturnType<typeof usePairing>;
 
+/** What the owner reads beside a paired device's name. */
+export function scopeLabel(scope: string) {
+  if (scope === 'owner-desk') return m.device_scope_owner_desk();
+  return scope === 'guest' ? m.device_scope_guest() : m.device_scope_deck();
+}
+
 function Step({ n, active = false, children }: { n: number; active?: boolean; children: ReactNode }) {
   return (
     <li className={`flex items-start gap-md ${n > 1 ? 'border-t border-dashed border-border pt-lg' : ''}`}>
@@ -164,9 +170,7 @@ export function PhonesList({
                 <span className="truncate text-label" title={device.name}>
                   {device.name}
                 </span>
-                <span className="shrink-0 text-caption text-muted-foreground">
-                  {device.scope === 'owner-desk' ? m.device_scope_owner_desk() : m.device_scope_deck()}
-                </span>
+                <span className="shrink-0 text-caption text-muted-foreground">{scopeLabel(device.scope)}</span>
               </div>
               <span className="text-caption text-muted-foreground">
                 {m.device_last_seen({ when: lastSeen(device.lastSeenAt, now) })}

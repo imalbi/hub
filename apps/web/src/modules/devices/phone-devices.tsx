@@ -11,7 +11,7 @@ import { formatPeerError } from '../../lib/peer-error.ts';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { useTokenAgent } from './agents-section.tsx';
-import { usePairing } from './desk-panel.tsx';
+import { scopeLabel, usePairing } from './desk-panel.tsx';
 
 function PhoneAgentRow({ id, name, now }: { id: number; name: string; now: number }) {
   const { calls, revoke } = useTokenAgent(id);
@@ -80,9 +80,7 @@ export function PhoneDevices() {
                     )}
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="text-body font-medium break-words text-foreground">{device.name}</span>
-                      <span className="text-label text-muted-foreground">
-                        {device.scope === 'owner-desk' ? m.device_scope_owner_desk() : m.device_scope_deck()}
-                      </span>
+                      <span className="text-label text-muted-foreground">{scopeLabel(device.scope)}</span>
                       <span className="text-caption text-muted-foreground">
                         {device.expiresAt && device.expiresAt <= now
                           ? m.device_token_expired()

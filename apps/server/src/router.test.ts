@@ -4,7 +4,7 @@ import { createFocusHistory } from './core/focus-history.ts';
 /* oxlint-disable no-underscore-dangle -- tRPC exposes procedure type and meta only through _def */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AnyProcedure } from '@trpc/server';
+import { TRPCError, callTRPCProcedure, type AnyProcedure } from '@trpc/server';
 import { z } from 'zod';
 import { emptyConfig } from './core/config.ts';
 import { createAppRouter } from './router.ts';
@@ -213,4 +213,27 @@ void test('every danger mutation is refused without confirmed: true and runs wit
     assert.equal((await call({ ...args, confirmed: false })).statusCode, 412, path);
     assert.ok([200, 404].includes((await call({ ...args, confirmed: true })).statusCode), path);
   }
+});
+
+// Plan 280 B1. A guest is someone else's phone: a new procedure must refuse it without anyone remembering to.
+void test('every procedure refuses a guest, but the public pairing ones', async () => {
+  const answered: string[] = [];
+  for (const [path, procedure] of Object.entries<unknown>(appRouter._def.procedures)) {
+    if (!isProcedure(procedure)) continue;
+    // `confirmed` gets past the hold-to-confirm check, which runs first.
+    const refused = await callTRPCProcedure({
+      router: appRouter,
+      path,
+      type: procedure._def.type,
+      getRawInput: () => Promise.resolve({ confirmed: true }),
+      ctx: { client: { kind: 'guest', deviceId: 1, expiresAt: Date.now() + 60_000 }, config: emptyConfig, db },
+      signal: undefined,
+      batchIndex: 0,
+    }).then(
+      () => false,
+      (error: unknown) => error instanceof TRPCError && ['UNAUTHORIZED', 'FORBIDDEN'].includes(error.code),
+    );
+    if (!refused) answered.push(path);
+  }
+  assert.deepEqual(answered.toSorted(), ['pairing.redeem', 'pairing.redeemNode', 'pairing.session']);
 });

@@ -47,6 +47,7 @@
   "devices_connect_computer": "Collega un computer",
   "device_scope_deck": "Deck",
   "device_scope_owner_desk": "Computer",
+  "device_scope_guest": "Ospite",
   "device_pc_access": "Può usare il PC",
   "device_pc_access_note": "Microfono e moduli del PC",
   "agent_pc_access": "Può usare il PC",

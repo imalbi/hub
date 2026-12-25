@@ -48,6 +48,7 @@ import {
   isLoopbackPeer,
   isSocket,
   resolveClient,
+  resolveGuest,
   resolveNode,
   type IsLoopback,
 } from './core/auth.ts';
@@ -851,7 +852,7 @@ export function buildServer({
               router: appRouter,
               createContext: async ({ req, res, info }: CreateFastifyContextOptions) => {
                 const token = extractToken(req.headers.authorization, info.connectionParams);
-                const client = await resolveClient(
+                const known = await resolveClient(
                   db,
                   effectiveIsLoopback,
                   req,
@@ -859,8 +860,13 @@ export function buildServer({
                   config.server.deviceTokenTtlDays,
                   hostToken,
                 );
+                const client =
+                  known.kind === 'anonymous'
+                    ? ((await resolveGuest(db, req, token, config.server.deviceTokenTtlDays)) ?? known)
+                    : known;
                 // For a WebSocket `res` is the socket, whatever the typings say.
-                if (client.kind === 'device' && isSocket(res)) sockets.track(client.deviceId, res, client.expiresAt);
+                if ((client.kind === 'device' || client.kind === 'guest') && isSocket(res))
+                  sockets.track(client.deviceId, res, client.expiresAt);
                 return {
                   db,
                   run,

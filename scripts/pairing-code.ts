@@ -2,9 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { defaultDbPath, resolveHostTokenPath } from '../apps/server/src/core/host-token.ts'; // guard-private: allow Repository import path
 
-export type PairingCliScope = 'deck' | 'owner-desk' | 'node';
+export type PairingCliScope = 'deck' | 'owner-desk' | 'guest' | 'node';
 
-const VALID_SCOPES: ReadonlySet<string> = new Set<PairingCliScope>(['deck', 'owner-desk', 'node']);
+const VALID_SCOPES: ReadonlySet<string> = new Set<PairingCliScope>(['deck', 'owner-desk', 'guest', 'node']);
 const DEFAULT_PORT = 4180;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -15,7 +15,7 @@ function isPairingCliScope(value: string): value is PairingCliScope {
   return VALID_SCOPES.has(value);
 }
 
-/** Parses strict CLI arguments for `pnpm pairing:code [--scope deck|owner-desk|node]`. */
+/** Parses strict CLI arguments for `pnpm pairing:code [--scope deck|owner-desk|guest|node]`. */
 export function parsePairingCodeArgs(argv: readonly string[]): { help: boolean; scope: PairingCliScope } {
   const { values } = parseArgs({
     args: [...argv],
@@ -29,7 +29,7 @@ export function parsePairingCodeArgs(argv: readonly string[]): { help: boolean; 
   if (values.help) return { help: true, scope: 'deck' };
   const rawScope = values.scope ?? 'deck';
   if (!isPairingCliScope(rawScope)) {
-    throw new Error(`Invalid --scope "${rawScope}" (expected deck, owner-desk, or node)`);
+    throw new Error(`Invalid --scope "${rawScope}" (expected deck, owner-desk, guest, or node)`);
   }
   return { help: false, scope: rawScope };
 }
@@ -86,7 +86,7 @@ export async function requestPairingCode({
   if (help) {
     return {
       help: true,
-      output: 'Uso: pnpm pairing:code [--scope deck|owner-desk|node]',
+      output: 'Uso: pnpm pairing:code [--scope deck|owner-desk|guest|node]',
     };
   }
 

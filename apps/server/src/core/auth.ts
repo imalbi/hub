@@ -9,7 +9,8 @@ export type { DeviceScope };
 
 export type Client =
   | { kind: 'loopback' }
-  | { kind: 'device'; deviceId: number; expiresAt: number; scope?: DeviceScope }
+  | { kind: 'device'; deviceId: number; expiresAt: number; scope?: Exclude<DeviceScope, 'guest'> }
+  | { kind: 'guest'; deviceId: number; expiresAt: number }
   | { kind: 'agent'; agentId: number; name: string }
   | { kind: 'anonymous' };
 
@@ -44,6 +45,8 @@ export const isLoopbackPeer: IsLoopback = ({ socket }) => LOOPBACK_ADDRESSES.has
 
 export const newToken = () => randomBytes(32).toString('base64url');
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+/** A guest's hash can never equal a device's, so whoever looks for a device, an older Hub included, does not find a guest. */
+export const hashGuestToken = (token: string) => hashToken(`guest:${token}`);
 
 /** Accepts the per-boot host secret only when the TCP peer itself is loopback. */
 export function isHostTokenPeer(peer: Peer, token: string | null, hostToken?: string): boolean {
@@ -107,10 +110,40 @@ export async function resolveClient(
     .from(devices)
     .where(eq(devices.tokenHash, hashToken(token)))
     .limit(1);
-  if (!device) return { kind: 'anonymous' };
+  if (!device || device.scope === 'guest') return { kind: 'anonymous' };
   const now = Date.now();
   const expiresAt = deviceTokenExpiresAt(device.createdAt, ttlDays);
   if (now >= expiresAt) return { kind: 'anonymous' };
+  await touchDevice(db, peer, device, now);
+  const scope = device.scope === 'owner-desk' ? 'owner-desk' : 'deck';
+  return { kind: 'device', deviceId: device.id, expiresAt, scope };
+}
+
+/**
+ * A paired guest, or null. Only the tRPC context asks: `/files`, `/m/*`, `/mcp` and `/node/ws` use `resolveClient`,
+ * where a guest is anonymous, so a new door does not open to a guest by forgetting a check.
+ */
+export async function resolveGuest(
+  db: Db,
+  peer: Peer,
+  token: string | null,
+  ttlDays = DEFAULT_DEVICE_TOKEN_TTL_DAYS,
+): Promise<Extract<Client, { kind: 'guest' }> | null> {
+  if (!token) return null;
+  const [device] = await db
+    .select()
+    .from(devices)
+    .where(eq(devices.tokenHash, hashGuestToken(token)))
+    .limit(1);
+  if (device?.scope !== 'guest') return null;
+  const now = Date.now();
+  const expiresAt = deviceTokenExpiresAt(device.createdAt, ttlDays);
+  if (now >= expiresAt) return null;
+  await touchDevice(db, peer, device, now);
+  return { kind: 'guest', deviceId: device.id, expiresAt };
+}
+
+async function touchDevice(db: Db, peer: Peer, device: typeof devices.$inferSelect, now: number) {
   const lastSeenIp = peer.socket.remoteAddress ?? null;
   // Not on every request: the deck polls nothing, but a socket and its calls would otherwise write all day.
   const refreshSeen = now - device.lastSeenAt.getTime() >= SEEN_EVERY_MS;
@@ -119,8 +152,6 @@ export async function resolveClient(
       .update(devices)
       .set({ lastSeenIp, ...(refreshSeen && { lastSeenAt: new Date(now) }) })
       .where(eq(devices.id, device.id));
-  const scope: DeviceScope = device.scope === 'owner-desk' ? 'owner-desk' : 'deck';
-  return { kind: 'device', deviceId: device.id, expiresAt, scope };
 }
 
 type Closable = { close(code?: number, reason?: string): void; once(event: 'close', listener: () => void): unknown };
