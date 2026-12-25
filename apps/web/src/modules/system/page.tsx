@@ -22,6 +22,16 @@ import { WebcamRow } from './webcam.tsx';
 
 // Rows are direct children of the list: each draws a dashed line above itself, and a row that renders nothing leaves no line.
 const rows = 'flex flex-col [&>*]:border-t [&>*]:border-dashed [&>*]:border-border [&>*]:py-xs';
+// Phone only, on each DeviceRow: the name takes the free space and wraps, so one control stays on its right; two or
+// more controls get their own line and share it.
+const phoneRows = [
+  'max-md:[&>fieldset>div>:first-child]:grow max-md:[&>fieldset>div>:first-child]:basis-1/2',
+  'max-md:[&>fieldset>div>:first-child]:break-words',
+  'max-md:[&>fieldset>div>:last-child:has(>button~button)]:basis-full',
+  'max-md:[&>fieldset>div>:last-child:has(>button~button)]:flex-wrap',
+  'max-md:[&>fieldset>div>:last-child:has(>button~button)]:gap-xs',
+  'max-md:[&>fieldset>div>:last-child:has(>button~button)]>button]:grow',
+].join(' ');
 
 function LockRow() {
   const trpc = useTRPC();
@@ -91,7 +101,7 @@ function PowerHolds() {
       <span aria-hidden className="text-caption text-muted-foreground">
         {m.system_power_legend()}
       </span>
-      <div className="flex gap-xs">
+      <div className="flex gap-xs max-md:flex-col">
         <HoldButton
           label={m.system_suspend_hold()}
           idle={m.system_suspend()}
@@ -185,10 +195,10 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
   const pcOffline = useModuleOffline('system') || !systemOn;
   const audioOffline = useModuleOffline('audio') || !audioOn;
   return (
-    <div className="grid flex-1 grid-cols-2 gap-lg">
-      <div className="flex min-w-0 flex-col gap-lg">
+    <div className="grid flex-1 grid-cols-2 gap-lg max-md:grid-cols-1 max-md:content-start max-md:gap-md">
+      <div className="flex min-w-0 flex-col gap-lg max-md:gap-md">
         <Panel title={m.server_panel_title()} className="gap-sm">
-          <div className={rows}>
+          <div className={`${rows} ${phoneRows}`}>
             <MissingToolsRows />
             <ModuleRows />
             <BackupRow />
@@ -197,7 +207,7 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
         </Panel>
         {!audioOffline && (
           <Panel title={m.audio_panel_title()} className="gap-sm">
-            <div className={rows}>
+            <div className={`${rows} ${phoneRows}`}>
               <AudioRows />
             </div>
             <Readings powerOn={!pcOffline} showServer={false} />
@@ -211,7 +221,7 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
           </div>
         ) : (
           <>
-            <div className={rows}>
+            <div className={`${rows} ${phoneRows}`}>
               <LockRow />
               <WorkspaceRow name="communication" />
               <WorkspaceRow name="music" />
@@ -240,7 +250,7 @@ export function SystemTab() {
     return (
       <div className="grid flex-1 grid-cols-1 gap-lg">
         <Panel title={m.server_panel_title()} className="gap-sm">
-          <div className={rows}>
+          <div className={`${rows} ${phoneRows}`}>
             <MissingToolsRows />
             <ModuleRows />
             <BackupRow />
@@ -252,10 +262,12 @@ export function SystemTab() {
     );
   }
   return (
-    <div className={`grid flex-1 gap-lg ${systemOn && audioOn ? 'grid-cols-2' : 'grid-cols-1'}`}>
+    <div
+      className={`grid flex-1 gap-lg max-md:grid-cols-1 max-md:content-start max-md:gap-md ${systemOn && audioOn ? 'grid-cols-2' : 'grid-cols-1'}`}
+    >
       {systemOn && (
         <Panel title={m.system_this_pc()} className="gap-sm">
-          <div className={rows}>
+          <div className={`${rows} ${phoneRows}`}>
             <LockRow />
             <WorkspaceRow name="communication" />
             <WorkspaceRow name="music" />
@@ -272,7 +284,7 @@ export function SystemTab() {
       )}
       {audioOn ? (
         <Panel title={m.audio_panel_title()} className="gap-sm">
-          <div className={rows}>
+          <div className={`${rows} ${phoneRows}`}>
             {!systemOn && <MissingToolsRows />}
             {!systemOn && <ModuleRows />}
             {!systemOn && <BackupRow />}

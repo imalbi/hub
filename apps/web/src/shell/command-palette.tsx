@@ -17,6 +17,7 @@ import { useNodeState } from '../lib/node-state.ts';
 import { allAwake } from '../modules/wake/awake.ts';
 import { PaletteForm } from './palette-form.tsx';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
+import { useHubSearch } from './use-hub-search.ts';
 
 function recentPaths(): string[] {
   try {
@@ -52,6 +53,7 @@ const RECORD_MIN = 2;
 const RECORD_DELAY = 150;
 // The palette keeps this many rows of a source, whatever it returns.
 const RECORD_ROWS = 3;
+const HUB_ROWS = 5;
 
 /**
  * Record groups for a query: one request per source of the live modules, in parallel. The key holds the trimmed query,
@@ -59,7 +61,7 @@ const RECORD_ROWS = 3;
  * lost its observer (the `signal`), and `keepPreviousData` keeps the last rows on screen between two keys. A source
  * that fails has no data and shows nothing.
  */
-function useRecordItems(query: string, open: boolean): CommandItem[] {
+function useRecordItems(query: string, open: boolean) {
   const router = useRouter();
   const zones = useZones();
   const sources = useLiveModuleUIs().flatMap((ui) => [ui.records ?? []].flat());
@@ -78,7 +80,9 @@ function useRecordItems(query: string, open: boolean): CommandItem[] {
       placeholderData: keepPreviousData,
     })),
   });
-  if (trimmed.length < RECORD_MIN) return [];
+  // `href` is kept beside each row so Hub's search can leave out what a module already shows.
+  const records: { href: string; item: CommandItem }[] = [];
+  if (trimmed.length < RECORD_MIN) return records;
   return sources.flatMap((source, index) => {
     const answer = answers[index]?.data;
     if (!answer?.rows.length) return [];
@@ -90,15 +94,18 @@ function useRecordItems(query: string, open: boolean): CommandItem[] {
         ? { link: { label: m.palette_all_in({ zone }), onSelect: () => router.history.push(allHref) } }
         : {}),
     };
-    return answer.rows.slice(0, RECORD_ROWS).map((row): CommandItem => ({
-      id: `record:${source.id}:${row.id}`,
-      label: row.title,
-      detail: row.detail,
-      badges: row.badges,
-      group: source.label(),
-      always: true,
-      groupAside: aside,
-      onSelect: () => router.history.push(row.href),
+    return answer.rows.slice(0, RECORD_ROWS).map((row) => ({
+      href: row.href,
+      item: {
+        id: `record:${source.id}:${row.id}`,
+        label: row.title,
+        detail: row.detail,
+        badges: row.badges,
+        group: source.label(),
+        always: true,
+        groupAside: aside,
+        onSelect: () => router.history.push(row.href),
+      } satisfies CommandItem,
     }));
   });
 }
@@ -141,6 +148,8 @@ export function DeskCommandPalette({
   const assistantState = useOptionalAssistantState();
   const [query, setQuery] = useState('');
   const records = useRecordItems(query, open);
+  // More than the rows shown, so five are left after dropping what the records already show.
+  const hub = useHubSearch(query, { limit: HUB_ROWS * 2, enabled: open });
   const assistant = useQuery(trpc.assistant.state.queryOptions(undefined, { enabled: open, staleTime: Infinity }));
   useEffect(() => {
     if (!open || !assistant.data?.enabled) return;
@@ -191,9 +200,24 @@ export function DeskCommandPalette({
       return (first < 0 ? recent.length : first) - (second < 0 ? recent.length : second);
     });
 
-  // The one place that orders the groups: records, Vai a, Azioni (the palette keeps the order of first appearance).
+  const hubItems = hub.rows
+    .filter((row) => !records.some((record) => record.href === row.href))
+    .slice(0, HUB_ROWS)
+    .map((row): CommandItem => ({
+      id: `hub:${row.key}`,
+      label: row.title,
+      detail: [row.date, row.module].filter(Boolean).join(' · '),
+      group: m.search_group(),
+      always: true,
+      groupAside: { text: String(hub.total) },
+      onSelect: () => router.history.push(row.href),
+    }));
+
+  // The one place that orders the groups: records, In Hub, Vai a, Azioni (the palette keeps the order of first
+  // appearance).
   const items: CommandItem[] = [
-    ...records,
+    ...records.map((record) => record.item),
+    ...hubItems,
     ...zones.map((zone) => ({
       id: `goto:${zone.id}`,
       label: zone.label(),

@@ -974,5 +974,14 @@
   "ia_local_ctx_invalid": "Inserisci un numero intero di almeno 1024.",
   "ia_local_parallel": "Richieste in parallelo",
   "ia_local_parallel_hint": "Quante richieste possono girare insieme sul modello locale.",
-  "ia_local_parallel_invalid": "Inserisci un numero intero da 1 a 4."
+  "ia_local_parallel_invalid": "Inserisci un numero intero da 1 a 4.",
+  "search_group": "In Hub",
+  "search_hub": "Cerca in Hub",
+  "search_placeholder": "Cerca",
+  "search_hint": "Eventi, note, mail, studio e lavoro",
+  "search_loading": "Cerco",
+  "search_empty": "Niente con queste parole",
+  "search_incomplete": "Sto ancora leggendo alcuni file, riprova tra poco",
+  "search_failed": "Ricerca non riuscita",
+  "search_retry": "Riprova"
 }

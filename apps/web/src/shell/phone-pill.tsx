@@ -6,6 +6,7 @@ import {
   ChatsIcon,
   CircleNotchIcon,
   GridNineIcon,
+  MagnifyingGlassIcon,
   SparkleIcon,
   SquareIcon,
   SquaresFourIcon,
@@ -20,6 +21,7 @@ import { writerDisplayName, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { PhoneVoiceButton } from './phone-voice.tsx';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
 import { phoneMenuZones } from './phone-menu.ts';
+import { PhoneSearch } from './phone-search.tsx';
 import { useZones, zoneAt } from './zones.ts';
 
 interface PrimaryNavItem {
@@ -50,6 +52,7 @@ export function PhonePill({
   const specialistThread = useSpecialistThread();
   const reduced = useInteractionReducedMotion();
   const [navOpen, setNavOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [specialistDraft, setSpecialistDraft] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -215,24 +218,35 @@ export function PhonePill({
                 submitFromPill();
               }}
             >
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                value={activeDraft}
-                disabled={activeDisabled}
-                maxLength={300}
-                placeholder={activePlaceholder}
-                aria-label={activePlaceholder}
-                onChange={(event) => handleDraftChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    submitFromPill();
-                  }
-                }}
-                style={{ maxHeight: '6rem' }}
-                className="min-h-touch min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-xs pl-2xs text-body text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
-              />
+              <div className="relative flex min-w-0 flex-1">
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={activeDraft}
+                  disabled={activeDisabled}
+                  maxLength={300}
+                  placeholder={activePlaceholder}
+                  aria-label={activePlaceholder}
+                  onChange={(event) => handleDraftChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault();
+                      submitFromPill();
+                    }
+                  }}
+                  style={{ maxHeight: '6rem' }}
+                  className="peer min-h-touch w-full resize-none overflow-y-auto bg-transparent py-xs pl-2xs text-body text-foreground placeholder:whitespace-nowrap placeholder:text-transparent focus:outline-none disabled:opacity-50"
+                />
+                {/* Drawn here because a textarea wraps its placeholder, and iOS Safari puts no ellipsis on it. */}
+                {!activeDraft && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 truncate py-xs pl-2xs text-body text-muted-foreground peer-disabled:opacity-50"
+                  >
+                    {activePlaceholder}
+                  </span>
+                )}
+              </div>
               <PhoneVoiceButton
                 pcOffline={assistant.pcOffline}
                 disabled={activeDisabled || activeBusy}
@@ -312,6 +326,17 @@ export function PhonePill({
 
       <Sheet open={navOpen} onOpenChange={setNavOpen} side="bottom" ariaLabel={m.phone_nav_title()}>
         <div className="flex flex-col gap-2xs">
+          <button
+            type="button"
+            onClick={() => {
+              setNavOpen(false);
+              setSearchOpen(true);
+            }}
+            className="flex min-h-touch cursor-pointer items-center gap-md rounded-lg px-md text-body text-foreground transition-colors hover:bg-muted/60 focus-visible:outline focus-visible:outline-accent"
+          >
+            <MagnifyingGlassIcon aria-hidden="true" className="size-icon shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-left">{m.search_hub()}</span>
+          </button>
           {primaryItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -364,6 +389,7 @@ export function PhonePill({
           </div>
         </div>
       </Sheet>
+      <PhoneSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </>
   );
 }

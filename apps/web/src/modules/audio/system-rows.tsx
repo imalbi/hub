@@ -34,9 +34,10 @@ export function AudioRows() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-md">
         <span className="text-label">{m.audio_output_label()}</span>
-        <OutputSwitch />
+        {/* A long output name ends with an ellipsis instead of pushing the switch out of the panel. */}
+        <OutputSwitch className="max-md:max-w-full max-md:[&_button]:min-w-0 max-md:[&_button>span]:truncate" />
       </div>
-      <div className="flex items-center gap-lg">
+      <div className="flex items-center gap-lg max-md:flex-wrap max-md:justify-between max-md:gap-y-0">
         {/* Touch height on the content, as the buttons give the other rows, so every row is the same height. */}
         <span className="flex min-h-touch w-label-col items-center text-label">{m.audio_volume()}</span>
         <Slider
@@ -50,7 +51,7 @@ export function AudioRows() {
           onValueChange={([val]) => setDraft(val)}
           onValueCommit={commit}
           // The bubble's headroom floats over the row above, so the track lines up with the label and the value.
-          className="-mt-xl -mb-xs flex-1"
+          className="-mt-xl -mb-xs flex-1 max-md:order-last max-md:basis-full"
         />
         <span className={`${shown === null ? 'shrink-0' : 'w-2xl'} text-right text-label tabular-nums`}>
           {shown === null ? m.tile_unavailable() : `${shown}%`}
