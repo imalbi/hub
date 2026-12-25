@@ -25,6 +25,8 @@
   "theme_title": "Aspetto",
   "theme_delete_idle": "Elimina",
   "theme_this_device": "Vale per questo schermo",
+  "theme_with_bar": "Cambia insieme alla barra",
+  "theme_note_bar": "scelto dalla barra",
   "theme_section_theme": "Tema",
   "theme_section_shape": "Forma",
   "theme_note_ink": "neutro",

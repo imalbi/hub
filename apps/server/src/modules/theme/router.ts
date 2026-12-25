@@ -1,4 +1,5 @@
 import type { CaelestiaSource } from './caelestia.ts';
+import { themeChoiceSchema, type createThemeChoice } from './choice.ts';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -31,8 +32,27 @@ export function createCustomThemesLive(db: Db) {
 
 export type CustomThemesLive = ReturnType<typeof createCustomThemesLive>;
 
-export function createThemeRouter(caelestia: CaelestiaSource, customThemes: CustomThemesLive) {
+export function createThemeRouter(
+  caelestia: CaelestiaSource,
+  customThemes: CustomThemesLive,
+  choice: ReturnType<typeof createThemeChoice>,
+) {
   return router({
+    // The shared choice lives on the PC, where the bar is: a server forwards these three to it.
+    choice: protectedProcedure.meta({ runsOn: 'capability:desktop' }).query(() => choice.read()),
+    onChoice: protectedProcedure
+      .meta({ runsOn: 'capability:desktop' })
+      .subscription(({ signal }) => choice.subscribe(signal)),
+    choose: protectedProcedure
+      .meta({
+        label: 'Tema del PC',
+        assistant: false,
+        description: 'Set the color theme shared by the desktop bar and Hub on the PC, or null to stop sharing it',
+        runsOn: 'capability:desktop',
+      })
+      .input(z.object({ choice: themeChoiceSchema.nullable() }))
+      .mutation(({ input }) => choice.set(input.choice)),
+
     caelestia: protectedProcedure.query(() => caelestia.read()),
     onCaelestia: protectedProcedure.subscription(({ signal }) => caelestia.subscribe(signal)),
 

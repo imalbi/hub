@@ -1,8 +1,19 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useTRPC } from '../lib/trpc.ts';
+import { m } from '../paraglide/messages.js';
 import { contrastFailures } from './contrast.ts';
-import { builtInThemes, caelestiaId, customId, themeCss, type CustomTheme, type ThemeValues } from './themes.ts';
+import {
+  barThemeId,
+  builtInThemes,
+  caelestiaId,
+  customId,
+  themeCss,
+  type CustomTheme,
+  type ThemeChoice,
+  type ThemeValues,
+} from './themes.ts';
 
 const storageKey = 'hub.theme';
 const builtInModes: ReadonlyMap<string, ThemeValues['mode']> = new Map(
@@ -14,6 +25,26 @@ function readStored() {
     return localStorage.getItem(storageKey) ?? 'ink';
   } catch {
     return 'ink';
+  }
+}
+
+const sharedKey = 'hub.theme-shared';
+
+/** The shared theme as last seen, so a reload does not flash the page's own theme before the PC answers. */
+function readShared(): ThemeChoice | null {
+  try {
+    return JSON.parse(localStorage.getItem(sharedKey) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+function storeShared(choice: ThemeChoice | null) {
+  try {
+    if (choice) localStorage.setItem(sharedKey, JSON.stringify(choice));
+    else localStorage.removeItem(sharedKey);
+  } catch {
+    /* Without storage the theme arrives a moment later. */
   }
 }
 
@@ -50,9 +81,12 @@ function useDeviceSetting<T extends string>(name: string, allowed: readonly T[],
 export type CaelestiaStatus = 'ok' | 'missing' | 'low-contrast';
 
 type ThemeContextValue = {
-  /** The chosen theme id (built-in, `caelestia` or `custom-<id>`), stored per device. */
+  /** The chosen theme id (built-in, `caelestia`, `custom-<id>` or `bar`), stored per device unless it is shared. */
   theme: string;
-  setTheme: (id: string) => void;
+  /** `saved` is a custom theme just written, which the list may not hold yet. */
+  setTheme: (id: string, saved?: { name: string; values: ThemeValues }) => void;
+  /** Set on the PC while its bar and Hub change theme together. */
+  shared: ThemeChoice | null;
   /** Shows a theme on the whole page until cleared, without choosing it. */
   setPreview: (id: string | null) => void;
   /** A theme being edited, drawn as `draft` so the editor and its preview update live. */
@@ -87,7 +121,8 @@ export function ThemeProvider({
   defaultBackdrop?: Backdrop;
 }) {
   const trpc = useTRPC();
-  const [theme, updateTheme] = useState(readStored);
+  const [own, updateOwn] = useState(readStored);
+  const [lastShared, updateShared] = useState(readShared);
   const [preview, setPreview] = useState<string | null>(null);
   const [draft, setDraft] = useState<ThemeValues | null>(null);
   const [radius, setRadius] = useDeviceSetting('radius', radii, 'standard');
@@ -95,15 +130,30 @@ export function ThemeProvider({
   const [backdrop, setBackdrop] = useDeviceSetting('backdrop', backdrops, defaultBackdrop);
   const custom = useSubscription(trpc.theme.onList.subscriptionOptions(undefined, { enabled: remote })).data;
   const caelestia = useSubscription(trpc.theme.onCaelestia.subscriptionOptions(undefined, { enabled: remote })).data;
+  // The bar is on the PC: its own pages follow the shared theme, a phone or another computer keeps its own.
+  const session = useQuery(trpc.pairing.session.queryOptions(undefined, { enabled: remote, retryOnMount: false }));
+  const onPc = session.data?.kind === 'loopback' || (session.data?.kind === 'device' && session.data.pcAccess);
+  function applyShared(choice: ThemeChoice | null) {
+    updateShared(choice);
+    storeShared(choice);
+  }
+  useSubscription(trpc.theme.onChoice.subscriptionOptions(undefined, { enabled: onPc, onData: applyShared }));
+  const choose = useMutation(trpc.theme.choose.mutationOptions());
+  const shared = remote && (onPc || !session.data) ? lastShared : null;
   const caelestiaStatus: CaelestiaStatus = !caelestia
     ? 'missing'
     : contrastFailures(caelestia.colors).some(({ text, on }) => text === 'foreground' && on === 'background')
       ? 'low-contrast'
       : 'ok';
 
+  const known = (id: string) =>
+    builtInModes.has(id) || id === caelestiaId || custom?.some((item) => customId(item.id) === id);
+  const theme = shared ? (known(shared.id) ? shared.id : barThemeId) : own;
+
   // What actually lands on <html>: a theme that cannot be drawn falls back to a fixed one of the same mode.
   function resolve(id: string) {
     if (builtInModes.has(id) || id === 'draft') return id;
+    if (id === barThemeId) return shared?.values ? id : 'ink';
     if (id === caelestiaId) {
       if (caelestiaStatus === 'ok') return id;
       return caelestia?.mode === 'light' ? 'paper' : 'ink';
@@ -118,9 +168,11 @@ export function ThemeProvider({
     builtInModes.get(applied) ??
     (applied === 'draft'
       ? draft?.mode
-      : applied === caelestiaId
-        ? caelestia?.mode
-        : custom?.find((item) => customId(item.id) === applied)?.values.mode) ??
+      : applied === barThemeId
+        ? shared?.values?.mode
+        : applied === caelestiaId
+          ? caelestia?.mode
+          : custom?.find((item) => customId(item.id) === applied)?.values.mode) ??
     'dark';
   useLayoutEffect(() => {
     // The colors glide to the new theme by themselves (registered properties in index.css), so this is a plain switch.
@@ -135,8 +187,19 @@ export function ThemeProvider({
     [],
   );
 
-  function setTheme(id: string) {
-    updateTheme(id);
+  function setTheme(id: string, saved?: { name: string; values: ThemeValues }) {
+    if (id === barThemeId) return;
+    if (shared) {
+      const item = saved ?? custom?.find((entry) => customId(entry.id) === id);
+      const next: ThemeChoice = {
+        id,
+        name: builtInThemes.find((entry) => entry.id === id)?.label() ?? item?.name ?? m.theme_caelestia(),
+        values: id === caelestiaId ? (caelestia ?? undefined) : item?.values,
+      };
+      applyShared(next);
+      choose.mutate({ choice: next });
+    }
+    updateOwn(id);
     try {
       localStorage.setItem(storageKey, id);
     } catch {
@@ -148,6 +211,7 @@ export function ThemeProvider({
     caelestia && caelestiaStatus === 'ok' ? themeCss(caelestiaId, caelestia) : '',
     ...(custom ?? []).map((item) => themeCss(customId(item.id), item.values)),
     draft ? themeCss('draft', draft) : '',
+    shared?.values ? themeCss(barThemeId, shared.values) : '',
   ].join('\n');
 
   return (
@@ -155,6 +219,7 @@ export function ThemeProvider({
       value={{
         theme,
         setTheme,
+        shared,
         setPreview,
         setDraft,
         radius,

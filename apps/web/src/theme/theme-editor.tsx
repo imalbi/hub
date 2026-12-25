@@ -48,7 +48,7 @@ export function ThemeEditor({
   onCancel,
 }: {
   draft: Draft;
-  onSaved: (id: number) => void;
+  onSaved: (id: number, saved: { name: string; values: ThemeValues }) => void;
   onCancel: () => void;
 }) {
   const trpc = useTRPC();
@@ -91,7 +91,10 @@ export function ThemeEditor({
       onSubmit={(event) => {
         event.preventDefault();
         if (failing) return;
-        save.mutate({ id: draft.id, name, base: draft.base, values }, { onSuccess: ({ id }) => onSaved(id) });
+        save.mutate(
+          { id: draft.id, name, base: draft.base, values },
+          { onSuccess: ({ id }) => onSaved(id, { name, values }) },
+        );
       }}
     >
       <header className="px-xl pt-xl pb-md">

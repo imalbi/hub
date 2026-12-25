@@ -124,3 +124,19 @@ void test('a LAN device without a token cannot read or change themes', async () 
   assert.equal(res.statusCode, 401);
   await app.close();
 });
+
+void test('the shared theme is set, replaced and dropped; a value that is not a color is refused', async () => {
+  const app = server();
+  const read = async () => (await call(app, 'theme.choice')).body.result.data;
+  assert.equal(await read(), null);
+  const mine = { id: 'mio-1', name: 'Mare', values };
+  assert.equal((await call(app, 'theme.choose', { choice: mine })).status, 200);
+  assert.deepEqual(await read(), mine);
+  const bad = { ...mine, values: { ...values, colors: { ...values.colors, accent: 'red;}' } } };
+  assert.equal((await call(app, 'theme.choose', { choice: bad })).status, 400);
+  assert.equal((await call(app, 'theme.choose', { choice: { id: 'moss', name: 'Muschio' } })).status, 200);
+  assert.deepEqual(await read(), { id: 'moss', name: 'Muschio' });
+  assert.equal((await call(app, 'theme.choose', { choice: null })).status, 200);
+  assert.equal(await read(), null);
+  await app.close();
+});

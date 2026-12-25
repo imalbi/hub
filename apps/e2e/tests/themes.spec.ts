@@ -580,3 +580,35 @@ test('the tab bar recess shadow follows the Hub theme mode instead of the OS col
     await deleteCustomThemes(pc);
   }
 });
+
+test('the PC follows the theme shared with its bar and changes it from Aspetto, until sharing stops', async ({
+  page,
+  pc,
+}) => {
+  const share = (choice: unknown) => pc.post('/trpc/theme.choose', { data: { choice }, headers: json });
+  const shared = async () => (await (await pc.get('/trpc/theme.choice')).json()).result.data;
+  const html = page.locator('html');
+  try {
+    await chooseTheme(page, 'Laguna');
+    await expect(page.getByText('Vale per questo schermo')).toBeVisible();
+    expect(await shared()).toBeNull();
+
+    await share({ id: 'mio-1', name: 'Mare di notte', values: darkCustom });
+    await expect(page.getByRole('radio', { name: 'Mare di notte' })).toBeChecked();
+    await expect(page.getByText('Cambia insieme alla barra')).toBeVisible();
+    await themeSettled(page);
+    expect(await rootVar(page, '--accent')).toBe('rgb(142, 207, 242)');
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Mare di notte' })).toBeChecked();
+
+    await chooseTheme(page, 'Muschio');
+    await expect.poll(shared).toEqual({ id: 'moss', name: 'Muschio' });
+    await expect(page.getByRole('radio', { name: 'Mare di notte' })).toHaveCount(0);
+
+    await share(null);
+    await expect(page.getByText('Vale per questo schermo')).toBeVisible();
+    await expect(html).toHaveAttribute('data-theme', 'moss');
+  } finally {
+    await share(null);
+  }
+});

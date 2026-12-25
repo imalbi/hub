@@ -153,6 +153,7 @@ void test('every mutation carries an Italian label and an English description in
     'system.reboot',
     'system.suspend',
     'system.toggleWorkspace',
+    'theme.choose',
     'theme.delete',
     'theme.rename',
     'theme.save',

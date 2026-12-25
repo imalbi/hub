@@ -38,8 +38,9 @@ function DeskSettings() {
   const catalog = useQuery(trpc.catalog.state.queryOptions());
   const catalogAttention =
     catalog.data?.pendingApply || catalog.data?.installed.some((module) => module.updateAvailable);
-  const { theme, custom } = useTheme();
+  const { theme, custom, shared } = useTheme();
   const themeName =
+    shared?.name ??
     builtInThemes.find((entry) => entry.id === theme)?.label() ??
     custom?.find((entry) => `custom-${entry.id}` === theme)?.name;
   return (

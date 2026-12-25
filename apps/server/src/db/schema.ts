@@ -139,6 +139,13 @@ export const themes = sqliteTable('themes', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
+// Single row (id = 1) while the desktop bar and Hub share one theme; no row when each keeps its own.
+export const themeChoice = sqliteTable('theme_choice', {
+  id: integer('id').primaryKey(),
+  choice: text('choice', { mode: 'json' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
 // The widget board of a desk zone, one row per zone. `items` is validated by `layoutItemsSchema` on the way in and out.
 export const deskLayouts = sqliteTable('desk_layouts', {
   zone: text('zone').primaryKey(),

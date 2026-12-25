@@ -12,7 +12,7 @@ import { builtInSeeds } from './derive.ts';
 import { hueOfTheme, valuesFor } from './editor-state.ts';
 import { ThemeEditor, type Draft } from './theme-editor.tsx';
 import { backdrops, radii, useTheme, type Backdrop, type Radius } from './theme.tsx';
-import { builtInThemes, caelestiaId, customId, type ThemeValues } from './themes.ts';
+import { barThemeId, builtInThemes, caelestiaId, customId, type ThemeValues } from './themes.ts';
 
 // Long enough to tell resting on a row from passing over it, short enough to feel immediate.
 const hoverIntentMs = 200;
@@ -56,7 +56,7 @@ function startingValues(row: Row): ThemeValues | undefined {
 }
 
 export function ThemePanel({ className = '' }: { className?: string }) {
-  const { theme, setTheme, setPreview, setDraft, custom, caelestia, caelestiaStatus } = useTheme();
+  const { theme, setTheme, shared, setPreview, setDraft, custom, caelestia, caelestiaStatus } = useTheme();
   const [editing, setEditing] = useState<Draft | null>(null);
   // Try a theme only when the pointer rests on its row, so sweeping across the rows does not flash the page.
   const intent = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -110,6 +110,9 @@ export function ThemePanel({ className = '' }: { className?: string }) {
       values: item.values,
       customId: item.id,
     })),
+    ...(shared && theme === barThemeId
+      ? [{ id: barThemeId, label: shared.name, note: m.theme_note_bar(), values: shared.values }]
+      : []),
   ];
 
   // A new theme starts from the chosen one; a chosen Caelestia that is missing falls back to Scuro.
@@ -123,7 +126,9 @@ export function ThemePanel({ className = '' }: { className?: string }) {
     <Panel
       title={m.theme_title()}
       className={className}
-      action={<span className="text-label text-muted-foreground">{m.theme_this_device()}</span>}
+      action={
+        <span className="text-label text-muted-foreground">{shared ? m.theme_with_bar() : m.theme_this_device()}</span>
+      }
     >
       <fieldset className="min-w-0">
         <legend className="pb-xs text-label text-muted-foreground">{m.theme_section_theme()}</legend>
@@ -183,8 +188,8 @@ export function ThemePanel({ className = '' }: { className?: string }) {
           <ThemeEditor
             key={`${editing.id ?? 'new'}-${editing.base}`}
             draft={editing}
-            onSaved={(id) => {
-              setTheme(customId(id));
+            onSaved={(id, saved) => {
+              setTheme(customId(id), saved);
               closeEditor();
             }}
             onCancel={closeEditor}

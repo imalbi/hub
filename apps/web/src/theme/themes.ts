@@ -5,6 +5,8 @@ import { parseHex } from './contrast.ts';
 
 export type CustomTheme = inferRouterOutputs<AppRouter>['theme']['list'][number];
 export type ThemeValues = CustomTheme['values'];
+/** The theme the PC's bar and its Hub pages share; null while each keeps its own. */
+export type ThemeChoice = NonNullable<inferRouterOutputs<AppRouter>['theme']['choice']>;
 
 /** The themes that ship as CSS in index.css, in picker order. `ink` is also the default on :root. */
 export const builtInThemes = [
@@ -18,6 +20,8 @@ export const builtInThemes = [
 ] as const;
 
 export const caelestiaId = 'caelestia';
+/** How a theme made in the bar is drawn: this page only knows its colors. */
+export const barThemeId = 'bar';
 export const customId = (id: number) => `custom-${id}`;
 
 const cssNames: Record<keyof ThemeValues['colors'], string> = {
