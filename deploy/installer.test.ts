@@ -451,3 +451,68 @@ void test('the shipped service quotes stable Node and repo paths with spaces, do
   assert.ok(!rendered.includes('@NODE@'));
   assert.ok(!rendered.includes('@REPO@'));
 });
+
+const luaTemplates = { ...templates, hyprland: 'hl.bind("SUPER + H", hl.dsp.exec_cmd("caelestia toggle hub"))\n' };
+const replacedBlock = 'hl.bind("SUPER + H", require("utils.functions").toggle("hub"))';
+
+void test('after the change of hands the block goes to hypr, Caelestia is left alone, and uninstall works', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hub-hands-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const configDir = join(root, 'config');
+  const caelestia = join(configDir, 'caelestia');
+  const hypr = join(configDir, 'hypr');
+  mkdirSync(caelestia, { recursive: true });
+  writeFileSync(join(caelestia, 'hypr-user.lua'), '-- old\n');
+  writeFileSync(join(caelestia, 'cli.json'), original.cli ?? '');
+  const options = {
+    repo: '/opt/hub',
+    node: process.execPath,
+    configDir,
+    stateDir: join(root, 'state'),
+    templates: luaTemplates,
+    apply: true,
+    run: () => {},
+  };
+  runInstaller({ ...options, uninstall: false });
+  const oldLua = readFileSync(join(caelestia, 'hypr-user.lua'), 'utf8');
+  const oldCli = readFileSync(join(caelestia, 'cli.json'), 'utf8');
+
+  // The prepared copy: its own hypr-user.lua with the block already in place.
+  mkdirSync(hypr);
+  writeFileSync(join(hypr, 'hyprlock.conf'), '');
+  const copy = `-- copy\n\n-- >>> hub\n${replacedBlock}\n-- <<< hub\n`;
+  writeFileSync(join(hypr, 'hypr-user.lua'), copy);
+  runInstaller({ ...options, uninstall: false });
+  assert.equal(readFileSync(join(hypr, 'hypr-user.lua'), 'utf8'), copy);
+  assert.equal(readFileSync(join(caelestia, 'hypr-user.lua'), 'utf8'), oldLua);
+  assert.equal(readFileSync(join(caelestia, 'cli.json'), 'utf8'), oldCli);
+
+  // Back to Caelestia: the ownership of its toggle is not forgotten.
+  rmSync(join(hypr, 'hyprlock.conf'));
+  runInstaller({ ...options, uninstall: false });
+  writeFileSync(join(hypr, 'hyprlock.conf'), '');
+
+  runInstaller({ ...options, uninstall: true });
+  assert.equal(readFileSync(join(hypr, 'hypr-user.lua'), 'utf8'), '-- copy\n');
+  assert.equal(readFileSync(join(caelestia, 'cli.json'), 'utf8'), oldCli);
+});
+
+void test('after the change of hands a fresh install creates no Caelestia file', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hub-fresh-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const configDir = join(root, 'config');
+  mkdirSync(join(configDir, 'hypr'), { recursive: true });
+  writeFileSync(join(configDir, 'hypr/hyprlock.conf'), '');
+  runInstaller({
+    repo: '/opt/hub',
+    node: process.execPath,
+    configDir,
+    stateDir: join(root, 'state'),
+    templates: luaTemplates,
+    apply: true,
+    uninstall: false,
+    run: () => {},
+  });
+  assert.ok(readFileSync(join(configDir, 'hypr/hypr-user.lua'), 'utf8').includes(replacedBlock));
+  assert.deepEqual(readdirSync(configDir).toSorted(), ['hypr', 'systemd']);
+});

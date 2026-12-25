@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
 import type { MonitorConfig } from './config.ts';
+import { systemModule } from './module.ts';
 import { configSchema } from './config.ts';
 import { configSchema as coreConfigSchema, emptyConfig } from '../../core/config.ts';
 import { localUrl } from '../../core/llm-http.ts';
@@ -8,6 +12,26 @@ import { buildServer } from '../../server.ts';
 import { createFakeDesktop, fakeMonitors } from '../../testing/fake-desktop.ts';
 
 process.env.NODE_ENV = 'test';
+// The module reads the change of hands from the XDG config directory: never the real one.
+const configHome = mkdtempSync(join(tmpdir(), 'hub-system-test-'));
+process.env.XDG_CONFIG_HOME = configHome;
+after(() => rmSync(configHome, { recursive: true, force: true }));
+
+function changeHands(t: test.TestContext) {
+  mkdirSync(join(configHome, 'hypr'), { recursive: true });
+  writeFileSync(join(configHome, 'hypr/hyprlock.conf'), '');
+  t.after(() => rmSync(join(configHome, 'hypr'), { recursive: true, force: true }));
+}
+
+const lockUnit = [
+  'systemd-run',
+  '--user',
+  '--collect',
+  '--quiet',
+  '--unit=hub-lock',
+  '--property=Type=exec',
+  'hyprlock',
+];
 
 const monitors = [
   { output: 'DP-1', label: 'Principale', command: 'fake-monitor-DP-1' },
@@ -50,6 +74,52 @@ void test('each action runs its exact command through the fake desktop', async (
     ['systemctl', 'reboot'],
     ['systemctl', 'poweroff'],
   ]);
+});
+
+void test('after the change of hands lock and workspaces leave Caelestia, without a restart', async (t) => {
+  const { system, call } = setup(t);
+  changeHands(t);
+  assert.equal((await call('lock')).statusCode, 200);
+  assert.equal((await call('toggleWorkspace', { name: 'hub' })).statusCode, 200);
+  assert.deepEqual(system, [lockUnit, ['hyprctl', 'eval', 'require("utils.functions").toggle("hub")()']]);
+});
+
+for (const { title, active, status } of [
+  { title: 'a press while already locked succeeds', active: 0, status: 200 },
+  { title: 'a hyprlock that cannot start is an error', active: 3, status: 500 },
+]) {
+  void test(title, async (t) => {
+    changeHands(t);
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: emptyConfig,
+      deps: {
+        run: async (bin) => ({ stdout: '', stderr: '', code: bin === 'systemd-run' ? 1 : active }),
+      },
+    });
+    t.after(() => app.close());
+    const response = await app.inject({ method: 'POST', url: '/trpc/system.lock', payload: {} });
+    assert.equal(response.statusCode, status);
+  });
+}
+
+void test('a Lua error from the toggle is an error even when hyprctl exits zero', async (t) => {
+  changeHands(t);
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: emptyConfig,
+    deps: { run: async () => ({ stdout: 'error: no module', stderr: '', code: 0 }) },
+  });
+  t.after(() => app.close());
+  const payload = { name: 'music' };
+  const response = await app.inject({ method: 'POST', url: '/trpc/system.toggleWorkspace', payload });
+  assert.equal(response.statusCode, 500);
+});
+
+void test('the Sistema module asks for hyprlock instead of Caelestia after the change', (t) => {
+  assert.ok(systemModule.tools?.includes('caelestia'));
+  changeHands(t);
+  assert.deepEqual(systemModule.tools, ['hyprlock', 'systemctl', 'hyprctl']);
 });
 
 void test('power actions need the hold confirmation; workspaces outside the list and the LAN are refused', async (t) => {

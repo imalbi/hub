@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
 import { createFakeDesktop } from './testing/fake-desktop.ts';
 import type { Run, RunResult } from './core/exec.ts';
 import { runSmoke } from './smoke.ts';
+
+// Never the real XDG config directory: it decides which lock and toggle checks run.
+const configHome = mkdtempSync(join(tmpdir(), 'hub-smoke-test-'));
+process.env.XDG_CONFIG_HOME = configHome;
+after(() => rmSync(configHome, { recursive: true, force: true }));
 
 const ok = (stdout: string): RunResult => ({ stdout, stderr: '', code: 0 });
 const statuses = (results: Awaited<ReturnType<typeof runSmoke>>) => results.map((r) => [r.name, r.status]);
@@ -215,5 +223,21 @@ void test('voice capture smoke checks required PCM options without opening the m
       }),
     );
     assert.equal(results.find((result) => result.name === 'pw-record --help')?.status, missing ? 'unparseable' : 'ok');
+  }
+});
+
+void test('after the change of hands no Caelestia check runs and hyprlock is only looked up', async () => {
+  for (const found of [true, false]) {
+    const ran: string[] = [];
+    const run = healthy();
+    const results = await runSmoke(
+      (bin, args) => {
+        ran.push(bin);
+        return run(bin, args);
+      },
+      { replaced: true, hasTool: () => found },
+    );
+    assert.equal(results.find((result) => result.name === 'hyprlock')?.status, found ? 'ok' : 'missing');
+    assert.equal(ran.includes('caelestia') || ran.includes('hyprlock'), false);
   }
 });

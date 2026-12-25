@@ -289,6 +289,7 @@ test('Impostazioni is one surface with the list and the open page as two inner p
   // The page opens beside the list, inside the surface.
   const surface = await page.locator('[data-page-surface]').boundingBox();
   const listBox = await list.boundingBox();
+  await expect(page.getByRole('region', { name: 'Essenziale' })).toBeVisible();
   const essential = await page.getByRole('region', { name: 'Essenziale' }).boundingBox();
   expect(surface && listBox && essential && essential.x >= listBox.x + listBox.width).toBe(true);
   expect(surface && essential && essential.x + essential.width <= surface.x + surface.width).toBe(true);

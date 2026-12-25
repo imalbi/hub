@@ -870,6 +870,8 @@
   "phone_today_scheduled": "In programma",
   "phone_today_upcoming": "Prossimi giorni",
   "phone_today_empty": "Niente in programma per oggi",
+  "phone_today_tomorrow_empty": "Niente in programma",
+  "phone_today_tomorrow_note": "Post-it di domani",
   "phone_assistant_running": "In corso",
   "phone_assistant_ready": "Risposta pronta",
   "phone_voice_denied": "Permesso microfono negato",

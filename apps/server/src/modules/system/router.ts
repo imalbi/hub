@@ -1,6 +1,7 @@
 import type { MonitorConfig } from './config.ts';
 import { readMonitors, type MonitorLive } from './monitor.ts';
 import type { PowerLive } from './power.ts';
+import { caelestiaReplaced } from './shell.ts';
 import { idleLocalEngineMemoryState, type LocalEngineMemorySource } from '../../core/local-engine-memory.ts';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -17,6 +18,24 @@ async function* idleLocalEngineSubscribe(signal?: AbortSignal) {
 async function command(ctx: Context, bin: string, args: string[]) {
   const { code } = await ctx.run(bin, args);
   if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `${bin} failed` });
+}
+
+// hyprlock stays in the foreground until the unlock, and as a child of hub.service a Hub restart would kill it with the
+// screen locked: it gets a unit of its own. `Type=exec` makes systemd-run fail when the binary cannot start, and the
+// fixed name refuses a second one, which counts as done while the first is running.
+async function hyprlock(ctx: Context) {
+  const unit = 'hub-lock';
+  const flags = ['--user', '--collect', '--quiet', `--unit=${unit}`, '--property=Type=exec'];
+  const started = await ctx.run('systemd-run', [...flags, 'hyprlock']);
+  if (started.code !== 0) await command(ctx, 'systemctl', ['--user', 'is-active', '--quiet', `${unit}.service`]);
+}
+
+// The function the owner's Hyprland config binds to the same keys: it also starts and moves the workspace's apps.
+// hyprctl can exit zero on a Lua error, so only its "ok" counts. `name` is a zod enum, safe inside the Lua string.
+async function toggleSpecial(ctx: Context, name: string) {
+  const { code, stdout } = await ctx.run('hyprctl', ['eval', `require("utils.functions").toggle("${name}")()`]);
+  if (code !== 0 || stdout.trim() !== 'ok')
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'hyprctl failed' });
 }
 
 async function requireMonitor(ctx: Context, entry: MonitorConfig) {
@@ -84,11 +103,12 @@ export function createSystemRouter(
         }),
     }),
 
-    // Caelestia's own lock screen, the one Super+L opens. `loginctl lock-session` needs a login session, which a user
-    // service does not have.
+    // The lock screen Super+L opens. `loginctl lock-session` needs a login session, which a user service does not have.
     lock: protectedProcedure
       .meta({ label: 'Blocca schermo', description: 'Lock the screen of the PC' })
-      .mutation(({ ctx }) => command(ctx, 'caelestia', ['shell', 'lock', 'lock'])),
+      .mutation(({ ctx }) =>
+        caelestiaReplaced() ? hyprlock(ctx) : command(ctx, 'caelestia', ['shell', 'lock', 'lock']),
+      ),
     suspend: protectedProcedure
       .meta({ label: 'Sospendi PC', description: 'Suspend the PC to RAM', danger: true })
       .input(confirmed)
@@ -108,6 +128,8 @@ export function createSystemRouter(
           'Show or hide a special workspace on the PC: communication (chat apps), music (the music player), or hub (Hub dashboard)',
       })
       .input(z.object({ name: z.enum(['communication', 'music', 'hub']) }))
-      .mutation(({ ctx, input }) => command(ctx, 'caelestia', ['toggle', input.name])),
+      .mutation(({ ctx, input }) =>
+        caelestiaReplaced() ? toggleSpecial(ctx, input.name) : command(ctx, 'caelestia', ['toggle', input.name]),
+      ),
   });
 }

@@ -4,6 +4,8 @@ import { loadConfig } from './core/config.ts';
 import { MEDIA_FORMAT, parseMediaState } from './modules/media/playerctl.ts';
 import { parseMonitorList } from './modules/system/monitor.ts';
 import { createPowerLive } from './modules/system/power.ts';
+import { caelestiaReplaced } from './modules/system/shell.ts';
+import { hasToolInPath, type ToolLookup } from './core/module-tools.ts';
 
 export type SmokeResult = { name: string; status: 'ok' | 'missing' | 'unparseable'; detail: string };
 type Verdict = Pick<SmokeResult, 'status' | 'detail'>;
@@ -122,6 +124,13 @@ const checks = [
   { name: 'caelestia toggle --help', bin: 'caelestia', args: ['toggle', '--help'], judge: judgeToggleHelp },
 ];
 
+// After it: looked up, never run, since any hyprlock call may lock the screen.
+function checkHyprlock(hasTool: ToolLookup): SmokeResult {
+  return hasTool('hyprlock')
+    ? { name: 'hyprlock', status: 'ok', detail: 'found in PATH' }
+    : { name: 'hyprlock', status: 'missing', detail: 'binary not found' };
+}
+
 async function checkPowerstat(dir: string): Promise<SmokeResult> {
   const state = await createPowerLive(dir).read();
   const name = 'powerstat dir';
@@ -133,17 +142,26 @@ async function checkPowerstat(dir: string): Promise<SmokeResult> {
 
 type SmokeConfig = {
   powerstatDir?: string;
+  replaced?: boolean;
+  hasTool?: ToolLookup;
 };
 
 /** Runs the read-only commands Hub depends on and feeds their output through the real parsers. */
-export function runSmoke(run: Run, { powerstatDir }: SmokeConfig = {}): Promise<SmokeResult[]> {
+export function runSmoke(
+  run: Run,
+  { powerstatDir, replaced = caelestiaReplaced(), hasTool = hasToolInPath }: SmokeConfig = {},
+): Promise<SmokeResult[]> {
   return Promise.all([
-    ...checks.map(async ({ name, bin, args, judge }): Promise<SmokeResult> => {
-      const result = await run(bin, args);
-      const verdict: Verdict =
-        result.code === NOT_RUN ? { status: 'missing', detail: 'binary not found or timed out' } : judge(result);
-      return { name, ...verdict };
-    }),
+    // The Caelestia checks are only worth running until the change of hands.
+    ...checks
+      .filter(({ bin }) => !replaced || bin !== 'caelestia')
+      .map(async ({ name, bin, args, judge }): Promise<SmokeResult> => {
+        const result = await run(bin, args);
+        const verdict: Verdict =
+          result.code === NOT_RUN ? { status: 'missing', detail: 'binary not found or timed out' } : judge(result);
+        return { name, ...verdict };
+      }),
+    ...(replaced ? [Promise.resolve(checkHyprlock(hasTool))] : []),
     ...(powerstatDir ? [checkPowerstat(powerstatDir)] : []),
   ]);
 }

@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { useIsFetching } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { PlusIcon } from '@phosphor-icons/react';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { addDays, localDay } from '../lib/day.ts';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
-import { TodayLineAction, TodayLineLink } from '../components/today-row.tsx';
 import type { TodayDay } from '../lib/module-ui.ts';
 import { useNow } from '../lib/use-now.ts';
 import { useContributions } from '../modules/calendar/contributions.tsx';
@@ -16,10 +16,14 @@ import { useEvents } from '../modules/calendar/use-calendar.tsx';
 import { splitNotes } from '../modules/notes/days.ts';
 import { openCapture } from '../modules/notes/store.ts';
 import { useNotes } from '../modules/notes/use-notes.ts';
+import { PhoneLineRow, PhoneNoteRow } from './phone-today-rows.tsx';
 import { useTodayLines } from './today-lines.tsx';
 import { m } from '../paraglide/messages.js';
 
 const TODAY: TodayDay[] = ['today'];
+const EVENING: TodayDay[] = ['today', 'tomorrow'];
+/** From this local hour to midnight the phone also shows tomorrow. */
+const TOMORROW_FROM_HOUR = 19;
 const UPCOMING_DAYS = 7;
 const MAX_UPCOMING_ROWS = 5;
 
@@ -27,7 +31,10 @@ const MAX_UPCOMING_ROWS = 5;
 export function PhoneToday() {
   const isOn = useIsOn();
   const notesOn = isOn('notes');
-  const today = localDay(new Date(useNow('clock')));
+  const now = new Date(useNow('clock'));
+  const today = localDay(now);
+  const evening = now.getHours() >= TOMORROW_FROM_HOUR;
+  const tomorrow = addDays(today, 1);
   const range = { from: today, to: addDays(today, UPCOMING_DAYS) };
   const eventsQuery = useEvents(range, 'today');
   const contributions = useContributions(range);
@@ -36,7 +43,13 @@ export function PhoneToday() {
   const openEntry = useOpenEntry(setDraft);
   const showUndo = useEventUndo();
 
-  const { probes, linesOf } = useTodayLines(useLiveModuleUIs(), TODAY);
+  // Without the calendar's lines: they repeat the events the cards already list.
+  const modules = useLiveModuleUIs().filter((module) => module.name !== 'calendar');
+  const { probes, linesOf } = useTodayLines(modules, evening ? EVENING : TODAY);
+  // First loads only, so that a tomorrow still loading does not read as empty; one that keeps failing does not count.
+  const firstLoads = useIsFetching({
+    predicate: (query) => query.state.data === undefined && query.state.errorUpdateCount === 0,
+  });
   // Only lines with something to do or to know: the others repeat the events above or belong to their module's own page.
   const actionLines = linesOf('today').filter((line) => line.action || line.news);
 
@@ -44,7 +57,15 @@ export function PhoneToday() {
   // Today's post-its are rendered via `dueNotes` below (which also includes older undone notes).
   const todayEntries = (byDay.get(today) ?? []).filter((entry) => entry.kind !== 'note');
   const dueNotes = notesOn ? splitNotes(notesQuery.data ?? [], today).due : [];
-  const upcomingDays = agendaDays(byDay, addDays(today, 1), UPCOMING_DAYS);
+  const tomorrowLines = evening ? linesOf('tomorrow') : [];
+  // Studio's line stands for its calendar blocks of the same day.
+  const hasStudyLine = tomorrowLines.some((line) => line.href?.startsWith('/desk/studio'));
+  const tomorrowEntries = (byDay.get(tomorrow) ?? []).filter(
+    (entry) => entry.kind !== 'note' && !(entry.kind === 'study' && hasStudyLine),
+  );
+  const tomorrowNotes = notesOn ? (notesQuery.data ?? []).filter((note) => note.forDay === tomorrow) : [];
+  const tomorrowEmpty = tomorrowEntries.length + tomorrowNotes.length + tomorrowLines.length === 0;
+  const upcomingDays = agendaDays(byDay, addDays(today, evening ? 2 : 1), UPCOMING_DAYS - (evening ? 1 : 0));
   const upcomingRows = upcomingDays.flatMap(({ day, entries }) => entries.map((entry) => ({ day, entry })));
   const shownUpcoming = upcomingRows.slice(0, MAX_UPCOMING_ROWS);
   const remainingUpcoming = Math.max(0, upcomingRows.length - shownUpcoming.length);
@@ -83,44 +104,40 @@ export function PhoneToday() {
                 <PhoneEntryRow entry={entry} lead={entry.time ?? m.phone_calendar_all_day()} onOpen={openEntry} />
               </li>
             ))}
-            {actionLines.map((line) => {
-              const text = (
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-label font-medium text-foreground">{line.text}</span>
-                  {line.chip && <span className="block truncate text-caption text-muted-foreground">{line.chip}</span>}
-                </span>
-              );
-              return (
-                <li key={line.id} className="flex min-w-0 items-center gap-sm">
-                  <span style={{ width: '2.75rem' }} aria-hidden="true" className="shrink-0" />
-                  {line.href ? (
-                    <TodayLineLink
-                      href={line.href}
-                      className="flex min-h-touch min-w-0 flex-1 items-center py-xs focus-visible:outline focus-visible:outline-accent"
-                    >
-                      {text}
-                    </TodayLineLink>
-                  ) : (
-                    text
-                  )}
-                  {line.action && <TodayLineAction action={line.action} />}
-                </li>
-              );
-            })}
+            {actionLines.map((line) => (
+              <PhoneLineRow key={line.id} line={line} />
+            ))}
             {dueNotes.map((note) => (
-              <li key={note.id} className="min-w-0">
-                <div className="flex min-h-touch min-w-0 items-center gap-sm py-xs">
-                  <span style={{ width: '2.75rem' }} aria-hidden="true" className="shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-label font-medium text-foreground">{note.text}</span>
-                    <span className="block truncate text-caption text-muted-foreground">{m.notes_today_heading()}</span>
-                  </span>
-                </div>
-              </li>
+              <PhoneNoteRow key={note.id} note={note} caption={m.notes_today_heading()} />
             ))}
           </ul>
         )}
       </section>
+
+      {evening && (
+        <section className="rounded-lg border border-border bg-surface px-md py-sm">
+          <h2 className="mb-2xs text-caps text-muted-foreground">{m.today_tomorrow({ day: dayTitle(tomorrow) })}</h2>
+          {eventsQuery.isPending || (tomorrowEmpty && firstLoads > 0) ? (
+            <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />
+          ) : tomorrowEmpty ? (
+            <p className="py-sm text-label text-muted-foreground">{m.phone_today_tomorrow_empty()}</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-dashed divide-border">
+              {tomorrowEntries.map((entry) => (
+                <li key={entry.id} className="min-w-0">
+                  <PhoneEntryRow entry={entry} lead={entry.time ?? m.phone_calendar_all_day()} onOpen={openEntry} />
+                </li>
+              ))}
+              {tomorrowNotes.map((note) => (
+                <PhoneNoteRow key={note.id} note={note} caption={m.phone_today_tomorrow_note()} />
+              ))}
+              {tomorrowLines.map((line) => (
+                <PhoneLineRow key={line.id} line={line} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {shownUpcoming.length > 0 && (
         <section className="rounded-lg border border-border bg-surface px-md py-sm">

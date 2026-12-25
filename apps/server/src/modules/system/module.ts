@@ -3,13 +3,18 @@ import { createSystemRouter } from './router.ts';
 import { createMonitorLive } from './monitor.ts';
 import { createPowerLive } from './power.ts';
 import { configSchema } from './config.ts';
-export const systemModule = defineModule({
+import { caelestiaReplaced } from './shell.ts';
+const definition = defineModule({
   name: 'system',
   runsOn: 'capability:desktop',
-  tools: ['caelestia', 'systemctl', 'hyprctl'],
   config: configSchema,
   create({ config, run, localEngineMemory }) {
     const monitors = { entries: config.monitors, live: createMonitorLive(run, config.monitors) };
     return { router: createSystemRouter(createPowerLive(config.powerstatDir), monitors, localEngineMemory) };
   },
+});
+
+// A getter, set after `defineModule` copies the definition: the missing-program warning follows the change of hands.
+export const systemModule = Object.defineProperty(definition, 'tools', {
+  get: () => [caelestiaReplaced() ? 'hyprlock' : 'caelestia', 'systemctl', 'hyprctl'],
 });

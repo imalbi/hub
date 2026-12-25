@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { caelestiaReplaced } from '../apps/server/src/modules/system/shell.ts';
 
 export type DesktopFiles = {
   music: string | null;
@@ -160,6 +161,7 @@ export function prepareInstall(
   current: DesktopFiles,
   templates: Templates,
   previous: InstallState | null,
+  replaced = false,
 ): Plan & { state: InstallState } {
   checkOwnership(current, previous);
   if (
@@ -182,14 +184,27 @@ export function prepareInstall(
   )
     throw new Error('An existing hub-music.service is not owned by this installer');
   const toggle: unknown = JSON.parse(templates.toggle);
+  // After the change of hands the toggle is a function of the owner's Lua config, and `cli.json` is left alone.
+  const block = replaced
+    ? templates.hyprland.replace('hl.dsp.exec_cmd("caelestia toggle hub")', 'require("utils.functions").toggle("hub")')
+    : templates.hyprland;
   const next = {
     service: templates.service,
     music: templates.music,
-    hyprland: setMarkerBlock(current.hyprland ?? '', templates.hyprland),
-    cli: mergeToggle(current.cli, toggle),
+    hyprland: setMarkerBlock(current.hyprland ?? '', block),
+    cli: replaced ? current.cli : mergeToggle(current.cli, toggle),
   };
   const original = previous ? prepareUninstall(current, previous).next : current;
-  return { next, state: { version: 1, original, installed: next } };
+  // What was owned in `cli.json` stays on record, in case the owner goes back to Caelestia.
+  const cli = (files: DesktopFiles | undefined) => (replaced ? { cli: files?.cli ?? null } : {});
+  return {
+    next,
+    state: {
+      version: 1,
+      original: { ...original, ...cli(previous?.original) },
+      installed: { ...next, ...cli(previous?.installed) },
+    },
+  };
 }
 
 export function prepareUninstall(current: DesktopFiles, previous: InstallState | null): Plan {
@@ -346,10 +361,11 @@ export function runInstaller({
   uninstall: boolean;
   run?: Command;
 }): string {
+  const replaced = caelestiaReplaced(configDir);
   const paths = {
     service: join(configDir, 'systemd/user/hub.service'),
     music: join(configDir, 'systemd/user/hub-music.service'),
-    hyprland: join(configDir, 'caelestia/hypr-user.lua'),
+    hyprland: join(configDir, replaced ? 'hypr/hypr-user.lua' : 'caelestia/hypr-user.lua'),
     cli: join(configDir, 'caelestia/cli.json'),
   };
   const manifest = join(stateDir, 'desktop-install.json');
@@ -359,13 +375,13 @@ export function runInstaller({
     music: readText(paths.music),
     service: readText(paths.service),
     hyprland: readText(paths.hyprland),
-    cli: readText(paths.cli),
+    cli: replaced ? null : readText(paths.cli),
   };
   const filled = {
     ...templates,
     service: fillTemplate(templates.service, { REPO: systemdPath(repo), NODE: systemdPath(node) }),
   };
-  const plan = uninstall ? prepareUninstall(current, previous) : prepareInstall(current, filled, previous);
+  const plan = uninstall ? prepareUninstall(current, previous) : prepareInstall(current, filled, previous, replaced);
   const changed = keys.filter((key) => current[key] !== plan.next[key]);
   const manifestAfter = plan.state === null ? null : JSON.stringify(plan.state, null, 2) + '\n';
   const output = [
@@ -386,7 +402,8 @@ export function runInstaller({
   if (!apply) return output.join('\n');
   if (!uninstall) run('pnpm', ['--filter', '@hub/web', 'build'], repo);
   for (const key of keys) {
-    if (readText(paths[key]) !== current[key]) throw new Error(`File changed during install: ${paths[key]}`);
+    if (!(replaced && key === 'cli') && readText(paths[key]) !== current[key])
+      throw new Error(`File changed during install: ${paths[key]}`);
   }
   if (readText(manifest) !== manifestBefore) throw new Error('Ownership manifest changed during install');
   if (uninstall && previous) run('systemctl', ['--user', 'disable', '--now', 'hub.service'], repo);

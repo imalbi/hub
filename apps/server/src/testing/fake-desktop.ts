@@ -92,13 +92,17 @@ export function createFakeDesktop({
         'caelestia toggle communication',
         'caelestia toggle music',
         'caelestia toggle hub',
+        'systemd-run --user --collect --quiet --unit=hub-lock --property=Type=exec hyprlock',
+        'hyprctl eval require("utils.functions").toggle("communication")()',
+        'hyprctl eval require("utils.functions").toggle("music")()',
+        'hyprctl eval require("utils.functions").toggle("hub")()',
         'systemctl suspend',
         'systemctl reboot',
         'systemctl poweroff',
       ].includes(systemCommand)
     ) {
       system.push([bin, ...args]);
-      return Promise.resolve(ok());
+      return Promise.resolve(ok(bin === 'hyprctl' ? 'ok' : ''));
     }
     if (bin === 'hyprctl' && systemCommand === 'hyprctl monitors all -j') {
       const listed = parseMonitorFixture().map((monitor) => ({

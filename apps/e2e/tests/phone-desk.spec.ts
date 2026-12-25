@@ -4,6 +4,11 @@ import { expect, TEST_NOW, test } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
 
 const PHONE = { width: 390, height: 844 };
+const SHOTS_DIR = process.env.HUB_E2E_SHOTS;
+
+async function shot(page: import('@playwright/test').Page, name: string) {
+  if (SHOTS_DIR) await page.screenshot({ path: `${SHOTS_DIR}/${name}.png`, fullPage: true });
+}
 const DESKTOP = { width: 1280, height: 800 };
 
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page, label: string) {
@@ -484,4 +489,37 @@ test('Dispositivi on the phone shows an error and retry when devices cannot be r
   broken = false;
   await alert.getByRole('button', { name: 'Riprova' }).click();
   await expect(page.getByRole('region', { name: 'Chi ha accesso' })).toBeVisible();
+});
+
+test('phone Oggi adds a Domani card from 19:00, without a reload and without repeating a row', async ({ page, pc }) => {
+  await clean(pc);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const json = { 'content-type': 'application/json' };
+  const add = (title: string, day: string) =>
+    pc.post('/trpc/calendar.add', { data: { title, day, start: '09:00' }, headers: json });
+  await add('Visita di domani', '2026-11-05');
+  await add('Corso di venerdì', '2026-11-06');
+  await pc.post('/trpc/notes.add', { data: { text: 'Porta i documenti', forDay: '2026-11-05' }, headers: json });
+
+  await page.clock.setFixedTime(new Date('2026-11-04T18:59:00+01:00'));
+  await page.goto('/desk');
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Domani, giovedì 5 novembre' }) });
+  const upcoming = page.locator('section', { has: page.getByRole('heading', { name: 'Prossimi giorni' }) });
+  await expect(upcoming.getByText('Visita di domani')).toBeVisible();
+  await expect(card).toHaveCount(0);
+
+  await page.clock.setFixedTime(new Date('2026-11-04T19:00:00+01:00'));
+  await expect(card).toBeVisible();
+  for (const text of ['Visita di domani', 'Porta i documenti']) {
+    await expect(card.getByText(text)).toBeVisible();
+    await expect(page.getByText(text)).toHaveCount(1);
+  }
+  await expect(upcoming.getByText('Corso di venerdì')).toHaveCount(1);
+  await expect(card.getByText('Corso di venerdì')).toHaveCount(0);
+  await shot(page, 'evening-full');
+
+  await clean(pc);
+  await page.reload();
+  await expect(card.getByText('Niente in programma', { exact: true })).toBeVisible();
+  await shot(page, 'evening-empty');
 });
