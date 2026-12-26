@@ -369,6 +369,7 @@ function NewScheduleForm({
           value={effectiveAction}
           onValueChange={(next) => change({ action: next })}
           options={actions.map((option) => ({ value: option.path, label: option.label }))}
+          size="md"
           block
         />
       </div>

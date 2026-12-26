@@ -16,7 +16,7 @@ export function ViewSwitch({ view, onView }: Pick<Controls, 'view' | 'onView'>) 
     <ButtonGroup
       label={m.calendar_view()}
       collapseLabels={false}
-      size="sm"
+      size="md"
       items={[
         { id: 'month', label: m.calendar_view_month(), active: view === 'month', onClick: () => onView('month') },
         { id: 'week', label: m.calendar_view_week(), active: view === 'week', onClick: () => onView('week') },

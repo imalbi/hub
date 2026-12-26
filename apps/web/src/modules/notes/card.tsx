@@ -22,7 +22,7 @@ export function NoteCard({ note, today, compact = false }: { note: Note; today?:
   }
   return (
     <AnimatedRow
-      className={`group flex min-h-note min-w-0 flex-col justify-between gap-sm rounded-md px-md py-sm ${today ? 'border border-dashed border-border' : 'bg-muted'} ${draft === null ? '' : 'ring-2 ring-accent'}`}
+      className={`group flex min-h-note min-w-0 flex-col justify-between gap-sm rounded-md px-md py-sm ${today ? 'border border-dashed border-border' : 'bg-foreground/10'} ${draft === null ? '' : 'ring-2 ring-accent'}`}
     >
       {draft === null ? (
         <button

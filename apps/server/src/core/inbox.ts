@@ -1,5 +1,5 @@
 import { TRPCError, type AnyRouter } from '@trpc/server';
-import { and, desc, eq, isNull, lt, not, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, ne, not, notInArray, notLike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { agentResults } from '../db/schema.ts';
@@ -10,6 +10,8 @@ import { agentOrOwnerProcedure, ownerProcedure, router } from './trpc.ts';
 
 /** The Brief's item: calendar writes it, but its text gathers other modules too. */
 export const BRIEF_INBOX = { writer: 'calendar', title: 'Brief del mattino' };
+/** The rows Lavoro writes from the owner's mail (its `inbox-proposals.ts` and `recap.ts`), known by their keys. */
+const MAIL_INBOX = { writer: 'lavoro', keys: ['proposal:%', 'mail-ask:%', 'recap:%'] };
 export const INBOX_TITLE_MAX = 120;
 export const INBOX_SUMMARY_MAX = 600;
 export const INBOX_WRITER_MAX = 40;
@@ -265,7 +267,7 @@ export function createInbox({
   /** `hidden` leaves rows out inside the query, so the limit still returns the newest of the others. */
   function read(
     input?: { writer?: string; limit?: number },
-    hidden?: { writer: (writer: string) => boolean; brief: boolean },
+    hidden?: { writer: (writer: string) => boolean; brief: boolean; mail: boolean },
   ): InboxReadItem[] {
     const bounded = Math.max(1, Math.min(input?.limit ?? INBOX_READ_DEFAULT_LIMIT, INBOX_READ_MAX_LIMIT));
     const writer = input?.writer?.trim() ? normalizeWriter(input.writer) : null;
@@ -295,6 +297,13 @@ export function createInbox({
           hidden?.brief
             ? not(
                 sql`(${agentResults.writer} = ${BRIEF_INBOX.writer} AND ${agentResults.title} = ${BRIEF_INBOX.title})`,
+              )
+            : undefined,
+          hidden?.mail
+            ? or(
+                ne(agentResults.writer, MAIL_INBOX.writer),
+                isNull(agentResults.dedupeKey),
+                and(...MAIL_INBOX.keys.map((key) => notLike(agentResults.dedupeKey, key))),
               )
             : undefined,
         ),
@@ -582,7 +591,11 @@ export function createInboxRouter(inbox: Inbox, getRouter?: () => AnyRouter | un
               () => true,
             )
           : true;
-        return inbox.read(input, { writer: (writer) => isClosedToCaller(ctx, writer), brief });
+        return inbox.read(input, {
+          writer: (writer) => isClosedToCaller(ctx, writer),
+          brief,
+          mail: isClosedToCaller(ctx, 'lavoro.mailCheck'),
+        });
       }),
     list: inboxProcedure
       .meta({ pageOnly: true })

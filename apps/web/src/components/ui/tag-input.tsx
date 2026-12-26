@@ -1117,7 +1117,7 @@ export function TagInput({
             e.preventDefault();
             inputRef.current?.focus();
           }}
-          className={`flex min-h-touch cursor-text items-center rounded-[19px] border bg-background transition-[border-color,opacity] duration-200 ${disabled ? 'cursor-default opacity-60' : ''}`}
+          className={`flex min-h-touch cursor-text items-center rounded-[1.375rem] border bg-background transition-[border-color,opacity] duration-200 ${disabled ? 'cursor-default opacity-60' : ''}`}
           style={{ borderColor: inputFocus ? 'color-mix(in oklab, var(--ring) 55%, var(--border))' : 'var(--border)' }}
         >
           {/* clip, not hidden: a hidden box can still be scrolled, and focusing the input would scroll the chips away. */}

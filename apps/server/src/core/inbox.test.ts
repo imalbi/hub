@@ -764,4 +764,19 @@ void test('inbox.read hides closed modules from an agent, before the limit, and 
   assert.equal((await titles({ config: closed('garden'), client: chat })).length, 4);
   assert.equal((await titles({ config: chatClosed('garden'), client: chat })).length, 2);
   assert.equal((await titles({ config: closed('garden'), client: { kind: 'loopback' } })).length, 4);
+
+  // Lavoro writes cards from the owner's mail: closing Posta hides those, not Lavoro's other ones.
+  const lavoro = (title: string, dedupeKey: string) => {
+    clock += 1000;
+    inbox.write({ writer: 'lavoro', title, summary: 'x', dedupeKey });
+  };
+  lavoro('Pacchetto colloquio', 'interview-pack:1');
+  lavoro('Colloquio da una mail', 'proposal:1');
+  lavoro('Domanda da una mail', 'mail-ask:1');
+  lavoro('Aggiornamento posta', 'recap:1');
+  assert.deepEqual(await titles({ config: closed('mail') }, 2), ['Pacchetto colloquio', 'Potare']);
+  assert.equal((await titles({ config: closed('mail') })).length, 5);
+  assert.equal((await titles({ config: chatClosed('mail'), client: chat })).length, 5);
+  assert.equal((await titles({ config: closed('mail'), client: chat })).length, 8);
+  assert.equal((await titles({ config: closed('mail'), client: { kind: 'loopback' } })).length, 8);
 });

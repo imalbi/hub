@@ -53,7 +53,12 @@ export function ZoneTabs({
         fill={fill}
         float={float}
         dayLine={dayLine}
-        island={<div ref={setSlot} className="flex min-w-0 flex-1 items-center gap-sm" />}
+        island={
+          <div
+            ref={setSlot}
+            className="flex min-w-0 flex-1 items-center gap-sm motion-safe:[&>*]:animate-controls-in"
+          />
+        }
         islandEmpty={!hasSlot}
         barVisible={hasRow}
         bar={<div ref={setRow} className="empty:hidden" />}
