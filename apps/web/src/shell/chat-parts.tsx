@@ -185,7 +185,7 @@ export function ChatApprovalItem({
       <OwnCard
         input={asRecord(approval.item.input)}
         status={approval.status}
-        onApprove={() => onApprove(approval.item)}
+        onApprove={(edited) => onApprove(approval.item, edited)}
         onDeny={() => onDeny(approval.item)}
         onExpire={expire}
       />

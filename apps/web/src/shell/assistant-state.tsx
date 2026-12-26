@@ -384,7 +384,8 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
       if (isPeerOfflineError(error)) throw error;
       // A proposal the server refused (BAD_REQUEST, CONFLICT) stays pending so its card can say why; anything else is gone.
       const code: unknown = error instanceof TRPCClientError ? error.data?.code : undefined;
-      if (item.proposal && (code === 'BAD_REQUEST' || code === 'CONFLICT')) throw error;
+      // No code: the request never got there, and the proposal is still waiting.
+      if (item.proposal && (code === undefined || code === 'BAD_REQUEST' || code === 'CONFLICT')) throw error;
       markApproval(item, 'expired');
     }
   }

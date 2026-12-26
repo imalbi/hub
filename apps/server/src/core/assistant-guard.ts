@@ -127,6 +127,7 @@ export const redoProposalText = 'Ecco come cambierebbe la giornata. Niente cambi
 export const ownProposalText: Readonly<Record<string, string>> = {
   'calendar.addShifts': shiftsProposalText,
   'study.redoDay': redoProposalText,
+  'relazioni.addTies': 'Ecco i legami. Non sono ancora salvati: controlla e tocca Salva.',
   'sviluppo.builds.start': 'Ecco la richiesta. Non parte niente finché non tocchi Comincia.',
 };
 export const proposalsText = (count: number) =>

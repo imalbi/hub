@@ -33,12 +33,23 @@ const fieldLabels: Record<string, () => string> = {
   name: m.proposal_field_name,
   role: m.proposal_field_role,
   aliases: m.proposal_field_aliases,
+  group: m.proposal_field_group,
+  under: m.proposal_field_under,
+  word: m.proposal_field_word,
+  parentWord: m.proposal_field_parent_word,
+  every: m.proposal_field_every,
+  fromDay: m.proposal_field_from,
+  untilDay: m.proposal_field_until,
 };
 const choiceLabels: Record<string, () => string> = {
   event: m.proposal_choice_event,
   shift: m.proposal_choice_shift,
   said: m.proposal_choice_said,
   did: m.proposal_choice_did,
+  parent: m.proposal_choice_parent,
+  partner: m.proposal_choice_partner,
+  directed: m.proposal_choice_directed,
+  other: m.proposal_choice_other,
 };
 const choiceLabel = (option: string) => choiceLabels[option]?.() ?? option;
 // A split shift has the same field twice: start, end, start1, end1.

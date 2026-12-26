@@ -351,16 +351,20 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                         arguments: { text: prevUserMessage ? `Prima: ${prevUserMessage}` : 'Nessun turno precedente' },
                       },
                     ]
-                  : text === 'Amos e Clizia sono figli di Nives e Ottone'
-                    ? ['Nives', 'Ottone'].flatMap((person) =>
-                        [
-                          { other: 'Amos', word: 'figlio' },
-                          { other: 'Clizia', word: 'figlia' },
-                        ].map((child) => ({
-                          name: 'relazioni_addTie',
-                          arguments: { person, kind: 'parent', ...child },
-                        })),
-                      )
+                  : text === 'Amos è fratello di Clizia e figlio di Nives e Ottone. Berenice è sorella di Nives'
+                    ? [
+                        {
+                          name: 'relazioni_addTies',
+                          arguments: {
+                            ties: [
+                              { person: 'Amos', word: 'fratello', other: 'Clizia', otherWord: 'sorella' },
+                              { person: 'Amos', word: 'figlio', other: 'Nives', otherWord: 'madre' },
+                              { person: 'Amos', word: 'figlio', other: 'Ottone', otherWord: 'padre' },
+                              { person: 'Berenice', word: 'sorella', other: 'Nives', otherWord: 'sorella' },
+                            ],
+                          },
+                        },
+                      ]
                     : text?.startsWith('Vorrei che ')
                       ? [{ name: 'sviluppo_builds_start', arguments: { request: text } }]
                       : text?.startsWith('aggiungi il colloquio')

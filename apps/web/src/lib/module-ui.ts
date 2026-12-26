@@ -94,7 +94,7 @@ export type ProposalCardProps = {
   input: Record<string, unknown>;
   status: ApprovalStatus;
   /** Rejects when the server refuses the change, so the card can say so. */
-  onApprove: () => Promise<void>;
+  onApprove: (edited?: Record<string, unknown>) => Promise<void>;
   onDeny: () => void;
   onExpire: () => void;
 };
