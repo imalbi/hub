@@ -51,7 +51,9 @@ export function PhoneDevices() {
   const agents = useQuery({ ...trpc.agents.list.queryOptions(), enabled: devices.isSuccess });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pt-xs pb-phone-clear">
+    <div
+      className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pb-phone-clear ${tabbed ? '' : 'pt-xs'}`}
+    >
       {!tabbed && <PhoneTitle className="px-2xs">{m.devices_title()}</PhoneTitle>}
       {devices.isPending && (
         <Panel className="gap-sm! p-md!">

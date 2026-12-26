@@ -10,6 +10,8 @@ export const FIXED_BACKUP_DESCRIPTION = 'Ogni ora, se manca la copia di oggi';
 
 export type ScheduleListItem = SchedulerRecord & {
   readonly: boolean;
+  /** Null when the action is gone, for example with its module. */
+  label: string | null;
   description: string | null;
 };
 
@@ -47,10 +49,6 @@ const updateScheduleSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-function toMutableItem(entry: SchedulerRecord): ScheduleListItem {
-  return { ...entry, readonly: false, description: null };
-}
-
 function fixedBackupItem(state?: BackupState): ScheduleListItem {
   const lastRunAt = state?.status === 'ok' ? state.at : null;
   const lastOutcome = state?.status === 'ok' ? 'ok' : state?.status === 'failed' ? 'failed' : null;
@@ -70,6 +68,7 @@ function fixedBackupItem(state?: BackupState): ScheduleListItem {
     skipReason: null,
     nextRunAt: null,
     readonly: true,
+    label: null,
     description: FIXED_BACKUP_DESCRIPTION,
   };
 }
@@ -77,14 +76,21 @@ function fixedBackupItem(state?: BackupState): ScheduleListItem {
 export function createSchedulesRouter({
   scheduler,
   listSchedulable,
+  labelOf = () => undefined,
   hasAutoBackup = () => false,
   backupState,
 }: {
   scheduler: Scheduler;
   listSchedulable: () => Promise<SchedulableAction[]> | SchedulableAction[];
+  /** Every action, not only those the owner may schedule: a module can seed one of its own. */
+  labelOf?: (path: string) => string | undefined;
   hasAutoBackup?: () => boolean;
   backupState?: () => Promise<BackupState>;
 }) {
+  function toMutableItem(entry: SchedulerRecord): ScheduleListItem {
+    return { ...entry, readonly: false, label: labelOf(entry.action) ?? null, description: null };
+  }
+
   async function readList(): Promise<ScheduleListItem[]> {
     const items = scheduler.list().map(toMutableItem);
     if (hasAutoBackup()) {

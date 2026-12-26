@@ -404,6 +404,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     scheduler: effectiveScheduler,
     hasAutoBackup,
     backupState: () => backup.state(),
+    labelOf: (path) => listActions(registered).find((action) => action.path === path)?.label,
     listSchedulable: async () => {
       const hidden = await hiddenRemote();
       return listActions(registered, hidden)

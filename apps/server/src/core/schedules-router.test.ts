@@ -220,6 +220,8 @@ void test('A3: schedules.onUpdate pushes live updates when a schedule is created
   const schedulesRouter = createSchedulesRouter({
     scheduler,
     listSchedulable: () => [{ path: 'demo.sched', label: 'Schedulabile' }],
+    // Seeded by its module: the owner cannot schedule it, yet the row must not show its path.
+    labelOf: (path) => ({ 'demo.seeded': 'Pulizia dei file' })[path],
   });
 
   const caller = schedulesRouter.createCaller({
@@ -257,6 +259,12 @@ void test('A3: schedules.onUpdate pushes live updates when a schedule is created
   await caller.delete({ id: created.id });
   const afterDelete = await afterDeletePromise;
   assert.deepEqual(afterDelete.value, []);
+
+  scheduler.seed('demo.seeded', { kind: 'daily', time: '04:23' });
+  assert.deepEqual(
+    (await caller.list()).map(({ action, label }) => [action, label]),
+    [['demo.seeded', 'Pulizia dei file']],
+  );
 });
 
 void test('A4: seedSchedule inserts once and preserves owner edits', (t) => {

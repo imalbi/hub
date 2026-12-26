@@ -14,6 +14,7 @@ const metadata = z.object({
   assistantRead: z.boolean().default(false),
   assistant: z.boolean().default(true),
   propose: z.boolean().default(false),
+  corrects: z.custom<(old: unknown, next: unknown) => boolean>((value) => typeof value === 'function').optional(),
   schedulable: z.boolean().default(false),
   job: z.boolean().default(false),
   timeoutMs: z.number().int().positive().optional(),

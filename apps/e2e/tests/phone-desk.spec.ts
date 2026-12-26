@@ -595,6 +595,27 @@ test('Job on the phone shows the list, then one job with its whole log, then the
   }
 });
 
+test('on the phone the content starts at the same distance from the tabs, whoever scrolls', async ({ page }) => {
+  const gap = async (tab: string) => {
+    await page.goto(`/desk/system?tab=${tab}`);
+    const tabs = page.getByRole('tablist').first();
+    const list = await tabs.boundingBox();
+    const panel = page.getByRole('tabpanel');
+    await expect(panel).toBeVisible();
+    const top = await panel.evaluate((node) => {
+      const text = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT);
+      for (let item = text.nextNode(); item; item = text.nextNode())
+        if (item instanceof HTMLElement && item.matches('section, h3, ul, [data-slot=panel]') && item.offsetHeight > 0)
+          return item.getBoundingClientRect().top;
+      return 0;
+    });
+    return Math.round(top - ((list?.y ?? 0) + (list?.height ?? 0)));
+  };
+  const own = await gap('system');
+  expect(own).toBeGreaterThan(8);
+  expect(await gap('schedules')).toBe(own);
+});
+
 test('Programmati on the phone: list, one schedule, and a new one in a drawer that keeps what was typed', async ({
   page,
   pc,

@@ -239,17 +239,22 @@ const correctionRe =
 const additionRe = /(?<!\p{L})(?:anche|pure|inoltre|aggiungi|altr[oaie])(?!\p{L})/iu;
 const eventSchema = z.object({ title: z.string(), day: z.string(), start: z.string().optional() });
 
-/** The one waiting event that this message corrects: the words must say so, and the title or the moment must be the same. */
-function correctedEvent(asked: string, input: unknown, waiting: readonly Proposal[]): Proposal | undefined {
-  const next = eventSchema.safeParse(input).data;
-  if (!next || !correctionRe.test(asked) || additionRe.test(asked)) return undefined;
-  const same = waiting.filter((made) => {
-    const old = made.path === 'calendar.add' ? eventSchema.safeParse(made.input).data : undefined;
-    return (
-      old !== undefined &&
-      (old.title.toLowerCase() === next.title.toLowerCase() || (old.day === next.day && old.start === next.start))
-    );
-  });
+/** The title or the moment must be the same. */
+function sameEvent(old: unknown, next: unknown): boolean {
+  const [a, b] = [eventSchema.safeParse(old).data, eventSchema.safeParse(next).data];
+  if (!a || !b) return false;
+  return a.title.toLowerCase() === b.title.toLowerCase() || (a.day === b.day && a.start === b.start);
+}
+
+/** The one waiting proposal of this action that the message corrects: the words must say so, and the action what stays the same. */
+function correctedProposal(
+  asked: string,
+  { path, corrects = path === 'calendar.add' ? sameEvent : undefined }: { path: string; corrects?: typeof sameEvent },
+  input: unknown,
+  waiting: readonly Proposal[],
+): Proposal | undefined {
+  if (!corrects || !correctionRe.test(asked) || additionRe.test(asked)) return undefined;
+  const same = waiting.filter((made) => made.path === path && corrects(made.input, input));
   return same.length === 1 ? same[0] : undefined;
 }
 
@@ -999,8 +1004,7 @@ export function createAssistantRouter(
           const waiting = recentTurns
             .flatMap(({ id }) => proposals.get(id) ?? [])
             .filter(({ id }) => id !== undefined && confirmations.status(id, 0).state === 'pending');
-          const corrected =
-            action.path === 'calendar.add' ? correctedEvent(asked, proposal.input, waiting)?.id : undefined;
+          const corrected = correctedProposal(asked, action, proposal.input, waiting)?.id;
           if (corrected !== undefined) confirmations.deny(corrected);
         }
         if (action.path === 'music.playByName' && stepStatus === 'done') {

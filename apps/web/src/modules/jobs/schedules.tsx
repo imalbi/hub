@@ -152,12 +152,8 @@ function formatEditorOutcome(item: ScheduleItem, now: number): { danger: boolean
   return null;
 }
 
-function resolveActionLabel(item: ScheduleItem, actionMap: Map<string, string>): string {
-  if (item.readonly) return m.schedules_backup_label();
-  const matched = actionMap.get(item.action);
-  if (matched) return matched;
-  if (item.action === 'backup.run') return m.schedules_backup_label();
-  return item.action;
+function resolveActionLabel(item: ScheduleItem): string {
+  return item.readonly ? m.schedules_backup_label() : (item.label ?? item.action);
 }
 
 function handleMutationError(error: unknown) {
@@ -542,7 +538,6 @@ export function SchedulesPage() {
 
   const items = schedulesSub.data;
   const actions = actionsQuery.data ?? [];
-  const actionMap = new Map(actions.map((entry) => [entry.path, entry.label]));
   const isCreating = mode?.type === 'new';
 
   const newForm = (
@@ -611,7 +606,7 @@ export function SchedulesPage() {
           <ScheduleRow
             key={item.id}
             item={item}
-            label={resolveActionLabel(item, actionMap)}
+            label={resolveActionLabel(item)}
             selected={!isCreating && selectedItem?.id === item.id}
             first={index === 0}
             now={now}
@@ -632,12 +627,12 @@ export function SchedulesPage() {
           {newForm}
         </Panel>
       ) : selectedItem?.readonly ? (
-        <ReadonlySchedulePanel item={selectedItem} label={resolveActionLabel(selectedItem, actionMap)} now={now} />
+        <ReadonlySchedulePanel item={selectedItem} label={resolveActionLabel(selectedItem)} now={now} />
       ) : selectedItem ? (
         <EditSchedulePanel
           key={selectedItem.id}
           item={selectedItem}
-          label={resolveActionLabel(selectedItem, actionMap)}
+          label={resolveActionLabel(selectedItem)}
           now={now}
           onSave={async (input) => {
             await updateMutation.mutateAsync(input);

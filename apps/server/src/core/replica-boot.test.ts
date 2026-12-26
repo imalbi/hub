@@ -278,3 +278,81 @@ void test('a fallback folder left without its marker (after a push) is kept in t
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+function writeThemeChoice(path: string, choice: string | null): void {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS theme_choice (id integer PRIMARY KEY, choice text NOT NULL, updated_at integer NOT NULL)',
+    );
+    db.exec('DELETE FROM theme_choice');
+    if (choice !== null) db.prepare('INSERT INTO theme_choice VALUES (1, ?, 1)').run(choice);
+  } finally {
+    db.close();
+  }
+}
+
+function readThemeChoice(path: string): string[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return db
+      .prepare('SELECT choice FROM theme_choice')
+      .all()
+      .map((row) => String(row.choice));
+  } finally {
+    db.close();
+  }
+}
+
+/** Boots a fallback from a replica holding `replica` as its theme row, on a PC holding `own` (undefined: no table). */
+async function bootFallbackWithThemes(
+  own: string | null | undefined,
+  replica: string | null,
+  check: (fallbackDb: string, reboot: () => Promise<unknown>) => Promise<void> | void,
+): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-boot-theme-'));
+  try {
+    const dbPath = join(dir, 'hub.db');
+    const config = coreConfigSchema.parse({
+      server: { role: 'secondary', nodeId: 'pc', primary: { url: 'http://127.0.0.1:4180' } },
+    });
+    createSqliteWithNote(dbPath, 'pc');
+    if (own !== undefined) writeThemeChoice(dbPath, own);
+
+    const replicaFolder = '20261208T100000000Z';
+    const replicaDir = join(primaryReplicasDirPath(dbPath), replicaFolder);
+    await mkdir(replicaDir, { recursive: true });
+    createSqliteWithNote(join(replicaDir, 'hub.db'), 'primary');
+    writeThemeChoice(join(replicaDir, 'hub.db'), replica);
+    const manifest = await buildManifest(replicaDir, ['hub.db']);
+    const marker = { version: 1, since: 1, replicaFolder, replicaAt: 1, manifest };
+    await writeFile(fallbackFilePath(dbPath), JSON.stringify(marker));
+
+    const reboot = () => prepareSecondaryBoot({ dbPath, config });
+    await reboot();
+    await check(fallbackDbPath(dbPath), reboot);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+void test("fallback keeps the PC's shared theme, and one chosen during fallback survives a reboot", async () => {
+  await bootFallbackWithThemes('own-theme', null, async (fallbackDb, reboot) => {
+    assert.deepEqual(readThemeChoice(fallbackDb), ['own-theme']);
+    writeThemeChoice(fallbackDb, 'chosen-in-fallback');
+    await reboot();
+    assert.deepEqual(readThemeChoice(fallbackDb), ['chosen-in-fallback']);
+  });
+});
+
+void test('a PC that shares no theme drops a stale row carried by the server copy', async () => {
+  await bootFallbackWithThemes(null, 'stale-theme', (fallbackDb) => {
+    assert.deepEqual(readThemeChoice(fallbackDb), []);
+  });
+});
+
+void test('a PC database with no theme table leaves the fallback copy as it was', async () => {
+  await bootFallbackWithThemes(undefined, 'server-row', (fallbackDb) => {
+    assert.deepEqual(readThemeChoice(fallbackDb), ['server-row']);
+  });
+});

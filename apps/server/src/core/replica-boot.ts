@@ -1,5 +1,6 @@
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { localDate } from './backup.ts';
 import type { CoreConfig } from './config-schema.ts';
@@ -259,10 +260,32 @@ export async function applyPendingRestore({
   return { applied: true, backupFolder };
 }
 
+// The shared theme is stored on the PC (its procedures run on the desktop): the server's table is never the choice.
+function carryThemeChoice(fromDb: string, toDb: string): void {
+  try {
+    const from = new DatabaseSync(fromDb, { readOnly: true });
+    const to = new DatabaseSync(toDb);
+    try {
+      const row = from.prepare('SELECT choice, updated_at FROM theme_choice WHERE id = 1').get();
+      to.exec('DELETE FROM theme_choice');
+      if (row) {
+        const insert = to.prepare('INSERT INTO theme_choice (id, choice, updated_at) VALUES (1, ?, ?)');
+        insert.run(row.choice ?? null, row.updated_at ?? null);
+      }
+    } finally {
+      from.close();
+      to.close();
+    }
+  } catch {
+    // A missing or damaged theme table must never stop the fallback: it only starts without the shared theme.
+  }
+}
+
 async function copyVerifiedReplicaToFallback(
   replicaDir: string,
   fallbackDir: string,
   manifest: ReplicaManifest,
+  pcDbPath: string,
 ): Promise<void> {
   await assertNoSymlinks(replicaDir);
   await verifyReplicaDatabases(replicaDir, manifest);
@@ -279,6 +302,8 @@ async function copyVerifiedReplicaToFallback(
       await copyFile(join(replicaDir, file.name), target);
     }
     await verifyReplicaDatabases(partialDir, manifest);
+    // After the hash check, before the rename: a crash in between redoes the whole copy.
+    carryThemeChoice(pcDbPath, join(partialDir, 'hub.db'));
     await rename(partialDir, fallbackDir);
   } catch (error) {
     await rm(partialDir, { recursive: true, force: true }).catch(() => undefined);
@@ -353,7 +378,7 @@ export async function prepareSecondaryBoot<TConfig extends CoreConfig>({
       await rm(fallbackDir, { recursive: true, force: true });
     }
     const replicaDir = join(primaryReplicasDirPath(dbPath, backupDir), marker.replicaFolder);
-    await copyVerifiedReplicaToFallback(replicaDir, fallbackDir, marker.manifest);
+    await copyVerifiedReplicaToFallback(replicaDir, fallbackDir, marker.manifest, dbPath);
   }
 
   const standaloneConfig: TConfig = {

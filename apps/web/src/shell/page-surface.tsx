@@ -112,7 +112,7 @@ export function PageSurface({
             <div
               ref={scrolls ? undefined : surface}
               data-page-surface
-              className={`relative flex min-h-0 flex-1 flex-col ${float ? '' : 'overflow-hidden'} ${scrolls ? '' : fill ? 'px-md' : 'gap-md px-md'}`}
+              className={`relative flex min-h-0 flex-1 flex-col ${float ? '' : 'overflow-hidden'} ${scrolls ? '' : fill ? `px-md ${hasIsland && !hasBand ? 'pt-xs' : ''}` : 'gap-md px-md'}`}
             >
               {scrolls ? (
                 <div
