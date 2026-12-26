@@ -9,9 +9,11 @@ import { ActionButton } from '../components/ui/action-button.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { Switch } from '../components/ui/switch.tsx';
+import { createDraftStore, useDraft } from '../lib/drafts.ts';
 import { localDay } from '../lib/day.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
+import { type Edit, rebase, rebaseNames } from './config-draft.ts';
 import { FieldControl, isWide } from './field-control.tsx';
 import { moduleLabel } from './module-label.ts';
 import { getAt, samePath, setAt, startsWith } from './path.ts';
@@ -36,6 +38,12 @@ const toggled = (names: readonly string[], name: string, open: boolean) =>
   open ? names.filter((item) => item !== name) : [...names, name];
 const sameNames = (a: readonly string[], b: readonly string[]) => a.toSorted().join() === b.toSorted().join();
 
+type Names = { base: string[]; value: string[] };
+type Draft = { agents?: Names; chat?: Names; values: Record<string, Edit> };
+
+const drafts = createDraftStore<Draft>();
+const NONE: Draft = { values: {} };
+
 const rowGrid = 'grid grid-cols-privacy items-center gap-x-md';
 const disclosure =
   'flex min-h-touch min-w-0 cursor-pointer items-center gap-sm rounded-md text-left focus-visible:outline focus-visible:outline-accent';
@@ -48,10 +56,8 @@ export function PrivacySettings() {
   const queryClient = useQueryClient();
   const page = useQuery(trpc.settings.privacy.queryOptions());
   const save = useMutation(trpc.settings.savePrivacy.mutationOptions());
-  // `null` means untouched, like the other settings pages: the server's value is never copied into state.
-  const [agentsEdit, setAgentsEdit] = useState<string[] | null>(null);
-  const [chatEdit, setChatEdit] = useState<string[] | null>(null);
-  const [values, setValues] = useState<Record<string, unknown>>({});
+  // What was changed and not saved; the server's value is never copied into it, like the other settings pages.
+  const draft = useDraft(drafts, 'privacy', NONE);
   const [blocked, setBlocked] = useState<ReadonlySet<string>>(new Set());
   const [issues, setIssues] = useState<Issue[]>([]);
   const [failed, setFailed] = useState(false);
@@ -60,15 +66,20 @@ export function PrivacySettings() {
   const [resetCount, setResetCount] = useState(0);
 
   const { data } = page;
-  const closedToAgents = agentsEdit ?? data?.closedToAgents ?? [];
-  const closedToAssistant = chatEdit ?? data?.closedToAssistant ?? [];
+  const names = (edit: Names | undefined, current: string[] = []) =>
+    edit ? rebaseNames(edit.base, edit.value, current) : current;
+  const closedToAgents = names(draft.value.agents, data?.closedToAgents);
+  const closedToAssistant = names(draft.value.chat, data?.closedToAssistant);
+  const valueOf = (module: ModuleRow) => {
+    const edit = draft.value.values[module.name];
+    return edit ? rebase(edit.base, edit.value, module.value) : module.value;
+  };
   const fields = (data?.modules ?? []).flatMap((module) =>
-    module.name in values
-      ? module.fields
-          .map((path) => ({ module: module.name, path, value: getAt(values[module.name], path) }))
-          .filter(({ path, value }) => JSON.stringify(value) !== JSON.stringify(getAt(module.value, path)))
-      : [],
+    module.fields
+      .map((path) => ({ module: module.name, path, value: getAt(valueOf(module), path) }))
+      .filter(({ path, value }) => JSON.stringify(value) !== JSON.stringify(getAt(module.value, path))),
   );
+  const change = (next: Partial<Draft>) => draft.set({ ...draft.value, ...next });
   const dirty =
     data !== undefined &&
     (fields.length > 0 ||
@@ -76,9 +87,7 @@ export function PrivacySettings() {
       !sameNames(closedToAssistant, data.closedToAssistant));
 
   const reset = () => {
-    setAgentsEdit(null);
-    setChatEdit(null);
-    setValues({});
+    draft.clear();
     setBlocked(new Set());
     setIssues([]);
     setFailed(false);
@@ -97,7 +106,7 @@ export function PrivacySettings() {
       setIssues(result.issues);
       throw new Error('invalid');
     }
-    if (result.restarting) return beginRestart(queryClient);
+    if (result.restarting) return beginRestart(queryClient, reset);
     reset();
     setNote(true);
     await queryClient.invalidateQueries();
@@ -109,16 +118,22 @@ export function PrivacySettings() {
       module={module}
       agentsOpen={!closedToAgents.includes(module.name)}
       chatOpen={!closedToAssistant.includes(module.name)}
-      onAgents={(open) => setAgentsEdit(toggled(closedToAgents, module.name, open))}
-      onChat={(open) => setChatEdit(toggled(closedToAssistant, module.name, open))}
+      onAgents={(open) =>
+        change({ agents: { base: data?.closedToAgents ?? [], value: toggled(closedToAgents, module.name, open) } })
+      }
+      onChat={(open) =>
+        change({ chat: { base: data?.closedToAssistant ?? [], value: toggled(closedToAssistant, module.name, open) } })
+      }
     >
       {module.fields.length > 0 && (
         <ModuleFields
           key={resetCount}
           module={module}
-          value={module.name in values ? values[module.name] : module.value}
+          value={valueOf(module)}
           issues={issues.filter((issue) => issue.module === module.name)}
-          onEdit={(next) => setValues((previous) => ({ ...previous, [module.name]: next }))}
+          onEdit={(next) =>
+            change({ values: { ...draft.value.values, [module.name]: { base: module.value, value: next } } })
+          }
           onBlock={(path, error) =>
             setBlocked((previous) => {
               const next = new Set(previous);

@@ -90,6 +90,69 @@ async function ensureOn(pc: APIRequestContext, name: string) {
     .toBe('on');
 }
 
+const section = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Sezioni' }).getByRole('link', { name: new RegExp(`^${name}\\b`) });
+/** Leaves for Aspetto, waits for it, and comes back: the page in between is gone. */
+async function leaveAndReturn(page: Page, name: string) {
+  await section(page, 'Aspetto').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Aspetto' })).toBeVisible();
+  await section(page, name).click();
+}
+
+test.describe('unsaved edits', () => {
+  test.use({ cleanServer: true });
+
+  test('they wait on their page until Annulla', async ({ page }) => {
+    for (const [name, control, field] of [
+      ['Pomodoro', 'Aumenta Durata del focus', 'Durata del focus'],
+      ['Sistema e agenti', 'Aumenta Job simultanei', 'Job simultanei'],
+    ] as const) {
+      await page.goto('/desk/settings/appearance');
+      await section(page, name).click();
+      const value = page.getByRole('group', { name: field, exact: true }).getByRole('status');
+      const stored = (await value.textContent()) ?? '';
+      await page.getByRole('button', { name: control }).click();
+      const edited = (await value.textContent()) ?? '';
+      expect(edited).not.toBe(stored);
+      await leaveAndReturn(page, name);
+      await expect(value).toHaveText(edited);
+      await expect(page.getByRole('button', { name: 'Salva e riavvia' })).toBeEnabled();
+      await page.screenshot({ path: test.info().outputPath(`draft-${field}.png`) });
+      await page.getByRole('button', { name: 'Annulla' }).click();
+      await leaveAndReturn(page, name);
+      await expect(value).toHaveText(stored);
+      await expect(page.getByRole('button', { name: 'Salva e riavvia' })).toBeDisabled();
+    }
+  });
+
+  test('IA keeps what was typed, never the key', async ({ page }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk/settings/ia');
+    const cloud = page.getByRole('region', { name: 'Modello cloud' });
+    const local = page.getByRole('region', { name: 'Motore locale' });
+    await cloud.getByRole('button', { name: 'Aggiungi profilo', exact: true }).click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByRole('button', { name: 'NVIDIA', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Aggiungi profilo', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await cloud.getByLabel('Modello', { exact: true }).fill('modello-di-prova');
+    await cloud.getByRole('button', { name: 'Imposta: Chiave', exact: true }).click();
+    await cloud.locator('input[type="password"]').fill('chiave-inventata');
+    await local.getByLabel('Modello', { exact: true }).fill('locale-di-prova');
+    await leaveAndReturn(page, 'IA');
+    await expect(cloud.getByLabel('Modello', { exact: true })).toHaveValue('modello-di-prova');
+    await expect(local.getByLabel('Modello', { exact: true })).toHaveValue('locale-di-prova');
+    await expect(cloud.getByText('Non impostata', { exact: true })).toBeVisible();
+    await expect(cloud.locator('input[type="password"]')).toHaveCount(0);
+    await expect(cloud.getByText('Modifiche non salvate', { exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('draft-ia.png') });
+    await cloud.getByRole('button', { name: 'Annulla' }).click();
+    await leaveAndReturn(page, 'IA');
+    await expect(cloud.getByLabel('Modello', { exact: true })).toHaveValue('');
+    await expect(local.getByLabel('Modello', { exact: true })).toHaveValue('locale-di-prova');
+  });
+});
+
 test('a module without custom settings controls keeps the schema draft and cancel flow', async ({ page }) => {
   await page.goto('/desk/settings/pomodoro');
   const save = page.getByRole('button', { name: 'Salva e riavvia' });

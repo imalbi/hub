@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { Context } from '../../core/trpc.ts';
 import { setImmediate } from 'node:timers/promises';
 import { openDb } from '../../db/index.ts';
 import { briefState } from '../../db/schema.ts';
@@ -21,6 +22,7 @@ import { router } from '../../core/trpc.ts';
 import { configSchema } from '../../core/config.ts';
 import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
 import { notifyDataChange } from '../../core/data-changes.ts';
+import { createCapabilityRegistry } from '../../core/capabilities.ts';
 import { createLlmGate } from '../../core/llm-gate.ts';
 import { peerOffline } from '../../core/errors.ts';
 
@@ -714,4 +716,47 @@ void test('a mutation outside calendar and notes does not re-arm the prepared Br
   assert.equal(f.quietTimers().length, 0);
   notifyDataChange(f.db, 'calendar.add');
   assert.equal(f.quietTimers().length, 1);
+});
+
+void test('brief.latest is refused to an agent when a module the Brief gathers is closed to it', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  const capabilities = createCapabilityRegistry();
+  capabilities.register('brief:garden', { items: () => [] });
+  capabilities.register('brief:lavoro', { items: () => [] });
+  const brief = createBrief({ db, config: config.assistant, fetcher: fetch, log: quiet, capabilities });
+  const routes = createBriefRouter(brief);
+  const base = {
+    db,
+    files,
+    jobs,
+    config,
+    run: createFakeDesktop(),
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+    client: { kind: 'agent', agentId: 1, name: 'Test' } as const,
+  };
+  const chat = { kind: 'agent', agentId: 0, name: 'assistente' } as const;
+  const owner = { kind: 'loopback' } as const;
+  const closed = (module: string) => ({ ...config, mcp: { ...config.mcp, closedModules: [module] } });
+  const chatClosed = (module: string) => ({ ...config, privacy: { ...config.privacy, closedToAssistant: [module] } });
+  const latest = (over: Partial<Context>) => routes.createCaller({ ...base, ...over }).latest();
+
+  for (const module of ['notes', 'garden', 'mail'])
+    await assert.rejects(latest({ config: closed(module) }), {
+      code: 'FORBIDDEN',
+      message: new RegExp(`"${module}" is closed to agents`, 'u'),
+    });
+  await assert.rejects(latest({ config: closed('notes'), client: owner, agentRequest: true }), { code: 'FORBIDDEN' });
+  await assert.rejects(latest({ config: chatClosed('garden'), client: chat }), { code: 'FORBIDDEN' });
+  assert.equal((await latest({ config: closed('garden'), client: chat })).status, 'idle');
+  assert.equal((await latest({ config: closed('audio') })).status, 'idle');
+  assert.equal((await latest({ config: closed('notes'), client: owner })).status, 'idle');
 });

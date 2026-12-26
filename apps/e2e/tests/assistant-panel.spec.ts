@@ -419,6 +419,22 @@ test('B1 (212): follow-up row appears in Assistente desk panel at 4K, persists o
     await panel.getByRole('button', { name: 'Sì, preparamele', exact: true }).click();
     await expect(panel.getByText('Bozze pronte.')).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Sì, preparamele', exact: true })).toHaveCount(0);
+    await panel.getByPlaceholder('Chiedi a Hub').fill('come funzionano tre seguiti?');
+    await panel.getByRole('button', { name: 'Invia' }).click();
+    await expect(panel.getByText('Ecco tre strade.')).toBeVisible();
+    await expect(panel.getByText('SEGUITO:')).toHaveCount(0);
+    const rows = ['Sì, preparamele', 'come funziona Hub?', 'Mostrami le bozze pronte per le risposte di questa'].map(
+      (name) => panel.getByRole('button', { name, exact: true }),
+    );
+    for (const row of rows) await expect(row).toBeVisible();
+    await page.reload();
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    await expect(panel).toBeVisible();
+    for (const row of rows) await expect(row).toBeVisible();
+    if (shotsDir) await page.screenshot({ path: `${shotsDir}/desk-seguito-tre.png` });
+    await rows[1]?.click();
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    for (const row of [rows[0], rows[2]]) await expect(row ?? panel).toHaveCount(0);
   } finally {
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }

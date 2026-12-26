@@ -226,7 +226,7 @@ export function ChatApprovalItem({
   );
 }
 
-/** Ready follow-up reply row rendered below the latest assistant answer. */
+/** One ready follow-up reply, rendered below the latest assistant answer. */
 export function FollowUpRow({
   text,
   disabled = false,
@@ -437,7 +437,11 @@ export function ChatTurnItem({
         />
       ))}
       {followUp && onFollowUp && !awaitingClarification && approvals.length === 0 ? (
-        <FollowUpRow text={followUp} disabled={followUpDisabled} onSelect={onFollowUp} />
+        <div className="flex flex-col gap-2xs">
+          {followUp.split('\n').map((text) => (
+            <FollowUpRow key={text} text={text} disabled={followUpDisabled} onSelect={onFollowUp} />
+          ))}
+        </div>
       ) : null}
     </div>
   );

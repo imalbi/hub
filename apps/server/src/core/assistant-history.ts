@@ -227,11 +227,16 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
       id,
       update(patch) {
         const safe = { ...patch };
-        for (const key of ['request', 'question', 'reply', 'outcome', 'followUp'] as const) {
+        for (const key of ['request', 'question', 'reply', 'outcome'] as const) {
           // The chat reads answers back from here, so an answer keeps the length the model gave it.
-          if (safe[key] !== undefined)
-            safe[key] = safeText(safe[key], key === 'outcome' ? 6000 : key === 'followUp' ? 60 : 1000);
+          if (safe[key] !== undefined) safe[key] = safeText(safe[key], key === 'outcome' ? 6000 : 1000);
         }
+        // One ready reply per line, each masked and bounded on its own.
+        if (safe.followUp)
+          safe.followUp = safe.followUp
+            .split('\n')
+            .map((line) => safeText(line, 60))
+            .join('\n');
         if (safe.sources)
           safe.sources = safe.sources
             .filter(({ href }) => href.startsWith('/desk') && href.length <= 500)

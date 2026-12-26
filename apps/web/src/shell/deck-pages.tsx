@@ -1,7 +1,6 @@
 import { orderDeck, readDeckOrder } from './deck-order.ts';
 import { DeckOrderControls } from './deck-order-controls.tsx';
 import { DeckAppearance } from '../theme/deck-appearance.tsx';
-import { DeckThemeList } from '../theme/deck-theme-list.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
 import { Extraction } from './extraction.tsx';
 import { ContentBoundary } from './content-boundary.tsx';
@@ -167,12 +166,9 @@ export function DeckPages() {
                 ))}
               </div>
               {page.id === 'system' && (
-                <div className="flex flex-col gap-sm">
-                  <DeckThemeList />
-                  <div className="flex flex-wrap gap-sm">
-                    <DeckAppearance />
-                    <DeckOrderControls pages={pages} saved={savedOrder} onChange={saveOrder} />
-                  </div>
+                <div className="flex flex-wrap gap-sm">
+                  <DeckAppearance />
+                  <DeckOrderControls pages={pages} saved={savedOrder} onChange={saveOrder} />
                 </div>
               )}
               {page.extra && (

@@ -1,12 +1,15 @@
 import { TRPCError, type AnyRouter } from '@trpc/server';
-import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, not, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/index.ts';
 import { agentResults } from '../db/schema.ts';
+import { isClosedToCaller } from './agent-privacy.ts';
 import { createLiveHub } from './live.ts';
 import { callActionAt } from './scheduler.ts';
 import { agentOrOwnerProcedure, ownerProcedure, router } from './trpc.ts';
 
+/** The Brief's item: calendar writes it, but its text gathers other modules too. */
+export const BRIEF_INBOX = { writer: 'calendar', title: 'Brief del mattino' };
 export const INBOX_TITLE_MAX = 120;
 export const INBOX_SUMMARY_MAX = 600;
 export const INBOX_WRITER_MAX = 40;
@@ -259,7 +262,11 @@ export function createInbox({
       .map(toInboxItem);
   }
 
-  function read(input?: { writer?: string; limit?: number }): InboxReadItem[] {
+  /** `hidden` leaves rows out inside the query, so the limit still returns the newest of the others. */
+  function read(
+    input?: { writer?: string; limit?: number },
+    hidden?: { writer: (writer: string) => boolean; brief: boolean },
+  ): InboxReadItem[] {
     const bounded = Math.max(1, Math.min(input?.limit ?? INBOX_READ_DEFAULT_LIMIT, INBOX_READ_MAX_LIMIT));
     const writer = input?.writer?.trim() ? normalizeWriter(input.writer) : null;
     return db
@@ -271,7 +278,27 @@ export function createInbox({
         readAt: agentResults.readAt,
       })
       .from(agentResults)
-      .where(writer ? eq(agentResults.writer, writer) : undefined)
+      .where(
+        and(
+          writer ? eq(agentResults.writer, writer) : undefined,
+          hidden
+            ? notInArray(
+                agentResults.writer,
+                db
+                  .selectDistinct({ writer: agentResults.writer })
+                  .from(agentResults)
+                  .all()
+                  .map((row) => row.writer)
+                  .filter(hidden.writer),
+              )
+            : undefined,
+          hidden?.brief
+            ? not(
+                sql`(${agentResults.writer} = ${BRIEF_INBOX.writer} AND ${agentResults.title} = ${BRIEF_INBOX.title})`,
+              )
+            : undefined,
+        ),
+      )
       .orderBy(desc(agentResults.createdAt), desc(agentResults.id))
       .limit(bounded)
       .all()
@@ -545,7 +572,18 @@ export function createInboxRouter(inbox: Inbox, getRouter?: () => AnyRouter | un
           })
           .optional(),
       )
-      .query(({ input }) => inbox.read(input)),
+      .query(async ({ ctx, input }) => {
+        if (ctx.client.kind !== 'agent' && !ctx.agentRequest) return inbox.read(input);
+        const appRouter = getRouter?.();
+        // The Brief's own read decides who may see its text; unknown counts as no.
+        const brief = appRouter
+          ? await callActionAt(appRouter, ctx, 'calendar.brief.latest').then(
+              () => false,
+              () => true,
+            )
+          : true;
+        return inbox.read(input, { writer: (writer) => isClosedToCaller(ctx, writer), brief });
+      }),
     list: inboxProcedure
       .meta({ pageOnly: true })
       .input(z.object({ limit: z.number().int().min(1).max(INBOX_MAX_ROWS).optional() }).optional())

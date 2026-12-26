@@ -27,3 +27,5 @@ In `docs/agents/web-shell-deck.md`: read it before touching the Deck frame, its 
 ## Panoramica board and day line
 
 In `docs/agents/web-shell-board.md`: read it before touching the Panoramica board, the day line, Oggi or the core widgets.
+
+- An unknown desk address returns `page-not-found.tsx` instead of throwing `notFound()`: a throw logs a console error and the `/desk` boundary replaces the whole frame.

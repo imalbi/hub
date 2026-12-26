@@ -154,6 +154,7 @@ export default defineConfig<Options>({
               'calendar-people.spec.ts',
               'calendar-event-people.spec.ts',
               'calendar-series.spec.ts',
+              'day-field.spec.ts',
               'today.spec.ts',
               'jobs.spec.ts',
               'schedules.spec.ts',

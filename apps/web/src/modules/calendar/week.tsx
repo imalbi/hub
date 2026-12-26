@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { CalendarAside } from './calendar-aside.tsx';
 import { addDays } from '../../lib/day.ts';
 import { m } from '../../paraglide/messages.js';
@@ -56,7 +57,8 @@ export function WeekView({
     from: first < miniStart ? first : miniStart,
     to: thenEnd > miniEnd ? thenEnd : miniEnd,
   };
-  const events = useEvents(range).data ?? [];
+  const query = useEvents(range);
+  const events = query.data ?? [];
   const eventPeople = useEventPeople(range);
   const byEvent = peopleByEvent(eventPeople.data);
   const { items, sources } = useContributions(range);
@@ -91,24 +93,28 @@ export function WeekView({
           onToday={() => setAnchor(today)}
           controls={controls}
         />
-        <div className="grid min-h-0 flex-1 grid-cols-7 gap-xs">
-          {days.map((day) => (
-            <section
-              key={day}
-              aria-label={dayTitle(day)}
-              data-day={day}
-              className={`flex min-h-0 min-w-0 flex-col gap-xs overflow-y-auto rounded-lg p-sm ${day === today ? 'bg-foreground/15' : 'bg-muted'}`}
-            >
-              <div className="flex items-baseline gap-xs border-b border-dashed border-border pb-xs">
-                <span className="text-caption text-muted-foreground">{weekdayName(day)}</span>
-                <span className="text-body font-medium tabular-nums">{Number(day.slice(8))}</span>
-              </div>
-              {filterEntries(byDay.get(day) ?? [], show).map((entry) => (
-                <EntryCard key={entry.id} entry={entry} onOpen={open} />
-              ))}
-            </section>
-          ))}
-        </div>
+        {query.isPending ? (
+          <LoadingSkeleton label={m.tile_loading()} variant="list" rows={5} className="min-h-0 flex-1" />
+        ) : (
+          <div lang="it" className="grid min-h-0 flex-1 grid-cols-7 gap-xs">
+            {days.map((day) => (
+              <section
+                key={day}
+                aria-label={dayTitle(day)}
+                data-day={day}
+                className={`flex min-h-0 min-w-0 flex-col gap-xs overflow-y-auto rounded-lg p-xs ${day === today ? 'bg-foreground/15' : 'bg-muted'}`}
+              >
+                <div className="flex items-baseline gap-xs border-b border-dashed border-border pb-xs">
+                  <span className="text-caption text-muted-foreground">{weekdayName(day)}</span>
+                  <span className="text-body font-medium tabular-nums">{Number(day.slice(8))}</span>
+                </div>
+                {filterEntries(byDay.get(day) ?? [], show).map((entry) => (
+                  <EntryCard key={entry.id} entry={entry} onOpen={open} />
+                ))}
+              </section>
+            ))}
+          </div>
+        )}
         {then.length > 0 && (
           <p className="flex items-center gap-md text-caption text-muted-foreground">
             <span>{m.calendar_then()}</span>

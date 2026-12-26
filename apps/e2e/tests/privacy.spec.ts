@@ -59,6 +59,52 @@ test('Annulla puts the switches back, and a save that fails says so and keeps th
   await expect(chat).not.toBeChecked();
 });
 
+test('unsaved choices wait on the page until Annulla', async ({ page }) => {
+  await page.goto('/desk/settings/privacy');
+  const sections = page.getByRole('navigation', { name: 'Sezioni' });
+  const chat = page.getByRole('switch', { name: 'Calendario: chat di Hub' });
+  const away = async () => {
+    await sections.getByRole('link', { name: 'Aspetto' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Aspetto' })).toBeVisible();
+    await sections.getByRole('link', { name: 'Privacy' }).click();
+  };
+  await chat.click();
+  await away();
+  await expect(chat).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Salva e riavvia' })).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('draft-privacy.png') });
+  await page.getByRole('button', { name: 'Annulla' }).click();
+  await away();
+  await expect(chat).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Salva e riavvia' })).toBeDisabled();
+});
+
+test('a refused tag list or table says so to its own control', async ({ page }) => {
+  const [calendar, ...rest] = board.modules;
+  const rows = { type: 'array', items: { type: 'object', properties: { name: { type: 'string' } } }, title: 'Regole' };
+  const withRows = {
+    ...calendar,
+    fields: [...(calendar?.fields ?? []), ['rules']],
+    schema: { type: 'object', properties: { ...calendar?.schema?.properties, rules: rows } },
+  };
+  await answerQueries(page, { 'settings.privacy': { ...board, modules: [withRows, ...rest] } });
+  const issues = [
+    { module: 'calendar', path: ['mail', 'accounts'], message: 'Account sconosciuto' },
+    { module: 'calendar', path: ['rules'], message: 'Serve una regola' },
+  ];
+  await page.route('**/trpc/settings.savePrivacy*', (route) =>
+    route.fulfill({ json: [{ result: { data: { ok: false, issues } } }] }),
+  );
+  await page.goto('/desk/settings/privacy');
+  await page.getByRole('button', { name: /^Calendario/ }).click();
+  await page.getByRole('button', { name: 'Aumenta Giorni da leggere' }).click();
+  await page.getByRole('button', { name: 'Salva e riavvia' }).click();
+  const tags = page.getByRole('combobox', { name: 'Account letti' });
+  await expect(tags).toHaveAccessibleDescription(/Account sconosciuto/);
+  await expect(tags).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('group', { name: 'Regole' })).toHaveAccessibleDescription('Serve una regola');
+});
+
 test('modules with no declared data are together at the end, with the same switches', async ({ page }) => {
   await page.goto('/desk/settings/privacy');
   const others = page.getByRole('button', { name: /^Altri \d+ moduli, senza dati personali dichiarati/ });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Context } from './trpc.ts';
 import { z } from 'zod';
 import { openDb } from '../db/index.ts';
 import { buildServer } from '../server.ts';
@@ -19,6 +20,8 @@ import {
   scopeInboxWriter,
   type Inbox,
 } from './inbox.ts';
+import { createBrief, createBriefRouter } from '../modules/calendar/brief.ts';
+import { configSchema } from './config.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -702,4 +705,63 @@ void test('A5: the migration renames a stored brief.refresh schedule and keeps o
     { id: 'a', action: 'calendar.brief.refresh' },
     { id: 'b', action: 'notes.sweep' },
   ]);
+});
+
+void test('inbox.read hides closed modules from an agent, before the limit, and the mixed Brief with them', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  let clock = Date.UTC(2026, 0, 5, 9, 0, 0);
+  const inbox = createInbox({ db, now: () => clock });
+  const add = (writer: string, title: string) => {
+    clock += 1000;
+    inbox.write({ writer, title, summary: 'x' });
+  };
+  add('calendar', 'Promemoria dentista');
+  add('calendar', 'Brief del mattino');
+  add('garden', 'Annaffiare');
+  add('garden', 'Potare');
+  const brief = createBrief({ db, config: configSchema.parse({}).assistant, fetcher: fetch, log: { warn() {} } });
+  const app = router({ calendar: router({ brief: createBriefRouter(brief) }) });
+  const routes = createInboxRouter(inbox, () => app);
+  const base = {
+    db,
+    files,
+    jobs,
+    config: emptyConfig,
+    run: createFakeDesktop(),
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+    client: { kind: 'agent', agentId: 1, name: 'Test' } as const,
+  };
+  const chat = { kind: 'agent', agentId: 0, name: 'assistente' } as const;
+  const local = { kind: 'agent', agentId: 0, name: 'Locale' } as const;
+  const titles = async (over: Partial<Context>, limit?: number) =>
+    (await routes.createCaller({ ...base, ...over }).read({ limit })).map((row) => row.title);
+  const closed = (module: string) => ({ ...emptyConfig, mcp: { ...emptyConfig.mcp, closedModules: [module] } });
+  const chatClosed = (module: string) => ({
+    ...emptyConfig,
+    privacy: { ...emptyConfig.privacy, closedToAssistant: [module] },
+  });
+
+  assert.equal((await titles({})).length, 4);
+  // Garden is newest: the limit still returns the newest open rows.
+  assert.deepEqual(await titles({ config: closed('garden') }, 2), ['Brief del mattino', 'Promemoria dentista']);
+  // The Brief mixes notes in, though calendar wrote it.
+  assert.deepEqual(await titles({ config: closed('notes') }), ['Potare', 'Annaffiare', 'Promemoria dentista']);
+  assert.equal((await titles({ config: closed('garden'), client: local })).length, 2);
+  assert.equal(
+    (await titles({ config: closed('garden'), client: { kind: 'loopback' }, agentRequest: true })).length,
+    2,
+  );
+  // Hub's own chat follows its own list, not the agents' one.
+  assert.equal((await titles({ config: closed('garden'), client: chat })).length, 4);
+  assert.equal((await titles({ config: chatClosed('garden'), client: chat })).length, 2);
+  assert.equal((await titles({ config: closed('garden'), client: { kind: 'loopback' } })).length, 4);
 });

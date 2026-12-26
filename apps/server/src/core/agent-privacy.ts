@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import type { Client } from './auth.ts';
 import type { CoreConfig } from './config-schema.ts';
 
 /** The modules whose data `target` (a module name or an action path) carries. */
@@ -20,6 +21,19 @@ export const isClosedToAssistant = (config: Pick<CoreConfig, 'privacy'>, target:
 
 /** Hub's own names in the agent log: the assistant and extraction, which no token identifies. */
 export const internalCallers: readonly string[] = ['assistente', 'extractor'];
+
+/**
+ * For a read that gathers several modules: the list that counts for this caller. Hub's own chat arrives as an agent
+ * without an id, like a local MCP program, so only the name tells them apart.
+ */
+export function isClosedToCaller(
+  { config, client, agentRequest }: { config: CoreConfig; client: Client; agentRequest?: boolean },
+  target: string,
+) {
+  const internal = client.kind === 'agent' && client.agentId === 0 && internalCallers.includes(client.name);
+  const isAgent = agentRequest || (client.kind === 'agent' && !internal);
+  return isAgent ? isClosedToAgents(config, target) : isClosedToAssistant(config, target);
+}
 
 export const closedToAgentsText = 'closed to agents';
 

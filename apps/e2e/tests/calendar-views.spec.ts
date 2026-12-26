@@ -213,11 +213,48 @@ test('shared scrolling reserves the agenda gutter but not month and week cells',
   for (const cell of await monthCells.all()) await expect(cell).toHaveCSS('scrollbar-gutter', 'auto');
   await view(page, 'Settimana').click();
   const weekCells = page.locator('[data-page-surface] .overflow-y-auto');
-  expect(await weekCells.count()).toBeGreaterThan(0);
+  await expect(weekCells.first()).toBeVisible();
   for (const cell of await weekCells.all()) await expect(cell).toHaveCSS('scrollbar-gutter', 'auto');
   await view(page, 'Agenda').click();
   await expect(page.getByRole('region', { name: 'Prossimi giorni' }).locator('ol')).toHaveCSS(
     'scrollbar-gutter',
     'stable',
   );
+});
+
+test('at 1440 the week cards do not break a word, and the week shows a skeleton while it loads', async ({
+  page,
+  pc,
+}) => {
+  for (const title of ['Allineamento dei gruppi', 'Pranzo di mezzogiorno', 'Astronomia'])
+    await pc.post('/trpc/calendar.add', { data: { title, day: '2026-11-12', start: '12:00', end: '13:00' } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/calendar\.range/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/desk/calendar');
+  await view(page, 'Settimana').click();
+  const skeleton = page.getByRole('status', { name: 'Caricamento' });
+  await expect(skeleton).toBeVisible();
+  release();
+  const thursday = page.getByRole('region', { name: 'giovedì 12 novembre' });
+  await expect(thursday.getByText('Astronomia')).toBeVisible();
+  await expect(skeleton).toHaveCount(0);
+
+  const broken = await thursday.locator('button span').evaluateAll((spans) =>
+    spans.flatMap((span) => {
+      const text = span.firstChild;
+      if (!text?.textContent) return [];
+      return [...text.textContent.matchAll(/\p{L}+/gu)].flatMap((word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        return range.getClientRects().length > 1 ? [word[0]] : [];
+      });
+    }),
+  );
+  expect(broken).toEqual([]);
 });

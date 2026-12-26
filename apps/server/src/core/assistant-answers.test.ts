@@ -990,3 +990,39 @@ void test('an answer read from search.records keeps the rows it used on the turn
   const unrelated = await ask('Non ho trovato nulla.');
   assert.deepEqual(unrelated.sources, []);
 });
+
+void test('A3: a blocked claim, an unchecked answer and a turn that acted offer no follow-up', async (t) => {
+  let message: Parameters<typeof llmReply>[1] = { content: '' };
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: { run: createFakeDesktop(), fetch: async () => llmReply(100, message) },
+  });
+  t.after(() => app.close());
+  const ask = async (text: string) =>
+    (await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text } })).json().result.data;
+  const seguito = '\nSEGUITO: E domani?\nSEGUITO: E venerdì?';
+
+  message = {
+    content: '',
+    tool_calls: [{ function: { name: 'hub_answer', arguments: { text: `Ho aggiunto l'evento.${seguito}` } } }],
+  };
+  const claim = await ask('come va?');
+  assert.equal(claim.followUp, undefined);
+  assert.doesNotMatch(claim.text, /SEGUITO/);
+
+  message = { content: `Domani non hai nulla.${seguito}` };
+  const unchecked = await ask('che impegni ho in calendario?');
+  assert.equal(unchecked.followUp, undefined);
+
+  message = {
+    content: `Fatto.${seguito}`,
+    tool_calls: [
+      { function: { name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } } },
+      { function: { name: 'audio_setVolume', arguments: { value: 0.3 } } },
+    ],
+  };
+  const acted = await ask('abbassa il volume audio e controlla il calendario');
+  assert.equal(acted.steps.length, 2, JSON.stringify(acted));
+  assert.equal(acted.followUp, undefined);
+});

@@ -70,6 +70,13 @@ export function FieldControl({
     </FieldShell>
   );
   const described = error ? `${id}-error` : caption ? `${id}-hint` : undefined;
+  // Rows are several controls under one caption and one error: the group carries both.
+  const group = (rows: React.ReactNode) =>
+    shell(
+      <fieldset className="min-w-0" aria-labelledby={`${id}-label`} aria-describedby={described}>
+        {rows}
+      </fieldset>,
+    );
 
   switch (field.kind) {
     case 'multiline':
@@ -132,6 +139,8 @@ export function FieldControl({
       return shell(
         <TagInput
           label={label}
+          aria-describedby={described}
+          aria-invalid={error ? true : undefined}
           copy={tagCopy}
           allowCreate
           value={asStrings(value).map((word) => ({ id: word, value: word }))}
@@ -170,7 +179,7 @@ export function FieldControl({
       );
     case 'numberMap':
     case 'wordsMap':
-      return shell(
+      return group(
         <MapRows
           name={label}
           kind={field.kind === 'numberMap' ? 'number' : 'words'}
@@ -181,7 +190,7 @@ export function FieldControl({
         />,
       );
     case 'rows':
-      return shell(<ObjectRows name={label} columns={field.columns} value={value} onChange={onChange} />);
+      return group(<ObjectRows name={label} columns={field.columns} value={value} onChange={onChange} />);
     case 'text':
     default:
       return (

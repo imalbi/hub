@@ -1,4 +1,5 @@
 import { clean, seed } from './calendar-data.ts';
+import { pickDay } from './day-field.ts';
 import { expect, test } from './fixtures.ts';
 import { answerQueries } from './desktop.ts';
 import { contrastRatio } from './contrast.ts';
@@ -277,7 +278,7 @@ test('weekly shifts support editing a day, editing the series and removing one o
   for (const name of ['Lunedì', 'Mercoledì', 'Venerdì']) await card.getByRole('button', { name, exact: true }).click();
   await card.getByLabel('Mercoledì, alle').fill('17:00');
   await card.getByLabel('Venerdì, dalle').fill('10:00');
-  await card.getByLabel('Dal', { exact: true }).fill('2026-11-16');
+  await pickDay(card, 'Dal', '2026-11-16');
   await card.getByRole('button', { name: 'Salva' }).click();
   await expect(card).toHaveCount(0);
   const month = page.getByRole('region', { name: 'novembre 2026' });
@@ -358,3 +359,111 @@ for (const theme of ['Scuro', 'Chiaro']) {
     await readable(today);
   });
 }
+
+test('a new event keeps what was typed until saved, and a tapped day wins over the drafted one', async ({ page }) => {
+  await page.goto('/desk/calendar');
+  const month = page.getByRole('region', { name: 'novembre 2026' });
+  const open = () => page.getByRole('button', { name: 'Nuovo evento' }).click();
+  const card = page.getByRole('dialog', { name: 'Nuovo evento' });
+  const title = card.getByRole('textbox', { name: 'Titolo' });
+  const day = card.getByRole('button', { name: /^Scegli un giorno/ });
+
+  await open();
+  await title.fill('Fisioterapia');
+  await card.getByLabel('Dalle').fill('08:15');
+  await pickDay(card, 'Scegli un giorno', '2026-11-20');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Sistema' }).click();
+  await page.getByRole('link', { name: 'Calendario' }).click();
+  await open();
+  await expect(title).toHaveValue('Fisioterapia');
+  await expect(card.getByLabel('Dalle')).toHaveValue('08:15');
+  await expect(day).toHaveAccessibleName(/venerdì 20 novembre/);
+  await page.keyboard.press('Escape');
+
+  await month.locator('[data-day="2026-11-18"]').click();
+  await open();
+  await expect(title).toHaveValue('Fisioterapia');
+  await expect(day).toHaveAccessibleName(/mercoledì 18 novembre/);
+  await title.press('Enter');
+  await expect(card).toHaveCount(0);
+  await open();
+  await expect(title).toHaveValue('');
+  await expect(card.getByLabel('Dalle')).toHaveValue('');
+
+  // Emptying the title gives the new event up.
+  await card.getByLabel('Dalle').fill('10:00');
+  await title.fill('Da lasciare');
+  await title.fill('');
+  await page.keyboard.press('Escape');
+  await open();
+  await expect(card.getByLabel('Dalle')).toHaveValue('');
+});
+
+test('an edited event keeps its own draft until saved, and Elimina drops it', async ({ page }) => {
+  await page.goto('/desk/calendar');
+  const month = page.getByRole('region', { name: 'novembre 2026' });
+  const dentist = () => month.getByRole('button', { name: 'Modifica evento: Dentista' }).click();
+  const card = page.getByRole('dialog', { name: 'Dentista' });
+  const title = card.getByRole('textbox', { name: 'Titolo' });
+
+  await dentist();
+  await title.fill('Dentista, controllo');
+  await page.keyboard.press('Escape');
+  await month.getByRole('button', { name: 'Modifica evento: Cena da Marco' }).click();
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Titolo' })).toHaveValue('Cena da Marco');
+  await page.keyboard.press('Escape');
+  await dentist();
+  await expect(title).toHaveValue('Dentista, controllo');
+
+  await card.getByRole('button', { name: 'Elimina' }).click();
+  await page.getByRole('button', { name: 'Annulla: Dentista' }).click();
+  await dentist();
+  await expect(title).toHaveValue('Dentista');
+});
+
+test('an open draft does not put back a field changed elsewhere meanwhile', async ({ page, pc }) => {
+  await page.goto('/desk/calendar');
+  const month = page.getByRole('region', { name: 'novembre 2026' });
+  await month.getByRole('button', { name: 'Modifica evento: Dentista' }).click();
+  const card = page.getByRole('dialog');
+  await card.getByRole('textbox', { name: 'Titolo' }).fill('Dentista, mio testo');
+  await card.getByLabel('Dalle').fill('17:00');
+  await page.keyboard.press('Escape');
+
+  const range = { from: '2026-11-15', to: '2026-11-15' };
+  const input = encodeURIComponent(JSON.stringify(range));
+  const [event] = (await (await pc.get(`/trpc/calendar.range?input=${input}`)).json()).result.data;
+  await pc.post('/trpc/calendar.update', {
+    data: { id: event.id, title: 'Dentista nuovo', day: event.day },
+    headers: json,
+  });
+  // Saving another event refreshes the month without dropping the drafts.
+  await month.getByRole('button', { name: 'Modifica evento: Cena da Marco' }).click();
+  await card.getByRole('button', { name: 'Salva' }).click();
+  await month.getByRole('button', { name: 'Modifica evento: Dentista nuovo' }).click();
+  await expect(card.getByRole('textbox', { name: 'Titolo' })).toHaveValue('Dentista nuovo');
+  await expect(card.getByLabel('Dalle')).toHaveValue('17:00');
+});
+
+test('on the phone an all-day row has no time and the month button is a full target', async ({ page, pc }) => {
+  await pc.post('/trpc/calendar.add', { data: { title: 'Fiera', day: '2026-11-15' }, headers: json });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/desk/calendar');
+  const row = page.getByRole('button', { name: /Fiera/ });
+  await expect(row).toContainText('tutto il giorno');
+  await expect(row.locator(':scope > span').first()).toHaveText('');
+
+  const month = page.getByRole('button', { name: 'Novembre 2026' });
+  const box = await month.boundingBox();
+  if (!box) throw new Error('missing month button');
+  expect(box.height).toBeLessThan(24);
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const hits = await month.evaluate(
+    (button, at) => [-21, 21].map((dy) => button.contains(document.elementFromPoint(at.x, at.y + dy))),
+    centre,
+  );
+  expect(hits).toEqual([true, true]);
+});

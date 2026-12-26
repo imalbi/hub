@@ -33,6 +33,7 @@
   "calendar_pick_day": "Scegli un giorno",
   "calendar_month_previous": "Mese prima",
   "calendar_month_next": "Mese dopo",
+  "calendar_repeat_endless": "Senza fine",
   "calendar_removed": "Evento eliminato",
   "calendar_undo": "Annulla",
   "calendar_undo_named": "Annulla: {title}",

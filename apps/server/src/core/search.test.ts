@@ -344,6 +344,19 @@ void test('A3: privacy filters closed modules before counting for assistant and 
   );
   assert.equal(JSON.stringify(assistantResult).includes('notes'), false);
 
+  // The real chat arrives as an agent without an id: its own list counts, not the agents' one.
+  const chatCaller = router.createCaller({ ...baseCtx, client: { kind: 'agent', agentId: 0, name: 'assistente' } });
+  assert.deepEqual(
+    (await chatCaller.search.records({ query: 'alfa' })).rows.map((r) => r.module),
+    ['calendar'],
+  );
+  // A local MCP program has no id either, and is an agent.
+  const localCaller = router.createCaller({ ...baseCtx, client: { kind: 'agent', agentId: 0, name: 'Locale' } });
+  assert.deepEqual(
+    (await localCaller.search.records({ query: 'alfa' })).rows.map((r) => r.module),
+    ['notes'],
+  );
+
   // Agent calling search.records must not see calendar or count it.
   const agentCaller = router.createCaller({
     ...baseCtx,

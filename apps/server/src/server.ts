@@ -77,7 +77,13 @@ import {
 } from './core/replica-boot.ts';
 import { linkRefused, nodeTokenExpiring, tokenRefusedInFallback } from './core/node-copy.ts';
 import { privacyOf, serverPrivacyPath, writeServerPrivacy } from './core/server-privacy.ts';
-import { createFallbackEnterWatcher, createFallbackReturnWatcher, primaryIsUp } from './core/replica-fallback.ts';
+import {
+  createFallbackEnterWatcher,
+  createFallbackReturnWatcher,
+  primaryIsUp,
+  announceServerOff,
+  closeServerOff,
+} from './core/replica-fallback.ts';
 import { createReplicaPrimary } from './core/replica-primary.ts';
 import { registerReplicaBackupRoutes } from './core/replica-routes.ts';
 import { createReplicaSecondary, startReplicaSchedule } from './core/replica-secondary.ts';
@@ -700,7 +706,9 @@ export function buildServer({
       });
       onClose(watch.stop);
     }
+    if (fallback) announceServerOff(inbox, fallback, deps.replicaNow?.() ?? new Date());
     if (config.server.role === 'primary') {
+      closeServerOff(inbox);
       const maxRestoreBytes = deps.maxRestoreBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
       const replicaPrimary = createReplicaPrimary({
         dbPath,

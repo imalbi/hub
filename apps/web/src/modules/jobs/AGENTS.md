@@ -1,3 +1,4 @@
 # Jobs (web)
 
 - The Sistema `Job` fill tab uses `modules/jobs/jobs.tsx` and the vendored MIT Hairline `ui/log-stream.tsx`, with Italian copy from Paraglide. It loads up to 500 output lines and subscribes for more; cancellation uses `HoldButton`. Upstream `bg-accent` (shadcn's subtle hover) was mapped to `bg-muted` in `log-stream.tsx`: here `accent` is the theme color and turned the level chips teal with unreadable counts. `rounded-panel` does not exist (radii are sm..xl); a wrong radius name compiles to nothing. The running jobs appear as a chip in the `DeskDock` (`shell/dock-items.tsx`) and the deck badge strip in `shell/deck-pages.tsx`.
+- On the phone `Job` and `Programmati` show the list or one record (`components/phone-detail.tsx`, as Posta: local state, no history entry); a new schedule is a drawer whose fields live in a `useDraft` store (`schedules.tsx`).

@@ -523,3 +523,198 @@ test('phone Oggi adds a Domani card from 19:00, without a reload and without rep
   await expect(card.getByText('Niente in programma', { exact: true })).toBeVisible();
   await shot(page, 'evening-empty');
 });
+
+for (const path of ['/desk', '/desk/system', '/desk/devices']) {
+  test(`nothing shows between the pill and the bottom edge while ${path} scrolls`, async ({ page }) => {
+    await page.goto(path);
+    const pill = page.locator('nav[aria-label="Zone"]');
+    await expect(pill).toBeVisible();
+    // A long page whatever its data: text at every height, so some of it always lies under the pill.
+    await page
+      .locator('.overflow-y-auto.pb-phone-clear')
+      .first()
+      .evaluate((element) => {
+        const filler = document.createElement('div');
+        filler.dataset.filler = '';
+        filler.style.cssText = 'flex-shrink: 0; line-height: 1; overflow-wrap: anywhere';
+        filler.textContent = 'M'.repeat(6000);
+        element.prepend(filler);
+        element.scrollTop = 200;
+      });
+    await shot(page, `under-pill-${path.split('/').at(-1)}`);
+    const box = await pill.boundingBox();
+    const y = Math.ceil((box?.y ?? 0) + (box?.height ?? 0)) + 1;
+    const clip = { x: 0, y, width: PHONE.width, height: PHONE.height - y };
+    const scrolled = await page.screenshot({ clip, animations: 'disabled' });
+    // The pill's own shadow stays in both pictures.
+    await page.locator('[data-filler]').evaluate((element) => element.style.setProperty('visibility', 'hidden'));
+    const empty = await page.screenshot({ clip, animations: 'disabled' });
+    expect(scrolled.equals(empty)).toBe(true);
+  });
+}
+
+const SMALL = { width: 375, height: 812 };
+
+/** True when nothing of the element's text is cut: no ellipsis, nothing hidden past its box. */
+const uncut = (element: Element) => element.scrollWidth <= element.clientWidth + 1;
+
+test('Job on the phone shows the list, then one job with its whole log, then the list again', async ({ page, pc }) => {
+  await page.setViewportSize(SMALL);
+  await pc.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+  const started = await pc.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
+  const { jobId } = await started.json();
+  try {
+    await page.goto('/desk/system?tab=jobs');
+    const list = page.getByRole('region', { name: 'Job', exact: true });
+    const name = list.getByText('Cambia uscita audio');
+    await expect(name).toBeVisible();
+    await shot(page, 'jobs-list');
+    expect((await list.boundingBox())!.width).toBeGreaterThan(320);
+    expect(await name.evaluate(uncut)).toBe(true);
+    await expect(page.getByRole('region', { name: 'Output' })).toHaveCount(0);
+
+    await name.click();
+    const log = page.getByRole('region', { name: 'Output', exact: true }).last();
+    await expect(log.getByText('Riga 3')).toBeVisible();
+    await shot(page, 'jobs-detail');
+    await expect(list).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Programmati' })).toBeHidden();
+    expect((await log.boundingBox())!.width).toBeGreaterThan(320);
+    await expect(log.getByText('Riga 3')).toHaveCSS('white-space', 'normal');
+    expect(await log.getByRole('group', { name: 'Livelli' }).evaluate(uncut)).toBe(true);
+    await expectNoHorizontalOverflow(page, 'job detail');
+
+    await page.getByRole('button', { name: 'Indietro' }).click();
+    await expect(list).toBeVisible();
+  } finally {
+    await pc.post('/trpc/jobs.cancel', {
+      data: { jobId, confirmed: true },
+      headers: { 'content-type': 'application/json' },
+    });
+    await pc.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+  }
+});
+
+test('Programmati on the phone: list, one schedule, and a new one in a drawer that keeps what was typed', async ({
+  page,
+  pc,
+}) => {
+  await page.setViewportSize(SMALL);
+  await pc.post(`${SERVER_URL}/__fake/schedules`, { data: { seedBoard: true, nowMs: TEST_NOW.getTime() } });
+  await page.clock.setFixedTime(TEST_NOW);
+  try {
+    await page.goto('/desk/system?tab=schedules');
+    const list = page.getByRole('region', { name: 'Programmati' });
+    const row = list.getByRole('button', { name: /Raccogli offerte/ });
+    await expect(row).toBeVisible();
+    await shot(page, 'schedules-list');
+    expect((await list.boundingBox())!.width).toBeGreaterThan(320);
+    expect(await row.getByText('Raccogli offerte').evaluate(uncut)).toBe(true);
+    await expectNoHorizontalOverflow(page, 'schedules list');
+
+    await row.click();
+    const editor = page.getByRole('region', { name: 'Modifica programmato' });
+    await expect(editor.getByRole('button', { name: 'Salva' })).toBeVisible();
+    await shot(page, 'schedules-detail');
+    await expect(list).toHaveCount(0);
+    expect((await editor.boundingBox())!.width).toBeGreaterThan(320);
+    await page.getByRole('button', { name: 'Indietro' }).click();
+    await expect(list).toBeVisible();
+
+    await list.getByRole('button', { name: 'Aggiungi' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Nuovo programmato' });
+    await expect(drawer).toBeVisible();
+    await shot(page, 'schedules-new');
+    await drawer.getByRole('button', { name: 'Ogni giorno' }).click();
+    await drawer.getByRole('textbox', { name: 'Ora', exact: true }).fill('05:40');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await list.getByRole('button', { name: 'Aggiungi' }).click();
+    await expect(drawer.getByRole('textbox', { name: 'Ora', exact: true })).toHaveValue('05:40');
+    await drawer.getByRole('button', { name: 'Crea' }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(editor.getByRole('textbox', { name: 'Ora', exact: true })).toHaveValue('05:40');
+    await page.getByRole('button', { name: 'Indietro' }).click();
+    await expect(list.getByRole('heading', { name: '5 programmati' })).toBeVisible();
+    await list.getByRole('button', { name: 'Aggiungi' }).click();
+    await expect(drawer.getByRole('button', { name: 'Ogni tot minuti' })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/schedules`, { data: { clear: true, nowMs: null } });
+  }
+});
+
+for (const path of ['/desk/nope', '/desk/nope/deeper']) {
+  test(`${path} says Pagina non trovata inside the desk, with a way back to Oggi`, async ({ page }) => {
+    await page.setViewportSize(SMALL);
+    const errors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.goto(path);
+    await expect(page.getByText('Pagina non trovata')).toBeVisible();
+    await shot(page, `not-found-${path.split('/').length}`);
+    await expect(page.getByRole('heading', { name: 'Pagina non trovata' })).toBeVisible();
+    await expect(page.locator('nav[aria-label="Zone"]')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', /.+/);
+    expect(errors).toEqual([]);
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await shot(page, `not-found-desk-${path.split('/').length}`);
+    await page.setViewportSize(SMALL);
+    await page.getByRole('button', { name: 'Vai a Oggi' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Oggi' })).toBeVisible();
+  });
+}
+
+test('a long page name in the phone navigation wraps instead of being cut', async ({ page }) => {
+  await page.setViewportSize(SMALL);
+  await page.goto('/desk');
+  await page.locator('nav[aria-label="Zone"]').getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  const label = page.getByRole('dialog', { name: 'Pagine' }).getByText('Impostazioni', { exact: true });
+  // The long name is a private module's: borrow a public tile for it.
+  await label.evaluate((element) => (element.textContent = 'Ricerca lavoro'));
+  const borrowed = page.getByRole('dialog', { name: 'Pagine' }).getByText('Ricerca lavoro', { exact: true });
+  await shot(page, 'nav-long-name');
+  await expect(borrowed).toHaveCSS('white-space', 'normal');
+  expect(await borrowed.evaluate(uncut)).toBe(true);
+});
+
+test('the day under Oggi capitalizes its first letter only', async ({ page }) => {
+  await page.setViewportSize(SMALL);
+  await page.clock.setFixedTime(TEST_NOW);
+  await page.goto('/desk');
+  const day = page.getByText('Mercoledì 4 novembre', { exact: true });
+  await expect(day).toBeVisible();
+  await shot(page, 'today-title');
+  // Not CSS `capitalize`, which wrote "4 Novembre".
+  await expect(day).toHaveCSS('text-transform', 'none');
+});
+
+test('notifications on the phone speak of paired devices', async ({ page }) => {
+  await page.setViewportSize(SMALL);
+  await answerQueries(page, { 'push.status': { device: false, subscribed: false } });
+  await page.goto('/desk/settings/core');
+  await expect(page.getByText(/Notifiche push attive solo/)).toBeVisible();
+  await shot(page, 'push-paired');
+  await expect(page.getByText('Notifiche push attive solo dai dispositivi abbinati.')).toBeVisible();
+});
+
+test('the audio output name is whole on the Oggi widget at 1440', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/desk');
+  const widget = page.locator('section', { has: page.getByRole('heading', { name: 'Uscita audio' }) });
+  const speakers = widget.getByRole('button', { name: 'Casse' });
+  const wasSpeakers = (await speakers.getAttribute('aria-pressed')) === 'true';
+  await widget.getByRole('button', { name: 'Cuffie' }).click();
+  const current = widget.locator('p', { hasText: 'Cuffie' });
+  try {
+    await expect(current).toBeVisible();
+    await shot(page, 'audio-widget-1440');
+    expect(await current.evaluate(uncut)).toBe(true);
+    await page.setViewportSize({ width: 1920, height: 1400 });
+    await shot(page, 'audio-widget-1920');
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await shot(page, 'audio-widget-4k');
+  } finally {
+    if (wasSpeakers) await speakers.click();
+  }
+});

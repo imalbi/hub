@@ -1,7 +1,12 @@
+import { z } from 'zod';
+
 export const FOLLOW_UP_MAX_CHARS = 60;
 
 const SEGUITO_LINE_RE = /^[ \t]*SEGUITO\s*:/i;
 const SEGUITO_PREFIX_RE = /^seguito[ \t]*$/i;
+// The local model sometimes writes the whole block as a JSON array on one line (plan 265).
+const SEGUITO_ARRAY_RE = /^[ \t]*\[[ \t]*"SEGUITO\s*:/i;
+const SEGUITO_ARRAY_PREFIX_RE = /^\[[ \t]*(?:"(?:s(?:e(?:g(?:u(?:i(?:t(?:o[ \t]*)?)?)?)?)?)?)?)?$/i;
 const MARKUP_RE = /[<>`*_#[\]]/u;
 const URL_RE = /https?:\/\//i;
 // Qwen on llama.cpp writes its own tool-call markup as text when the request offers no tools (the answer after a read,
@@ -32,25 +37,45 @@ function isValidFollowUp(candidate: string): boolean {
   return true;
 }
 
+const FOLLOW_UP_MAX_COUNT = 3;
+
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+
+/** An array line becomes one `SEGUITO:` line per item; a broken one stays a bare marker, so it is hidden. */
+function arrayToLines(line: string) {
+  if (!SEGUITO_ARRAY_RE.test(line)) return [line];
+  try {
+    return z.array(z.string()).parse(JSON.parse(line));
+  } catch {
+    return ['SEGUITO:'];
+  }
+}
+
 /**
- * Extracts and validates an optional trailing `SEGUITO: ...` ready reply from a model answer.
- * Strips the `SEGUITO:` line (and anything after it) from `text`; invalid or overlong replies are dropped silently.
+ * Splits the trailing block of `SEGUITO: ...` ready replies off a model answer. `followUp` holds up to three of them,
+ * one per line; an invalid one, a repeat or an echo of the question is dropped alone, silently.
  */
-export function extractFollowUp(answer: string): { text: string; followUp?: string } {
+export function extractFollowUp(answer: string, question = ''): { text: string; followUp?: string } {
   const raw = stripToolMarkup(answer);
-  const lines = raw.trimEnd().split(/\r?\n/);
-  const idx = lines.findLastIndex((line) => SEGUITO_LINE_RE.test(line));
+  const lines = raw.trimEnd().split(/\r?\n/).flatMap(arrayToLines);
+  const idx = lines.findIndex((line) => SEGUITO_LINE_RE.test(line));
   if (idx === -1) return { text: raw };
 
   const shown = lines.slice(0, idx).join('\n').trimEnd();
-  const hasExtraLines = lines.slice(idx + 1).some((line) => line.trim().length > 0);
-  if (!shown || hasExtraLines) return { text: shown };
+  const block = lines.slice(idx).filter((line) => line.trim().length > 0);
+  // Anything written after the block means these were not the answer's closing lines.
+  if (!shown || !block.every((line) => SEGUITO_LINE_RE.test(line))) return { text: shown };
 
-  const line = lines[idx] ?? '';
-  const colon = line.indexOf(':');
-  const candidate = colon === -1 ? '' : line.slice(colon + 1).trim();
-  if (!isValidFollowUp(candidate)) return { text: shown };
-  return { text: shown, followUp: candidate };
+  const seen = new Set([fold(question)]);
+  const kept: string[] = [];
+  for (const line of block) {
+    const candidate = line.slice(line.indexOf(':') + 1).trim();
+    if (!isValidFollowUp(candidate) || seen.has(fold(candidate))) continue;
+    seen.add(fold(candidate));
+    kept.push(candidate);
+  }
+  if (kept.length === 0) return { text: shown };
+  return { text: shown, followUp: kept.slice(0, FOLLOW_UP_MAX_COUNT).join('\n') };
 }
 
 /**
@@ -96,7 +121,7 @@ export function createFollowUpStreamFilter(onChunk?: (chunk: string) => void) {
 
       if (trimmed.length === 0) break;
 
-      if (SEGUITO_LINE_RE.test(trimmed)) {
+      if (SEGUITO_LINE_RE.test(trimmed) || SEGUITO_ARRAY_RE.test(trimmed)) {
         suppressing = true;
         pending = '';
         break;
@@ -109,7 +134,12 @@ export function createFollowUpStreamFilter(onChunk?: (chunk: string) => void) {
 
       if (lineEnd === -1) {
         const lower = trimmed.toLowerCase();
-        if ('seguito'.startsWith(lower) || SEGUITO_PREFIX_RE.test(trimmed) || TOOL_MARKUP_PREFIX_RE.test(trimmed))
+        if (
+          'seguito'.startsWith(lower) ||
+          SEGUITO_PREFIX_RE.test(trimmed) ||
+          SEGUITO_ARRAY_PREFIX_RE.test(trimmed) ||
+          TOOL_MARKUP_PREFIX_RE.test(trimmed)
+        )
           break;
         emit(wsPrefix + currentLine);
         pending = '';

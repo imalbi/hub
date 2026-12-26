@@ -6,11 +6,13 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import type { AppRouter } from '@hub/server';
 import { useState } from 'react';
 import { Panel } from '../../components/panel.tsx';
+import { PhoneDetail } from '../../components/phone-detail.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { StatusDot, type StatusTone } from '../../components/status-dot.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { Badge } from '../../components/ui/badge.tsx';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
+import { Dialog } from '../../components/ui/dialog.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
@@ -19,7 +21,9 @@ import { StepperInput } from '../../components/ui/stepper-input.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { toast } from '../../components/ui/toast-stack.tsx';
 import { TogglePills } from '../../components/ui/toggle-pills.tsx';
+import { createDraftStore, useDraft } from '../../lib/drafts.ts';
 import { useTRPC } from '../../lib/trpc.ts';
+import { useNarrow } from '../../lib/use-narrow.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { m } from '../../paraglide/messages.js';
 import { moduleLabel } from '../../settings/module-label.ts';
@@ -196,7 +200,7 @@ function ScheduleRow({
       >
         <span className="flex items-center gap-sm">
           <StatusDot tone={tone} size="md" />
-          <span className="min-w-0 flex-1 truncate text-label">{label}</span>
+          <span className="min-w-0 flex-1 text-label md:truncate">{label}</span>
           {item.readonly ? (
             <Badge size="sm" tone="neutral">
               {m.schedules_fixed_badge()}
@@ -209,8 +213,8 @@ function ScheduleRow({
             <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{nextRun}</span>
           ) : null}
         </span>
-        <span className="flex items-center gap-sm text-caption text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">{summary}</span>
+        <span className="flex items-center gap-sm text-caption text-muted-foreground max-md:flex-col max-md:items-start max-md:gap-3xs">
+          <span className="min-w-0 flex-1 md:truncate">{summary}</span>
           {outcome ? (
             <span className={outcome.danger ? 'shrink-0 text-danger' : 'shrink-0 text-muted-foreground'}>
               {outcome.text}
@@ -313,7 +317,23 @@ function ScheduleWhenFields({
   );
 }
 
-function NewSchedulePanel({
+type NewDraft = {
+  action: string;
+  kind: 'daily' | 'every';
+  time: string;
+  weekdays: number | null;
+  everyMinutes: number;
+};
+const EMPTY_DRAFT: NewDraft = {
+  action: '',
+  kind: 'every',
+  time: DEFAULT_DAILY_TIME,
+  weekdays: null,
+  everyMinutes: DEFAULT_EVERY_MINUTES,
+};
+const newDrafts = createDraftStore<NewDraft>();
+
+function NewScheduleForm({
   actions,
   onCreate,
 }: {
@@ -324,16 +344,12 @@ function NewSchedulePanel({
       | { action: string; kind: 'every'; everyMinutes: number },
   ) => Promise<void>;
 }) {
-  const [selectedAction, setSelectedAction] = useState(() => actions[0]?.path ?? '');
-  const [kind, setKind] = useState<'daily' | 'every'>('every');
-  const [time, setTime] = useState(DEFAULT_DAILY_TIME);
+  const draft = useDraft(newDrafts, 'new', EMPTY_DRAFT);
+  const { action, kind, time, weekdays, everyMinutes } = draft.value;
+  const change = (next: Partial<NewDraft>) => draft.set({ ...draft.value, ...next });
   const [timeError, setTimeError] = useState<string | undefined>(undefined);
-  const [weekdays, setWeekdays] = useState<number | null>(null);
-  const [everyMinutes, setEveryMinutes] = useState(DEFAULT_EVERY_MINUTES);
 
-  const effectiveAction = actions.some((option) => option.path === selectedAction)
-    ? selectedAction
-    : (actions[0]?.path ?? '');
+  const effectiveAction = actions.some((option) => option.path === action) ? action : (actions[0]?.path ?? '');
 
   async function submit() {
     if (!effectiveAction) return;
@@ -343,46 +359,43 @@ function NewSchedulePanel({
         return;
       }
       await onCreate({ action: effectiveAction, kind: 'daily', time, weekdays });
-      return;
-    }
-    await onCreate({ action: effectiveAction, kind: 'every', everyMinutes });
+    } else await onCreate({ action: effectiveAction, kind: 'every', everyMinutes });
+    draft.clear();
   }
 
   return (
-    <Panel title={m.schedules_new_title()} subtitle={m.schedules_new_subtitle()} className="min-h-0 overflow-y-auto">
-      <div className="flex max-w-dialog-lg flex-col gap-lg">
-        <div className="flex flex-col">
-          <span className="px-sm pb-2xs text-label">{m.schedules_action_label()}</span>
-          <PillSelect
-            label={m.schedules_action_label()}
-            placeholder={m.schedules_action_placeholder()}
-            value={effectiveAction}
-            onValueChange={setSelectedAction}
-            options={actions.map((option) => ({ value: option.path, label: option.label }))}
-            block
-          />
-        </div>
-
-        <ScheduleWhenFields
-          kind={kind}
-          onKindChange={setKind}
-          time={time}
-          onTimeChange={(next) => {
-            setTime(next);
-            setTimeError(undefined);
-          }}
-          timeError={timeError}
-          weekdays={weekdays}
-          onWeekdaysChange={setWeekdays}
-          everyMinutes={everyMinutes}
-          onEveryMinutesChange={setEveryMinutes}
+    <div className="flex max-w-dialog-lg flex-col gap-lg">
+      <div className="flex flex-col">
+        <span className="px-sm pb-2xs text-label">{m.schedules_action_label()}</span>
+        <PillSelect
+          label={m.schedules_action_label()}
+          placeholder={m.schedules_action_placeholder()}
+          value={effectiveAction}
+          onValueChange={(next) => change({ action: next })}
+          options={actions.map((option) => ({ value: option.path, label: option.label }))}
+          block
         />
-
-        <div className="flex flex-wrap items-center gap-sm">
-          <RegistryButton label={m.schedules_create()} action={submit} disabled={!effectiveAction} />
-        </div>
       </div>
-    </Panel>
+
+      <ScheduleWhenFields
+        kind={kind}
+        onKindChange={(next) => change({ kind: next })}
+        time={time}
+        onTimeChange={(next) => {
+          change({ time: next });
+          setTimeError(undefined);
+        }}
+        timeError={timeError}
+        weekdays={weekdays}
+        onWeekdaysChange={(next) => change({ weekdays: next })}
+        everyMinutes={everyMinutes}
+        onEveryMinutesChange={(next) => change({ everyMinutes: next })}
+      />
+
+      <div className="flex flex-wrap items-center gap-sm">
+        <RegistryButton label={m.schedules_create()} action={submit} disabled={!effectiveAction} />
+      </div>
+    </div>
   );
 }
 
@@ -500,6 +513,7 @@ function EditSchedulePanel({
 export function SchedulesPage() {
   const trpc = useTRPC();
   const now = useNow(null);
+  const narrow = useNarrow();
   const [mode, setMode] = useState<Mode>(null);
 
   const schedulesSub = useSubscription(trpc.schedules.onUpdate.subscriptionOptions());
@@ -531,7 +545,29 @@ export function SchedulesPage() {
   const actionMap = new Map(actions.map((entry) => [entry.path, entry.label]));
   const isCreating = mode?.type === 'new';
 
-  if (items.length === 0 && !isCreating) {
+  const newForm = (
+    <NewScheduleForm
+      actions={actions}
+      onCreate={async (input) => {
+        const created = await createMutation.mutateAsync(input);
+        setMode({ type: 'selected', id: created.id });
+      }}
+    />
+  );
+  const drawer = narrow && (
+    <Dialog
+      open={isCreating}
+      onOpenChange={(next) => {
+        if (!next) setMode(null);
+      }}
+      title={m.schedules_new_title()}
+      description={m.schedules_new_subtitle()}
+    >
+      {newForm}
+    </Dialog>
+  );
+
+  if (items.length === 0 && (narrow || !isCreating)) {
     return (
       <section aria-label={m.schedules_title()} className="flex min-h-0 flex-1 items-center justify-center pb-xl">
         <EmptyState
@@ -544,74 +580,93 @@ export function SchedulesPage() {
             onAction: () => setMode({ type: 'new' }),
           }}
         />
+        {drawer}
       </section>
     );
   }
 
-  const selectedItem = isCreating
-    ? null
-    : ((mode?.type === 'selected' ? items.find((item) => item.id === mode.id) : undefined) ?? items[0] ?? null);
+  const chosen = mode?.type === 'selected' ? items.find((item) => item.id === mode.id) : undefined;
+  // The desk always has one schedule open; the phone opens one only when tapped.
+  const selectedItem = narrow ? (chosen ?? null) : isCreating ? null : (chosen ?? items[0] ?? null);
 
   const heading = items.length === 1 ? m.schedules_count_one() : m.schedules_count_other({ count: items.length });
 
+  const list = (
+    <section
+      aria-label={m.schedules_title()}
+      className="flex w-full min-w-0 flex-col gap-sm max-md:pb-phone-clear md:w-1/3"
+    >
+      <div className="flex items-center justify-between gap-sm pl-md">
+        <h3 className="text-caps text-muted-foreground">{heading}</h3>
+        <ActionButton
+          variant="outline"
+          label={m.schedules_add()}
+          icon={<PlusIcon className="size-icon" aria-hidden />}
+          className="min-h-touch"
+          onClick={() => setMode({ type: 'new' })}
+        />
+      </div>
+      <ul className="flex min-h-0 flex-col overflow-y-auto rounded-lg border border-border p-2xs">
+        {items.map((item, index) => (
+          <ScheduleRow
+            key={item.id}
+            item={item}
+            label={resolveActionLabel(item, actionMap)}
+            selected={!isCreating && selectedItem?.id === item.id}
+            first={index === 0}
+            now={now}
+            onSelect={() => setMode({ type: 'selected', id: item.id })}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+  const detail = (
+    <section aria-label={m.schedules_edit_section()} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {isCreating && !narrow ? (
+        <Panel
+          title={m.schedules_new_title()}
+          subtitle={m.schedules_new_subtitle()}
+          className="min-h-0 overflow-y-auto"
+        >
+          {newForm}
+        </Panel>
+      ) : selectedItem?.readonly ? (
+        <ReadonlySchedulePanel item={selectedItem} label={resolveActionLabel(selectedItem, actionMap)} now={now} />
+      ) : selectedItem ? (
+        <EditSchedulePanel
+          key={selectedItem.id}
+          item={selectedItem}
+          label={resolveActionLabel(selectedItem, actionMap)}
+          now={now}
+          onSave={async (input) => {
+            await updateMutation.mutateAsync(input);
+          }}
+          onRunNow={async (id) => {
+            await runNowMutation.mutateAsync({ id });
+          }}
+          onDelete={async (id) => {
+            await deleteMutation.mutateAsync({ id });
+            setMode(null);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+  if (narrow) {
+    return selectedItem ? (
+      <PhoneDetail onBack={() => setMode(null)}>{detail}</PhoneDetail>
+    ) : (
+      <div className="flex min-h-0 flex-1">
+        {list}
+        {drawer}
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-0 flex-1 gap-lg pb-xl">
-      <section aria-label={m.schedules_title()} className="flex w-1/3 min-w-0 flex-col gap-sm">
-        <div className="flex items-center justify-between gap-sm pl-md">
-          <h3 className="text-caps text-muted-foreground">{heading}</h3>
-          <ActionButton
-            variant="outline"
-            label={m.schedules_add()}
-            icon={<PlusIcon className="size-icon" aria-hidden />}
-            className="min-h-touch"
-            onClick={() => setMode({ type: 'new' })}
-          />
-        </div>
-        <ul className="flex min-h-0 flex-col overflow-y-auto rounded-lg border border-border p-2xs">
-          {items.map((item, index) => (
-            <ScheduleRow
-              key={item.id}
-              item={item}
-              label={resolveActionLabel(item, actionMap)}
-              selected={!isCreating && selectedItem?.id === item.id}
-              first={index === 0}
-              now={now}
-              onSelect={() => setMode({ type: 'selected', id: item.id })}
-            />
-          ))}
-        </ul>
-      </section>
-
-      <section aria-label={m.schedules_edit_section()} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {isCreating ? (
-          <NewSchedulePanel
-            actions={actions}
-            onCreate={async (input) => {
-              const created = await createMutation.mutateAsync(input);
-              setMode({ type: 'selected', id: created.id });
-            }}
-          />
-        ) : selectedItem?.readonly ? (
-          <ReadonlySchedulePanel item={selectedItem} label={resolveActionLabel(selectedItem, actionMap)} now={now} />
-        ) : selectedItem ? (
-          <EditSchedulePanel
-            key={selectedItem.id}
-            item={selectedItem}
-            label={resolveActionLabel(selectedItem, actionMap)}
-            now={now}
-            onSave={async (input) => {
-              await updateMutation.mutateAsync(input);
-            }}
-            onRunNow={async (id) => {
-              await runNowMutation.mutateAsync({ id });
-            }}
-            onDelete={async (id) => {
-              await deleteMutation.mutateAsync({ id });
-              setMode(null);
-            }}
-          />
-        ) : null}
-      </section>
+      {list}
+      {detail}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { DayField } from '../../components/day-field.tsx';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { TogglePills } from '../../components/ui/toggle-pills.tsx';
 import { StepperInput } from '../../components/ui/stepper-input.tsx';
@@ -177,17 +178,20 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
           {m.calendar_cycle_rest({ days: rest.map((key) => `G${key + 1}`).join(', ') })}
         </p>
       )}
-      <div className="flex gap-xs">
-        <label className="flex min-w-0 flex-1 flex-col gap-xs">
-          <span className="text-label text-muted-foreground">
-            {every === null ? m.calendar_repeat_from() : m.calendar_repeat_from_cycle()}
-          </span>
-          <input type="date" value={fromDay} onChange={(event) => onFromDay(event.target.value)} className={field} />
-        </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-xs">
-          <span className="text-label text-muted-foreground">{m.calendar_repeat_until()}</span>
-          <input type="date" value={untilDay} onChange={(event) => onUntilDay(event.target.value)} className={field} />
-        </label>
+      {/* Stacked: the picker opens under its own field and needs the whole row. */}
+      <div className="flex flex-col gap-md">
+        <DayField
+          label={every === null ? m.calendar_repeat_from() : m.calendar_repeat_from_cycle()}
+          value={fromDay}
+          onValueChange={onFromDay}
+        />
+        <DayField
+          label={m.calendar_repeat_until()}
+          value={untilDay}
+          onValueChange={onUntilDay}
+          min={fromDay || undefined}
+          clearLabel={m.calendar_repeat_endless()}
+        />
       </div>
       {every !== null && fromDay && (
         <div className="flex flex-col gap-xs">

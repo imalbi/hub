@@ -404,6 +404,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                                   : text === 'accendi il forno' ||
                                       text === 'come funziona Hub?' ||
                                       text === 'come funziona il seguito?' ||
+                                      text === 'come funzionano tre seguiti?' ||
                                       text === 'Sì, preparamele' ||
                                       text === 'mostra un elenco formattato' ||
                                       slowAnswer
@@ -423,13 +424,15 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
         ? 'Hub controlla il PC dalla scrivania o dal telefono.'
         : text === 'come funziona il seguito?'
           ? 'Posso già preparare le bozze per le risposte.\nSEGUITO: Sì, preparamele'
-          : text === 'Sì, preparamele'
-            ? 'Bozze pronte.'
-            : text === 'mostra un elenco formattato'
-              ? '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>'
-              : slowAnswer
-                ? 'Risposta arrivata in background.'
-                : '';
+          : text === 'come funzionano tre seguiti?'
+            ? 'Ecco tre strade.\nSEGUITO: Sì, preparamele\nSEGUITO: come funziona Hub?\nSEGUITO: Mostrami le bozze pronte per le risposte di questa'
+            : text === 'Sì, preparamele'
+              ? 'Bozze pronte.'
+              : text === 'mostra un elenco formattato'
+                ? '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>'
+                : slowAnswer
+                  ? 'Risposta arrivata in background.'
+                  : '';
     const toolCalls =
       calls.length === 0 && content
         ? [

@@ -6,13 +6,15 @@ import type { Db } from '../../db/index.ts';
 import { briefPrepared, briefState, notes } from '../../db/schema.ts';
 import { createCalendar, type Who } from './calendar.ts';
 import { localDay } from '../../core/day.ts';
-import { INBOX_SUMMARY_MAX, type ModuleInboxWriter } from '../../core/inbox.ts';
+import { BRIEF_INBOX, INBOX_SUMMARY_MAX, type ModuleInboxWriter } from '../../core/inbox.ts';
 import {
   LlmUnavailableError,
   type BriefSourceCapability,
   type CapabilityRegistry,
   type LlmCapability,
 } from '../../core/capabilities.ts';
+import { TRPCError } from '@trpc/server';
+import { closedToAgentsText, isClosedToCaller } from '../../core/agent-privacy.ts';
 import { onDataChange } from '../../core/data-changes.ts';
 import { isPeerOffline } from '../../core/errors.ts';
 import type { CoreConfig } from '../../core/config-schema.ts';
@@ -84,6 +86,9 @@ const SOURCE_TEXT_MAX = 200;
 function isBriefSource(value: unknown): value is BriefSourceCapability {
   return typeof value === 'object' && value !== null && 'items' in value && typeof value.items === 'function';
 }
+// Lavoro's items are the requests found in the owner's mail, so they also follow Posta.
+const moduleOfSource = (source: string) =>
+  source === 'brief:lavoro' ? 'lavoro.mailCheck' : source.replace(/^brief:/u, '');
 const itemsSchema = z.array(itemSchema).max(40);
 const summarySchema = z.strictObject({
   bullets: z
@@ -163,6 +168,8 @@ export function createBrief({
     };
   }
 
+  const sourceNames = () => (capabilities?.list() ?? []).filter((name) => name.startsWith('brief:'));
+
   /**
    * Items of the registered `brief:` sources, appended after calendar and notes: timed items of every source
    * sorted by time ascending first, then untimed ones in registry order.
@@ -170,8 +177,7 @@ export function createBrief({
   function collectSourceItems(day: string) {
     const timed: Array<{ source: string; text: string; time: string }> = [];
     const untimed: Array<{ source: string; text: string }> = [];
-    for (const name of capabilities?.list() ?? []) {
-      if (!name.startsWith('brief:')) continue;
+    for (const name of sourceNames()) {
       const source = capabilities?.get(name);
       if (!isBriefSource(source)) continue;
       try {
@@ -240,10 +246,7 @@ export function createBrief({
 
   /** The model writes about the open modules only; the others follow in the plain words of their own item. */
   async function write(day: string, items: z.infer<typeof itemsSchema>) {
-    // Lavoro's items are the requests found in the owner's mail, so they also follow Posta.
-    const closed = items.filter((item) =>
-      isClosed(item.source === 'brief:lavoro' ? 'lavoro.mailCheck' : item.source.replace(/^brief:/u, '')),
-    );
+    const closed = items.filter((item) => isClosed(moduleOfSource(item.source)));
     const open = items.filter((item) => !closed.includes(item));
     const lines = closed.map((item) => item.text.replace(/\s+/gu, ' '));
     return [...(open.length > 0 ? [await summarize(day, open)] : []), ...lines].join('\n');
@@ -256,7 +259,7 @@ export function createBrief({
     (items.length > 0 ? items.map((item) => item.text).join('\n') : EMPTY_BRIEF_SUMMARY).slice(0, INBOX_SUMMARY_MAX);
 
   function deliver(day: string, summary: string) {
-    inbox?.write({ title: 'Brief del mattino', summary, link: '/desk', dedupeKey: day });
+    inbox?.write({ title: BRIEF_INBOX.title, summary, link: '/desk', dedupeKey: day });
   }
 
   async function generate(force: boolean) {
@@ -422,6 +425,8 @@ export function createBrief({
 
   return {
     latest,
+    /** Every module whose data the Brief's text may carry. */
+    modules: () => ['calendar', 'notes', ...sourceNames().map(moduleOfSource)],
     ensureToday: () => run(false),
     refresh: () => run(true),
     /** Starts the triggers of the prepared Brief: data changes, the model coming back, the noon window. */
@@ -454,7 +459,19 @@ export function createBrief({
 
 export function createBriefRouter(brief: ReturnType<typeof createBrief>) {
   return router({
-    latest: agentOrLoopbackProcedure.meta({ primaryOnly: true }).query(() => brief.latest()),
+    latest: agentOrLoopbackProcedure.meta({ primaryOnly: true }).query(({ ctx }) => {
+      if (ctx.client.kind === 'agent' || ctx.agentRequest) {
+        const closed = brief.modules().find((module) => isClosedToCaller(ctx, module));
+        // `lavoro.mailCheck` is closed by either of two modules: name the one the owner can reopen.
+        const name = closed === 'lavoro.mailCheck' && !isClosedToCaller(ctx, 'lavoro') ? 'mail' : closed?.split('.')[0];
+        if (name)
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `The module "${name}" is ${closedToAgentsText}, by the owner's choice in Impostazioni`,
+          });
+      }
+      return brief.latest();
+    }),
     ensureToday: loopbackProcedure
       .meta({
         label: 'Prepara brief',

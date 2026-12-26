@@ -211,7 +211,7 @@ test('the dots and a swipe move between pages, and the page shown survives a rel
     await expect(dot('Sistema')).toHaveAttribute('aria-current', 'page');
     await page.reload();
     await expect(dot('Sistema')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('combobox', { name: 'Aspetto' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Aspetto', exact: true })).toBeInViewport();
   } finally {
     await page.evaluate(() => localStorage.removeItem('hub.deck.page'));
   }
@@ -227,6 +227,9 @@ test('two pages keep a gap between them while swiping', async ({ page }) => {
 test('the Sistema page chooses the theme of this device', async ({ page }) => {
   await page.getByRole('button', { name: 'Vai a Sistema' }).click();
   try {
+    // One Aspetto on the page: the button, and the theme inside its dialog.
+    await expect(page.getByRole('combobox', { name: 'Aspetto' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Aspetto', exact: true }).click();
     await page.getByRole('combobox', { name: 'Aspetto' }).selectOption({ label: 'Chiaro' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper');
     // A new built-in theme is the same CSS on the deck: the page really takes its ground color.
@@ -366,7 +369,8 @@ test('both pages and the player fit on the phone screen', async ({ page }) => {
     await page.getByRole('button', { name: `Vai a ${name}` }).click();
     const region = page.getByRole('region', { name, exact: true });
     await expect(region).toBeInViewport({ ratio: 1 });
-    const tiles = region.locator(':scope > div > button, :scope > div > [role=group]');
+    const tiles = region.locator('.deck-tile-grid > button, .deck-tile-grid > [role=group]');
+    await expect(tiles).not.toHaveCount(0);
     for (const tile of await tiles.all()) {
       await expect(tile).toBeInViewport({ ratio: 1 });
       expect((await tile.boundingBox())?.height).toBeGreaterThanOrEqual(104);

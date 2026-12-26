@@ -7,12 +7,13 @@ import { DeckForbiddenNotice } from '../modules/devices/deck-forbidden-notice.ts
 import { PairingScreen } from '../modules/devices/pairing-screen.tsx';
 import { m } from '../paraglide/messages.js';
 import { DeskShell } from '../shell/desk.tsx';
+import { PageNotFound } from '../shell/page-not-found.tsx';
 import { useLayout } from '../shell/use-layout.ts';
 import { ThemeProvider } from '../theme/theme.tsx';
 
 export const Route = createFileRoute('/desk')({
   component: Desk,
-  notFoundComponent: () => <p className="col-span-12 text-body text-muted-foreground">{m.page_not_found()}</p>,
+  notFoundComponent: PageNotFound,
 });
 
 function Desk() {

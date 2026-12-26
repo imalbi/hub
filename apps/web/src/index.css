@@ -1058,6 +1058,14 @@ html {
  * W and kWh, counts, the day line's hours), Urbanist for everything else, labels and states included.
  * `text-readout` is a large figure, `text-figure` a small one, `text-caps` a small label in capitals.
  */
+/* A phone page fades out as it reaches the floating pill, so nothing shows again in the strip under it (owner, 2026-12-25). */
+.overflow-y-auto.pb-phone-clear {
+  mask-image: linear-gradient(
+    to top,
+    transparent calc(var(--spacing-phone-pill-bottom) + var(--spacing-ball) / 2),
+    #000 calc(var(--spacing-phone-pill-bottom) + var(--spacing-ball) + var(--spacing-xs))
+  );
+}
 /* A padded card whose inner scroller bleeds to its edge (plan 253): clip to the card's rounded corners. */
 @utility clip-card {
   clip-path: inset(0 round var(--radius-lg));

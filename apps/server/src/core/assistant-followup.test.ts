@@ -86,3 +86,64 @@ void test('stream filter never emits tool-call markup, whole or split across chu
   assert.equal(emitted.join('').trim(), 'Lunedì 21 dicembre non hai impegni.');
   assert.doesNotMatch(emitted.join(''), /[<>]/);
 });
+
+void test('A1: keeps the first three follow-ups and drops only the invalid, repeated or echoed ones', () => {
+  const three = 'Ecco.\nSEGUITO: E domani cosa ho?\n\nSEGUITO: E venerdì?\nSEGUITO: Aggiungi una nota';
+  assert.deepEqual(extractFollowUp(three), {
+    text: 'Ecco.',
+    followUp: 'E domani cosa ho?\nE venerdì?\nAggiungi una nota',
+  });
+  assert.equal(
+    extractFollowUp(`${three}\nSEGUITO: Una quarta`).followUp,
+    'E domani cosa ho?\nE venerdì?\nAggiungi una nota',
+  );
+  const mixed = [
+    'Ecco.',
+    'SEGUITO: **Grassetto**',
+    'SEGUITO: Sì, preparamele',
+    'SEGUITO: si, PREPARAMELE',
+    'SEGUITO: Che impegni ho oggi?',
+    `SEGUITO: ${'a'.repeat(61)}`,
+    'SEGUITO: E domani?',
+  ].join('\n');
+  assert.deepEqual(extractFollowUp(mixed, 'che impegni ho oggi?'), {
+    text: 'Ecco.',
+    followUp: 'Sì, preparamele\nE domani?',
+  });
+});
+
+void test('A2: stream filter shows no SEGUITO text with several lines split at any point', () => {
+  const raw = 'Prima riga.\nSeconda.\n\nSEGUITO: Uno\nSEGUITO: Due\n\nSEGUITO: Tre';
+  for (let cut = 1; cut < raw.length; cut += 1) {
+    const emitted: string[] = [];
+    const filter = createFollowUpStreamFilter((chunk) => emitted.push(chunk));
+    filter.push(raw.slice(0, cut));
+    filter.push(raw.slice(cut));
+    filter.flush();
+    assert.equal(emitted.join(''), 'Prima riga.\nSeconda.', `split at ${cut}`);
+  }
+});
+
+// Seen on the local model (plan 265): the whole block written as a JSON array on one line.
+const arrayAnswer = 'Devi comprare il pane.\n["SEGUITO: Aggiungi il burro", "SEGUITO: E domani cosa ho?"]';
+
+void test('reads follow-ups written as a JSON array and never streams that line', () => {
+  assert.deepEqual(extractFollowUp(arrayAnswer), {
+    text: 'Devi comprare il pane.',
+    followUp: 'Aggiungi il burro\nE domani cosa ho?',
+  });
+  assert.deepEqual(extractFollowUp('Ecco.\n["SEGUITO: rotta'), { text: 'Ecco.' });
+  for (let cut = 1; cut < arrayAnswer.length; cut += 1) {
+    const emitted: string[] = [];
+    const filter = createFollowUpStreamFilter((chunk) => emitted.push(chunk));
+    filter.push(arrayAnswer.slice(0, cut));
+    filter.push(arrayAnswer.slice(cut));
+    filter.flush();
+    assert.equal(emitted.join(''), 'Devi comprare il pane.', `split at ${cut}`);
+  }
+  const plain: string[] = [];
+  const filter = createFollowUpStreamFilter((chunk) => plain.push(chunk));
+  for (const chunk of ['Elenco:\n[', '1] pane']) filter.push(chunk);
+  filter.flush();
+  assert.equal(plain.join(''), 'Elenco:\n[1] pane');
+});

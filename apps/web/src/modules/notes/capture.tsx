@@ -6,6 +6,9 @@ import { Calendar } from '../../components/ui/calendar.tsx';
 import { Chip } from '../../components/chip.tsx';
 import { Dialog } from '../../components/ui/dialog.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
+import { createDraftStore } from '../../lib/drafts.ts';
+import type { CurrentRecord } from '../../lib/current-record.ts';
+import { dropEmptied, useFieldDraft, type Kept } from '../calendar/field-draft.ts';
 import { m } from '../../paraglide/messages.js';
 import { addDays, localDay } from '../../lib/day.ts';
 import { parseDay } from '../../lib/parse-day.ts';
@@ -17,6 +20,9 @@ type When = 'today' | 'tomorrow' | 'other';
 // Late in the day a note is almost always for the next one.
 const EVENING_HOUR = 18;
 
+type Fields = { text: string; when: When; picked: string; about: CurrentRecord | null };
+const drafts = createDraftStore<Kept<Fields>>();
+
 /** The card to type a post-it in: Invio saves, Esc closes. Mounted once by the desk shell. */
 export function NoteCapture() {
   const { capturing } = useNotesUi();
@@ -24,7 +30,9 @@ export function NoteCapture() {
     <Dialog
       open={capturing}
       onOpenChange={(next) => {
-        if (!next) closeCapture();
+        if (next) return;
+        dropEmptied(drafts, 'new', ['text']);
+        closeCapture();
       }}
       title={m.notes_new()}
       size="sm"
@@ -35,24 +43,25 @@ export function NoteCapture() {
   );
 }
 
-// Its own component so the draft starts fresh every time the dialog mounts.
+// Its own component so its view state starts fresh every time the dialog mounts.
 function CaptureForm() {
   const trpc = useTRPC();
   const add = useMutation(trpc.notes.add.mutationOptions());
   const [today] = useState(() => localDay(new Date()));
-  const [text, setText] = useState('');
+  const [hour] = useState(() => new Date().getHours());
   const { day: preset, about: initialAbout, forDay } = useNotesUi();
-  const [about, setAbout] = useState(initialAbout);
-  const [when, setWhen] = useState<When>(() =>
-    forDay ? 'other' : (preset ?? (new Date().getHours() >= EVENING_HOUR ? 'tomorrow' : 'today')),
-  );
-  const [picked, setPicked] = useState(() => forDay ?? addDays(today, 2));
+  const form = useFieldDraft<Fields>(drafts, 'new', {
+    text: '',
+    when: forDay ? 'other' : (preset ?? (hour >= EVENING_HOUR ? 'tomorrow' : 'today')),
+    picked: forDay ?? addDays(today, 2),
+    about: initialAbout ?? null,
+  });
+  const { text, when, picked, about } = form.fields;
   const [choosing, setChoosing] = useState(false);
   const [typedDay, setTypedDay] = useState('');
   const [unknownDay, setUnknownDay] = useState(false);
   function pick(next: string) {
-    setPicked(next);
-    setWhen('other');
+    form.change({ picked: next, when: 'other' });
     setChoosing(false);
     setTypedDay('');
     setUnknownDay(false);
@@ -74,12 +83,13 @@ function CaptureForm() {
         about: about ? { ...about, title: about.title.slice(0, 200) } : undefined,
       });
       closeCapture();
+      form.clear();
     } catch {
       // The error line below says it; the draft stays.
     }
   }
   const chooseDay = (day: 'today' | 'tomorrow') => {
-    setWhen(day);
+    form.change({ when: day });
     setChoosing(false);
   };
   const toggleChoosing = () => setChoosing((open) => !open);
@@ -87,7 +97,7 @@ function CaptureForm() {
     <div className="flex flex-col gap-md">
       {about && (
         <div className="self-start">
-          <Chip label={m.notes_about({ title: about.title })} onRemove={() => setAbout(null)} />
+          <Chip label={m.notes_about({ title: about.title })} onRemove={() => form.change({ about: null })} />
         </div>
       )}
       <div className="flex flex-col gap-xs">
@@ -97,7 +107,7 @@ function CaptureForm() {
           rows={3}
           maxLength={280}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => form.change({ text: event.target.value })}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -153,7 +163,11 @@ function CaptureForm() {
               }}
               className="min-h-touch rounded-md bg-muted px-md text-body outline-2 outline-transparent placeholder:text-muted-foreground focus:outline-accent"
             />
-            {unknownDay && <span className="text-caption text-danger">{m.notes_day_unknown()}</span>}
+            {unknownDay && (
+              <span role="alert" className="text-caption text-danger">
+                {m.notes_day_unknown()}
+              </span>
+            )}
           </label>
           <Calendar
             value={when === 'other' ? picked : null}

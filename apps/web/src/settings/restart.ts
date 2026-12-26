@@ -22,8 +22,10 @@ function set(next: RestartPhase) {
   for (const listener of listeners) listener();
 }
 
-/** Call once a save or a restore was answered with `restarting: true`. */
-export function beginRestart(queryClient: QueryClient) {
+/**
+ * Call once a save or a restore was answered with `restarting: true`. `then` runs once the new process has been read.
+ */
+export function beginRestart(queryClient: QueryClient, then?: () => void) {
   clearTimeout(timer);
   set('waiting');
   timer = setTimeout(() => {
@@ -38,7 +40,7 @@ export function beginRestart(queryClient: QueryClient) {
       } else if (phase === 'down' && state === 'pending') {
         unsubscribe?.();
         // What was on screen was read from the old process: every query reads the new one.
-        void queryClient.invalidateQueries();
+        void queryClient.invalidateQueries().then(then);
         set('done');
         timer = setTimeout(() => set('idle'), DONE_MS);
       }

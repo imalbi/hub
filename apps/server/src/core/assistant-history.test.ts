@@ -236,3 +236,16 @@ void test('A4: answered turns remain part of the next turn context', () => {
   const context = history.recentContextTurns(convId, next.id, 6);
   assert.deepEqual(context, [{ id: answered.id, request: 'ciao Hub', outcome: 'Ciao, dimmi pure.' }]);
 });
+
+void test('A4: follow-ups are bounded and masked one per line, and a single stored reply stays as it was', (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.$client.close());
+  const history = createAssistantHistory(db, { warn: () => {} });
+  const address = ['careers', 'acme-hiring.it'].join('@');
+  const long = 'Rileggi la nota di domani sulla riunione del gruppo';
+  history.begin('text', 'uno').update({ followUp: 'E domani cosa ho?' });
+  history.begin('text', 'tre').update({ followUp: `${long}\nScrivi a ${address}\n${long}` });
+  const rows = db.select().from(assistantTurns).all();
+  assert.equal(rows[0]?.followUp, 'E domani cosa ho?');
+  assert.equal(rows[1]?.followUp, `${long}\nScrivi a [redacted]\n${long}`);
+});

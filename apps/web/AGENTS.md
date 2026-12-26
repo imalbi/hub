@@ -31,6 +31,7 @@ src/
 
 - `lib/day.ts` (`localDay`, `addDays`, `dayDate`) and `lib/parse-day.ts` (`parseDay(text, today, direction)`: the words for the past read the same either way; a bare weekday or a year-less date is the next one in `future`, the last one in `past`) are shared by Post-it and catalog modules.
 
+- A day is picked with `components/day-field.tsx` (`DayField`, `YYYY-MM-DD` or `''`), never `<input type="date">`: the picker opens in the flow, Escape closes only it, and specs type the day with `apps/e2e/tests/day-field.ts` `pickDay`. Put it in a column, not in half a row: the calendar needs seven touch cells.
 - A file used by one module lives in that module. It moves to `components/` (UI) or `lib/` (logic) only when a second module uses it. `shell/` never holds module content.
 - Flat: at most two folder levels under `src/` (`modules/pomodoro/desk-panel.tsx`); `components/ui/` is the only deeper folder. No folder per component.
 - A small piece used by one component stays in that component's file; it gets its own file in the module when a second file needs it or the file passes about 250 lines. No abstraction for later.

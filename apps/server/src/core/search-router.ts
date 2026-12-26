@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { isClosedToAgents, isClosedToAssistant } from './agent-privacy.ts';
+import { isClosedToCaller } from './agent-privacy.ts';
 import { BAR_SEARCH_MAX_ROWS, filterSearchBarRows, type SearchBarRow } from './node-protocol.ts';
 import type { SearchIndex } from './search.ts';
 import { agentOrOwnerProcedure, hostLocalProcedure, ownerProcedure, router } from './trpc.ts';
@@ -78,12 +78,6 @@ export function createSearchRouter(index: SearchIndex, remoteSearch?: RemoteSear
         assistantRead: true,
       })
       .input(searchInputSchema)
-      .query(({ ctx, input }) => {
-        const allowModule =
-          ctx.client.kind === 'agent' || ctx.agentRequest
-            ? (name: string) => !isClosedToAgents(ctx.config, name)
-            : (name: string) => !isClosedToAssistant(ctx.config, name);
-        return index.search(input, allowModule);
-      }),
+      .query(({ ctx, input }) => index.search(input, (name) => !isClosedToCaller(ctx, name))),
   });
 }

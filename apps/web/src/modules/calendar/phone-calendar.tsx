@@ -2,6 +2,7 @@ import { CaretLeftIcon, CaretRightIcon, PlusIcon } from '@phosphor-icons/react';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { addDays } from '../../lib/day.ts';
+import { capitalize } from '../jobs/schedule-format.ts';
 import { m } from '../../paraglide/messages.js';
 import { useContributions } from './contributions.tsx';
 import {
@@ -72,9 +73,9 @@ export function PhoneCalendar({
           <button
             type="button"
             onClick={() => onSelect(today)}
-            className="cursor-pointer text-caption text-muted-foreground capitalize hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+            className="relative cursor-pointer text-caption text-muted-foreground after:absolute after:inset-x-0 after:top-1/2 after:h-touch after:-translate-y-1/2 hover:text-foreground focus-visible:outline focus-visible:outline-accent"
           >
-            {monthTitle(monthOf(selected))}
+            {capitalize(monthTitle(monthOf(selected)))}
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-xs">
@@ -156,7 +157,7 @@ export function PhoneCalendar({
                 <ul className="flex flex-col divide-y divide-dashed divide-border">
                   {entries.map((entry) => (
                     <li key={entry.id} className="min-w-0">
-                      <PhoneEntryRow entry={entry} lead={entry.time ?? m.phone_calendar_all_day()} onOpen={open} />
+                      <PhoneEntryRow entry={entry} lead={entry.time ?? ''} onOpen={open} />
                     </li>
                   ))}
                 </ul>

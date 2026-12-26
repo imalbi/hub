@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { ContentBoundary } from './content-boundary.tsx';
-import { notFound, useSearch } from '@tanstack/react-router';
+import { useSearch } from '@tanstack/react-router';
 import { ZoneTabs } from '../components/zone-tabs.tsx';
 import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { usePendingModule, useLiveModuleUIs } from '../lib/enabled-modules.ts';
@@ -8,6 +8,7 @@ import type { PageTab } from '../lib/module-ui.ts';
 import { pageTabs } from './zone-sections.ts';
 import { m } from '../paraglide/messages.js';
 import { activeTab } from '../lib/zone-search.ts';
+import { PageNotFound } from './page-not-found.tsx';
 import { PageSurface } from './page-surface.tsx';
 
 /** The frame of a zone page: its own tabs, then the sections modules aim at it, behind a bar when there are two or more. */
@@ -39,7 +40,7 @@ export function ZonePage({ zone, own }: { zone: string; own: PageTab[] }) {
         </PageSurface>
       </div>
     );
-  if (tabs.length === 0) throw notFound();
+  if (tabs.length === 0) return <PageNotFound />;
   return (
     <div data-fill className="col-span-12 flex h-full min-h-0 flex-col gap-lg">
       <ZoneTabs

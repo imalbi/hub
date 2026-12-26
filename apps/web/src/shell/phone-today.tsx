@@ -10,6 +10,7 @@ import { useNow } from '../lib/use-now.ts';
 import { useContributions } from '../modules/calendar/contributions.tsx';
 import { agendaDays, dayTitle, entriesByDay, weekdayName } from '../modules/calendar/days.ts';
 import { EventDialog, type EventDraft } from '../modules/calendar/event-dialog.tsx';
+import { capitalize } from '../modules/jobs/schedule-format.ts';
 import { PhoneEntryRow } from '../modules/calendar/phone-entry-row.tsx';
 import { useEventUndo, useOpenEntry } from '../modules/calendar/entry-actions.ts';
 import { useEvents } from '../modules/calendar/use-calendar.tsx';
@@ -77,7 +78,7 @@ export function PhoneToday() {
       <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
         <div className="min-w-0">
           <h1 className="text-heading font-semibold text-foreground">{m.today_title()}</h1>
-          <p className="text-caption text-muted-foreground capitalize">{dayTitle(today)}</p>
+          <p className="text-caption text-muted-foreground">{capitalize(dayTitle(today))}</p>
         </div>
         {notesOn && (
           <button
@@ -101,7 +102,7 @@ export function PhoneToday() {
           <ul className="flex flex-col divide-y divide-dashed divide-border">
             {todayEntries.map((entry) => (
               <li key={entry.id} className="min-w-0">
-                <PhoneEntryRow entry={entry} lead={entry.time ?? m.phone_calendar_all_day()} onOpen={openEntry} />
+                <PhoneEntryRow entry={entry} lead={entry.time ?? ''} onOpen={openEntry} />
               </li>
             ))}
             {actionLines.map((line) => (
@@ -125,7 +126,7 @@ export function PhoneToday() {
             <ul className="flex flex-col divide-y divide-dashed divide-border">
               {tomorrowEntries.map((entry) => (
                 <li key={entry.id} className="min-w-0">
-                  <PhoneEntryRow entry={entry} lead={entry.time ?? m.phone_calendar_all_day()} onOpen={openEntry} />
+                  <PhoneEntryRow entry={entry} lead={entry.time ?? ''} onOpen={openEntry} />
                 </li>
               ))}
               {tomorrowNotes.map((note) => (

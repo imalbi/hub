@@ -374,7 +374,7 @@ export function PhonePill({
                   }`}
                 >
                   <Icon aria-hidden="true" className="size-icon shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{zone.label()}</span>
+                  <span className="min-w-0 flex-1">{zone.label()}</span>
                 </Link>
               );
             })}

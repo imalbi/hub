@@ -300,7 +300,7 @@ test('a day can be written in Italian in the card, and an unknown one is refused
   const day = card.getByRole('textbox', { name: 'Oppure scrivi un giorno' });
   await day.fill('boh');
   await day.press('Enter');
-  await expect(card.getByText('Non capisco il giorno')).toBeVisible();
+  await expect(card.getByRole('alert')).toContainText('Non capisco il giorno');
   await expect(day).toHaveAttribute('aria-invalid', 'true');
   await day.fill('venerdì');
   await day.press('Enter');
@@ -471,4 +471,35 @@ test('W3: at 1080p Grande caps 8 long later notes to 3 with altri 5 post-it', as
       message: 'single-column 8 later notes at 1920x1080',
     })
     .toBe(true);
+});
+
+test('a new post-it keeps what was typed until saved, and a tapped day wins', async ({ page, pc }) => {
+  await showBoard(page, pc);
+  await expect(page.getByRole('region', { name: 'Post-it', exact: true })).toBeVisible();
+  const card = page.getByRole('dialog', { name: 'Nuovo post-it' });
+  const field = card.getByRole('textbox', { name: 'Testo del post-it' });
+
+  await page.keyboard.press('n');
+  await field.fill('Chiamare il tecnico');
+  await card.getByRole('button', { name: 'Domani' }).click();
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await page.getByRole('link', { name: 'Calendario' }).click();
+  await page.keyboard.press('n');
+  await expect(field).toHaveValue('Chiamare il tecnico');
+  await expect(card.getByRole('button', { name: 'Domani' })).toHaveAttribute('aria-pressed', 'true');
+  await field.press('Enter');
+  await expect(card).toHaveCount(0);
+  await page.keyboard.press('n');
+  await expect(field).toHaveValue('');
+  await expect(card.getByRole('button', { name: 'Oggi', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  // Emptying the text gives the post-it up.
+  await field.fill('Da lasciare');
+  await card.getByRole('button', { name: 'Domani' }).click();
+  await field.fill('');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await page.keyboard.press('n');
+  await expect(card.getByRole('button', { name: 'Oggi', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

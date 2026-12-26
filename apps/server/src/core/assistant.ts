@@ -821,7 +821,7 @@ export function createAssistantRouter(
         if (answer.calls.length !== 1 || !reply.success) {
           return clarify('Quale singola operazione vuoi eseguire?');
         }
-        const parsedAnswer = extractFollowUp(reply.data.text);
+        const parsedAnswer = extractFollowUp(reply.data.text, input.text);
         let plainAnswer = parsedAnswer.text.trim();
         let plainFollowUp = plainAnswer ? parsedAnswer.followUp : undefined;
         let blockedPlain = false;
@@ -1046,7 +1046,7 @@ export function createAssistantRouter(
             steps,
             text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
           });
-        const parsedRead = extractFollowUp(reply.text);
+        const parsedRead = extractFollowUp(reply.text, input.text);
         const readBody = parsedRead.text.trim();
         answerText = readBody || 'Nessuna informazione trovata.';
         readFollowUp = readBody ? parsedRead.followUp : undefined;
@@ -1065,7 +1065,7 @@ export function createAssistantRouter(
       ) {
         answerText = musicAnswer;
       }
-      const parsedPlain = steps.length === 0 ? extractFollowUp(answer.text) : { text: '' };
+      const parsedPlain = steps.length === 0 ? extractFollowUp(answer.text, input.text) : { text: '' };
       let plainAnswer = parsedPlain.text.trim();
       let plainFollowUp = plainAnswer ? parsedPlain.followUp : undefined;
       let blockedPlain = false;
@@ -1107,7 +1107,10 @@ export function createAssistantRouter(
       const finalFollowUp =
         !requestSignal?.aborted && !blockedPlain
           ? status === 'success'
-            ? readFollowUp
+            ? // Only reads: after an action done Hub offers nothing.
+              executedReads.length === steps.length
+              ? readFollowUp
+              : undefined
             : status === 'answered'
               ? plainFollowUp
               : undefined

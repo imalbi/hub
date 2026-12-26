@@ -11,6 +11,8 @@ import { useNow } from '../../lib/use-now.ts';
 import { AnimatedRow, AnimatedRows } from '../../components/animated-list.tsx';
 import { ProgressBar } from '../../components/progress-bar.tsx';
 import { StatusDot, type StatusTone } from '../../components/status-dot.tsx';
+import { PhoneDetail } from '../../components/phone-detail.tsx';
+import { useNarrow } from '../../lib/use-narrow.ts';
 import { barValue, daysAgo, groupByDay, jobDuration } from './job-days.ts';
 
 function useJobsSubscription() {
@@ -136,11 +138,15 @@ export function JobsPage() {
   const cancel = useMutation(trpc.jobs.cancel.mutationOptions());
   const [selected, setSelected] = useState<string | null>(null);
   const now = useNow(jobs.some((job) => job.status === 'running') ? 'clock' : null);
-  const current = jobs.find((job) => job.id === selected) ?? jobs[0];
+  const narrow = useNarrow();
+  const chosen = jobs.find((job) => job.id === selected);
+  // The desk shows the list and one log side by side; the phone one of the two, the log only once tapped.
+  const current = narrow ? chosen : (chosen ?? jobs[0]);
+  const label = (action: string) => registry.data?.find((item) => item.path === action)?.label ?? action;
   if (data === undefined) {
     return (
       <div className="flex min-h-0 flex-1 gap-lg pb-xl">
-        <section aria-label={m.jobs_title()} className="flex w-1/3 min-w-0 flex-col gap-sm">
+        <section aria-label={m.jobs_title()} className="flex w-full min-w-0 flex-col gap-sm md:w-1/3">
           <LoadingSkeleton label={m.tile_loading()} rows={4} />
         </section>
       </div>
@@ -153,34 +159,32 @@ export function JobsPage() {
       </section>
     );
   }
-  return (
-    <div className="flex min-h-0 flex-1 gap-lg pb-xl">
-      <section
-        aria-label={m.jobs_title()}
-        className="flex w-1/3 min-w-0 [scrollbar-gutter:stable] flex-col gap-lg overflow-y-auto pr-xs"
-      >
-        {groupByDay(jobs, now).map((group) => (
-          <div key={group.key} className="flex flex-col gap-xs">
-            <h3 className="px-md text-caps text-muted-foreground">{dayHeading(group.startedAt, now)}</h3>
-            <ul className="flex flex-col rounded-lg border border-border p-2xs">
-              <AnimatedRows>
-                {group.jobs.map((job, index) => {
-                  const duration = jobDuration(job, now);
-                  const tone = statusTones[job.status] ?? 'muted';
-                  const state = job.status === 'completed' ? '' : statusLabels[job.status]?.();
-                  return (
-                    <AnimatedRow key={job.id} className={index === 0 ? '' : 'border-t border-dashed border-border'}>
-                      <button
-                        type="button"
-                        onClick={() => setSelected(job.id)}
-                        aria-pressed={current?.id === job.id}
-                        className={`flex w-full cursor-pointer flex-col gap-xs rounded-md px-md py-sm text-left ${current?.id === job.id ? 'bg-muted' : ''}`}
-                      >
-                        <span className="flex items-center gap-sm">
-                          <StatusDot tone={tone} size="md" pulse={job.status === 'running'} />
-                          <span className="min-w-0 flex-1 truncate text-label">
-                            {registry.data?.find((action) => action.path === job.action)?.label ?? job.action}
-                          </span>
+  const list = (
+    <section
+      aria-label={m.jobs_title()}
+      className="flex w-full min-w-0 flex-col gap-lg overflow-y-auto max-md:pb-phone-clear md:w-1/3 md:[scrollbar-gutter:stable] md:pr-xs"
+    >
+      {groupByDay(jobs, now).map((group) => (
+        <div key={group.key} className="flex flex-col gap-xs">
+          <h3 className="px-md text-caps text-muted-foreground">{dayHeading(group.startedAt, now)}</h3>
+          <ul className="flex flex-col rounded-lg border border-border p-2xs">
+            <AnimatedRows>
+              {group.jobs.map((job, index) => {
+                const duration = jobDuration(job, now);
+                const tone = statusTones[job.status] ?? 'muted';
+                const state = job.status === 'completed' ? '' : statusLabels[job.status]?.();
+                return (
+                  <AnimatedRow key={job.id} className={index === 0 ? '' : 'border-t border-dashed border-border'}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(job.id)}
+                      aria-pressed={current?.id === job.id}
+                      className={`flex w-full cursor-pointer flex-col gap-xs rounded-md px-md py-sm text-left ${current?.id === job.id ? 'bg-muted' : ''}`}
+                    >
+                      <span className="flex items-center gap-sm max-md:flex-wrap">
+                        <StatusDot tone={tone} size="md" pulse={job.status === 'running'} />
+                        <span className="min-w-0 flex-1 text-label md:truncate">{label(job.action)}</span>
+                        <span className="flex shrink-0 items-center gap-sm max-md:basis-full">
                           {state && (
                             <span
                               className={`shrink-0 text-caption ${tone === 'accent' ? 'text-accent' : tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}
@@ -196,36 +200,53 @@ export function JobsPage() {
                             · {durationText(duration)}
                           </span>
                         </span>
-                        <ProgressBar
-                          height="hairline"
-                          tone={tone === 'success' || tone === 'muted' ? 'muted' : tone}
-                          value={barValue(duration, group.longest)}
-                        />
-                      </button>
-                    </AnimatedRow>
-                  );
-                })}
-              </AnimatedRows>
-            </ul>
-          </div>
-        ))}
-      </section>
-      <section aria-label={m.jobs_log_title()} className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">
-        {current && (
-          <>
-            {(current.status === 'queued' || current.status === 'running') && (
-              <HoldButton
-                className="self-start"
-                label={m.jobs_cancel_hold()}
-                idle={m.jobs_cancel()}
-                done={m.jobs_cancelled()}
-                onConfirm={() => cancel.mutateAsync({ jobId: current.id, confirmed: true })}
-              />
-            )}
-            <JobOutput key={current.id} jobId={current.id} />
-          </>
-        )}
-      </section>
+                      </span>
+                      <ProgressBar
+                        height="hairline"
+                        tone={tone === 'success' || tone === 'muted' ? 'muted' : tone}
+                        value={barValue(duration, group.longest)}
+                      />
+                    </button>
+                  </AnimatedRow>
+                );
+              })}
+            </AnimatedRows>
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+  const detail = (
+    <section aria-label={m.jobs_log_title()} className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">
+      {current && (
+        <>
+          {(current.status === 'queued' || current.status === 'running') && (
+            <HoldButton
+              className="self-start"
+              label={m.jobs_cancel_hold()}
+              idle={m.jobs_cancel()}
+              done={m.jobs_cancelled()}
+              onConfirm={() => cancel.mutateAsync({ jobId: current.id, confirmed: true })}
+            />
+          )}
+          <JobOutput key={current.id} jobId={current.id} />
+        </>
+      )}
+    </section>
+  );
+  if (narrow) {
+    if (!current) return <div className="flex min-h-0 flex-1">{list}</div>;
+    return (
+      <PhoneDetail onBack={() => setSelected(null)}>
+        <h3 className="text-title">{label(current.action)}</h3>
+        {detail}
+      </PhoneDetail>
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 gap-lg pb-xl">
+      {list}
+      {detail}
     </div>
   );
 }

@@ -6,10 +6,13 @@ import { ActionButton } from '../components/ui/action-button.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { ChangesPanel } from './changes-panel.tsx';
+import { createConfigDrafts, useConfigDraft } from './config-draft.ts';
 import { ModuleForm } from './module-form.tsx';
 import { setAt, startsWith } from './path.ts';
 import { beginRestart } from './restart.ts';
 import { buildForm, type Path } from './schema-fields.ts';
+
+const drafts = createConfigDrafts();
 
 /** Impostazioni > Sistema e agenti: the editable core config sections (`mcp`, `jobs`, `backup`, `assistant`, `brief`), never `server`. */
 export function CoreSettings() {
@@ -17,12 +20,12 @@ export function CoreSettings() {
   const queryClient = useQueryClient();
   const config = useQuery(trpc.settings.core.queryOptions());
   const save = useMutation(trpc.settings.saveCore.mutationOptions());
-  const [draft, setDraft] = useState<{ value: unknown } | null>(null);
+  const draft = useConfigDraft(drafts, 'core', config.data?.schema, config.data?.value);
   const [issues, setIssues] = useState<{ path: string[]; message: string }[]>([]);
   const [note, setNote] = useState(false);
   if (!config.data) return <SettingsLoading title={m.settings_core()} />;
   const stored = config.data.value;
-  const value = draft ? draft.value : stored;
+  const value = draft.value;
   const dirty = JSON.stringify(value) !== JSON.stringify(stored);
   const form = buildForm(config.data.schema);
   const issueText = (path: Path) =>
@@ -36,8 +39,8 @@ export function CoreSettings() {
       setIssues(result.issues);
       throw new Error('invalid');
     }
-    if (result.restarting) return beginRestart(queryClient);
-    setDraft(null);
+    if (result.restarting) return beginRestart(queryClient, draft.clear);
+    draft.clear();
     setNote(true);
     await queryClient.invalidateQueries();
   }
@@ -50,7 +53,7 @@ export function CoreSettings() {
             variant="outline"
             disabled={!dirty}
             onClick={() => {
-              setDraft(null);
+              draft.clear();
               setIssues([]);
             }}
           >
@@ -79,7 +82,7 @@ export function CoreSettings() {
           stored={stored}
           resetCount={0}
           issueText={issueText}
-          onEdit={(path, next) => setDraft({ value: setAt(value, path, next) })}
+          onEdit={(path, next) => draft.set(setAt(value, path, next))}
           onBlock={() => {}}
         />
         {dirty && (

@@ -222,7 +222,7 @@ const Row = React.memo(function Row({ line, open, query, enter, reduced, toggle,
       {line.source && (
         <span className="hidden w-3xl shrink-0 truncate text-muted-foreground @sm:block">{line.source}</span>
       )}
-      <span className="min-w-0 flex-1 truncate text-foreground">
+      <span className="min-w-0 flex-1 truncate text-foreground max-md:break-words max-md:whitespace-normal">
         <Marked text={line.message} query={query} />
       </span>
     </>
@@ -235,12 +235,12 @@ const Row = React.memo(function Row({ line, open, query, enter, reduced, toggle,
           type="button"
           aria-expanded={open}
           onClick={() => toggle(line.id)}
-          className={`relative flex h-xl w-full cursor-pointer items-center gap-sm rounded-sm pr-xs pl-sm text-left transition-colors hover:bg-muted ${open ? 'bg-muted' : ''} ${FOCUS}`}
+          className={`relative flex h-xl w-full cursor-pointer items-center gap-sm rounded-sm pr-xs pl-sm text-left transition-colors hover:bg-muted max-md:h-auto max-md:min-h-xl ${open ? 'bg-muted' : ''} ${FOCUS}`}
         >
           {head}
         </button>
       ) : (
-        <div className="relative flex h-xl items-center gap-sm pr-xs pl-sm">{head}</div>
+        <div className="relative flex h-xl items-center gap-sm pr-xs pl-sm max-md:h-auto max-md:min-h-xl">{head}</div>
       )}
       {has && (
         <div

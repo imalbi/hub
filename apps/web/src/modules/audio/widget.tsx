@@ -53,7 +53,7 @@ function SmallAudio() {
         {!audio.data && !stale ? (
           <LoadingSkeleton label={m.tile_loading()} rows={1} className="w-2xl" />
         ) : (
-          <p className="min-w-0 flex-1 truncate text-heading">
+          <p className="min-w-4xl flex-1 truncate text-heading">
             {audio.data ? (audio.data.current?.label ?? m.audio_output_none()) : m.tile_unavailable()}
           </p>
         )}

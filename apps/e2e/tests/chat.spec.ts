@@ -802,6 +802,20 @@ test('B1 (212): follow-up row appears under latest answer at 390x844, persists o
     await page.getByRole('button', { name: 'Invia' }).click();
     await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sì, preparamele', exact: true })).toHaveCount(0);
+    await page.getByPlaceholder('Chiedi a Hub').fill('come funzionano tre seguiti?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    await expect(page.getByText('Ecco tre strade.')).toBeVisible();
+    await expect(page.getByText('SEGUITO:')).toHaveCount(0);
+    const rows = ['Sì, preparamele', 'come funziona Hub?', 'Mostrami le bozze pronte per le risposte di questa'].map(
+      (name) => page.getByRole('button', { name, exact: true }),
+    );
+    for (const row of rows) await expect(row).toBeVisible();
+    await page.reload();
+    for (const row of rows) await expect(row).toBeVisible();
+    if (shotsDir) await page.screenshot({ path: `${shotsDir}/phone-seguito-tre.png` });
+    await rows[1]?.click();
+    await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toHaveCount(2);
+    for (const row of [rows[0], rows[2]]) await expect(row ?? page).toHaveCount(0);
   } finally {
     await revokeDevices(pc, deviceName).catch(() => {});
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});

@@ -1,4 +1,5 @@
 import { answerQueries } from './desktop.ts';
+import { pickDay } from './day-field.ts';
 import { expect, test } from './fixtures.ts';
 import { clean, seed } from './calendar-data.ts';
 
@@ -52,7 +53,7 @@ for (const size of sizes) {
       await dialog.getByRole('button', { name, exact: true }).click();
     await dialog.getByLabel('Mercoledì, alle').fill('17:00');
     await dialog.getByLabel('Venerdì, dalle').fill('10:00');
-    await dialog.getByLabel('Dal', { exact: true }).fill('2026-11-16');
+    await pickDay(dialog, 'Dal', '2026-11-16');
     await page.evaluate(async () => {
       await document.fonts.ready;
     });

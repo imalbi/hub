@@ -1,28 +1,47 @@
-import { CalendarBlankIcon, PlusIcon } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { Calendar } from '../../components/ui/calendar.tsx';
+import { DayField } from '../../components/day-field.tsx';
 import { MultiSelect } from '../../components/ui/multi-select.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { Dialog } from '../../components/ui/dialog.tsx';
 import { localDay } from '../../lib/day.ts';
-import { parseDay } from '../../lib/parse-day.ts';
+import { createDraftStore } from '../../lib/drafts.ts';
 import { m } from '../../paraglide/messages.js';
-import { dayTitle, type CalendarEvent } from './days.ts';
+import { type CalendarEvent } from './days.ts';
+import { dropEmptied, useFieldDraft, type Kept } from './field-draft.ts';
 import { peopleByEvent, sameNameList } from './participants.ts';
 import { RepeatEditor } from './repeat-editor.tsx';
 import { overlappingKeys, type RuleRow } from './series-rule.ts';
 import { useCalendarContacts, useEventActions, useEventPeople } from './use-calendar.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 
-// The calendar also edits events already past, so it has no useful minimum.
-const EARLIEST = '2000-01-01';
-
 /** What the card opens on: a new event for a day, or an existing one. Null keeps it closed. */
 export type EventDraft = { event: CalendarEvent; people?: string[] } | { day: string } | null;
 export type RemovedEvent =
   | { id: string; title: string; kind: 'event' | 'series' }
   | { id: string; title: string; kind: 'occurrence'; day: string };
+
+type Fields = {
+  title: string;
+  shift: boolean;
+  person: string;
+  place: string;
+  people: string[];
+  day: string;
+  start: string;
+  end: string;
+  scope: 'day' | 'series' | null;
+  repeat: boolean;
+  rules: RuleRow[];
+  every: number | null;
+  fromDay: string;
+  untilDay: string;
+  /** A new event already written whose participants then failed: the next save updates it. */
+  savedId: string | null;
+};
+// One draft for the new event and one per edited event.
+const drafts = createDraftStore<Kept<Fields>>();
 
 /** The card for a new or an existing event: Invio saves, Esc closes, Elimina removes with Annulla (in the page). */
 export function EventDialog({
@@ -39,6 +58,7 @@ export function EventDialog({
   // Two time pairs a row do not fit the narrow card, so it widens while the repeat rule shows.
   const [wide, setWide] = useState(false);
   const close = () => {
+    if (draft && !('event' in draft)) dropEmptied(drafts, 'new', ['title', 'person']);
     setWide(false);
     onClose();
   };
@@ -59,7 +79,7 @@ export function EventDialog({
 
 const field = 'min-h-touch rounded-md bg-muted px-md text-body outline-2 outline-transparent focus:outline-accent';
 
-// Its own component so the draft starts fresh every time the dialog opens on something.
+// Its own component so its view state starts fresh every time the dialog opens on something.
 function EventForm({
   draft,
   onClose,
@@ -86,13 +106,27 @@ function EventForm({
     draftPeople ??
     (editing && fallbackPeople.isSuccess ? (peopleByEvent(fallbackPeople.data).get(editing.id) ?? []) : undefined);
 
-  const [savedId, setSavedId] = useState<string | null>(editing?.id ?? null);
-  const [title, setTitle] = useState(editing?.title ?? '');
-  const [shift, setShift] = useState(editing?.kind === 'shift');
-  const [person, setPerson] = useState(editing?.person ?? '');
-  const [place, setPlace] = useState(editing?.place ?? '');
-  const [showPlace, setShowPlace] = useState(!!editing?.place);
-  const [withChoice, setWithChoice] = useState<string[] | null>(draftPeople ?? null);
+  const openedDay = editing?.day ?? ('day' in draft ? draft.day : today);
+  const form = useFieldDraft<Fields>(drafts, editing?.id ?? 'new', {
+    title: editing?.title ?? '',
+    shift: editing?.kind === 'shift',
+    person: editing?.person ?? '',
+    place: editing?.place ?? '',
+    people: loadedPeople ?? [],
+    day: openedDay,
+    start: editing?.start ?? '',
+    end: editing?.end ?? '',
+    scope: editing?.seriesId ? null : 'day',
+    repeat: false,
+    rules: [],
+    every: null,
+    fromDay: openedDay,
+    untilDay: '',
+    savedId: editing?.id ?? null,
+  });
+  const { title, shift, person, place, day, start, end, scope, repeat, rules, every, fromDay, untilDay } = form.fields;
+  const withPeople = form.fields.people;
+  const [showPlace, setShowPlace] = useState(!!place);
   const [confirmedPeople, setConfirmedPeople] = useState<string[] | null>(draftPeople ?? null);
   const [withOpenChoice, setWithOpenChoice] = useState<boolean | null>(draftPeople ? draftPeople.length > 0 : null);
   const [withError, setWithError] = useState(false);
@@ -101,23 +135,10 @@ function EventForm({
   const focusWithRef = useRef(false);
   const focusPlaceRef = useRef(false);
   const savingRef = useRef(false);
+  useEffect(() => onWide(repeat), [repeat, onWide]);
 
-  const [day, setDay] = useState(editing?.day ?? ('day' in draft ? draft.day : today));
-  const [start, setStart] = useState(editing?.start ?? '');
-  const [end, setEnd] = useState(editing?.end ?? '');
-  const [scope, setScope] = useState<'day' | 'series' | null>(editing?.seriesId ? null : 'day');
-  const [repeat, setRepeat] = useState(false);
-  const [rules, setRules] = useState<RuleRow[]>([]);
-  const [every, setEvery] = useState<number | null>(null);
-  const [fromDay, setFromDay] = useState(editing?.day ?? ('day' in draft ? draft.day : today));
-  const [untilDay, setUntilDay] = useState('');
-  const [choosing, setChoosing] = useState(false);
-  const [typedDay, setTypedDay] = useState('');
-  const [unknownDay, setUnknownDay] = useState(false);
-
-  const withPeople = withChoice ?? loadedPeople ?? [];
   const savedPeople = confirmedPeople ?? loadedPeople ?? [];
-  const showWith = withOpenChoice ?? (loadedPeople !== undefined && loadedPeople.length > 0);
+  const showWith = withOpenChoice ?? (withPeople.length > 0 || !!loadedPeople?.length);
   const showExtras = !shift && !repeat && !editing?.seriesId;
   // Saving replaces the whole list: until the saved one is known, adding a name would drop the others.
   const canEditWith = canUseContacts && (!editing || loadedPeople !== undefined);
@@ -162,50 +183,41 @@ function EventForm({
     (!repeat || (rulesValid && fromDay !== '' && (!untilDay || untilDay >= fromDay)));
 
   function chooseScope(next: 'day' | 'series') {
-    setScope(next);
     const series = editing?.series;
     if (next === 'series' && series) {
-      setTitle(series.title);
-      setShift(series.kind === 'shift');
-      setPerson(series.person ?? '');
-      setEvery(series.every ?? null);
-      setRules(
-        series.days.flatMap(({ weekday, offset, start, end }) => {
+      form.change({
+        scope: next,
+        title: series.title,
+        shift: series.kind === 'shift',
+        person: series.person ?? '',
+        every: series.every ?? null,
+        rules: series.days.flatMap(({ weekday, offset, start, end }) => {
           const key = series.every ? offset : weekday;
           return key === undefined ? [] : [{ key, start, end }];
         }),
-      );
-      setFromDay(series.fromDay);
-      setUntilDay(series.untilDay ?? '');
-      setRepeat(true);
-      onWide(true);
+        fromDay: series.fromDay,
+        untilDay: series.untilDay ?? '',
+        repeat: true,
+      });
     } else {
-      setTitle(editing?.title ?? '');
-      setShift(editing?.kind === 'shift');
-      setPerson(editing?.person ?? '');
-      setStart(editing?.start ?? '');
-      setEnd(editing?.end ?? '');
-      setRepeat(false);
-      onWide(false);
+      form.change({
+        scope: next,
+        title: editing?.title ?? '',
+        shift: editing?.kind === 'shift',
+        person: editing?.person ?? '',
+        start: editing?.start ?? '',
+        end: editing?.end ?? '',
+        repeat: false,
+      });
     }
   }
   function changeRepeat(value: boolean) {
-    setRepeat(value);
-    onWide(value);
+    form.change({ repeat: value });
     if (value && !rules.length)
-      setRules([{ key: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, start: start || null, end: end || null }]);
-    if (value) setFromDay(day);
-  }
-  function pick(next: string) {
-    setDay(next);
-    setChoosing(false);
-    setTypedDay('');
-    setUnknownDay(false);
-  }
-  function readTypedDay() {
-    const next = parseDay(typedDay, today, 'future');
-    if (next) pick(next);
-    else setUnknownDay(true);
+      form.change({
+        rules: [{ key: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, start: start || null, end: end || null }],
+      });
+    if (value) form.change({ fromDay: day });
   }
   async function save() {
     if (!ready || pending || savingRef.current) return;
@@ -258,12 +270,12 @@ function EventForm({
       } else if (editing?.seriesId && editing.seriesDay) {
         await actions.editOccurrence.mutateAsync({ seriesId: editing.seriesId, day: editing.seriesDay, fields: input });
       } else {
-        let eventId = savedId;
+        let eventId = form.fields.savedId;
         if (eventId) await actions.update.mutateAsync({ ...input, id: eventId });
         else {
           const created = await actions.add.mutateAsync(input);
           eventId = created.id;
-          setSavedId(eventId);
+          form.change({ savedId: eventId });
         }
         const nextPeople = shift ? [] : withPeople;
         if (canEditWith && !sameNameList(nextPeople, savedPeople)) {
@@ -278,6 +290,7 @@ function EventForm({
       }
       onSaved(day);
       onClose();
+      form.clear();
     } catch {
       // The error line below says it; the draft stays.
     } finally {
@@ -298,6 +311,7 @@ function EventForm({
         onRemoved({ id: editing.id, title: editing.title, kind: 'event' });
       }
       onClose();
+      form.clear();
     } catch {
       /* The error line keeps the draft open. */
     }
@@ -341,7 +355,7 @@ function EventForm({
           />
         </div>
       )}
-      <Switch label={m.calendar_event_shift()} checked={shift} onCheckedChange={setShift} />
+      <Switch label={m.calendar_event_shift()} checked={shift} onCheckedChange={(shift) => form.change({ shift })} />
       <label className="flex flex-col gap-xs">
         <span className="text-label text-muted-foreground">
           {shift ? m.calendar_event_person() : m.calendar_event_title()}
@@ -351,7 +365,7 @@ function EventForm({
           data-initial-focus=""
           value={shift ? person : title}
           maxLength={shift ? 60 : 120}
-          onChange={(event) => (shift ? setPerson : setTitle)(event.target.value)}
+          onChange={(event) => form.change(shift ? { person: event.target.value } : { title: event.target.value })}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -362,58 +376,23 @@ function EventForm({
         />
       </label>
       {!repeat && (
-        <>
-          <div className="flex flex-col gap-xs">
-            <span className="text-label text-muted-foreground">{m.calendar_event_day()}</span>
-            <button
-              type="button"
-              aria-expanded={choosing}
-              aria-label={`${m.calendar_pick_day()}: ${dayTitle(day)}`}
-              onClick={() => setChoosing((open) => !open)}
-              className={`${field} flex cursor-pointer items-center justify-between text-left`}
-            >
-              <span>{dayTitle(day)}</span>
-              <CalendarBlankIcon className="size-icon-sm" aria-hidden />
-            </button>
-          </div>
-          {choosing && (
-            <div className="flex flex-col gap-sm rounded-md border border-border p-sm">
-              <label className="flex flex-col gap-2xs">
-                <span className="text-caption text-muted-foreground">{m.calendar_type_day()}</span>
-                <input
-                  value={typedDay}
-                  placeholder={m.calendar_type_day_placeholder()}
-                  aria-invalid={unknownDay || undefined}
-                  onChange={(event) => {
-                    setTypedDay(event.target.value);
-                    setUnknownDay(false);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      readTypedDay();
-                    }
-                  }}
-                  className={`${field} placeholder:text-muted-foreground`}
-                />
-                {unknownDay && <span className="text-caption text-danger">{m.calendar_day_unknown()}</span>}
-              </label>
-              <Calendar
-                value={day}
-                onValueChange={pick}
-                min={EARLIEST}
-                previousLabel={m.calendar_month_previous()}
-                nextLabel={m.calendar_month_next()}
-              />
-            </div>
-          )}
-        </>
+        <DayField
+          label={m.calendar_event_day()}
+          name={m.calendar_pick_day()}
+          value={day}
+          onValueChange={(day) => form.change({ day })}
+        />
       )}
       {!repeat && (
         <div className="flex gap-md">
           <label className="flex flex-1 flex-col gap-xs">
             <span className="text-label text-muted-foreground">{m.calendar_event_start()}</span>
-            <input type="time" value={start} onChange={(event) => setStart(event.target.value)} className={field} />
+            <input
+              type="time"
+              value={start}
+              onChange={(event) => form.change({ start: event.target.value })}
+              className={field}
+            />
           </label>
           <label className="flex flex-1 flex-col gap-xs">
             <span className="text-label text-muted-foreground">{m.calendar_event_end()}</span>
@@ -421,7 +400,7 @@ function EventForm({
               type="time"
               value={end}
               aria-invalid={badTimes || undefined}
-              onChange={(event) => setEnd(event.target.value)}
+              onChange={(event) => form.change({ end: event.target.value })}
               className={field}
             />
           </label>
@@ -442,7 +421,7 @@ function EventForm({
             placeholder={m.calendar_event_with_placeholder()}
             options={contactOptions}
             value={withPeople}
-            onValueChange={setWithChoice}
+            onValueChange={(people) => form.change({ people })}
             onSubmit={() => void save()}
             copy={{
               filter: m.calendar_event_with_filter(),
@@ -493,7 +472,7 @@ function EventForm({
             value={place}
             maxLength={120}
             placeholder={m.calendar_event_place_placeholder()}
-            onChange={(event) => setPlace(event.target.value)}
+            onChange={(event) => form.change({ place: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -519,10 +498,10 @@ function EventForm({
           fromDay={fromDay}
           untilDay={untilDay}
           seed={{ start: start || null, end: end || null }}
-          onEvery={setEvery}
-          onRows={setRules}
-          onFromDay={setFromDay}
-          onUntilDay={setUntilDay}
+          onEvery={(every) => form.change({ every })}
+          onRows={(rules) => form.change({ rules })}
+          onFromDay={(fromDay) => form.change({ fromDay })}
+          onUntilDay={(untilDay) => form.change({ untilDay })}
         />
       )}
       <div className="flex items-center justify-between gap-md">

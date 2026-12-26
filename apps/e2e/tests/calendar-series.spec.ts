@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { clean } from './calendar-data.ts';
+import { pickDay } from './day-field.ts';
 import { expect, test } from './fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -37,7 +38,7 @@ test('a cycle series with a split day is created and edited from the desk', asyn
   const card = await openNewShift(page);
   await card.getByRole('button', { name: 'Ogni N giorni' }).click();
   await expect(card.getByRole('group', { name: 'Ciclo di' })).toContainText('6');
-  await card.getByLabel('Dal (giorno 1)').fill('2026-11-16');
+  await pickDay(card, 'Dal (giorno 1)', '2026-11-16');
   await card.getByLabel('G1 · lun 16, dalle').fill('07:00');
   await card.getByLabel('G1 · lun 16, alle').fill('15:00');
   await card.getByRole('button', { name: 'G2', exact: true }).click();
@@ -102,7 +103,7 @@ test('a weekly series takes a second pair on a weekday', async ({ page }) => {
   await card.getByRole('button', { name: /^\+ Altra fascia: Lunedì/ }).click();
   await card.getByLabel('Lunedì, dalle').last().fill('15:00');
   await card.getByLabel('Lunedì, alle').last().fill('20:00');
-  await card.getByLabel('Dal', { exact: true }).fill('2026-11-16');
+  await pickDay(card, 'Dal', '2026-11-16');
   await expect(card.getByText('Prossimi giorni')).toHaveCount(0);
   await shot(card, 'weekly');
   await card.getByRole('button', { name: 'Salva' }).click();

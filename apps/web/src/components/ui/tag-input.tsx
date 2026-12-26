@@ -404,6 +404,9 @@ export function TagInput({
   disabled = false,
   ref,
   className = '',
+  // Said on the text box, not on the wrapper: a screen reader reads them from the focused control.
+  'aria-describedby': describedBy,
+  'aria-invalid': invalidField,
   ...props
 }: TagInputProps) {
   const reduced = useReducedMotion();
@@ -1243,7 +1246,8 @@ export function TagInput({
                   aria-controls={open ? listId : undefined}
                   aria-activedescendant={activeRow >= 0 ? `${uid}-opt-${activeRow}` : undefined}
                   aria-autocomplete={suggestions ? 'list' : undefined}
-                  aria-describedby={line ? lineId : undefined}
+                  aria-describedby={[describedBy, line ? lineId : undefined].filter(Boolean).join(' ') || undefined}
+                  aria-invalid={invalidField}
                   autoComplete="off"
                   spellCheck={false}
                   onFocus={() => {

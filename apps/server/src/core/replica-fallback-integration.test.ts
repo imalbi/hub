@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ import {
   prepareServerBoot,
   restorePendingDirPath,
 } from './replica-boot.ts';
+import { serverOffSummary } from './replica-fallback.ts';
 import { createReplicaSecondary } from './replica-secondary.ts';
 import { RESTART_EXIT_CODE } from './settings-router.ts';
 import { readServerPrivacy, serverPrivacyPath, writeServerPrivacy } from './server-privacy.ts';
@@ -34,6 +36,58 @@ const nodesStateSchema = z.object({
   peers: z.array(z.object({ nodeId: z.string(), online: z.boolean() })),
   fallback: z.object({ since: z.number(), replicaAt: z.number() }).optional(),
   fallbackNotice: z.object({ backupDate: z.string(), backupFolder: z.string(), at: z.number() }).optional(),
+});
+
+const inboxSchema = z.array(
+  z.object({ title: z.string(), summary: z.string(), link: z.string().nullable(), outcome: z.string().nullable() }),
+);
+
+async function inboxItems(app: ReturnType<typeof buildServer>) {
+  const res = await app.inject({ method: 'GET', url: '/trpc/inbox.list' });
+  return inboxSchema.parse(trpcDataEnvelope.parse(res.json()).result.data);
+}
+
+/** Pairs an invented phone on the primary and subscribes it, so the copy on the PC can push to it. */
+async function subscribePhone(app: ReturnType<typeof buildServer>) {
+  const post = async (path: string, payload: object, headers: Record<string, string> = {}) => {
+    // A LAN address, so the token is read as a device and not as the loopback owner.
+    const remoteAddress = 'authorization' in headers ? '192.0.2.5' : '127.0.0.1';
+    const res = await app.inject({ method: 'POST', url: `/trpc/${path}`, headers, payload, remoteAddress });
+    assert.equal(res.statusCode, 200, path);
+    return trpcDataEnvelope.parse(res.json()).result.data;
+  };
+  const { code } = codeSchema.parse(await post('pairing.createCode', { scope: 'owner-desk' }));
+  const { token } = tokenSchema.parse(await post('pairing.redeem', { code, deviceName: 'Phone' }));
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  await post(
+    'push.subscribe',
+    {
+      endpoint: 'https://push.example.test/phone',
+      keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') },
+    },
+    { authorization: `Bearer ${token}` },
+  );
+}
+
+/** Real network for Hub itself, a counter for the push service. */
+function countingFetch(sent: string[]): typeof fetch {
+  return async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.startsWith('https://push.example.test/')) return fetch(input, init);
+    sent.push(url);
+    return new Response(null, { status: 201 });
+  };
+}
+
+void test('the outage sentence names the day only when it is not today', () => {
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 5).getTime();
+  const sentence = (since: number, replicaAt: number) => serverOffSummary({ since, replicaAt }, new Date(at(25, 18)));
+  assert.equal(
+    sentence(at(25, 9), at(25, 8)),
+    'Dalle 9:05 Hub gira sul PC con la copia delle 8:05. Controlla che il server sia acceso e collegato.',
+  );
+  assert.match(sentence(at(24, 23), at(8, 8)), /^Dalle 23:05 del 24 dicembre .* copia delle 8:05 dell'8 dicembre\./);
 });
 
 async function waitUntil(check: () => boolean | Promise<boolean>, timeoutMs = 4000, label = 'condition') {
@@ -177,6 +231,8 @@ void test('fallback lifecycle: enter offline, write on PC, push back when primar
     payload: { name: 'baseline-agent' },
   });
   assert.equal(baseAgentRes.statusCode, 200);
+  await subscribePhone(primary.app);
+  const pushes: string[] = [];
 
   const secondaryConfig: Config = {
     ...emptyConfig,
@@ -199,6 +255,7 @@ void test('fallback lifecycle: enter offline, write on PC, push back when primar
     deps: {
       run: createFakeDesktop(),
       buildId: 'test-build',
+      fetch: countingFetch(pushes),
       exit: (code) => {
         secondaryExitCodes.push(code);
       },
@@ -229,6 +286,10 @@ void test('fallback lifecycle: enter offline, write on PC, push back when primar
   });
   assert.equal(pullRes.statusCode, 200);
 
+  // A normal secondary and a normal primary say nothing about the server.
+  assert.deepEqual(await inboxItems(secondary), []);
+  assert.deepEqual(await inboxItems(primary.app), []);
+
   // Stop primary -> secondary should write fallback.json and exit with code 75.
   await primary.app.close();
   await waitUntil(() => secondaryExitCodes.length === 1, 4000, 'secondary fallback entry exit');
@@ -244,22 +305,39 @@ void test('fallback lifecycle: enter offline, write on PC, push back when primar
   assert.equal(bootFallback.config.server.primary, undefined);
 
   const fallbackExitCodes: number[] = [];
-  secondary = buildServer({
-    dbPath: bootFallback.dbPath,
-    config: bootFallback.config,
-    fallback: bootFallback.fallback,
-    fallbackNotice: bootFallback.fallbackNotice,
-    deps: {
-      run: createFakeDesktop(),
-      buildId: 'test-build',
-      fallbackReturnMs: 40,
-      exit: (code) => {
-        fallbackExitCodes.push(code);
+  const startStandIn = async () => {
+    const app = buildServer({
+      dbPath: bootFallback.dbPath,
+      config: bootFallback.config,
+      fallback: bootFallback.fallback,
+      fallbackNotice: bootFallback.fallbackNotice,
+      deps: {
+        run: createFakeDesktop(),
+        buildId: 'test-build',
+        fetch: countingFetch(pushes),
+        fallbackReturnMs: 40,
+        exit: (code) => {
+          fallbackExitCodes.push(code);
+        },
+        replicaNow: fixedNow,
       },
-      replicaNow: fixedNow,
-    },
-  });
-  await secondary.listen({ host: '127.0.0.1', port: 0 });
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    return { app };
+  };
+  secondary = (await startStandIn()).app;
+
+  // Entering says it once, on the phone too; a restart in the same episode stays quiet.
+  const entered = await inboxItems(secondary);
+  assert.deepEqual(
+    entered.map(({ title, link, outcome }) => ({ title, link, outcome })),
+    [{ title: 'Il server non risponde', link: '/desk/system', outcome: null }],
+  );
+  await waitUntil(() => pushes.length === 1, 2000, 'outage push');
+  await secondary.close();
+  secondary = (await startStandIn()).app;
+  assert.equal((await inboxItems(secondary)).length, 1);
+  assert.equal(pushes.length, 1);
 
   // Desk state reports fallback active.
   const fallbackStateRes = await secondary.inject({ method: 'GET', url: '/trpc/nodes.state' });
@@ -319,6 +397,11 @@ void test('fallback lifecycle: enter offline, write on PC, push back when primar
     .map((a) => a.name);
   assert.ok(namesAfterSwap.includes('baseline-agent'));
   assert.ok(namesAfterSwap.includes('created-in-fallback'));
+
+  assert.deepEqual(
+    (await inboxItems(postSwapPrimary)).map(({ title, outcome }) => ({ title, outcome })),
+    [{ title: 'Il server non risponde', outcome: 'Rientrato' }],
+  );
 
   // Old live DB kept in dated backup folder (without the fallback note).
   const preRestoreDb = new DatabaseSync(join(primaryDir, 'backups', '2026-12-08', 'hub.db'), { readOnly: true });

@@ -1,16 +1,18 @@
 import { SettingsLoading } from './settings-loading.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { notFound } from '@tanstack/react-router';
 import { Suspense, useState } from 'react';
 import { HoldButton } from '../components/hold-button.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
+import { EmptyState } from '../components/ui/empty-state.tsx';
 import { Switch } from '../components/ui/switch.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { moduleUIs } from '../lib/modules.ts';
+import { createDraftStore, useDraft } from '../lib/drafts.ts';
 import { ContentBoundary } from '../shell/content-boundary.tsx';
 import { AdvancedPanel } from './advanced-panel.tsx';
 import { ChangesPanel } from './changes-panel.tsx';
+import { createConfigDrafts, useConfigDraft } from './config-draft.ts';
 import { ModuleForm } from './module-form.tsx';
 import { moduleLabel } from './module-label.ts';
 import { setAt, startsWith } from './path.ts';
@@ -19,6 +21,8 @@ import { buildForm, type Path } from './schema-fields.ts';
 
 type Issue = { path: Path; message: string };
 const key = (path: Path) => path.join('\u0000');
+const drafts = createConfigDrafts();
+const switchDrafts = createDraftStore<boolean | null>();
 
 /** One module's page: its switch, then its config as a form (Essenziale) and JSON blocks (Avanzate), saved together. */
 export function ModulePage({ name }: { name: string }) {
@@ -28,9 +32,10 @@ export function ModulePage({ name }: { name: string }) {
   const config = useQuery(trpc.settings.config.queryOptions({ module: name }));
   const save = useMutation(trpc.settings.save.mutationOptions());
   const restore = useMutation(trpc.settings.restore.mutationOptions());
-  // The draft: `null` means untouched, so the page shows what the server holds without copying it into state.
-  const [edit, setEdit] = useState<{ value: unknown } | null>(null);
-  const [enabledEdit, setEnabledEdit] = useState<boolean | null>(null);
+  // Untouched, the page shows what the server holds without copying it; edits wait here until saved or dropped.
+  const edit = useConfigDraft(drafts, name, config.data?.schema, config.data?.value);
+  const enabledDraft = useDraft(switchDrafts, name, null);
+  const enabledEdit = enabledDraft.value;
   const [blocked, setBlocked] = useState<Record<string, string>>({});
   const [issues, setIssues] = useState<Issue[]>([]);
   // Remounts controls that keep their own text when the draft is dropped.
@@ -38,18 +43,17 @@ export function ModulePage({ name }: { name: string }) {
   const [note, setNote] = useState<string | null>(null);
 
   const info = modules.data?.find((entry) => entry.name === name);
-  if (modules.data && !info) throw notFound();
+  if (modules.data && !info) return <EmptyState scene="search" title={m.page_not_found()} />;
   if (!info || !config.data) return <SettingsLoading title={moduleLabel(name)} module />;
 
   const { schema, value: stored, hasBackup } = config.data;
   const form = buildForm(schema);
-  const value = edit ? edit.value : stored;
+  const value = edit.value;
   const serverEnabled = info.status !== 'off';
   const enabled = enabledEdit ?? serverEnabled;
   // Compared with the server's value, so the draft stops counting once a save has gone through and been read back.
   const dirty =
-    (edit !== null && JSON.stringify(edit.value) !== JSON.stringify(stored)) ||
-    (enabledEdit !== null && enabledEdit !== serverEnabled);
+    JSON.stringify(value) !== JSON.stringify(stored) || (enabledEdit !== null && enabledEdit !== serverEnabled);
   const invalidJson = Object.keys(blocked).length > 0;
   const label = moduleLabel(name);
 
@@ -64,13 +68,13 @@ export function ModulePage({ name }: { name: string }) {
       .join(' ') || undefined;
 
   const reset = () => {
-    setEdit(null);
-    setEnabledEdit(null);
+    edit.clear();
+    enabledDraft.clear();
     setBlocked({});
     setIssues([]);
     setResetCount((count) => count + 1);
   };
-  const edited = (path: Path, next: unknown) => setEdit({ value: setAt(value, path, next) });
+  const edited = (path: Path, next: unknown) => edit.set(setAt(value, path, next));
   // A control with rows or text that is not a valid value yet holds Salva back until it is.
   const block = (path: Path, error: string | null) =>
     setBlocked((previous) => {
@@ -84,7 +88,7 @@ export function ModulePage({ name }: { name: string }) {
       setIssues(result.issues);
       throw new Error('invalid');
     }
-    if (result.restarting) return beginRestart(queryClient);
+    if (result.restarting) return beginRestart(queryClient, reset);
     // Nothing restarts from a terminal: the file is written and the page shows what it holds now.
     reset();
     setNote(m.settings_saved_norestart());
@@ -117,7 +121,7 @@ export function ModulePage({ name }: { name: string }) {
             aria-label={m.settings_module_switch()}
             label={m.settings_module_switch()}
             checked={enabled}
-            onCheckedChange={(next) => setEnabledEdit(next)}
+            onCheckedChange={(next) => enabledDraft.set(next)}
           />
           <div className="ml-auto flex items-center gap-sm">
             <ActionButton variant="outline" disabled={!dirty} onClick={reset}>
@@ -181,9 +185,7 @@ export function ModulePage({ name }: { name: string }) {
             onEdit={edited}
             onBlock={block}
           >
-            {SettingsHeader && serverEnabled && enabled && (
-              <SettingsHeader key={resetCount} onSelect={(next) => setEdit({ value: next })} />
-            )}
+            {SettingsHeader && serverEnabled && enabled && <SettingsHeader key={resetCount} onSelect={edit.set} />}
           </ModuleForm>
           {showAside && (
             <aside className="sticky top-4xl col-span-5 flex flex-col gap-lg">

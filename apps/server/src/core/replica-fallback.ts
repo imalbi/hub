@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { backup } from 'node:sqlite';
 import { localDate, type BackupSource } from './backup.ts';
+import { formatInboxTime, type Inbox } from './inbox.ts';
 import { readNodeTokenFile } from './node-token-file.ts';
 import {
   createReplicaArchiveStream,
@@ -27,6 +28,44 @@ const silentLog: Log = {
 };
 
 export const FALLBACK_RETURN_INTERVAL_MS = 60_000;
+
+const SERVER_OFF_PREFIX = 'server-off:';
+
+export function serverOffSummary(
+  { since, replicaAt }: Pick<FallbackRuntime, 'since' | 'replicaAt'>,
+  now: Date,
+): string {
+  const when = (at: number) => {
+    const date = new Date(at);
+    const time = formatInboxTime(date);
+    if (localDate(date) === localDate(now)) return time;
+    // "dell'8" and "dell'11": the number starts with a vowel.
+    const article = [8, 11].includes(date.getDate()) ? "dell'" : 'del ';
+    return `${time} ${article}${date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`;
+  };
+  return `Dalle ${when(since)} Hub gira sul PC con la copia delle ${when(replicaAt)}. Controlla che il server sia acceso e collegato.`;
+}
+
+/**
+ * Said by the PC standing in for the server. The Inbox keeps one item per episode and pushes it to the phone.
+ * shortcut: a push that fails because the PC has no internet either is not retried; queue it if that ever happens.
+ */
+export function announceServerOff(inbox: Pick<Inbox, 'write'>, fallback: FallbackRuntime, now: Date): void {
+  inbox.write({
+    writer: 'system',
+    title: 'Il server non risponde',
+    summary: serverOffSummary(fallback, now),
+    link: '/desk/system',
+    dedupeKey: `${SERVER_OFF_PREFIX}${fallback.since}`,
+  });
+}
+
+/** Run by the server at start: the PC's item came back with its data, and the server answering closes it. */
+export function closeServerOff(inbox: Pick<Inbox, 'openKeys' | 'resolveByDedupeKey'>): void {
+  for (const key of inbox.openKeys('system')) {
+    if (key.startsWith(SERVER_OFF_PREFIX)) inbox.resolveByDedupeKey('system', key, 'Rientrato');
+  }
+}
 
 async function writeAtomicJson(path: string, data: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
