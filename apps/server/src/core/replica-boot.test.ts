@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { coreConfigSchema } from './config-schema.ts';
@@ -279,14 +279,14 @@ void test('a fallback folder left without its marker (after a push) is kept in t
   }
 });
 
-function writeThemeChoice(path: string, choice: string | null): void {
+function writeThemeChoice(path: string, choice: string | null, updatedAt = 1): void {
   const db = new DatabaseSync(path);
   try {
     db.exec(
       'CREATE TABLE IF NOT EXISTS theme_choice (id integer PRIMARY KEY, choice text NOT NULL, updated_at integer NOT NULL)',
     );
     db.exec('DELETE FROM theme_choice');
-    if (choice !== null) db.prepare('INSERT INTO theme_choice VALUES (1, ?, 1)').run(choice);
+    if (choice !== null) db.prepare('INSERT INTO theme_choice VALUES (1, ?, ?)').run(choice, updatedAt);
   } finally {
     db.close();
   }
@@ -344,6 +344,22 @@ void test("fallback keeps the PC's shared theme, and one chosen during fallback 
     assert.deepEqual(readThemeChoice(fallbackDb), ['chosen-in-fallback']);
   });
 });
+
+for (const [name, own, chosenAt, expected] of [
+  ['chosen during the fallback comes back to the PC', 'own-theme', 5, 'chosen-in-fallback'],
+  ['chosen by a PC that shared none comes back too', null, 5, 'chosen-in-fallback'],
+  ['older than the one on the PC does not replace it', 'own-theme', 0, 'own-theme'],
+] as const)
+  void test(`a theme ${name}`, async () => {
+    await bootFallbackWithThemes(own, null, async (fallbackDb, reboot) => {
+      const pcDb = join(dirname(dirname(fallbackDb)), 'hub.db');
+      writeThemeChoice(fallbackDb, 'chosen-in-fallback', chosenAt);
+      // The restore was pushed: the marker is gone and the next boot is the normal one.
+      await rm(fallbackFilePath(pcDb));
+      await reboot();
+      assert.deepEqual(readThemeChoice(pcDb), [expected]);
+    });
+  });
 
 void test('a PC that shares no theme drops a stale row carried by the server copy', async () => {
   await bootFallbackWithThemes(null, 'stale-theme', (fallbackDb) => {

@@ -56,6 +56,7 @@ export function createFakeDesktop({
   monitorTransforms?: Record<string, number>;
 } = {}): Run {
   let sinkName = defaultName ?? '';
+  let locked = false;
   let status = 'Playing';
   let track = 0;
   let position = 12;
@@ -101,9 +102,13 @@ export function createFakeDesktop({
         'systemctl poweroff',
       ].includes(systemCommand)
     ) {
+      if (bin === 'systemd-run') locked = true;
       system.push([bin, ...args]);
       return Promise.resolve(ok(bin === 'hyprctl' ? 'ok' : ''));
     }
+    // After the change of hands: the fake's hyprlock stays up and locked once started.
+    if (systemCommand === 'pidof hyprlock') return Promise.resolve({ ...ok(), code: locked ? 0 : 1 });
+    if (systemCommand === 'hyprctl locked') return Promise.resolve(ok(String(locked)));
     if (bin === 'hyprctl' && systemCommand === 'hyprctl monitors all -j') {
       const listed = parseMonitorFixture().map((monitor) => ({
         ...monitor,

@@ -3,7 +3,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { combineHashes, hasPassStamp, hubE2eTreeHash, stampsPath, writePassStamp } from './verify-stamp.ts';
+import {
+  combineHashes,
+  hashDirectory,
+  hasPassStamp,
+  hubE2eTreeHash,
+  readPassStamps,
+  stampsPath,
+  writePassStamp,
+} from './verify-stamp.ts';
 import { findPrivateE2eFolders, privateE2eInputHash, privateE2eStampKey, privateShards } from './test-e2e-private.ts';
 import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
 
@@ -24,6 +32,8 @@ export interface Job {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** Likely to fail (screenshots): it starts before the others, since a red job stops the queue. */
+  first?: boolean;
 }
 
 /** Runs `jobs` in order with at most `slots` at once; a failing job stops new ones, running ones finish. Exit code. */
@@ -235,6 +245,23 @@ function listFiles(v: Variant, reports: string) {
   return listedFiles(v.name, status, existsSync(out) ? readReport(out) : {});
 }
 
+const takesPictures = (file: string) =>
+  readFileSync(join(root, 'apps/e2e/tests', file), 'utf8').includes('toHaveScreenshot');
+
+/** Specs with screenshots get their own jobs, queued first: an intended look change with an old baseline is the usual red. */
+export function publicParts(
+  files: { file: string; weight: number }[],
+  shards: number,
+  isPicture: (file: string) => boolean = takesPictures,
+) {
+  const pictures = files.filter(({ file }) => isPicture(file));
+  const rest = files.filter(({ file }) => !isPicture(file));
+  return [
+    ...balance(pictures, Math.max(1, shards - 1)).map((bin) => ({ ...bin, kind: 'pictures', first: true })),
+    ...balance(rest, shards).map((bin) => ({ ...bin, kind: 'rest', first: false })),
+  ];
+}
+
 export function planJobs(all: Variant[], reports: string, durations: Record<string, number>) {
   const jobs: Job[] = [];
   const reportOf: Record<string, string> = {};
@@ -273,8 +300,8 @@ export function planJobs(all: Variant[], reports: string, durations: Record<stri
       });
     // shortcut: a file with no recorded time weighs 2 s a test; the next run records the real one.
     const weighted = files.map(([file, { tests }]) => ({ file, weight: durations[`${v.name}:${file}`] ?? tests * 2 }));
-    balance(weighted, v.shards).forEach((bin, i, bins) => {
-      const label = `${v.name} ${i + 1}/${bins.length}`;
+    publicParts(weighted, v.shards).forEach((bin, i, bins) => {
+      const label = `${v.name} ${bin.kind} ${i + 1}/${bins.length}`;
       const report = join(reports, `${v.name}-${i + 1}.json`);
       reportOf[label] = report;
       jobs.push({
@@ -282,6 +309,7 @@ export function planJobs(all: Variant[], reports: string, durations: Record<stri
         command: 'pnpm',
         args: [...playwright, '--reporter=list,json', ...bin.files.map((f) => `tests/${f}`)],
         env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
+        first: bin.first,
       });
     });
   }
@@ -356,6 +384,9 @@ export function variantStampKey(v: Variant, skipVisual: boolean) {
     : `e2e:${v.name}${skipVisual ? ':novisual' : ''}`;
 }
 
+/** The module's own files at its last pass, apart from Hub's: a difference means the module itself was edited. */
+const moduleStampKey = (v: Variant) => `module:${v.name}`;
+
 export function variantInputHash(v: Variant, skipVisual: boolean) {
   return v.privateFolder
     ? privateE2eInputHash(dirname(v.privateFolder), skipVisual)
@@ -393,8 +424,23 @@ export async function runVariants(
   const durations = readDurations(durationsPath);
   const planned = (options.jobsFor ?? planJobs)(all, reports, durations);
   const { reportOf } = planned;
-  // Start long jobs first to avoid leaving a long tail while the other slots are idle.
-  const jobs = planned.jobs.toSorted((a, b) => (durations[`job:${b.label}`] ?? 0) - (durations[`job:${a.label}`] ?? 0));
+  const lastPasses = stamps ? readPassStamps(stamps) : {};
+  const moduleHashes = new Map(
+    all.flatMap((v) => (stamps && v.privateFolder ? [[v.name, hashDirectory(dirname(v.privateFolder))]] : [])),
+  );
+  const edited = all.filter(
+    (v) => moduleHashes.has(v.name) && lastPasses[moduleStampKey(v)] !== moduleHashes.get(v.name),
+  );
+  const likelyRed = new Set([
+    ...planned.jobs.filter((job) => job.first),
+    ...edited.flatMap((v) => jobsOf(v, planned.jobs)),
+  ]);
+  // Likely failures first; then long jobs, to avoid leaving a long tail while the other slots are idle.
+  const jobs = planned.jobs.toSorted(
+    (a, b) =>
+      Number(likelyRed.has(b)) - Number(likelyRed.has(a)) ||
+      (durations[`job:${b.label}`] ?? 0) - (durations[`job:${a.label}`] ?? 0),
+  );
   const empty = all.filter((v) => !jobsOf(v, jobs).length);
   if (empty.length) {
     process.stderr.write(`e2e: no job for ${empty.map((v) => v.name).join(', ')}; nothing would be tested\n`);
@@ -422,9 +468,11 @@ export async function runVariants(
     // A red job costs only its own variant the stamp: the others are not run again.
     for (const v of all.filter((entry) => jobsOf(entry, jobs).every((job) => passed.has(job)))) {
       const startHash = starts.get(v);
-      if (startHash && inputHash(v, skipVisual) === startHash)
+      if (startHash && inputHash(v, skipVisual) === startHash) {
         writePassStamp(stamps, variantStampKey(v, skipVisual), startHash);
-      else process.stderr.write(`e2e: ${v.name} inputs changed; stamp not written\n`);
+        const moduleHash = moduleHashes.get(v.name);
+        if (moduleHash) writePassStamp(stamps, moduleStampKey(v), moduleHash);
+      } else process.stderr.write(`e2e: ${v.name} inputs changed; stamp not written\n`);
     }
   }
   return code;

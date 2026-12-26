@@ -989,6 +989,19 @@ test('IA settings page holds model and cloud fields with status and privacy line
   await expect(page.getByText('Richieste in parallelo', { exact: true })).toHaveCount(0);
 });
 
+test('an action button without its own labels speaks Italian while it runs', async ({ page }) => {
+  await page.goto('/desk/settings/ia');
+  await page
+    .getByRole('region', { name: 'Modello cloud' })
+    .getByRole('button', { name: 'Aggiungi profilo', exact: true })
+    .click();
+  const dialog = page.locator('dialog[open]');
+  // The save is never answered, so the dialog stays and its button stays pending.
+  await page.route('**/trpc/*settings.save*', () => {});
+  await dialog.getByRole('button', { name: 'Aggiungi profilo', exact: true }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'In corso' })).toHaveCount(1);
+});
+
 test('IA cloud profiles: presets, write-only key, immediate switch, error locks, and delete confirmation', async ({
   page,
   pc,

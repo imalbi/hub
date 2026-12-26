@@ -40,8 +40,13 @@ export function useContributions(range: Range) {
         JSON.stringify(previous[id]) === JSON.stringify(items) ? previous : { ...previous, [id]: items },
       ),
   );
+  // A source that read through a subscription keeps its own failure: only a remount subscribes again.
+  const [round, setRound] = useState(0);
   return {
+    reload: () => setRound((previous) => previous + 1),
     items: hooks.flatMap(({ id }) => reported[id] ?? []),
-    sources: hooks.map(({ hook, id }) => <Source key={id} id={id} range={range} useItems={hook} report={report} />),
+    sources: hooks.map(({ hook, id }) => (
+      <Source key={`${id}-${round}`} id={id} range={range} useItems={hook} report={report} />
+    )),
   };
 }

@@ -3,6 +3,7 @@
 'use client';
 
 import * as React from 'react';
+import { m } from '../../paraglide/messages.js';
 import { TextMorph } from './text-morph.tsx';
 import {
   EASE_OUT,
@@ -40,13 +41,6 @@ export interface ActionButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLB
   /** Allow long labels to wrap inside narrow containers instead of overflowing on one line. */
   wrap?: boolean;
 }
-
-const DEFAULT_LABELS: Record<ActionStatus, string> = {
-  idle: 'Save changes',
-  pending: 'Saving',
-  success: 'Saved',
-  error: 'Try again',
-};
 
 function SelfDrawingCheck({ drawn, reduced, size }: { drawn: boolean; reduced: boolean; size: number | string }) {
   return (
@@ -136,8 +130,10 @@ export function ActionButton({
   // Resolve current label text
   const initialText = typeof children === 'string' ? children : defaultLabel;
   const statusLabels = {
-    ...DEFAULT_LABELS,
-    idle: initialText || DEFAULT_LABELS.idle,
+    idle: initialText || m.settings_save_only(),
+    pending: m.action_pending(),
+    success: m.action_done(),
+    error: m.tile_error(),
     ...labels,
   };
   const currentLabel = statusLabels[status];

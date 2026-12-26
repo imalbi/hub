@@ -6,12 +6,12 @@ import { configSchema } from './config.ts';
 import { openDb } from '../db/index.ts';
 import { createDeviceSockets } from './auth.ts';
 import { createAssistantRouter } from './assistant.ts';
+import { testLlm } from '../testing/llm.ts';
 import { createAssistantHistory } from './assistant-history.ts';
 import { createConfirmations } from './confirmations.ts';
 import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
-import { createLlmGate } from './llm-gate.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
 process.env.NODE_ENV = 'test';
@@ -311,7 +311,12 @@ void test('three valid actions run in order; cancellation skips successors and b
       const assistant = createAssistantRouter(
         () => actions,
         createConfirmations(),
-        async () =>
+        { warn: () => {} },
+        history,
+        undefined,
+        undefined,
+        undefined,
+        testLlm(async () =>
           Response.json({
             usage: { prompt_tokens: 100 },
             choices: [
@@ -325,9 +330,7 @@ void test('three valid actions run in order; cancellation skips successors and b
               },
             ],
           }),
-        { warn: () => {} },
-        createLlmGate(),
-        history,
+        ),
       );
       const result = await assistant
         .createCaller(

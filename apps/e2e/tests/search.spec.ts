@@ -98,6 +98,7 @@ test('on the phone: open the search, type, tap a result, arrive with the sheet c
   await expect(field).toHaveAttribute('enterkeyhint', 'search');
   await shot(page, 'phone-search-empty');
   await field.fill('faro');
+  await expect(sheet.getByRole('button', { name: 'Cancella' })).toBeVisible();
   const row = sheet.getByRole('button', { name: /Gita al faro/ });
   await expect(row).toContainText('Calendario · 20/11/2026');
   expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);

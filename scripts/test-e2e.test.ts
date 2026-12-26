@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import {
   flakyTests,
   listedFiles,
   planJobs,
+  publicParts,
   resolveWorkers,
   runQueue,
   runVariants,
@@ -364,4 +365,67 @@ void test('private jobs write a report too, one file per job', (t) => {
   assert.deepEqual(Object.keys(reportOf).toSorted(), ['private-x 1/2', 'private-x 2/2']);
   assert.equal(new Set(Object.values(reportOf)).size, 2);
   for (const j of jobs) assert.equal(j.env.PLAYWRIGHT_JSON_OUTPUT_FILE, reportOf[j.label]);
+});
+
+void test('screenshot specs get their own jobs, ahead of the others, and no file is lost', () => {
+  const files = ['a.visual.spec.ts', 'b.spec.ts', 'c.spec.ts', 'd.visual.spec.ts'].map((file) => ({ file, weight: 1 }));
+  const parts = publicParts(files, 2, (file) => file.includes('visual'));
+  assert.deepEqual(
+    parts.map(({ kind, first, files: own }) => [kind, first, own]),
+    [
+      ['pictures', true, ['a.visual.spec.ts', 'd.visual.spec.ts']],
+      ['rest', false, ['b.spec.ts']],
+      ['rest', false, ['c.spec.ts']],
+    ],
+  );
+});
+
+void test('screenshots and edited modules start before longer jobs; an unchanged module does not', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-first-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['calm', 'edited']) {
+    mkdirSync(join(dir, name, 'e2e'), { recursive: true });
+    writeFileSync(join(dir, name, 'server.ts'), 'before');
+  }
+  const durations = join(dir, 'durations');
+  writeFileSync(durations, JSON.stringify({ 'job:public rest': 445, 'job:private-calm': 100 }));
+  const all: Variant[] = [
+    { name: 'public', moduleRoot: dir, examples: false, shards: 1 },
+    ...['calm', 'edited'].map((name) => ({
+      name: `private-${name}`,
+      moduleRoot: dir,
+      examples: false,
+      shards: 1,
+      privateFolder: join(dir, name, 'e2e'),
+    })),
+  ];
+  let seen: string[] = [];
+  let round = 0;
+  const go = async () => {
+    seen = [];
+    round += 1;
+    return runVariants(all, dir, durations, {
+      stamps: join(dir, 'passes'),
+      inputHash: () => `round ${round}`,
+      jobsFor: () => ({
+        jobs: [
+          job('public rest'),
+          job('private-calm'),
+          job('private-edited'),
+          { ...job('public pictures'), first: true },
+        ],
+        reportOf: {},
+      }),
+      runJob: async (entry) => {
+        if (!entry.label.startsWith('build ')) seen.push(entry.label);
+        return 0;
+      },
+    });
+  };
+  assert.equal(await go(), 0);
+  writeFileSync(durations, JSON.stringify({ 'job:public rest': 445, 'job:private-calm': 100 }));
+  writeFileSync(join(dir, 'edited', 'server.ts'), 'after');
+  assert.equal(await go(), 0);
+  assert.deepEqual(seen.slice(0, 2).toSorted(), ['private-edited', 'public pictures']);
+  assert.deepEqual(seen.slice(2), ['public rest', 'private-calm']);
 });

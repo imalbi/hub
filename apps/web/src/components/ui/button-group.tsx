@@ -63,7 +63,7 @@ export function ButtonGroup({
   size = 'md',
   orientation = 'horizontal',
   collapseLabels = true,
-  label = 'Actions',
+  label = 'Azioni',
   className = '',
   onKeyDown,
   ...props

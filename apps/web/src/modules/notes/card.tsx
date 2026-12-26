@@ -34,6 +34,7 @@ export function NoteCard({ note, today, compact = false }: { note: Note; today?:
           {note.text}
         </button>
       ) : (
+        // raw-field: inline edit in place of the note text
         <textarea
           ref={(element) => element?.focus()}
           aria-label={m.notes_text()}

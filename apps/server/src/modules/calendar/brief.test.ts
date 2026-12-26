@@ -25,6 +25,8 @@ import { notifyDataChange } from '../../core/data-changes.ts';
 import { createCapabilityRegistry } from '../../core/capabilities.ts';
 import { createLlmGate } from '../../core/llm-gate.ts';
 import { peerOffline } from '../../core/errors.ts';
+import { testLlm } from '../../testing/llm.ts';
+import type { CoreConfig } from '../../core/config-schema.ts';
 
 process.env.NODE_ENV = 'test';
 const bullets = ['Un appuntamento in calendario.', 'Un post-it per oggi.', 'Il resto della giornata è libero.'];
@@ -53,14 +55,14 @@ void test('brief coalesces tabs, persists across DB restart, refreshes explicitl
     calls++;
     return response();
   };
-  let brief = createBrief({ db, config: config.assistant, fetcher, log: quiet, now: () => clock });
+  let brief = createBrief({ db, config: config.assistant, llm: testLlm(fetcher), log: quiet, now: () => clock });
   const results = await Promise.all([brief.ensureToday(), brief.ensureToday()]);
   assert.equal(calls, 1);
   assert.deepEqual(results[0]?.bullets, bullets);
   assert.equal(results[0]?.lastCursorAt, at.getTime());
   db.$client.close();
   db = openDb(path);
-  brief = createBrief({ db, config: config.assistant, fetcher, log: quiet, now: () => clock });
+  brief = createBrief({ db, config: config.assistant, llm: testLlm(fetcher), log: quiet, now: () => clock });
   await brief.ensureToday();
   assert.equal(calls, 1);
   clock = new Date(2026, 0, 5, 9);
@@ -113,10 +115,10 @@ void test('bounded context includes live notes, events and series occurrences wi
     config: config.assistant,
     log: quiet,
     now: () => at,
-    fetcher: async (_url, init) => {
+    llm: testLlm(async (_url, init) => {
       request = typeof init?.body === 'string' ? init.body : '';
       return response();
-    },
+    }),
   });
   const result = await brief.ensureToday();
   assert.deepEqual(result.counts, { calendar: 2, notes: 1 });
@@ -143,10 +145,10 @@ void test('the brief reads only the owner calendar, not a relative shift or even
     config: config.assistant,
     log: quiet,
     now: () => at,
-    fetcher: async (_url, init) => {
+    llm: testLlm(async (_url, init) => {
       request = typeof init?.body === 'string' ? init.body : '';
       return response();
-    },
+    }),
   });
   const result = await brief.ensureToday();
   assert.equal(result.counts.calendar, 1);
@@ -169,14 +171,16 @@ void test('background chat yields to interactive calls', async (t) => {
   );
   const brief = createBrief({
     db,
-    gate,
     config: config.assistant,
     now: () => at,
     log: quiet,
-    fetcher: async () => {
-      order.push('chat');
-      return response();
-    },
+    llm: testLlm(
+      async () => {
+        order.push('chat');
+        return response();
+      },
+      { gate },
+    ),
   });
   const background = brief.ensureToday();
   const interactive = gate(
@@ -201,23 +205,26 @@ for (const failure of ['disabled', 'network', '500', 'invalid', 'timeout']) {
       .run();
     const warnings: unknown[] = [];
     let calls = 0;
+    const log = {
+      warn: (...args: unknown[]) => {
+        warnings.push(args);
+      },
+    };
     const args = {
       db,
       config: { ...config.assistant, enabled: failure !== 'disabled' },
       now: () => at,
-      gate: createLlmGate(),
-      log: {
-        warn: (...args: unknown[]) => {
-          warnings.push(args);
+      log,
+      llm: testLlm(
+        async () => {
+          calls++;
+          if (failure === 'network') throw new Error('private provider payload');
+          if (failure === '500') return new Response('private provider payload', { status: 500 });
+          if (failure === 'timeout') return new Promise<Response>(() => {});
+          return Response.json({ choices: [{ message: { content: 'invalid' } }] });
         },
-      },
-      fetcher: async () => {
-        calls++;
-        if (failure === 'network') throw new Error('private provider payload');
-        if (failure === '500') return new Response('private provider payload', { status: 500 });
-        if (failure === 'timeout') return new Promise<Response>(() => {});
-        return Response.json({ choices: [{ message: { content: 'invalid' } }] });
-      },
+        { log },
+      ),
     };
     let brief = createBrief(args);
     const work = brief.ensureToday();
@@ -281,7 +288,7 @@ void test('cached context is available to agents, never paired devices; only loo
     await files.close();
     db.$client.close();
   });
-  const brief = createBrief({ db, config: config.assistant, fetcher: async () => response(), log: quiet });
+  const brief = createBrief({ db, config: config.assistant, llm: testLlm(async () => response()), log: quiet });
   const routes = createBriefRouter(brief);
   const context = {
     db,
@@ -312,19 +319,22 @@ void test('brief propagates Peer node offline PRECONDITION_FAILED on ensureToday
   t.after(() => db.$client.close());
   await createNotes(db, () => at).add({ text: 'Post-it', forDay: '2026-01-05' }, 'desk');
   const warnings: unknown[] = [];
+  const log = {
+    warn: (...args: unknown[]) => {
+      warnings.push(args);
+    },
+  };
   const brief = createBrief({
     db,
     config: config.assistant,
     now: () => at,
-    gate: createLlmGate(),
-    log: {
-      warn: (...args: unknown[]) => {
-        warnings.push(args);
+    log,
+    llm: testLlm(
+      async () => {
+        throw peerOffline();
       },
-    },
-    fetcher: async () => {
-      throw peerOffline();
-    },
+      { log },
+    ),
   });
 
   await assert.rejects(
@@ -358,7 +368,7 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
     now: () => clock,
     log: quiet,
     inbox: scopeInboxWriter(inbox.writer, 'calendar'),
-    fetcher: async () =>
+    llm: testLlm(async () =>
       Response.json({
         choices: [
           {
@@ -370,6 +380,7 @@ void test('B1: new daily brief writes one inbox row and same-day refresh writes 
           },
         ],
       }),
+    ),
   });
 
   await brief.ensureToday();
@@ -411,13 +422,13 @@ function prepared() {
         timer.live = false;
       };
     },
-    fetcher: async () => {
+    llm: testLlm(async () => {
       if (!online) throw new Error('offline');
       calls++;
       return Response.json({
         choices: [{ message: { content: JSON.stringify({ bullets: [`Preparato ${calls}`] }) } }],
       });
-    },
+    }),
   });
   brief.start();
   const quietTimers = () => timers.filter((timer) => timer.live && timer.ms === 10 * 60_000);
@@ -536,9 +547,9 @@ void test('delivery: the server sends the Brief at the hour of that weekday, and
           timer.live = false;
         };
       },
-      fetcher: async () => {
+      llm: testLlm(async () => {
         throw peerOffline();
-      },
+      }),
     });
   const brief = make();
   brief.start();
@@ -597,10 +608,10 @@ void test('empty day writes one-line Brief and makes zero model calls across ens
         timer.live = false;
       };
     },
-    fetcher: async () => {
+    llm: testLlm(async () => {
       calls++;
       return response();
-    },
+    }),
   });
   brief.start();
 
@@ -640,40 +651,44 @@ void test('Brief answers through cloud lane when local engine is down', async (t
   const cloudUrl = 'https://cloud.test/v1';
   let localAttempts = 0;
   let cloudAttempts = 0;
+  const assistantConfig: CoreConfig['assistant'] = {
+    ...config.assistant,
+    cloud: {
+      mode: 'fallback',
+      active: 'test',
+      profiles: [
+        {
+          id: 'test',
+          name: 'Test',
+          url: cloudUrl,
+          apiKey: 'sk-test',
+          model: 'cloud-model',
+          perMinute: 30,
+          reasoning: 'default',
+        },
+      ],
+    },
+  };
   const brief = createBrief({
     db,
-    config: {
-      ...config.assistant,
-      cloud: {
-        mode: 'fallback',
-        active: 'test',
-        profiles: [
-          {
-            id: 'test',
-            name: 'Test',
-            url: cloudUrl,
-            apiKey: 'sk-test',
-            model: 'cloud-model',
-            perMinute: 30,
-            reasoning: 'default',
-          },
-        ],
-      },
-    },
+    config: assistantConfig,
     now: () => new Date(2026, 0, 5, 9),
     log: quiet,
-    fetcher: async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.startsWith(cloudUrl)) {
-        cloudAttempts += 1;
-        return Response.json({
-          usage: { prompt_tokens: 40 },
-          choices: [{ message: { content: JSON.stringify({ bullets: ['Comprare pane.'] }) } }],
-        });
-      }
-      localAttempts += 1;
-      throw new Error('connect ECONNREFUSED');
-    },
+    llm: testLlm(
+      async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith(cloudUrl)) {
+          cloudAttempts += 1;
+          return Response.json({
+            usage: { prompt_tokens: 40 },
+            choices: [{ message: { content: JSON.stringify({ bullets: ['Comprare pane.'] }) } }],
+          });
+        }
+        localAttempts += 1;
+        throw new Error('connect ECONNREFUSED');
+      },
+      { config: assistantConfig },
+    ),
   });
 
   const result = await brief.ensureToday();
@@ -689,7 +704,7 @@ void test('every Brief procedure is denied to a remote caller', (t) => {
   t.after(() => db.$client.close());
   const appRouter = router({
     calendar: router({
-      brief: createBriefRouter(createBrief({ db, config: config.assistant, fetcher: fetch, log: quiet })),
+      brief: createBriefRouter(createBrief({ db, config: config.assistant, llm: null, log: quiet })),
     }),
   });
   // oxlint-disable-next-line no-underscore-dangle -- tRPC lists a router's procedures only through _def.
@@ -730,7 +745,7 @@ void test('brief.latest is refused to an agent when a module the Brief gathers i
   const capabilities = createCapabilityRegistry();
   capabilities.register('brief:garden', { items: () => [] });
   capabilities.register('brief:lavoro', { items: () => [] });
-  const brief = createBrief({ db, config: config.assistant, fetcher: fetch, log: quiet, capabilities });
+  const brief = createBrief({ db, config: config.assistant, llm: null, log: quiet, capabilities });
   const routes = createBriefRouter(brief);
   const base = {
     db,

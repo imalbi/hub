@@ -6,7 +6,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { PlusIcon, XIcon } from '@phosphor-icons/react';
-import { Field, useFieldIds } from './field.tsx';
+import { Field, fieldSurface, useFieldIds } from './field.tsx';
 import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from './floating.ts';
 import { NumberRoll } from './number-roll.tsx';
 import { TextMorph } from './text-morph.tsx';
@@ -150,7 +150,6 @@ function ChipsMultiSelect({
   const [own, setOwn] = React.useState(defaultValue);
   const chosen = value ?? own;
   const [open, setOpen] = React.useState(false);
-  const [focused, setFocused] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [activeIdx, setActiveIdx] = React.useState(-1);
   const [host, setHost] = React.useState<HTMLElement>(() => document.body);
@@ -292,16 +291,16 @@ function ChipsMultiSelect({
           inputRef.current?.focus();
           if (!open) openList();
         }}
-        className={`flex min-h-touch w-full flex-wrap items-center gap-xs rounded-md bg-muted px-sm py-xs text-body outline-2 transition-colors ${
-          error ? 'outline-danger' : focused || showList ? 'outline-accent' : 'outline-transparent'
-        } ${disabled ? 'cursor-default opacity-50' : 'cursor-text'}`}
+        className={`${fieldSurface({ invalid: !!error, disabled, round: false })} min-h-touch flex-wrap gap-xs px-sm py-xs text-body ${
+          disabled ? 'cursor-default' : 'cursor-text'
+        }`}
       >
         {chosen.map((item) => {
           const text = options.find((o) => o.value === item)?.label ?? item;
           return (
             <span
               key={item}
-              className="inline-flex min-h-lg max-w-full items-center gap-2xs rounded-full bg-background pr-2xs pl-xs text-caption text-foreground"
+              className="inline-flex min-h-lg max-w-full items-center gap-2xs rounded-full bg-muted pr-2xs pl-xs text-caption text-foreground"
             >
               <span className="truncate">{text}</span>
               <button
@@ -313,7 +312,7 @@ function ChipsMultiSelect({
                   removeValue(item);
                   inputRef.current?.focus();
                 }}
-                className={`flex size-md cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${INTERACTION_FOCUS}`}
+                className={`flex size-md cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-border hover:text-foreground disabled:opacity-50 ${INTERACTION_FOCUS}`}
               >
                 <XIcon aria-hidden="true" className="size-xs" />
               </button>
@@ -337,9 +336,7 @@ function ChipsMultiSelect({
           maxLength={maxLength}
           value={query}
           placeholder={chosen.length === 0 ? placeholder : undefined}
-          onFocus={() => setFocused(true)}
           onBlur={() => {
-            setFocused(false);
             // Text left in the field counts as Enter on the first row, or Save would lose it. Switching window is not leaving.
             const pick = rows[0];
             if (!trimmed || !pick || atLimit || !document.hasFocus()) return;

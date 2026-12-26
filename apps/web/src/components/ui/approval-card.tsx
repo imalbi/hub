@@ -92,13 +92,13 @@ export function ApprovalCard({
   defaultStatus = 'pending',
   onApprove,
   onDeny,
-  approveLabel = 'Approve',
+  approveLabel = 'Approva',
   holdLabel,
-  doneLabel = 'Done',
-  denyLabel = 'Deny',
+  doneLabel = 'Fatto',
+  denyLabel = 'Rifiuta',
   destructive = false,
   onEdit,
-  editLabel = 'Edit',
+  editLabel = 'Modifica',
   editing = false,
   editor,
   tapApprove = false,
@@ -257,7 +257,7 @@ export function ApprovalCard({
             }}
           >
             <span className="flex min-w-0 overflow-hidden font-normal text-muted-foreground tabular-nums">
-              <span className="sr-only">{labels?.timeLeftPrefix ?? 'Time left:'} </span>
+              <span className="sr-only">{labels?.timeLeftPrefix ?? 'Tempo rimasto:'} </span>
               <NumberRoll value={Math.floor(left / 60)} duration={600} />
               <span aria-hidden="true">:</span>
               <NumberRoll value={left % 60} format={{ minimumIntegerDigits: 2 }} direction="down" duration={600} />

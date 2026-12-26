@@ -7,14 +7,10 @@ import { extractionReviews } from '../db/schema.ts';
 import { callAgentAction } from './agent-action.ts';
 import { isOwner } from './auth.ts';
 import { LlmUnavailableError, type LlmCapability, type MailCapability } from './capabilities.ts';
-import { coreConfigSchema } from './config-schema.ts';
 import type { createConfirmations } from './confirmations.ts';
-import { llmGate } from './llm-gate.ts';
 import { LlmHttpError } from './llm-http.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import type { Context } from './trpc.ts';
-// Test-only fallback: router.ts always passes the `llm` capability (or null), so production never builds this.
-import { createIaService } from '../modules/ia/service.ts';
 
 const refSchema = z.strictObject({ source: z.string().min(1).max(80), id: z.string().min(1).max(300) });
 const recordSchema = refSchema.extend({ title: z.string().min(1).max(200), revision: z.string().min(1).max(200) });
@@ -231,29 +227,19 @@ export function createExtraction(
   app: () => AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,
   adapter: ExtractionAdapter,
-  fetcher: typeof fetch,
-  options: { model: string; numCtx: number },
-  gate = llmGate,
-  log?: { warn: (obj: Record<string, unknown>, msg: string) => void },
-  llm?: LlmCapability | null,
+  options: { numCtx: number },
+  log: { warn: (obj: Record<string, unknown>, msg: string) => void } | undefined,
+  /** null: the owner turned the `ia` module off. */
+  llm: LlmCapability | null,
   /** Modules the owner closed to Hub's own model calls (plan 264). */
   isClosed: (target: string) => boolean = () => false,
 ) {
   const numCtx = z.number().int().min(1024).max(8192).parse(options.numCtx);
-  const activeLlm: LlmCapability =
-    llm === null
-      ? {
-          lanes: () => ({ local: false, cloud: false }),
-          chat: (_input, callOptions) => Promise.reject(new LlmUnavailableError(callOptions.lane)),
-          chatStream: (_input, callOptions) => Promise.reject(new LlmUnavailableError(callOptions.lane)),
-        }
-      : (llm ??
-        createIaService({
-          config: { ...coreConfigSchema.parse({}).assistant, model: options.model, numCtx },
-          fetch: fetcher,
-          gate,
-          log: log ?? { warn() {} },
-        }).capability);
+  const activeLlm: LlmCapability = llm ?? {
+    lanes: () => ({ local: false, cloud: false }),
+    chat: (_input, callOptions) => Promise.reject(new LlmUnavailableError(callOptions.lane)),
+    chatStream: (_input, callOptions) => Promise.reject(new LlmUnavailableError(callOptions.lane)),
+  };
   async function sourceFor(selection: Selection) {
     const read = extractionSourceSchema.parse(await adapter.read(selection));
     const source = { ...read, targets: read.targets.filter((item) => !isClosed(item.source.split('-')[0] ?? '')) };

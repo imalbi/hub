@@ -50,7 +50,7 @@ export function Input({
   leading,
   trailing,
   clearable,
-  clearLabel = 'Clear',
+  clearLabel = 'Cancella',
   size = 'md',
   onValueChange,
   ref,
@@ -71,6 +71,10 @@ export function Input({
   const current = value !== undefined ? String(value) : text;
   const shakeRef = useShake<HTMLDivElement>(!!error);
   const sm = size === 'sm';
+  // A caller with its own message marks the field with aria-invalid: red ring, no second line.
+  const invalid = !!error || !!props['aria-invalid'];
+  // Date and time controls: the wide padding cuts their value and icon.
+  const native = /^(date|time|datetime-local|month|week)$/.test(props.type ?? '');
   const showClear = !!clearable && current.length > 0 && !disabled;
 
   const setRefs = (el: HTMLInputElement | null) => {
@@ -86,7 +90,7 @@ export function Input({
     <Field id={ids.id} label={label} hint={hint} error={error} required={required} className={className}>
       <div
         ref={shakeRef}
-        className={`${fieldSurface({ invalid: !!error, disabled })} ${sm ? 'h-xl text-body sm:text-label' : 'h-touch text-body sm:text-label'}`}
+        className={`${fieldSurface({ invalid, disabled })} ${sm ? 'h-xl text-body sm:text-label' : 'h-touch text-body sm:text-label'}`}
       >
         {leading && (
           <span
@@ -109,7 +113,7 @@ export function Input({
             onChange?.(e);
             onValueChange?.(e.target.value);
           }}
-          className={`h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70 ${leading ? 'pl-xs' : sm ? 'pl-sm' : 'pl-md'} ${trailing || clearable ? 'pr-2xs' : sm ? 'pr-sm' : 'pr-md'} ${inputClassName}`}
+          className={`h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70 ${native ? 'px-sm' : `${leading ? 'pl-xs' : sm ? 'pl-sm' : 'pl-md'} ${trailing || clearable ? 'pr-2xs' : sm ? 'pr-sm' : 'pr-md'}`} ${inputClassName}`}
           {...props}
         />
         {clearable && (

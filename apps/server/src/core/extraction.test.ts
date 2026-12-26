@@ -15,6 +15,7 @@ import { createConfirmations } from './confirmations.ts';
 import { createExtraction, extractionInstant, type ExtractionSource } from './extraction.ts';
 import type { LlmCapability } from './capabilities.ts';
 import { createIaService } from '../modules/ia/service.ts';
+import { testLlm } from '../testing/llm.ts';
 import { createFiles } from './files.ts';
 import { streamSpawn } from './exec.ts';
 import { createJobRunner } from './jobs.ts';
@@ -167,11 +168,9 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
       () => app,
       confirmations,
       adapter,
-      fetcher,
-      { model: 'fixture', numCtx },
-      createLlmGate(),
+      { numCtx },
       log,
-      llm,
+      llm ?? testLlm(fetcher, { config: { ...configSchema.parse({}).assistant, model: 'fixture', numCtx }, log }),
       isClosed,
     );
   const service = make();

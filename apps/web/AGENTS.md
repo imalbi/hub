@@ -10,6 +10,8 @@ Notes about one module live in `AGENTS.md` inside that module's folder (`src/mod
 
 `src/modules/devices/`, `src/components/ui/`, `src/modules/media/`, `src/modules/pomodoro/`, `src/shell/`, `src/modules/audio/`, `src/theme/`, `src/settings/`, `src/modules/system/`, `src/modules/jobs/`, `src/modules/notes/`, `src/modules/calendar/`.
 
+Every form field is a component from `components/ui` (`Input`, `Textarea`, `Select`, `PillSelect`, `StepperInput`); `pnpm lint` refuses a hand-written one, unless a `raw-field: <reason>` comment says why.
+
 ## Desk layers and scrolling
 
 In `docs/agents/web-desk-layers.md`: read it before touching desk layering, overlays or scroll containers.

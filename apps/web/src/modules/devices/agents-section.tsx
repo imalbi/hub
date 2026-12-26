@@ -12,6 +12,7 @@ import { z } from '../../lib/zod-csp.ts';
 import { m } from '../../paraglide/messages.js';
 import { AssistantHistory } from './assistant-history.tsx';
 import { lastSeen } from '../../lib/last-seen.ts';
+import { Input } from '../../components/ui/input.tsx';
 
 const coreClientSchema = z.object({ mcp: z.object({ client: z.enum(['claude', 'codex']) }) });
 
@@ -216,13 +217,7 @@ function TokenForm() {
       <form onSubmit={submit} className="flex flex-wrap items-end gap-sm">
         <label className="flex flex-col gap-xs text-label">
           {m.agents_name()}
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-            maxLength={100}
-            className="min-h-touch rounded-md border border-border bg-background px-sm text-body"
-          />
+          <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
         </label>
         <button
           type="submit"

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { MonitorConfig } from './config.ts';
 import { readMonitors, type MonitorLive } from './monitor.ts';
 import type { PowerLive } from './power.ts';
@@ -20,14 +21,31 @@ async function command(ctx: Context, bin: string, args: string[]) {
   if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `${bin} failed` });
 }
 
+// The compositor's own answer, which stays true when a lock screen dies and keeps the session covered. Asked for a few
+// seconds: hyprlock loads its picture before it locks.
+async function sessionLocked(ctx: Context) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const { code, stdout } = await ctx.run('hyprctl', ['locked']);
+    if (code === 0 && stdout.trim() === 'true') return true;
+    await sleep(100);
+  }
+  return false;
+}
+
 // hyprlock stays in the foreground until the unlock, and as a child of hub.service a Hub restart would kill it with the
-// screen locked: it gets a unit of its own. `Type=exec` makes systemd-run fail when the binary cannot start, and the
-// fixed name refuses a second one, which counts as done while the first is running.
+// screen locked: it gets a unit of its own. A second one would take the lock over and leave the first behind as an
+// orphan, so none starts while one is up, and only the compositor says whether the screen is locked.
 async function hyprlock(ctx: Context) {
-  const unit = 'hub-lock';
-  const flags = ['--user', '--collect', '--quiet', `--unit=${unit}`, '--property=Type=exec'];
-  const started = await ctx.run('systemd-run', [...flags, 'hyprlock']);
-  if (started.code !== 0) await command(ctx, 'systemctl', ['--user', 'is-active', '--quiet', `${unit}.service`]);
+  const up = async () => (await ctx.run('pidof', ['hyprlock'])).code === 0;
+  if (!(await up())) {
+    const flags = ['--user', '--collect', '--quiet', '--unit=hub-lock', '--property=Type=exec'];
+    const started = await ctx.run('systemd-run', [...flags, 'hyprlock']);
+    // Refused because another press got there first is fine; anything else cannot lock.
+    if (started.code !== 0 && !(await up()))
+      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'hyprlock did not start' });
+  }
+  if (!(await sessionLocked(ctx)))
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'the screen did not lock' });
 }
 
 // The function the owner's Hyprland config binds to the same keys: it also starts and moves the workspace's apps.

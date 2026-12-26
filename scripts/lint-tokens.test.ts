@@ -100,3 +100,38 @@ void test('a hand-written uppercase class is refused, the word in text is not', 
     );
   }
 });
+
+void test('a text field drawn by hand is refused with the component to use, other inputs and a stated reason pass', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-lint-fields-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'components/ui'), { recursive: true });
+  writeFileSync(join(dir, 'components/ui/Input.tsx'), '<input />;\n');
+  const file = join(dir, 'Form.tsx');
+  for (const allowed of [
+    '<Input type="time" />',
+    '<input type="radio" />',
+    '<input\n  onChange={() => pick()}\n  type="file"\n/>',
+    '// raw-field: edits the card in place\n<textarea />',
+    '<input // raw-field: the pill is the field\n/>',
+    '// never a bare <input> here',
+  ]) {
+    writeFileSync(file, `${allowed}\n`);
+    assert.deepEqual(lintTokens(dir), [], allowed);
+  }
+  for (const [refused, help] of [
+    ['<input />', 'use Input'],
+    ['<input\n  onChange={(e) => set(e)}\n  type="time"\n/>', 'use Input'],
+    ['<textarea rows={2} />', 'use Textarea'],
+    ['<select>', 'use Select'],
+    ['// raw-field:\n<input />', 'use Input'],
+  ] as const) {
+    writeFileSync(file, `${refused}\n`);
+    const found = lintTokens(dir);
+    assert.deepEqual(
+      found.map((v) => v.rule),
+      ['raw-field'],
+      refused,
+    );
+    assert.ok(found[0]?.text.includes(help), refused);
+  }
+});

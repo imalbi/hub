@@ -35,6 +35,18 @@ export function isClosedToCaller(
   return isAgent ? isClosedToAgents(config, target) : isClosedToAssistant(config, target);
 }
 
+/**
+ * For one module handing out another's data: the owner's own pages see all of it, a read made for a model or by an
+ * agent only what is open to it.
+ */
+export function isHiddenFromReader(
+  ctx: Parameters<typeof isClosedToCaller>[0] & { forModel?: boolean },
+  target: string,
+) {
+  const reader = ctx.client.kind === 'agent' || ctx.agentRequest === true || ctx.forModel === true;
+  return reader && isClosedToCaller(ctx, target);
+}
+
 export const closedToAgentsText = 'closed to agents';
 
 /** The owner's choice in Impostazioni, for connected agents only: Hub's own assistant and the desk never ask here. */

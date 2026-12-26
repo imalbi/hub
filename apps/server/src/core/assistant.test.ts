@@ -17,12 +17,12 @@ import {
   deniedPrefixes,
   type AssistantStreamEvent,
 } from './assistant.ts';
+import { testLlm } from '../testing/llm.ts';
 import { createAssistantHistory } from './assistant-history.ts';
 import { createConfirmations } from './confirmations.ts';
 import { streamSpawn } from './exec.ts';
 import { createFiles } from './files.ts';
 import { createJobRunner } from './jobs.ts';
-import { createLlmGate } from './llm-gate.ts';
 import { localModelsUrl, localUrl } from './llm-http.ts';
 import { defineModule } from './module.ts';
 import { listActions } from './registry.ts';
@@ -698,7 +698,12 @@ void test('A3: cancelled turn says Richiesta interrotta while unreachable model 
       const assistant = createAssistantRouter(
         () => actions,
         createConfirmations(),
-        async (_url, init) => {
+        { warn: () => {} },
+        history,
+        undefined,
+        undefined,
+        undefined,
+        testLlm(async (_url, init) => {
           calls += 1;
           if (scenario === 'unreachable') throw new Error('connect ECONNREFUSED');
           if (scenario === 'abort-planning' || (scenario === 'abort-second-pass' && calls === 2)) {
@@ -709,10 +714,7 @@ void test('A3: cancelled turn says Richiesta interrotta while unreachable model 
             usage: { prompt_tokens: 100 },
             choices: [{ message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] } }],
           });
-        },
-        { warn: () => {} },
-        createLlmGate(),
-        history,
+        }),
       );
       const result = await assistant
         .createCaller(
@@ -832,7 +834,12 @@ void test('B1: askStream streams read-tool reply chunks in order and emits singl
   const assistant = createAssistantRouter(
     () => testApp,
     confirmations,
-    async (_url, init) => {
+    { warn: () => {} },
+    history,
+    undefined,
+    undefined,
+    undefined,
+    testLlm(async (_url, init) => {
       const body = z
         .object({
           stream: z.boolean().optional(),
@@ -882,10 +889,7 @@ void test('B1: askStream streams read-tool reply chunks in order and emits singl
         },
       });
       return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    },
-    { warn: () => {} },
-    createLlmGate(),
-    history,
+    }),
   );
 
   const caller = assistant.createCaller({
@@ -977,38 +981,49 @@ void test('askStream streams the cloud read reply in pieces and asks the provide
       },
     });
 
+  const config = configSchema.parse({
+    assistant: {
+      enabled: true,
+      cloud: { mode: 'preferred', url: 'https://cloud.example/v1', apiKey: 'test-key', model: 'qwen' },
+    },
+  });
   const assistant = createAssistantRouter(
     () => testApp,
     confirmations,
-    async (_url, init) => {
-      const body = z
-        .object({
-          stream: z.boolean().optional(),
-          messages: z.array(z.object({ role: z.string() })),
-        })
-        .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
-      if (!body.messages.some((msg) => msg.role === 'tool')) {
-        return Response.json({
-          usage: { prompt_tokens: 75 },
-          choices: [
-            { message: { content: null, tool_calls: [{ function: { name: 'notes_open', arguments: '{}' } }] } },
-          ],
-        });
-      }
-      secondPassStreams.push(body.stream);
-      if (body.stream === true)
-        return new Response(sse('Hai due ', 'note: Latte e Pane.'), {
-          status: 200,
-          headers: { 'content-type': 'text/event-stream' },
-        });
-      return Response.json({
-        usage: { prompt_tokens: 90 },
-        choices: [{ message: { content: 'Hai due note: Latte e Pane.' } }],
-      });
-    },
     { warn: () => {} },
-    createLlmGate(),
     history,
+    undefined,
+    undefined,
+    undefined,
+    testLlm(
+      async (_url, init) => {
+        const body = z
+          .object({
+            stream: z.boolean().optional(),
+            messages: z.array(z.object({ role: z.string() })),
+          })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        if (!body.messages.some((msg) => msg.role === 'tool')) {
+          return Response.json({
+            usage: { prompt_tokens: 75 },
+            choices: [
+              { message: { content: null, tool_calls: [{ function: { name: 'notes_open', arguments: '{}' } }] } },
+            ],
+          });
+        }
+        secondPassStreams.push(body.stream);
+        if (body.stream === true)
+          return new Response(sse('Hai due ', 'note: Latte e Pane.'), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        return Response.json({
+          usage: { prompt_tokens: 90 },
+          choices: [{ message: { content: 'Hai due note: Latte e Pane.' } }],
+        });
+      },
+      { config: config.assistant },
+    ),
   );
 
   const caller = assistant.createCaller({
@@ -1016,12 +1031,7 @@ void test('askStream streams the cloud read reply in pieces and asks the provide
     files,
     jobs,
     run: createFakeDesktop(),
-    config: configSchema.parse({
-      assistant: {
-        enabled: true,
-        cloud: { mode: 'preferred', url: 'https://cloud.example/v1', apiKey: 'test-key', model: 'qwen' },
-      },
-    }),
+    config,
     client: { kind: 'loopback' },
     remoteAddress: '',
     sockets: createDeviceSockets(),
@@ -1055,11 +1065,14 @@ void test('B4: askStream refuses deck devices and agents and stays hidden from r
   const assistant = createAssistantRouter(
     () => emptyRouter,
     confirmations,
-    async () =>
-      Response.json({ usage: { prompt_tokens: 50 }, choices: [{ message: { content: 'no', tool_calls: [] } }] }),
     { warn: () => {} },
-    createLlmGate(),
     history,
+    undefined,
+    undefined,
+    undefined,
+    testLlm(async () =>
+      Response.json({ usage: { prompt_tokens: 50 }, choices: [{ message: { content: 'no', tool_calls: [] } }] }),
+    ),
   );
 
   for (const ctx of [
@@ -1185,7 +1198,12 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
   const assistant = createAssistantRouter(
     () => testApp,
     confirmations,
-    async (_url, init) => {
+    { warn: () => {} },
+    history,
+    () => new Set(),
+    { detachGraceMs: 40 },
+    undefined,
+    testLlm(async (_url, init) => {
       fetchCalls += 1;
       const body = z
         .object({
@@ -1296,12 +1314,7 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
         },
       });
       return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    },
-    { warn: () => {} },
-    createLlmGate(),
-    history,
-    () => new Set(),
-    { detachGraceMs: 40 },
+    }),
   );
 
   function makeCtx(client: Client) {

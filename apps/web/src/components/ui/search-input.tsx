@@ -38,7 +38,7 @@ export function SearchInput({
   debounce = 250,
   loading = false,
   shortcut = '/',
-  placeholder = 'Search',
+  placeholder = 'Cerca',
   value,
   defaultValue,
   onValueChange,

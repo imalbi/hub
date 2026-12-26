@@ -281,6 +281,29 @@ function carryThemeChoice(fromDb: string, toDb: string): void {
   }
 }
 
+// The way back: a theme chosen during the fallback returns to the PC, unless the PC's row is newer.
+// shortcut: sharing turned off during the fallback leaves no row and is not copied back; needs a timestamped null.
+function returnThemeChoice(fallbackDb: string, pcDb: string): void {
+  try {
+    const from = new DatabaseSync(fallbackDb, { readOnly: true });
+    const to = new DatabaseSync(pcDb);
+    try {
+      const row = from.prepare('SELECT choice, updated_at FROM theme_choice WHERE id = 1').get();
+      if (!row) return;
+      to.prepare(
+        `INSERT INTO theme_choice (id, choice, updated_at) VALUES (1, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET choice = excluded.choice, updated_at = excluded.updated_at
+         WHERE excluded.updated_at > theme_choice.updated_at`,
+      ).run(row.choice ?? null, row.updated_at ?? null);
+    } finally {
+      from.close();
+      to.close();
+    }
+  } catch {
+    // A missing or damaged theme table must never stop the boot.
+  }
+}
+
 async function copyVerifiedReplicaToFallback(
   replicaDir: string,
   fallbackDir: string,
@@ -357,6 +380,7 @@ export async function prepareSecondaryBoot<TConfig extends CoreConfig>({
     if (!markerInfo && (await safeStat(fallbackDir))) {
       // After a push, writes made between the pushed snapshot and the exit live only here: keep, never delete.
       await assertNoSymlinks(fallbackDir);
+      returnThemeChoice(fallbackDbPath(dbPath), dbPath);
       const backupRoot = resolveBackupRoot(dbPath, backupDir);
       await mkdir(backupRoot, { recursive: true, mode: 0o700 });
       await rename(fallbackDir, join(backupRoot, `${localDate(new Date())}-fallback-${Date.now()}`));

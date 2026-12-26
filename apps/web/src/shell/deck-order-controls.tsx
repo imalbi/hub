@@ -87,6 +87,7 @@ export function DeckOrderControls({
                       >
                         ↓
                       </button>
+                      {/* raw-field: the deck is an old iPhone, its native picker is better there */}
                       <select
                         className={controlClass}
                         aria-label={m.deck_other_page({ tile: tile.label() })}

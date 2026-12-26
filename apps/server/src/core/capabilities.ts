@@ -144,6 +144,8 @@ export type LlmOptions = {
   front?: boolean;
   /** No other model can answer: the cloud is tried even while it rests after a timeout. */
   lastResort?: boolean;
+  /** The caller logs a failure itself, so `ia.failed` would say it twice. */
+  callerLogs?: boolean;
 };
 export type LlmChatInput = Omit<ChatInput, 'model' | 'numCtx' | 'signal' | 'reasoningEffort' | 'onData'> & {
   numCtx?: number;

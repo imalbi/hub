@@ -33,6 +33,7 @@ export function DeckAppearance() {
         <DeckThemeList />
         <label className="flex min-h-touch items-center justify-between gap-md text-label">
           {m.theme_radius()}
+          {/* raw-field: the deck is an old iPhone, its native picker is better there */}
           <select
             className={selectClass}
             value={radius}
@@ -59,6 +60,7 @@ export function DeckAppearance() {
         </label>
         <label className="flex min-h-touch items-center justify-between gap-md text-label">
           {m.theme_backdrop()}
+          {/* raw-field: the deck is an old iPhone, its native picker is better there */}
           <select
             className={selectClass}
             value={backdrop}

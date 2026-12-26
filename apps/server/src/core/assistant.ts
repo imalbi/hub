@@ -38,12 +38,9 @@ import { MAX_TURN_ACTIONS, type createAssistantHistory } from './assistant-histo
 import type { createConfirmations } from './confirmations.ts';
 import { LlmUnavailableError, type LlmCapability, type LlmChatInput, type LlmOptions } from './capabilities.ts';
 import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
-import { llmGate } from './llm-gate.ts';
 import { listActions, validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 import { localDay } from './day.ts';
-// Test-only fallback: router.ts always passes the `llm` capability (or null), so production never builds this.
-import { createIaService } from '../modules/ia/service.ts';
 
 // These actions change access or setup, which a sentence must never change.
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
@@ -234,8 +231,9 @@ function proposalOutcome({ id, path, input, saved, savedId }: Proposal, waiting:
   return `Salvato dall'utente: ${data}.${change}`;
 }
 
+// "cambia" and "sposta" count as an order about the card (first word, or with its pronoun), not as news ("cambia casa").
 const correctionRe =
-  /^\s*(?:no|anzi|ops|scus\p{L}*|pardon)(?!\p{L})|(?<!\p{L})(?:intendevo|volevo dire|correggi\p{L}*|cambia\p{L}*|sposta\p{L}*|chiamal[ao]|mettil[ao]|in realtà)(?!\p{L})/iu;
+  /^\s*(?:no|anzi|ops|scus\p{L}*|pardon|cambia|sposta)(?!\p{L})|(?<!\p{L})(?:intendevo|volevo dire|correggi\p{L}*|(?:cambia|sposta)r?l[oaie]|(?:puoi|potresti)\s+(?:cambi|spost)are|chiamal[ao]|mettil[ao]|in realtà)(?!\p{L})/iu;
 const additionRe = /(?<!\p{L})(?:anche|pure|inoltre|aggiungi|altr[oaie])(?!\p{L})/iu;
 const eventSchema = z.object({ title: z.string(), day: z.string(), start: z.string().optional() });
 
@@ -359,18 +357,18 @@ export type CoreContext = (
 export function createAssistantRouter(
   app: () => AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,
-  fetcher: typeof fetch,
   log: Pick<FastifyBaseLogger, 'warn'>,
-  gate = llmGate,
   history: ReturnType<typeof createAssistantHistory>,
   hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
-  streamOptions?: AssistantStreamOptions,
-  specialists?: ReadonlyMap<string, RegisteredSpecialist>,
-  llm?: LlmCapability | null,
+  streamOptions: AssistantStreamOptions | undefined,
+  specialists: ReadonlyMap<string, RegisteredSpecialist> | undefined,
+  /** null: the owner turned the `ia` module off. */
+  llm: LlmCapability | null,
   // The dated calendar and notes lines come from the Calendario module, wired by router.ts.
   coreContext: CoreContext = (_db, now) => ({ today: localDay(now), lines: [] }),
   personalDataOf: (module: string) => PersonalData | undefined = () => undefined,
 ) {
+  const activeLlm = llm ?? disabledLlm;
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
   const runTtlMs = streamOptions?.runTtlMs ?? STREAM_RUN_TTL_MS;
   const maxRuns = streamOptions?.maxRuns ?? STREAM_RUN_MAX_ENTRIES;
@@ -384,18 +382,13 @@ export function createAssistantRouter(
     if (proposals.size > MAX_REMEMBERED_TURNS && oldest !== undefined) proposals.delete(oldest);
   }
 
-  function resolveLlm(assistantConfig: Context['config']['assistant']): LlmCapability {
-    if (llm === null) return disabledLlm;
-    if (llm !== undefined) return llm;
-    return createIaService({ config: assistantConfig, fetch: fetcher, gate, log }).capability;
-  }
-
   function logCloudFailure(error: unknown) {
     const failure = classifyCloudFailure(error);
     log.warn(
       {
         event: 'assistant.cloud.failed',
         kind: failure.kind,
+        errorName: error instanceof Error ? error.name : typeof error,
         ...(failure.status !== undefined ? { status: failure.status } : {}),
         ...(failure.detail !== undefined ? { detail: failure.detail } : {}),
       },
@@ -440,6 +433,8 @@ export function createAssistantRouter(
     onChunk?: (chunk: string) => void,
     handedOff = false,
   ): Promise<AssistantAnswer> {
+    // Every read below is for a model: modules that hand out another's data check this.
+    ctx = { ...ctx, forModel: true };
     const config = ctx.config.assistant;
     if (!config.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
     const found = input.specialist ? specialists?.get(input.specialist) : undefined;
@@ -696,7 +691,6 @@ export function createAssistantRouter(
           { role: 'user', content: input.clarification.reply },
         );
       }
-      const activeLlm = resolveLlm(config);
       const cloud = config.cloud;
       const cloudSource = activeLlm.lanes().cloud ? buildCloudSource() : undefined;
       type Source = { cloud: boolean; tools: typeof tools; messages: typeof messages; offered: typeof actions };
@@ -723,6 +717,7 @@ export function createAssistantRouter(
                 {
                   feature: 'assistant',
                   lane: 'cloud',
+                  callerLogs: true,
                   front: true,
                   lastResort,
                   timeoutMs: cloudChatTimeoutMs,
@@ -1060,6 +1055,7 @@ export function createAssistantRouter(
             const cloudOptions: LlmOptions = {
               feature: 'assistant',
               lane: 'cloud',
+              callerLogs: true,
               front: true,
               // The plan came from the cloud, so only the cloud can finish this answer.
               lastResort: true,
@@ -1261,7 +1257,7 @@ export function createAssistantRouter(
       }),
     state: loopbackProcedure.query(({ ctx }) => {
       const { enabled } = ctx.config.assistant;
-      return { enabled, cloud: resolveLlm(ctx.config.assistant).lanes().cloud };
+      return { enabled, cloud: activeLlm.lanes().cloud };
     }),
     // Opening the palette loads the model while the sentence is typed: an empty `messages` list only loads it.
     warm: loopbackProcedure
@@ -1269,7 +1265,6 @@ export function createAssistantRouter(
       .mutation(({ ctx }) => {
         const config = ctx.config.assistant;
         if (!config.enabled) return { loading: false };
-        const activeLlm = resolveLlm(config);
         if (!activeLlm.lanes().local) return { loading: false };
         // Not awaited: a failed load only makes the first question slower, and `ask` reports it then.
         void activeLlm

@@ -339,6 +339,11 @@ const titles = (items: ReadonlyArray<{ input: unknown }>) =>
 for (const [words, next] of [
   ['Scusa, alle 20', { ...dinner, start: '20:00' }],
   ['Anzi, chiamala Cenone', { ...dinner, title: 'Cenone' }],
+  ['Spostala alle 20', { ...dinner, start: '20:00' }],
+  ['Puoi spostarla alle 20?', { ...dinner, start: '20:00' }],
+  ['Puoi spostare alle 20?', { ...dinner, start: '20:00' }],
+  ['Cambia orario, alle 20', { ...dinner, start: '20:00' }],
+  ['No, sposta alle 20', { ...dinner, start: '20:00' }],
 ] as const)
   void test(`a correction takes the place of the waiting proposal: ${words}`, async (t) => {
     const talk = await conversation([[['calendar_add', dinner]], [['calendar_add', next]]]);
@@ -361,6 +366,16 @@ for (const [words, next] of [
     await talk.ask(words);
     assert.equal(talk.pending().length, 2);
   });
+
+void test('news that says "cambia" keeps the waiting all-day event of the same day', async (t) => {
+  const vet = { title: 'Veterinario', day: '2026-12-18' };
+  const tyres = { title: 'Cambio gomme', day: '2026-12-18' };
+  const talk = await conversation([[['calendar_add', vet]], [['calendar_add', tyres]]]);
+  t.after(() => talk.app.close());
+  await talk.ask('Segna il veterinario venerdì');
+  await talk.ask('Venerdì Amos cambia gomme');
+  assert.equal(talk.pending().length, 2);
+});
 
 void test('every local request has a length limit, so a model that repeats itself cannot hold the queue', async (t) => {
   const talk = await conversation([[['hub_answer', { text: 'Ciao.' }]]]);

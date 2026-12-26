@@ -9,6 +9,7 @@ export function DeckThemeList() {
   return (
     <label className="flex min-h-touch items-center justify-between gap-md text-label">
       {m.theme_title()}
+      {/* raw-field: the deck is an old iPhone, its native picker is better there */}
       <select
         value={theme}
         onChange={(event) => setTheme(event.target.value)}

@@ -9,6 +9,7 @@ import { createExtractionRouter } from './extraction-router.ts';
 import { createExtractionAdapter } from './extraction-adapter.ts';
 import { createCapabilityRegistry, type NewMailEvent } from './capabilities.ts';
 import { createExtraction, startAutoMailExtraction } from './extraction.ts';
+import { testLlm } from '../testing/llm.ts';
 import { createConfirmations } from './confirmations.ts';
 import type { Context } from './trpc.ts';
 import { openDb } from '../db/index.ts';
@@ -167,10 +168,16 @@ void test('all extraction router procedures reject device, agent and loopback ag
     () => router({}),
     createConfirmations(),
     adapter,
-    async () => {
-      throw new Error('No model access');
-    },
-    { model: 'fixture', numCtx: 8192 },
+    { numCtx: 8192 },
+    undefined,
+    testLlm(
+      async () => {
+        throw new Error('No model access');
+      },
+      {
+        config: { ...configSchema.parse({}).assistant, model: 'fixture', numCtx: 8192 },
+      },
+    ),
   );
   const routes = createExtractionRouter(service, caps, adapter);
   const ctx: Context = {
@@ -238,11 +245,17 @@ void test('extraction.pending lists ready reviews and startAutoMailExtraction pr
     () => router({}),
     createConfirmations(),
     adapter,
-    async (url, init) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
-      return fixture.fetch(address, init) ?? Response.error();
-    },
-    { model: 'fixture', numCtx: 8192 },
+    { numCtx: 8192 },
+    undefined,
+    testLlm(
+      async (url, init) => {
+        const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+        return fixture.fetch(address, init) ?? Response.error();
+      },
+      {
+        config: { ...configSchema.parse({}).assistant, model: 'fixture', numCtx: 8192 },
+      },
+    ),
   );
   const routes = createExtractionRouter(service, caps, adapter);
   const ctx: Context = {

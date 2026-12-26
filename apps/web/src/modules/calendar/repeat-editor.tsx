@@ -5,9 +5,8 @@ import { StepperInput } from '../../components/ui/stepper-input.tsx';
 import { addDays, dayDate } from '../../lib/day.ts';
 import { m } from '../../paraglide/messages.js';
 import { cyclePreview, overlappingKeys, pairsText, type RuleRow } from './series-rule.ts';
+import { Input } from '../../components/ui/input.tsx';
 
-const field = 'min-h-touch rounded-md bg-muted px-md text-body outline-2 outline-transparent focus:outline-accent';
-const timeField = `${field} aria-invalid:outline-danger w-full min-w-0`;
 const PREVIEW_DAYS = 12;
 const DEFAULT_CYCLE = 6;
 const dateLabel = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric' });
@@ -125,22 +124,22 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
             <div className="flex min-w-0 flex-1 flex-col gap-sm">
               {pairs.map((row, index) => (
                 <div key={`${key}-${rows.indexOf(row)}`} className="flex items-center gap-sm">
-                  <input
+                  <Input
                     aria-label={m.calendar_repeat_day_start({ day: name })}
                     aria-invalid={bad.has(key) || undefined}
                     type="time"
                     value={row.start ?? ''}
                     onChange={(event) => edit(row, { start: event.target.value || null })}
-                    className={timeField}
+                    className="min-w-0"
                   />
                   <span className="text-caption text-muted-foreground">{m.calendar_pair_to()}</span>
-                  <input
+                  <Input
                     aria-label={m.calendar_repeat_day_end({ day: name })}
                     aria-invalid={bad.has(key) || undefined}
                     type="time"
                     value={row.end ?? ''}
                     onChange={(event) => edit(row, { end: event.target.value || null })}
-                    className={timeField}
+                    className="min-w-0"
                   />
                   {pairs.length > 1 && (
                     <button

@@ -177,3 +177,42 @@ test('edits and persists a schedule, keeps fixed backup readonly, and deletes a 
   await expect(list.getByRole('heading', { name: '3 programmati' })).toBeVisible();
   await expect(list.getByRole('button', { name: /Controlla posta/ })).toHaveCount(0);
 });
+
+test.describe('on the phone', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('an edit waits for its schedule until saved, and never covers a newer one', async ({ page, request }) => {
+    await seedBoardSchedules(request);
+    await page.goto('/desk/system?tab=schedules');
+    const list = page.getByRole('region', { name: 'Programmati' });
+    const editor = page.getByRole('region', { name: 'Modifica programmato' });
+    const row = list.getByRole('button', { name: /Raccogli offerte/ });
+    const time = editor.getByRole('textbox', { name: 'Ora', exact: true });
+    const back = page.getByRole('button', { name: 'Indietro' });
+
+    await row.click();
+    await time.fill('04:15');
+    await back.click();
+    await list.getByRole('button', { name: /Controlla posta/ }).click();
+    await back.click();
+    await row.click();
+    await expect(time).toHaveValue('04:15');
+
+    await editor.getByRole('button', { name: 'Salva' }).click();
+    await back.click();
+    await expect(row).toContainText('04:15');
+
+    // Saved, so no draft is left; a new one gives way when the schedule changes under it.
+    await row.click();
+    await time.fill('05:00');
+    await back.click();
+    const other = await page.context().newPage();
+    await other.goto('/desk/system?tab=schedules');
+    await other.getByRole('button', { name: /Raccogli offerte/ }).click();
+    await other.getByRole('textbox', { name: 'Ora', exact: true }).fill('06:30');
+    await other.getByRole('button', { name: 'Salva' }).click();
+    await expect(row).toContainText('06:30');
+    await row.click();
+    await expect(time).toHaveValue('06:30');
+  });
+});

@@ -219,6 +219,7 @@ export function PhonePill({
               }}
             >
               <div className="relative flex min-w-0 flex-1">
+                {/* raw-field: one bare line inside the pill, with its own animated placeholder */}
                 <textarea
                   ref={textareaRef}
                   rows={1}

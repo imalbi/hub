@@ -31,11 +31,9 @@ export const calendarModule = defineModule({
   create({
     db,
     capabilities,
-    fetch,
     log,
     inbox,
     llmConfig,
-    llmGate,
     nodeRole,
     onCapability,
     briefHours,
@@ -56,9 +54,7 @@ export const calendarModule = defineModule({
     const brief = createBrief({
       db,
       config: assistantConfig ?? coreConfigSchema.shape.assistant.parse({}),
-      fetcher: fetch,
       log,
-      ...(llmGate ? { gate: llmGate } : {}),
       llm: () => capabilities.get('llm') ?? null,
       capabilities,
       // The e2e fake seeds Inbox rows itself: a Brief row would change every page's unread badge by test order.

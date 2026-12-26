@@ -15,6 +15,7 @@ import { RepeatEditor } from './repeat-editor.tsx';
 import { overlappingKeys, type RuleRow } from './series-rule.ts';
 import { useCalendarContacts, useEventActions, useEventPeople } from './use-calendar.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
+import { Input } from '../../components/ui/input.tsx';
 
 /** What the card opens on: a new event for a day, or an existing one. Null keeps it closed. */
 export type EventDraft = { event: CalendarEvent; people?: string[] } | { day: string } | null;
@@ -76,8 +77,6 @@ export function EventDialog({
     </Dialog>
   );
 }
-
-const field = 'min-h-touch rounded-md bg-muted px-md text-body outline-2 outline-transparent focus:outline-accent';
 
 // Its own component so its view state starts fresh every time the dialog opens on something.
 function EventForm({
@@ -360,7 +359,7 @@ function EventForm({
         <span className="text-label text-muted-foreground">
           {shift ? m.calendar_event_person() : m.calendar_event_title()}
         </span>
-        <input
+        <Input
           key={shift ? 'person' : 'title'}
           data-initial-focus=""
           value={shift ? person : title}
@@ -372,7 +371,6 @@ function EventForm({
               void save();
             }
           }}
-          className={field}
         />
       </label>
       {!repeat && (
@@ -387,21 +385,15 @@ function EventForm({
         <div className="flex gap-md">
           <label className="flex flex-1 flex-col gap-xs">
             <span className="text-label text-muted-foreground">{m.calendar_event_start()}</span>
-            <input
-              type="time"
-              value={start}
-              onChange={(event) => form.change({ start: event.target.value })}
-              className={field}
-            />
+            <Input type="time" value={start} onChange={(event) => form.change({ start: event.target.value })} />
           </label>
           <label className="flex flex-1 flex-col gap-xs">
             <span className="text-label text-muted-foreground">{m.calendar_event_end()}</span>
-            <input
+            <Input
               type="time"
               value={end}
               aria-invalid={badTimes || undefined}
               onChange={(event) => form.change({ end: event.target.value })}
-              className={field}
             />
           </label>
         </div>
@@ -467,7 +459,7 @@ function EventForm({
       {showExtras && showPlaceField && (
         <label className="flex flex-col gap-xs">
           <span className="text-label text-muted-foreground">{m.calendar_event_place()}</span>
-          <input
+          <Input
             ref={placeInputRef}
             value={place}
             maxLength={120}
@@ -479,7 +471,6 @@ function EventForm({
                 void save();
               }
             }}
-            className={`${field} placeholder:text-muted-foreground`}
           />
         </label>
       )}

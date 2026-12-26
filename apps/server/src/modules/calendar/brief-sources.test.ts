@@ -7,6 +7,7 @@ import { createNotes } from '../notes/notes.ts';
 import { collectNoteItems, createBrief } from './brief.ts';
 import { createCapabilityRegistry, type CapabilityRegistry } from '../../core/capabilities.ts';
 import { configSchema } from '../../core/config.ts';
+import { testLlm } from '../../testing/llm.ts';
 
 process.env.NODE_ENV = 'test';
 const config = configSchema.parse({ assistant: { enabled: true } });
@@ -35,7 +36,7 @@ async function briefFor(setup: (registry: CapabilityRegistry) => void, isClosed?
   const brief = createBrief({
     db,
     config: config.assistant,
-    fetcher,
+    llm: testLlm(fetcher),
     log: { warn: (...args: unknown[]) => void warns.push(args) },
     now: () => at,
     capabilities: registry,

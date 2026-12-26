@@ -2,9 +2,11 @@ import { CaretLeftIcon, CaretRightIcon, PlusIcon } from '@phosphor-icons/react';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { addDays } from '../../lib/day.ts';
+import { useIsOn } from '../../lib/enabled-modules.ts';
 import { capitalize } from '../jobs/schedule-format.ts';
 import { m } from '../../paraglide/messages.js';
 import { useContributions } from './contributions.tsx';
+import { DayFailure, dayRetry } from './day-failure.tsx';
 import {
   agendaDays,
   agendaName,
@@ -21,6 +23,7 @@ import {
 import { PhoneEntryRow } from './phone-entry-row.tsx';
 import { useEvents } from './use-calendar.tsx';
 import { PhoneTitle } from '../../components/phone-title.tsx';
+import { useNotes } from '../notes/use-notes.ts';
 
 const AGENDA_LOOKAHEAD_DAYS = 30;
 const DAY_DOT_PX = 4;
@@ -59,8 +62,18 @@ export function PhoneCalendar({
     to: agendaEnd >= stripEnd ? agendaEnd : stripEnd,
   };
 
-  const events = useEvents(range);
-  const { items, sources } = useContributions(range);
+  const events = useEvents(range, 'calendar', true);
+  const isOn = useIsOn();
+  // The post-its arrive through the contributions, which cannot tell a failed read from none.
+  const notes = useNotes();
+  const failure = dayRetry(events, isOn('notes') ? notes : null);
+  const retry =
+    failure &&
+    (async () => {
+      reload();
+      await failure();
+    });
+  const { items, sources, reload } = useContributions(range);
   const byDay = entriesByDay(events.data ?? [], items);
   const shown = new Map([...byDay].map(([day, entries]) => [day, filterEntries(entries, show)] as const));
   const list = agendaDays(shown, selected, AGENDA_LOOKAHEAD_DAYS);
@@ -144,10 +157,12 @@ export function PhoneCalendar({
         })}
       </fieldset>
 
+      {retry && <DayFailure retry={retry} />}
+
       {events.isPending ? (
         <LoadingSkeleton label={m.tile_loading()} variant="list" leading="dot" rows={5} />
       ) : list.length === 0 ? (
-        <EmptyState scene="calendar" title={m.calendar_empty()} />
+        !retry && <EmptyState scene="calendar" title={m.calendar_empty()} />
       ) : (
         // The page is a `fill` surface: the agenda is its own scroller, and pb-phone-clear keeps the last day above the pill.
         <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pb-phone-clear">

@@ -30,6 +30,8 @@ export function TogglePills<T extends string | number>({
   className = '',
 }: TogglePillsProps<T>) {
   const order = options.map((option) => option.id);
+  // A week stays on one row on the phone too; longer sets wrap at touch size.
+  const fillClass = options.length > 7 ? 'basis-touch' : 'min-w-0 basis-0';
   return (
     <fieldset aria-label={label} className={`flex flex-wrap gap-xs ${className}`}>
       {options.map((option) => (
@@ -40,7 +42,7 @@ export function TogglePills<T extends string | number>({
           aria-pressed={value.includes(option.id)}
           onClick={() => onValueChange(toggleValue(order, value, option.id))}
           className={`min-h-touch cursor-pointer rounded-full border border-border text-label text-foreground not-aria-pressed:hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background ${
-            fill ? 'flex-1 basis-touch px-0' : 'px-md'
+            fill ? `flex-1 px-0 ${fillClass}` : 'px-md'
           } ${INTERACTION_FOCUS} ${INTERACTION_PRESS}`}
         >
           {option.label}

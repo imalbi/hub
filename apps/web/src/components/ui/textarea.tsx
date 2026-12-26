@@ -26,7 +26,7 @@ import { EASE_OUT, useInteractionReducedMotion } from './ui-interaction-motion.t
  *            amber in the last tenth, red at the limit
  *   error    same as every field: red line, hint gives way, shake
  *
- * Text is 16px on phones so iOS never zooms the page on focus.
+ * Text is 1rem (16px) on phones so iOS never zooms the page on focus.
  * ───────────────────────────────────────────────────────── */
 
 export interface TextareaProps extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'onSubmit'> {
@@ -49,7 +49,7 @@ export interface TextareaProps extends Omit<React.TextareaHTMLAttributes<HTMLTex
   textareaClassName?: string;
 }
 
-const TYPE = 'px-md py-[9px] text-[16px] leading-[1.5] sm:text-[13.5px] sm:leading-[1.55]';
+const TYPE = 'px-md py-sm text-body sm:text-label';
 const FADE = 14;
 
 const subscribeNoop = () => () => {};
@@ -97,7 +97,7 @@ export function Textarea({
   const shakeRef = useShake<HTMLDivElement>(!!error);
 
   // Height from the mirror, in whole lines between minRows and maxRows (line metrics read from CSS, so
-  // the 16px phone type and the 13.5px desktop type both measure right).
+  // the phone type and the desk type both measure right).
   React.useLayoutEffect(() => {
     const el = mirror.current;
     if (!el) return;

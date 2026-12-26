@@ -8,6 +8,7 @@ import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import type { TodayDay } from '../lib/module-ui.ts';
 import { useNow } from '../lib/use-now.ts';
 import { useContributions } from '../modules/calendar/contributions.tsx';
+import { DayFailure, dayRetry } from '../modules/calendar/day-failure.tsx';
 import { agendaDays, dayTitle, entriesByDay, weekdayName } from '../modules/calendar/days.ts';
 import { EventDialog, type EventDraft } from '../modules/calendar/event-dialog.tsx';
 import { capitalize } from '../modules/jobs/schedule-format.ts';
@@ -38,10 +39,11 @@ export function PhoneToday() {
   const evening = now.getHours() >= TOMORROW_FROM_HOUR;
   const tomorrow = addDays(today, 1);
   const range = { from: today, to: addDays(today, UPCOMING_DAYS) };
-  const eventsQuery = useEvents(range, 'today');
+  const eventsQuery = useEvents(range, 'today', true);
   const contributions = useContributions(range);
   const notesQuery = useNotes();
   const [draft, setDraft] = useState<EventDraft>(null);
+  const retry = dayRetry(eventsQuery, notesOn ? notesQuery : null);
   const openEntry = useOpenEntry(setDraft);
   const showUndo = useEventUndo();
 
@@ -97,7 +99,7 @@ export function PhoneToday() {
         <h2 className="mb-2xs text-caps text-muted-foreground">{m.phone_today_scheduled()}</h2>
         {eventsQuery.isPending ? (
           <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />
-        ) : todayEntries.length === 0 && actionLines.length === 0 && dueNotes.length === 0 ? (
+        ) : !retry && todayEntries.length === 0 && actionLines.length === 0 && dueNotes.length === 0 ? (
           <p className="py-sm text-label text-muted-foreground">{m.phone_today_empty()}</p>
         ) : (
           <ul className="flex flex-col divide-y divide-dashed divide-border">
@@ -114,6 +116,7 @@ export function PhoneToday() {
             ))}
           </ul>
         )}
+        {retry && <DayFailure retry={retry} />}
       </section>
 
       {evening && (
@@ -121,7 +124,7 @@ export function PhoneToday() {
           <h2 className="mb-2xs text-caps text-muted-foreground">{m.today_tomorrow({ day: dayTitle(tomorrow) })}</h2>
           {eventsQuery.isPending || (tomorrowEmpty && firstLoads > 0) ? (
             <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />
-          ) : tomorrowEmpty ? (
+          ) : !retry && tomorrowEmpty ? (
             <p className="py-sm text-label text-muted-foreground">{m.phone_today_tomorrow_empty()}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-dashed divide-border">
@@ -138,6 +141,7 @@ export function PhoneToday() {
               ))}
             </ul>
           )}
+          {retry && <DayFailure retry={retry} />}
         </section>
       )}
 

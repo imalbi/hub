@@ -3,6 +3,7 @@ import { HoldButton } from '../components/hold-button.tsx';
 import { Select } from '../components/ui/select.tsx';
 import { m } from '../paraglide/messages.js';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
+import { Input } from '../components/ui/input.tsx';
 
 type Field = NonNullable<ReturnType<typeof paletteFields>>[number];
 
@@ -92,7 +93,7 @@ export function PaletteForm({ action, run }: { action: RegistryAction; run: (inp
         ) : (
           <label key={name} className="flex flex-col gap-xs text-label">
             {name}
-            <input
+            <Input
               name={name}
               type={schema.type === 'string' ? 'text' : 'number'}
               required={required}
@@ -103,7 +104,6 @@ export function PaletteForm({ action, run }: { action: RegistryAction; run: (inp
               minLength={schema.minLength}
               maxLength={schema.maxLength}
               pattern={schema.pattern}
-              className="min-h-touch rounded-md border border-border bg-background px-sm text-body"
             />
           </label>
         );

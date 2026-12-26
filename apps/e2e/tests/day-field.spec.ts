@@ -33,7 +33,7 @@ for (const viewport of [
     const until = card.getByRole('button', { name: 'Fino al: ' });
     await until.click();
     // Under its own field, inside the screen.
-    const panel = typed.locator('xpath=../..');
+    const panel = typed.locator('xpath=ancestor::label/..');
     await expect(panel).toBeInViewport({ ratio: 0.99 });
     await expect(until).toBeInViewport({ ratio: 0.99 });
     const [button, box] = await Promise.all([until.boundingBox(), panel.boundingBox()]);

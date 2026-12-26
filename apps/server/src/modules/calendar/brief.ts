@@ -18,9 +18,7 @@ import { closedToAgentsText, isClosedToCaller } from '../../core/agent-privacy.t
 import { onDataChange } from '../../core/data-changes.ts';
 import { isPeerOffline } from '../../core/errors.ts';
 import type { CoreConfig } from '../../core/config-schema.ts';
-import { llmGate } from '../../core/llm-gate.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../core/trpc.ts';
-import { createIaService } from '../ia/service.ts';
 
 export type BriefCalendarItem = {
   day: string;
@@ -117,9 +115,7 @@ function defaultSchedule(fn: () => void, ms: number) {
 export function createBrief({
   db,
   config,
-  fetcher,
   log,
-  gate = llmGate,
   llm,
   now = () => new Date(),
   inbox,
@@ -131,10 +127,9 @@ export function createBrief({
 }: {
   db: Db;
   config: CoreConfig['assistant'];
-  fetcher: typeof fetch;
   log: Pick<FastifyBaseLogger, 'warn'>;
-  gate?: typeof llmGate;
-  llm?: LlmCapability | null | (() => LlmCapability | null | undefined);
+  /** null: the owner turned the `ia` module off. */
+  llm: LlmCapability | null | (() => LlmCapability | null);
   now?: () => Date;
   inbox?: ModuleInboxWriter;
   onCapability?: (capability: string, listener: () => void) => () => void;
@@ -218,11 +213,8 @@ export function createBrief({
     chatStream: (_input, options) => Promise.reject(new LlmUnavailableError(options.lane)),
   };
   // Looked up per call: the `ia` module may be created after the module that owns the Brief.
-  const fallbackLlm = () => createIaService({ config, fetch: fetcher, gate, log }).capability;
   function activeLlm(): LlmCapability {
-    const resolved = typeof llm === 'function' ? llm() : llm;
-    if (resolved === null) return unavailableLlm;
-    return resolved ?? fallbackLlm();
+    return (typeof llm === 'function' ? llm() : llm) ?? unavailableLlm;
   }
 
   async function summarize(day: string, items: z.infer<typeof itemsSchema>) {

@@ -612,3 +612,18 @@ test('the PC follows the theme shared with its bar and changes it from Aspetto, 
     await share(null);
   }
 });
+
+test('a typed theme name waits through Esc until Annulla', async ({ page }) => {
+  await createFrom(page, 'Muschio');
+  const maker = makerOf(page);
+  const name = maker.getByLabel('Nome');
+  const initial = await name.inputValue();
+  await name.fill('Berenice');
+  await page.keyboard.press('Escape');
+  await expect(maker).toBeHidden();
+  await page.getByRole('button', { name: 'Crea un tema' }).click();
+  await expect(name).toHaveValue('Berenice');
+  await maker.getByRole('button', { name: 'Annulla' }).click();
+  await page.getByRole('button', { name: 'Crea un tema' }).click();
+  await expect(name).toHaveValue(initial);
+});

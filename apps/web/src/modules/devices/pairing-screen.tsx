@@ -4,9 +4,9 @@ import type { FormEvent } from 'react';
 import { m } from '../../paraglide/messages.js';
 import { replaceToken, useTRPC } from '../../lib/trpc.ts';
 import { DeckFrame } from '../../shell/deck-frame.tsx';
+import { Input } from '../../components/ui/input.tsx';
 
 const field = 'flex flex-col gap-xs text-label';
-const input = 'rounded-md border border-border bg-surface p-md';
 
 export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' | 'chat' | 'guest' }) {
   const trpc = useTRPC();
@@ -55,24 +55,23 @@ export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' 
       )}
       <label className={field}>
         {m.pairing_code()}
-        <input
+        <Input
           name="code"
           required
           inputMode="numeric"
           autoComplete="one-time-code"
           pattern="[0-9]{6}"
           maxLength={6}
-          className={`${input} text-body tracking-pairing-code tabular-nums`}
+          inputClassName="tracking-pairing-code tabular-nums"
         />
       </label>
       <label className={field}>
         {m.pairing_name()}
-        <input
+        <Input
           name="name"
           required
           maxLength={40}
           defaultValue={variant === 'desk' ? m.pairing_desk_default_name() : m.pairing_default_name()}
-          className={`${input} text-body`}
         />
       </label>
       <button

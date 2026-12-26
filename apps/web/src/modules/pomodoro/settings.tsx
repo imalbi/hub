@@ -8,6 +8,7 @@ import { Popover } from '../../components/ui/popover.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
+import { Input } from '../../components/ui/input.tsx';
 
 type Settings = inferRouterInputs<AppRouter>['pomodoro']['configure'];
 
@@ -114,7 +115,7 @@ export function PomodoroSettings({ settings }: { settings: Settings | undefined 
               {fields.map((field) => (
                 <label key={field.name} className="flex flex-col gap-2xs text-caption text-muted-foreground">
                   {field.label}
-                  <input
+                  <Input
                     type="number"
                     name={field.name}
                     required
@@ -122,7 +123,7 @@ export function PomodoroSettings({ settings }: { settings: Settings | undefined 
                     max={field.name === 'longBreakEvery' ? 100 : 1440}
                     step={1}
                     defaultValue={settings[field.name]}
-                    className="min-h-touch rounded-md border border-border bg-surface px-sm text-body text-foreground tabular-nums"
+                    inputClassName="tabular-nums"
                   />
                 </label>
               ))}

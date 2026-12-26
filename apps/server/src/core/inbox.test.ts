@@ -726,7 +726,7 @@ void test('inbox.read hides closed modules from an agent, before the limit, and 
   add('calendar', 'Brief del mattino');
   add('garden', 'Annaffiare');
   add('garden', 'Potare');
-  const brief = createBrief({ db, config: configSchema.parse({}).assistant, fetcher: fetch, log: { warn() {} } });
+  const brief = createBrief({ db, config: configSchema.parse({}).assistant, llm: null, log: { warn() {} } });
   const app = router({ calendar: router({ brief: createBriefRouter(brief) }) });
   const routes = createInboxRouter(inbox, () => app);
   const base = {

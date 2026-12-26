@@ -41,11 +41,11 @@ export function fieldSurface({
   invalid?: boolean;
   disabled?: boolean;
   round?: boolean;
-}) {
+} = {}) {
   const ring = invalid
     ? 'shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--danger)_55%,transparent)] focus-within:shadow-[inset_0_0_0_1px_var(--danger),0_0_0_3px_color-mix(in_oklab,var(--danger)_14%,transparent)]'
     : 'shadow-[inset_0_0_0_1px_var(--border)] [&:not(:focus-within)]:hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_24%,var(--border))] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_color-mix(in_oklab,var(--accent)_16%,transparent)]';
-  return `relative flex w-full items-center bg-background text-foreground transition-[box-shadow,background-color,opacity] duration-200 ease-out ${round ? 'rounded-full' : 'rounded-md'} ${ring} ${
+  return `relative flex w-full items-center outline-2 outline-transparent bg-background text-foreground transition-[box-shadow,background-color,opacity] duration-200 ease-out ${round ? 'rounded-full' : 'rounded-md'} ${ring} ${
     disabled ? 'pointer-events-none opacity-50' : ''
   }`;
 }

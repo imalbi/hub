@@ -226,7 +226,7 @@ export function createIaService({
     try {
       return await route(snapshot, options, runOnLocal, runOnCloud, hasEmitted);
     } catch (error) {
-      if (!options.signal?.aborted && !(error instanceof LlmUnavailableError)) {
+      if (!options.signal?.aborted && !options.callerLogs && !(error instanceof LlmUnavailableError)) {
         const { kind, status } = classifyCloudFailure(error);
         log.warn(
           {

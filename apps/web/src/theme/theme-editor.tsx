@@ -1,7 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { ButtonGroup } from '../components/ui/button-group.tsx';
+import { Input } from '../components/ui/input.tsx';
+import { createDraftStore } from '../lib/drafts.ts';
 import { useTRPC } from '../lib/trpc.ts';
+import { useFieldDraft, type Kept } from '../modules/calendar/field-draft.ts';
 import { m } from '../paraglide/messages.js';
 import { contrastFailures } from './contrast.ts';
 import { hueOf, textRatio, type Mode } from './derive.ts';
@@ -41,6 +44,9 @@ const rest = [
 const quietButton =
   'min-h-touch rounded-full border border-border px-lg text-label hover:bg-muted focus-visible:outline focus-visible:outline-accent';
 
+// The typed name waits through Esc; a save and Annulla give it up.
+const nameDrafts = createDraftStore<Kept<{ name: string }>>();
+
 /** The maker of a custom theme, one colour plus dark or light, drawn in the side sheet; every change shows behind it. */
 export function ThemeEditor({
   draft,
@@ -54,7 +60,8 @@ export function ThemeEditor({
   const trpc = useTRPC();
   const { setDraft } = useTheme();
   const save = useMutation(trpc.theme.save.mutationOptions());
-  const [name, setName] = useState(draft.name);
+  const form = useFieldDraft(nameDrafts, `${draft.id ?? 'new'}-${draft.base}`, { name: draft.name });
+  const { name } = form.fields;
   // The stored values as they are until the colour or the mode moves, so saving a new name changes nothing else.
   const [values, setValues] = useState(draft.values);
   const [grey, setGrey] = useState(false);
@@ -93,7 +100,12 @@ export function ThemeEditor({
         if (failing) return;
         save.mutate(
           { id: draft.id, name, base: draft.base, values },
-          { onSuccess: ({ id }) => onSaved(id, { name, values }) },
+          {
+            onSuccess: ({ id }) => {
+              form.clear();
+              onSaved(id, { name, values });
+            },
+          },
         );
       }}
     >
@@ -194,15 +206,22 @@ export function ThemeEditor({
         )}
       </div>
       <footer className="flex gap-sm border-t border-border px-xl py-md">
-        <input
+        <Input
           value={name}
           required
           maxLength={40}
           aria-label={m.theme_name()}
-          onChange={(event) => setName(event.target.value)}
-          className="min-h-touch min-w-0 flex-1 rounded-full border border-border bg-background px-lg text-body text-foreground"
+          onChange={(event) => form.change({ name: event.target.value })}
+          className="min-w-0 flex-1"
         />
-        <button type="button" onClick={onCancel} className={quietButton}>
+        <button
+          type="button"
+          onClick={() => {
+            form.clear();
+            onCancel();
+          }}
+          className={quietButton}
+        >
           {m.theme_cancel()}
         </button>
         <button

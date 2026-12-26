@@ -363,12 +363,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     () => registered,
     confirmations,
     extractionAdapter,
-    deps.fetch,
-    {
-      ...assistantConfig,
-      numCtx: Math.min(assistantConfig.numCtx, 8192),
-    },
-    gate,
+    { numCtx: Math.min(assistantConfig.numCtx, 8192) },
     deps.log,
     llm,
     closedToAssistant,
@@ -415,9 +410,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   const assistant = createAssistantRouter(
     () => registered,
     confirmations,
-    assistantFetch,
     deps.log,
-    gate,
     history,
     hiddenRemote,
     undefined,

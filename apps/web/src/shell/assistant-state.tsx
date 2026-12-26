@@ -396,7 +396,9 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
       .then(() => {
         markApproval(item, 'denied');
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        // No code: the request never got there (or the PC is off), and the proposal is still waiting.
+        if (isPeerOfflineError(error) || !(error instanceof TRPCClientError) || error.data?.code === undefined) return;
         markApproval(item, 'expired');
       });
   }

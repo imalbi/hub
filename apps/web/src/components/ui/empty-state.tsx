@@ -477,9 +477,9 @@ function DefaultEmptyState({
                   icon={act.icon}
                   labels={{
                     idle: act.label,
-                    pending: act.pendingLabel ?? 'Working',
-                    success: act.successLabel ?? 'Done',
-                    error: act.errorLabel ?? 'Try again',
+                    pending: act.pendingLabel ?? 'In corso',
+                    success: act.successLabel ?? 'Fatto',
+                    error: act.errorLabel ?? 'Riprova',
                   }}
                   onClick={() => {
                     void run();

@@ -5,10 +5,11 @@ import { parseDay, type Direction } from '../lib/parse-day.ts';
 import { dayTitle } from '../modules/calendar/days.ts';
 import { m } from '../paraglide/messages.js';
 import { Calendar } from './ui/calendar.tsx';
+import { fieldSurface } from './ui/field.tsx';
+import { Input } from './ui/input.tsx';
 
 // The calendar also reaches days already past, so it has no useful minimum of its own.
 const EARLIEST = '2000-01-01';
-const box = 'min-h-touch rounded-md px-md text-body outline-2 outline-transparent focus:outline-accent';
 // The whole field, a frame later: scroll anchoring may push the button out of view when the picker grows the page.
 const reveal = (panel: HTMLDivElement | null) => {
   if (panel) requestAnimationFrame(() => panel.parentElement?.scrollIntoView({ block: 'nearest' }));
@@ -29,7 +30,6 @@ export function DayField({
   direction = 'future',
   clearLabel,
   error,
-  inset,
 }: {
   label: string;
   /** The label stays as the accessible name, for a caller that already shows one. */
@@ -45,10 +45,9 @@ export function DayField({
   /** Offers to empty the field, only where an empty day means something. */
   clearLabel?: string;
   error?: string;
-  /** On a `bg-muted` panel, where the field's own muted ground would not show. */
+  /** No effect since every field has one ground; kept for catalog callers. */
   inset?: boolean;
 }) {
-  const ground = inset ? 'bg-surface' : 'bg-muted';
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [unknown, setUnknown] = useState(false);
@@ -95,7 +94,7 @@ export function DayField({
           aria-label={`${name}: ${shown}`}
           aria-describedby={error ? errorId : undefined}
           onClick={() => (open ? close() : setOpen(true))}
-          className={`${box} ${ground} flex cursor-pointer items-center justify-between gap-sm text-left`}
+          className={`${fieldSurface({ invalid: !!error })} min-h-touch cursor-pointer justify-between gap-sm px-md text-left text-body sm:text-label`}
         >
           <span>{shown}</span>
           <CalendarBlankIcon className="size-icon-sm shrink-0" aria-hidden />
@@ -110,7 +109,7 @@ export function DayField({
         <div ref={reveal} className="flex flex-col gap-sm">
           <label className="flex flex-col gap-2xs">
             <span className="text-caption text-muted-foreground">{m.calendar_type_day()}</span>
-            <input
+            <Input
               value={typed}
               placeholder={m.calendar_type_day_placeholder()}
               aria-invalid={unknown || undefined}
@@ -124,7 +123,6 @@ export function DayField({
                   readTyped();
                 }
               }}
-              className={`${box} ${ground} min-w-0 placeholder:text-muted-foreground`}
             />
             {unknown && <span className="text-caption text-danger">{m.calendar_day_unknown()}</span>}
           </label>

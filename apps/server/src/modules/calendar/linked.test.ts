@@ -6,6 +6,7 @@ import { createBrief } from './brief.ts';
 import { configSchema } from '../../core/config.ts';
 import { createInbox, scopeInboxWriter } from '../../core/inbox.ts';
 import { createCalendarSecretary } from './secretary.ts';
+import { testLlm } from '../../testing/llm.ts';
 
 process.env.NODE_ENV = 'test';
 const fields = { title: 'Colloquio Vetrix (Meet)', day: '2026-12-14', start: '11:15', end: null };
@@ -66,8 +67,9 @@ void test('C3: the Brief and the 30-minute reminder see a linked event', async (
     config: configSchema.parse({ assistant: { enabled: true } }).assistant,
     log: { warn() {} },
     now: () => at,
-    fetcher: async () =>
+    llm: testLlm(async () =>
       Response.json({ message: { content: JSON.stringify({ bullets: ['Colloquio alle 11:15.'] }) } }),
+    ),
   });
   assert.equal((await brief.ensureToday()).counts.calendar, 1);
   const inbox = createInbox({ db, now: () => at.getTime() });

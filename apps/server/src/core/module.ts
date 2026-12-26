@@ -342,4 +342,4 @@ export { z };
 export type { PersonalData };
 
 export { localDay } from './day.ts';
-export { isClosedToCaller } from './agent-privacy.ts';
+export { isClosedToCaller, isHiddenFromReader } from './agent-privacy.ts';

@@ -14,6 +14,8 @@ import { addDays, localDay } from '../../lib/day.ts';
 import { parseDay } from '../../lib/parse-day.ts';
 import { laterDay } from './days.ts';
 import { closeCapture, useNotesUi } from './store.ts';
+import { Input } from '../../components/ui/input.tsx';
+import { Textarea } from '../../components/ui/textarea.tsx';
 
 type When = 'today' | 'tomorrow' | 'other';
 
@@ -101,10 +103,11 @@ function CaptureForm() {
         </div>
       )}
       <div className="flex flex-col gap-xs">
-        <textarea
+        <Textarea
           data-initial-focus=""
           aria-label={m.notes_text()}
-          rows={3}
+          minRows={3}
+          showCount={false}
           maxLength={280}
           value={text}
           onChange={(event) => form.change({ text: event.target.value })}
@@ -114,7 +117,6 @@ function CaptureForm() {
               void save();
             }
           }}
-          className="resize-none rounded-md bg-muted px-md py-sm text-body outline-2 outline-transparent focus:outline-accent"
         />
       </div>
       <div className="flex items-center justify-between gap-md">
@@ -147,7 +149,7 @@ function CaptureForm() {
         <div className="flex flex-col gap-sm rounded-md border border-border p-sm">
           <label className="flex flex-col gap-2xs">
             <span className="text-caption text-muted-foreground">{m.notes_type_day()}</span>
-            <input
+            <Input
               value={typedDay}
               placeholder={m.notes_type_day_placeholder()}
               aria-invalid={unknownDay || undefined}
@@ -161,7 +163,6 @@ function CaptureForm() {
                   readTypedDay();
                 }
               }}
-              className="min-h-touch rounded-md bg-muted px-md text-body outline-2 outline-transparent placeholder:text-muted-foreground focus:outline-accent"
             />
             {unknownDay && (
               <span role="alert" className="text-caption text-danger">

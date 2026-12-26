@@ -138,3 +138,12 @@ test("a cycle series is a dashed muted card in the week, like someone else's shi
   await expect(shift).toHaveCSS('border-top-style', 'dashed');
   await expect(page.getByRole('region', { name: 'mercoledì 18 novembre' }).getByText('Persona C')).toHaveCount(0);
 });
+
+test('on the phone the seven weekdays share one row', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const card = await openNewShift(page);
+  const pills = card.getByRole('group', { name: 'Giorni' }).getByRole('button');
+  await expect(pills).toHaveCount(7);
+  const tops = await pills.evaluateAll((all) => all.map((pill) => Math.round(pill.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+});

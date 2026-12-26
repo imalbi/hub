@@ -106,7 +106,7 @@ export function PillSelect({
   onValueChange,
   label,
   describedBy,
-  placeholder = 'Choose',
+  placeholder = 'Scegli',
   display,
   renderValue,
   mono = false,

@@ -176,3 +176,25 @@ test('a proposal Hub refuses says why on the card, without opening the form', as
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('a proposal whose Annulla never reached Hub still waits', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/desk/assistant');
+    await page.getByPlaceholder('Chiedi a Hub').fill(ASK);
+    await page.getByRole('button', { name: 'Invia' }).click();
+    const cancel = proposalCard(page, TITLE).getByRole('button', { name: 'Annulla', exact: true });
+    await page.route('**/trpc/confirmations.deny*', (route) => route.abort());
+    const failed = page.waitForEvent('requestfailed', (request) => request.url().includes('confirmations.deny'));
+    await cancel.click();
+    await failed;
+    await page.unroute('**/trpc/confirmations.deny*');
+    // The second tap reaches Hub: the card was not thrown away by the first.
+    await cancel.click();
+    await expect(page.getByRole('group', { name: /^Annullata: / })).toBeVisible();
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});

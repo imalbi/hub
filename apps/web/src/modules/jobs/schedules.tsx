@@ -27,6 +27,7 @@ import { useNarrow } from '../../lib/use-narrow.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { m } from '../../paraglide/messages.js';
 import { moduleLabel } from '../../settings/module-label.ts';
+import { useFieldDraft, type Kept } from '../calendar/field-draft.ts';
 import {
   DEFAULT_DAILY_TIME,
   DEFAULT_EVERY_MINUTES,
@@ -414,6 +415,10 @@ function ReadonlySchedulePanel({ item, label, now }: { item: ScheduleItem; label
   );
 }
 
+type EditFields = Pick<NewDraft, 'kind' | 'time' | 'weekdays' | 'everyMinutes'> & { enabled: boolean };
+// One per schedule: an edit waits through Back and a look at another row.
+const editDrafts = createDraftStore<Kept<EditFields>>();
+
 function EditSchedulePanel({
   item,
   label,
@@ -436,12 +441,15 @@ function EditSchedulePanel({
   onRunNow: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const [kind, setKind] = useState<'daily' | 'every'>(item.kind);
-  const [time, setTime] = useState(item.time ?? DEFAULT_DAILY_TIME);
+  const form = useFieldDraft<EditFields>(editDrafts, item.id, {
+    kind: item.kind,
+    time: item.time ?? DEFAULT_DAILY_TIME,
+    weekdays: item.weekdays,
+    everyMinutes: item.everyMinutes ?? DEFAULT_EVERY_MINUTES,
+    enabled: item.enabled,
+  });
+  const { kind, time, weekdays, everyMinutes, enabled } = form.fields;
   const [timeError, setTimeError] = useState<string | undefined>(undefined);
-  const [weekdays, setWeekdays] = useState<number | null>(item.weekdays);
-  const [everyMinutes, setEveryMinutes] = useState(item.everyMinutes ?? DEFAULT_EVERY_MINUTES);
-  const [enabled, setEnabled] = useState(item.enabled);
 
   const outcome = formatEditorOutcome(item, now);
 
@@ -459,6 +467,7 @@ function EditSchedulePanel({
         everyMinutes: null,
         enabled,
       });
+      form.clear();
       return;
     }
     await onSave({
@@ -469,6 +478,7 @@ function EditSchedulePanel({
       everyMinutes,
       enabled,
     });
+    form.clear();
   }
 
   return (
@@ -476,20 +486,24 @@ function EditSchedulePanel({
       <div className="flex max-w-dialog-lg flex-col gap-lg">
         <ScheduleWhenFields
           kind={kind}
-          onKindChange={setKind}
+          onKindChange={(next) => form.change({ kind: next })}
           time={time}
           onTimeChange={(next) => {
-            setTime(next);
+            form.change({ time: next });
             setTimeError(undefined);
           }}
           timeError={timeError}
           weekdays={weekdays}
-          onWeekdaysChange={setWeekdays}
+          onWeekdaysChange={(next) => form.change({ weekdays: next })}
           everyMinutes={everyMinutes}
-          onEveryMinutesChange={setEveryMinutes}
+          onEveryMinutesChange={(next) => form.change({ everyMinutes: next })}
         />
 
-        <Switch label={m.schedules_enabled_label()} checked={enabled} onCheckedChange={setEnabled} />
+        <Switch
+          label={m.schedules_enabled_label()}
+          checked={enabled}
+          onCheckedChange={(next) => form.change({ enabled: next })}
+        />
 
         {outcome ? (
           <p className={outcome.danger ? 'text-label text-danger' : 'text-label text-muted-foreground'}>

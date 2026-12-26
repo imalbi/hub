@@ -176,6 +176,7 @@ export default defineConfig<Options>({
               'chat.spec.ts',
               'chat-cloud.spec.ts',
               'phone-desk.spec.ts',
+              'phone-errors.spec.ts',
               'proposal.spec.ts',
               'query-error.spec.ts',
               'loading.spec.ts',

@@ -10,6 +10,7 @@ import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { stepStatusLabel } from './assistant-step.ts';
+import { Input } from '../components/ui/input.tsx';
 
 const outlineButton =
   'inline-flex min-h-touch items-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted disabled:opacity-50';
@@ -350,6 +351,7 @@ export function DeskVoice({
                 )}
                 <div className="flex items-center gap-xs rounded-md border border-border bg-surface p-xs pl-md">
                   {isEditing ? (
+                    // raw-field: borderless, inside the box it shares with the edit buttons
                     <input
                       ref={editField}
                       id="voice-understood"
@@ -438,13 +440,13 @@ export function DeskVoice({
                     {answer.clarification}
                   </label>
                   <div className="flex items-center gap-xs">
-                    <input
+                    <Input
                       id="voice-clarification-reply"
                       type="text"
                       value={replyText}
                       maxLength={300}
                       onChange={(event) => setReplyDraft({ question: clarificationText, text: event.target.value })}
-                      className="min-h-touch min-w-0 flex-1 rounded-md border border-border bg-surface px-md text-body text-foreground focus:outline-none"
+                      className="min-w-0 flex-1"
                     />
                     <button type="submit" className={primaryButton} disabled={blocked || !replyText.trim()}>
                       {m.assistant_continue()}

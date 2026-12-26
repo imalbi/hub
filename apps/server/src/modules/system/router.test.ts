@@ -84,22 +84,68 @@ void test('after the change of hands lock and workspaces leave Caelestia, withou
   assert.deepEqual(system, [lockUnit, ['hyprctl', 'eval', 'require("utils.functions").toggle("hub")()']]);
 });
 
-for (const { title, active, status } of [
-  { title: 'a press while already locked succeeds', active: 0, status: 200 },
-  { title: 'a hyprlock that cannot start is an error', active: 3, status: 500 },
+// `pidof` says whether a hyprlock is up, `hyprctl locked` whether the compositor holds the session: `lockedAfter` is the
+// number of reads that still answer false.
+for (const { title, up, lockedAfter, startCode, starts, status } of [
+  { title: 'already locked: nothing is started', up: true, lockedAfter: 0, startCode: 0, starts: 0, status: 200 },
+  {
+    title: 'a locked session whose hyprlock died gets a new one',
+    up: false,
+    lockedAfter: 0,
+    startCode: 0,
+    starts: 1,
+    status: 200,
+  },
+  { title: 'locked a moment after the start', up: false, lockedAfter: 2, startCode: 0, starts: 1, status: 200 },
+  {
+    title: 'an orphan hyprlock is not "locked" and no second one starts',
+    up: true,
+    lockedAfter: Infinity,
+    startCode: 0,
+    starts: 0,
+    status: 500,
+  },
+  {
+    title: 'a hyprlock that exits at once is an error',
+    up: false,
+    lockedAfter: Infinity,
+    startCode: 0,
+    starts: 1,
+    status: 500,
+  },
+  {
+    title: 'a hyprlock that cannot start is an error',
+    up: false,
+    lockedAfter: Infinity,
+    startCode: 1,
+    starts: 1,
+    status: 500,
+  },
 ]) {
   void test(title, async (t) => {
     changeHands(t);
+    const started: string[][] = [];
+    let reads = 0;
     const app = buildServer({
       dbPath: ':memory:',
       config: emptyConfig,
       deps: {
-        run: async (bin) => ({ stdout: '', stderr: '', code: bin === 'systemd-run' ? 1 : active }),
+        run: async (bin, args) => {
+          const answer = (code: number, stdout = '') => ({ stdout, stderr: '', code });
+          if (bin === 'pidof') return answer(up ? 0 : 1);
+          if (bin === 'hyprctl') return answer(0, reads++ < lockedAfter ? 'false\n' : 'true\n');
+          started.push([bin, ...args]);
+          return answer(startCode);
+        },
       },
     });
     t.after(() => app.close());
     const response = await app.inject({ method: 'POST', url: '/trpc/system.lock', payload: {} });
     assert.equal(response.statusCode, status);
+    assert.deepEqual(
+      started,
+      Array.from({ length: starts }, () => lockUnit),
+    );
   });
 }
 
