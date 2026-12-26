@@ -250,6 +250,7 @@
     }
   }
   --animate-loading-in: ui-fade-in 200ms var(--ease-out) 150ms both;
+  --animate-controls-in: ui-fade-in 200ms var(--ease-out) backwards;
   @keyframes ui-ping {
     from {
       transform: scale(1);

@@ -55,8 +55,12 @@ export function ZoneTabs({
         dayLine={dayLine}
         island={<div ref={setSlot} className="flex min-w-0 flex-1 items-center gap-sm" />}
         islandEmpty={!hasSlot}
+        barVisible={hasRow}
+        bar={<div ref={setRow} className="empty:hidden" />}
       >
-        <TabBarSlot value={slot}>{active.content}</TabBarSlot>
+        <TabBarSlot value={slot}>
+          <TabBarRowSlot value={row}>{active.content}</TabBarRowSlot>
+        </TabBarSlot>
       </PageSurface>
     );
   return (
@@ -92,7 +96,11 @@ export function ZoneTabs({
               });
             }}
           />
-          <div ref={setSlot} className="ml-auto flex min-w-0 flex-1 items-center gap-sm empty:hidden" />
+          {/* A page's own controls come in with its content; `backwards` leaves a disabled control its own opacity. */}
+          <div
+            ref={setSlot}
+            className="ml-auto flex min-w-0 flex-1 items-center gap-sm empty:hidden motion-safe:[&>*]:animate-controls-in"
+          />
         </>
       }
       islandEmpty={hidden}

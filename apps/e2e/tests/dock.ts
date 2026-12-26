@@ -84,3 +84,17 @@ export const dockAnimations = (page: Page) => animationsIn(page, '[data-desk-doc
 export async function settled(page: Page) {
   await expect.poll(() => animationsIn(page, 'body')).toBe(0);
 }
+
+/**
+ * The song arrives after the first paint and widens the dock. Its chip opens from width 0, frames after the button is
+ * already "visible": wait for the wrapper to take the button's width before measuring the dock.
+ */
+export async function songSettled(page: Page) {
+  const song = dockOf(page).getByRole('button', { name: 'Title', exact: true });
+  await expect(song).toBeVisible();
+  await expect
+    .poll(() =>
+      song.evaluate((el) => el.getBoundingClientRect().width - el.parentElement!.getBoundingClientRect().width),
+    )
+    .toBe(0);
+}

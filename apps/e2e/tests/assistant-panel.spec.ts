@@ -1,4 +1,4 @@
-import { dockOf, paletteField, settled } from './dock.ts';
+import { dockOf, paletteField, settled, songSettled } from './dock.ts';
 import { expect, test, type APIRequestContext } from './fixtures.ts';
 import { revokeDevices, restoreDesktop } from './desktop.ts';
 import { PHONE_URL, SERVER_URL } from './hosts.ts';
@@ -57,6 +57,7 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     const dock = dockOf(page);
     const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
     await expect(chip).toBeVisible();
+    await songSettled(page);
     await settled(page);
     const dockBox4kBefore = (await dock.boundingBox())!;
     const dockPill4kBefore = (await dock.locator('> div').boundingBox())!;
@@ -614,15 +615,7 @@ test('Plan 252 slice 2: dock stays put and assistant panel stops above dock at 1
     const dock = dockOf(page);
     const chip = dock.getByRole('button', { name: 'Assistente', exact: true });
     await expect(chip).toBeVisible();
-    // The song arrives after the first paint and widens the dock. Its chip opens from width 0, frames after the button
-    // is already "visible": wait for the wrapper to take the button's width.
-    const song = dock.getByRole('button', { name: 'Title', exact: true });
-    await expect(song).toBeVisible();
-    await expect
-      .poll(() =>
-        song.evaluate((el) => el.getBoundingClientRect().width - el.parentElement!.getBoundingClientRect().width),
-      )
-      .toBe(0);
+    await songSettled(page);
     await settled(page);
     const dockBefore = (await dock.boundingBox())!;
     const pillBefore = (await dock.locator('> div').boundingBox())!;
