@@ -87,6 +87,18 @@ void test('stream filter never emits tool-call markup, whole or split across chu
   assert.doesNotMatch(emitted.join(''), /[<>]/);
 });
 
+void test('an action written as text in the answer never shows its values, whole or in pieces', () => {
+  const call =
+    '<tool_call>\n<function=relazioni_addTie>\n<parameter=kind>\nparent\n</parameter>\n<parameter=other>\nAmos\n</parameter>\n</function>\n</tool_call>';
+  assert.equal(extractFollowUp(call).text, '');
+  assert.equal(extractFollowUp(`Nives non ha legami.\n${call}`).text.trim(), 'Nives non ha legami.');
+  const emitted: string[] = [];
+  const filter = createFollowUpStreamFilter((chunk) => emitted.push(chunk));
+  for (const chunk of `Nives non ha legami.\n${call}`.match(/[\s\S]{1,7}/g) ?? []) filter.push(chunk);
+  filter.flush();
+  assert.equal(emitted.join('').trim(), 'Nives non ha legami.');
+});
+
 void test('A1: keeps the first three follow-ups and drops only the invalid, repeated or echoed ones', () => {
   const three = 'Ecco.\nSEGUITO: E domani cosa ho?\n\nSEGUITO: E venerdì?\nSEGUITO: Aggiungi una nota';
   assert.deepEqual(extractFollowUp(three), {

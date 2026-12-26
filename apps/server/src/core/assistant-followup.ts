@@ -12,14 +12,18 @@ const URL_RE = /https?:\/\//i;
 // Qwen on llama.cpp writes its own tool-call markup as text when the request offers no tools (the answer after a read,
 // plan 216): one tag per line, and these lines never reach the owner.
 const TOOL_MARKUP_LINE_RE = /^[ \t]*<\/?(?:tool_call|function(?:=[\w.-]+)?|parameter(?:=[\w.-]+)?)>[ \t]*$/;
+// An action it wanted to run, written as text where no tool runs: its values mean nothing to the owner.
+const OTHER_TOOL_RE = /^[ \t]*<function=(?!hub_answer>)[\w.-]+>[ \t]*$/;
 const TOOL_MARKUP_PREFIX_RE = /^<\/?[\w=.-]*>?$/;
 
-/** Removes whole lines of tool-call markup (`<tool_call>`, `<function=hub_answer>`, `<parameter=text>` and closers). */
+/**
+ * Removes whole lines of tool-call markup (`<tool_call>`, `<function=hub_answer>`, `<parameter=text>` and closers), and
+ * everything from another tool's call on.
+ */
 export function stripToolMarkup(raw: string): string {
-  return raw
-    .split(/\r?\n/)
-    .filter((line) => !TOOL_MARKUP_LINE_RE.test(line))
-    .join('\n');
+  const lines = raw.split(/\r?\n/);
+  const other = lines.findIndex((line) => OTHER_TOOL_RE.test(line));
+  return (other === -1 ? lines : lines.slice(0, other)).filter((line) => !TOOL_MARKUP_LINE_RE.test(line)).join('\n');
 }
 
 function hasControlChar(text: string): boolean {
@@ -121,7 +125,11 @@ export function createFollowUpStreamFilter(onChunk?: (chunk: string) => void) {
 
       if (trimmed.length === 0) break;
 
-      if (SEGUITO_LINE_RE.test(trimmed) || SEGUITO_ARRAY_RE.test(trimmed)) {
+      if (
+        SEGUITO_LINE_RE.test(trimmed) ||
+        SEGUITO_ARRAY_RE.test(trimmed) ||
+        (lineEnd !== -1 && OTHER_TOOL_RE.test(trimmed))
+      ) {
         suppressing = true;
         pending = '';
         break;

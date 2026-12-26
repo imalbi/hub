@@ -270,6 +270,9 @@ test('Impostazioni is one surface with the list and the open page as two inner p
 }) => {
   await page.goto('/desk/settings/core');
   await expect(page.getByRole('navigation', { name: 'Sezioni' })).toBeVisible();
+  // The loading skeleton has its own "Essenziale" panel, which the form replaces: measure the loaded page only.
+  await expect(page.getByRole('region', { name: 'Essenziale' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Carico le impostazioni' })).toHaveCount(0);
   await expect(page.locator('[data-page-surface]')).toHaveCount(1);
   await expect(page.locator('[data-page-surface]')).toHaveCSS('border-top-width', '1px');
   const list = page.getByRole('navigation', { name: 'Sezioni' });
@@ -289,7 +292,6 @@ test('Impostazioni is one surface with the list and the open page as two inner p
   // The page opens beside the list, inside the surface.
   const surface = await page.locator('[data-page-surface]').boundingBox();
   const listBox = await list.boundingBox();
-  await expect(page.getByRole('region', { name: 'Essenziale' })).toBeVisible();
   const essential = await page.getByRole('region', { name: 'Essenziale' }).boundingBox();
   expect(surface && listBox && essential && essential.x >= listBox.x + listBox.width).toBe(true);
   expect(surface && essential && essential.x + essential.width <= surface.x + surface.width).toBe(true);

@@ -220,44 +220,86 @@ const foundRowsSchema = z.object({
 });
 type Proposal = { id?: string; path: string; input: unknown; saved?: boolean; savedId?: string };
 
-/** The model's view of a turn that proposed changes: what was saved, with its id, instead of "non è ancora salvata". */
-function proposalNote(made: readonly Proposal[], waiting: (id: string) => boolean): string {
-  return made
-    .map(({ id, path, input, saved, savedId }) => {
-      const data = JSON.stringify(input);
-      if (!saved)
-        return id !== undefined && waiting(id)
-          ? `Proposta in attesa, non salvata (${path}): ${data}.`
-          : `Proposta annullata o scaduta, non salvata (${path}): ${data}.`;
-      const change =
-        savedId && (path === 'calendar.add' || path === 'calendar.update')
-          ? ` Se l'utente corregge un nome, un titolo o un orario, chiama subito calendar_update con id ${savedId}, title, day e tutti gli altri campi già presenti, senza chiedere: la modifica la conferma lui.`
-          : '';
-      return `Salvato dall'utente (${path}): ${data}.${change}`;
-    })
-    .join('\n');
+/** What became of one proposal, for the model: saved with its id, waiting, or put away. */
+function proposalOutcome({ id, path, input, saved, savedId }: Proposal, waiting: (id: string) => boolean): string {
+  const data = JSON.stringify(input);
+  if (!saved)
+    return id !== undefined && waiting(id)
+      ? `Proposta in attesa, non salvata: ${data}.`
+      : `Proposta annullata o scaduta, non salvata: ${data}.`;
+  const change =
+    savedId && (path === 'calendar.add' || path === 'calendar.update')
+      ? ` Se l'utente corregge un nome, un titolo o un orario, chiama subito calendar_update con id ${savedId}, title, day e tutti gli altri campi già presenti, senza chiedere: la modifica la conferma lui.`
+      : '';
+  return `Salvato dall'utente: ${data}.${change}`;
 }
 
+const correctionRe =
+  /^\s*(?:no|anzi|ops|scus\p{L}*|pardon)(?!\p{L})|(?<!\p{L})(?:intendevo|volevo dire|correggi\p{L}*|cambia\p{L}*|sposta\p{L}*|chiamal[ao]|mettil[ao]|in realtà)(?!\p{L})/iu;
+const additionRe = /(?<!\p{L})(?:anche|pure|inoltre|aggiungi|altr[oaie])(?!\p{L})/iu;
+const eventSchema = z.object({ title: z.string(), day: z.string(), start: z.string().optional() });
+
+/** The one waiting event that this message corrects: the words must say so, and the title or the moment must be the same. */
+function correctedEvent(asked: string, input: unknown, waiting: readonly Proposal[]): Proposal | undefined {
+  const next = eventSchema.safeParse(input).data;
+  if (!next || !correctionRe.test(asked) || additionRe.test(asked)) return undefined;
+  const same = waiting.filter((made) => {
+    const old = made.path === 'calendar.add' ? eventSchema.safeParse(made.input).data : undefined;
+    return (
+      old !== undefined &&
+      (old.title.toLowerCase() === next.title.toLowerCase() || (old.day === next.day && old.start === next.start))
+    );
+  });
+  return same.length === 1 ? same[0] : undefined;
+}
+
+type ContextTurn = {
+  request: string;
+  outcome: string;
+  /** The proposals this turn made: told as calls with their result, since a model copies a note it reads as its own words. */
+  calls?: ReadonlyArray<{ path: string; input: unknown; outcome: string }>;
+};
+
 export function buildConversationMessages(
-  turns: ReadonlyArray<{ request: string; outcome: string }>,
+  turns: readonly ContextTurn[],
   budgetTokens: number,
-): Array<{ role: 'user' | 'assistant'; content: string }> {
-  const recent = turns.slice(-6);
-  const kept: Array<{ request: string; outcome: string }> = [];
+): LlmChatInput['messages'] {
+  const recent = turns.slice(-6).map(turnMessages);
+  let kept: LlmChatInput['messages'] = [];
   let used = 0;
-  for (let index = recent.length - 1; index >= 0; index -= 1) {
-    const turn = recent[index];
-    if (!turn) continue;
-    const cost = estimateTokens(turn.request) + estimateTokens(turn.outcome) + 8;
+  for (const messages of recent.toReversed()) {
+    const cost = messages.reduce(
+      (sum, message) =>
+        sum +
+        estimateTokens(message.content) +
+        ('tool_calls' in message ? estimateTokens(JSON.stringify(message.tool_calls)) : 0),
+      8,
+    );
     if (used + cost > budgetTokens) break;
     used += cost;
-    kept.push(turn);
+    kept = [...messages, ...kept];
   }
-  kept.reverse();
-  return kept.flatMap((turn) => [
-    { role: 'user' as const, content: turn.request },
-    { role: 'assistant' as const, content: turn.outcome },
-  ]);
+  return kept;
+}
+
+function turnMessages({ request, outcome, calls }: ContextTurn): LlmChatInput['messages'] {
+  if (!calls?.length)
+    return [
+      { role: 'user', content: request },
+      { role: 'assistant', content: outcome },
+    ];
+  const named = calls.map((call) => ({ ...call, name: call.path.replaceAll('.', '_') }));
+  return [
+    { role: 'user', content: request },
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: named.map(({ name, input }) => ({
+        function: { name, arguments: z.record(z.string(), z.unknown()).catch({}).parse(input) },
+      })),
+    },
+    ...named.map(({ name, outcome: result }) => ({ role: 'tool' as const, tool_name: name, content: result })),
+  ];
 }
 
 // 5 min TTL lets a backgrounded phone reconnect and replay without holding answers long;
@@ -630,10 +672,11 @@ export function createAssistantRouter(
       const budgetTokens = Math.max(0, config.numCtx - 512 - basePromptTokens);
       const contextMessages = buildConversationMessages(
         recentTurns.map((turn) => {
-          const made = proposals.get(turn.id);
-          return made
-            ? { ...turn, outcome: proposalNote(made, (id) => confirmations.status(id, 0).state === 'pending') }
-            : turn;
+          const isWaiting = (id: string) => confirmations.status(id, 0).state === 'pending';
+          const calls = proposals
+            .get(turn.id)
+            ?.map((made) => ({ path: made.path, input: made.input, outcome: proposalOutcome(made, isWaiting) }));
+          return { ...turn, calls };
         }),
         budgetTokens,
       );
@@ -953,6 +996,12 @@ export function createAssistantRouter(
           proposed += 1;
           proposal.id = pending.data.id;
           if (turn.id !== null) rememberProposal(turn.id, proposal);
+          const waiting = recentTurns
+            .flatMap(({ id }) => proposals.get(id) ?? [])
+            .filter(({ id }) => id !== undefined && confirmations.status(id, 0).state === 'pending');
+          const corrected =
+            action.path === 'calendar.add' ? correctedEvent(asked, proposal.input, waiting)?.id : undefined;
+          if (corrected !== undefined) confirmations.deny(corrected);
         }
         if (action.path === 'music.playByName' && stepStatus === 'done') {
           const played = playByNameResultSchema.safeParse(result.result);

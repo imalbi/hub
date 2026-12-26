@@ -184,10 +184,13 @@ void test('195 A choice: with no screen connected a calendar proposal still save
 async function conversation(replies: Array<Array<[string, Record<string, unknown>]>>) {
   let confirmations: ReturnType<typeof createConfirmations> | undefined;
   let pending: Array<{ id: string; input: unknown }> = [];
-  const bodies: Array<{ max_tokens?: number; messages: Array<{ role: string; content: string }> }> = [];
+  const bodies: Array<{
+    max_tokens?: number;
+    messages: Array<{ role: string; content: string; tool_calls?: unknown }>;
+  }> = [];
   const bodySchema = z.object({
     max_tokens: z.number().optional(),
-    messages: z.array(z.object({ role: z.string(), content: z.string() })),
+    messages: z.array(z.object({ role: z.string(), content: z.string(), tool_calls: z.unknown().optional() })),
   });
   const app = buildServer({
     dbPath: ':memory:',
@@ -287,7 +290,7 @@ void test('after Aggiungi the model is told what was saved, edits included, with
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   await talk.confirm(0, { ...dinner, start: '20:00' });
   await talk.ask('Chiamala solo Cenone');
-  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
+  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'tool').at(-1)?.content ?? '';
   assert.match(told, /Salvato/);
   assert.match(told, /"start":"20:00"/);
   assert.match(told, /calendar_update con id [0-9a-f-]{36}/);
@@ -299,7 +302,7 @@ void test('a proposal nobody confirmed is told as waiting, with no id to change'
   t.after(() => talk.app.close());
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   await talk.ask('Chiamala solo Cenone');
-  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
+  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'tool').at(-1)?.content ?? '';
   assert.match(told, /non salvata/);
   assert.doesNotMatch(told, /calendar_update/);
 });
@@ -310,10 +313,54 @@ void test('a proposal the owner put away is told as such, not as waiting', async
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   talk.deny();
   await talk.ask('Quando è la cena?');
-  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
+  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'tool').at(-1)?.content ?? '';
   assert.match(told, /annullata o scaduta/);
   assert.doesNotMatch(told, /in attesa/);
 });
+
+// Told as its own words, the local model copied the note again and again and never prepared the correction.
+void test('an earlier proposal is told as a call with its result, never as a sentence of the model', async (t) => {
+  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  t.after(() => talk.app.close());
+  await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
+  await talk.ask('Scusa, alle 20');
+  const told = talk.bodies[1]?.messages.slice(1) ?? [];
+  assert.deepEqual(
+    told.map(({ role }) => role),
+    ['user', 'assistant', 'tool', 'user'],
+  );
+  assert.equal(told[1]?.content, '');
+  assert.match(JSON.stringify(told[1]?.tool_calls), /calendar_add/);
+});
+
+const titles = (items: ReadonlyArray<{ input: unknown }>) =>
+  items.map(({ input }) => z.object({ title: z.string(), start: z.string() }).parse(input));
+
+for (const [words, next] of [
+  ['Scusa, alle 20', { ...dinner, start: '20:00' }],
+  ['Anzi, chiamala Cenone', { ...dinner, title: 'Cenone' }],
+] as const)
+  void test(`a correction takes the place of the waiting proposal: ${words}`, async (t) => {
+    const talk = await conversation([[['calendar_add', dinner]], [['calendar_add', next]]]);
+    t.after(() => talk.app.close());
+    await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
+    await talk.ask(words);
+    assert.deepEqual(titles(talk.pending()), [{ title: next.title, start: next.start }]);
+  });
+
+for (const [words, next] of [
+  ['Anche martedì', { ...dinner, day: '2026-12-15' }],
+  ['Scusa, anche martedì', { ...dinner, day: '2026-12-15' }],
+  ['Scusa, ho pure la palestra alle 18', { title: 'Palestra', day: '2026-12-14', start: '18:00' }],
+  ['No, è un altro impegno: palestra alle 18', { title: 'Palestra', day: '2026-12-14', start: '18:00' }],
+] as const)
+  void test(`another event leaves the waiting proposal alone: ${words}`, async (t) => {
+    const talk = await conversation([[['calendar_add', dinner]], [['calendar_add', next]]]);
+    t.after(() => talk.app.close());
+    await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
+    await talk.ask(words);
+    assert.equal(talk.pending().length, 2);
+  });
 
 void test('every local request has a length limit, so a model that repeats itself cannot hold the queue', async (t) => {
   const talk = await conversation([[['hub_answer', { text: 'Ciao.' }]]]);
