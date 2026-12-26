@@ -5,6 +5,9 @@ import { scanContent } from '../../../../scripts/private-scanner.ts';
 import type { Db } from '../db/index.ts';
 import { assistantTurns } from '../db/schema.ts';
 
+/** The most one turn may do: eight proposals side by side. */
+export const MAX_TURN_ACTIONS = 8;
+
 type Row = typeof assistantTurns.$inferSelect;
 type Patch = Partial<
   Pick<
@@ -243,7 +246,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
             .slice(0, 3)
             .map((source) => ({ ...source, title: safeText(source.title, 200) ?? '[redacted]' }));
         if (safe.actions)
-          safe.actions = safe.actions.slice(0, 3).map(({ path, status }) => ({
+          safe.actions = safe.actions.slice(0, MAX_TURN_ACTIONS).map(({ path, status }) => ({
             path: safeText(path, 100) ?? '[redacted]',
             status,
           }));

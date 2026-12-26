@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchInstant } from './assistant-instant.ts';
+import { capabilitiesAnswer, matchInstant } from './assistant-instant.ts';
 
 void test('matchInstant matches every table row with multiple spellings', () => {
   const cases: Array<{ sentences: string[]; path: string; args: Record<string, unknown> }> = [
@@ -130,4 +130,17 @@ void test('matchInstant returns undefined for negative and out-of-scope sentence
   for (const sentence of negatives) {
     assert.equal(matchInstant(sentence), undefined, `Expected no match for: ${JSON.stringify(sentence)}`);
   }
+});
+
+void test('capabilitiesAnswer names only the open modules, and only for a question about what Hub can do', () => {
+  const open = new Set(['calendar', 'audio']);
+  for (const text of ['Cosa sai fare?', 'che cosa puoi fare per me', 'Hub, come puoi aiutarmi?']) {
+    const answer = capabilitiesAnswer(text, open);
+    assert.match(answer?.text ?? '', /in programma/, text);
+    assert.match(answer?.text ?? '', /volume/, text);
+    assert.doesNotMatch(answer?.text ?? '', /posta|post-it/, text);
+    assert.deepEqual(answer?.followUp.split('\n'), ['Cosa ho domani?', 'Alza il volume']);
+  }
+  assert.equal(capabilitiesAnswer('Cosa puoi fare domani?', open), undefined);
+  assert.equal(capabilitiesAnswer('Cosa sai fare?', new Set()), undefined);
 });

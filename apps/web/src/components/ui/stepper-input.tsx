@@ -150,11 +150,12 @@ export function StepperInput({
 
   const stepDelta = React.useCallback(
     (dir: 1 | -1, multiplier = 1) => {
-      // The first step from an unset value lands on the lowest allowed one (or 0).
-      if (currentVal === undefined) return updateVal(Number.isFinite(min) ? min : 0);
-      return updateVal(currentVal + step * multiplier * dir);
+      // Hub: an unset value steps from the number shown as its placeholder; with none it lands on the lowest allowed (or 0).
+      const from = currentVal ?? (placeholder ? Number(placeholder) : NaN);
+      if (Number.isNaN(from)) return updateVal(Number.isFinite(min) ? min : 0);
+      return updateVal(from + step * multiplier * dir);
     },
-    [currentVal, min, step, updateVal],
+    [currentVal, min, placeholder, step, updateVal],
   );
 
   const startHold = React.useCallback(

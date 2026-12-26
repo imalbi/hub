@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { TRPCError } from '@trpc/server';
 import { createConfirmations } from './confirmations.ts';
 
 void test('PC-only requests stay hidden from devices and require a PC subscriber', async (t) => {
@@ -127,6 +128,22 @@ void test('a proposal runs with the edited input after validation; a bad edit le
   await assert.rejects(pending.confirm(plain, { kind: 'loopback' }, { start: '12:00' }), { code: 'BAD_REQUEST' });
   await pending.confirm(plain, { kind: 'loopback' });
   assert.deepEqual(seen.at(-1), undefined);
+});
+
+void test('a proposal refused for a conflict says so, and can still be put away', async () => {
+  const confirmations = createConfirmations();
+  const shown: number[] = [];
+  confirmations.subscribe((items) => shown.push(items.length));
+  const run = async () => {
+    throw new TRPCError({ code: 'CONFLICT', message: 'Already there' });
+  };
+  const id =
+    confirmations.request({ agentId: 0, name: 'Hub', action: 'demo.add', input: {}, proposal: true, run }) ?? '';
+  await assert.rejects(confirmations.confirm(id, { kind: 'loopback' }), { code: 'CONFLICT' });
+  // Never off the list in between: the card would be drawn anew and lose what it says, or the owner's edits.
+  assert.ok(shown.slice(1).every((count) => count === 1));
+  confirmations.deny(id);
+  assert.equal(confirmations.status(id, 0).state, 'denied');
 });
 
 void test('a proposal that fails on save can be saved again; a confirmation that fails is over', async () => {

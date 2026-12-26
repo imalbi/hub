@@ -9,6 +9,7 @@ void test('claimsDoneChange catches past-tense claims of a change and spares ref
   assert.equal(claimsDoneChange('Ho segnato il dentista giovedì alle 15.'), true);
   assert.equal(claimsDoneChange('Non ho aggiunto nulla.'), false);
   assert.equal(claimsDoneChange('Non so farlo.'), false);
+  assert.equal(claimsDoneChange('Posso leggerti gli impegni che hai segnato.'), false);
   assert.equal(claimsDoneChange('Lunedì 14 dicembre hai un turno dalle 9:00 alle 13:30 con Elsa.'), false);
 });
 

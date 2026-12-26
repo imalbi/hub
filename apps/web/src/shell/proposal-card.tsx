@@ -1,3 +1,4 @@
+import { TRPCClientError } from '@trpc/client';
 import { useState } from 'react';
 import { ApprovalCard, type ApprovalStatus } from '../components/ui/approval-card.tsx';
 import { Input } from '../components/ui/input.tsx';
@@ -161,22 +162,23 @@ export function ProposalCard({
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failedText, setFailedText] = useState<string>();
   const fieldByName = new Map(fields.map((field) => [field.name, field]));
 
   function openEditor() {
     setValues(Object.fromEntries(fields.map((field) => [field.name, fieldText(field, input[field.name])])));
-    setFailed(false);
+    setFailedText(undefined);
     setEditing(true);
   }
 
   async function approve(edited?: Record<string, unknown>) {
     setPending(true);
-    setFailed(false);
+    setFailedText(undefined);
     try {
       await onApprove(edited);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      const conflict = error instanceof TRPCClientError && error.data?.code === 'CONFLICT';
+      setFailedText(conflict ? m.proposal_conflict() : m.proposal_error());
     } finally {
       setPending(false);
     }
@@ -205,6 +207,7 @@ export function ProposalCard({
         neededPrefix: m.proposal_title(),
       }}
       tapApprove
+      error={failedText}
       approveLabel={m.proposal_add()}
       denyLabel={m.proposal_cancel()}
       editLabel={m.proposal_edit()}
@@ -216,7 +219,8 @@ export function ProposalCard({
           values={values}
           setValues={setValues}
           pending={pending}
-          failed={failed}
+          failed={failedText !== undefined}
+          failedText={failedText}
           onSave={() => void approve(applyEdits(input, fields, values))}
           onCancel={onDeny}
         />

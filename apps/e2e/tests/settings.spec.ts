@@ -421,6 +421,13 @@ if (example) {
     );
   });
 
+  test('the first step on an unset number starts from the default on screen', async ({ page }) => {
+    await page.goto('/desk/settings/hello');
+    const interval = page.getByRole('group', { name: 'Intervallo', exact: true });
+    await interval.getByRole('button', { name: 'Aumenta Intervallo' }).click();
+    await expect(interval.getByRole('status')).toHaveText(/^16 /);
+  });
+
   test('picking a labelled number saves the number and nothing unset is written', async ({ page, pc }) => {
     try {
       await page.goto('/desk/settings/hello');

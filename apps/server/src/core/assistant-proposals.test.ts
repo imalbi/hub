@@ -231,6 +231,7 @@ async function conversation(replies: Array<Array<[string, Record<string, unknown
     app,
     bodies,
     pending: () => pending,
+    deny: () => store.deny(pending[0]?.id ?? ''),
     confirm: (index = 0, edited?: unknown) => store.confirm(pending[index]?.id ?? '', { kind: 'loopback' }, edited),
     ask: async (text: string) => {
       const res = await app.inject({
@@ -301,6 +302,17 @@ void test('a proposal nobody confirmed is told as waiting, with no id to change'
   const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
   assert.match(told, /non salvata/);
   assert.doesNotMatch(told, /calendar_update/);
+});
+
+void test('a proposal the owner put away is told as such, not as waiting', async (t) => {
+  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  t.after(() => talk.app.close());
+  await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
+  talk.deny();
+  await talk.ask('Quando è la cena?');
+  const told = talk.bodies[1]?.messages.filter((message) => message.role === 'assistant').at(-1)?.content ?? '';
+  assert.match(told, /annullata o scaduta/);
+  assert.doesNotMatch(told, /in attesa/);
 });
 
 void test('every local request has a length limit, so a model that repeats itself cannot hold the queue', async (t) => {

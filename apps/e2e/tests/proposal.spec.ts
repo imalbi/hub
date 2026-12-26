@@ -150,3 +150,29 @@ test('a proposal asked in a specialist thread stands under its message there, no
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });
+
+test('a proposal Hub refuses says why on the card, without opening the form', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/desk/assistant');
+    await page.getByPlaceholder('Chiedi a Hub').fill(ASK);
+    await page.getByRole('button', { name: 'Invia' }).click();
+    const card = proposalCard(page, TITLE);
+    await expect(card).toBeVisible();
+    await page.route('**/trpc/confirmations.confirm*', (route) =>
+      route.fulfill({
+        status: 409,
+        json: [{ error: { message: 'Taken', code: -32009, data: { code: 'CONFLICT', httpStatus: 409 } } }],
+      }),
+    );
+    await card.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+    await expect(card.getByRole('alert')).toHaveText(
+      "In Hub c'è già qualcosa di uguale. Puoi annullare questa proposta.",
+    );
+    await shot(page, 'rifiutata');
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});

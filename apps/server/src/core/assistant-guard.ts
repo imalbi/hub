@@ -3,6 +3,7 @@ export const claimBlockedText = "Non l'ho fatto. Vuoi che lo faccia?";
 export const notCheckedText = 'Non ho controllato: chiedimelo di nuovo.';
 export const outsideHubText = "A questo non so rispondere: mi occupo solo di quello che c'è in Hub.";
 export const unclearText = 'Non ho capito cosa devo fare. Me lo riscrivi in un altro modo?';
+export const tooManyText = 'Sono troppe cose in una volta sola. Da quali comincio?';
 export const questionBlockedText = 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.';
 export const pcOffCloudText = 'PC spento e modello cloud non raggiungibile.';
 export const cloudLimitText = 'Limite del modello cloud raggiunto per oggi.';
@@ -11,8 +12,9 @@ export const closedModuleText = (label: string) =>
 export const cloudFailedText = 'Il modello cloud non ha risposto.';
 
 const changeStems = 'aggiunt|creat|segnat|salvat|rimoss|cancellat|spostat|modificat|impostat|collegat';
+// Not "hai": "gli impegni che hai segnato" is about the owner, and it hid the answer to "Cosa sai fare?".
 const claimRe = new RegExp(
-  `(?<!\\p{L})(?:ho|hai|ha|abbiamo|l'ho|è stato|è stata|sono stati|sono state)\\s+(?:\\p{L}+\\s+)?(?:${changeStems})[oaie]\\b`,
+  `(?<!\\p{L})(?:ho|ha|abbiamo|l'ho|è stato|è stata|sono stati|sono state)\\s+(?:\\p{L}+\\s+)?(?:${changeStems})[oaie]\\b`,
   'iu',
 );
 const negatedRe = /(?<!\p{L})non\s+(?:l')?(?:ho|ha|abbiamo|è stato|è stata)(?!\p{L})/iu;

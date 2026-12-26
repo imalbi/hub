@@ -382,8 +382,9 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
       await refreshAfterAction(queryClient);
     } catch (error) {
       if (isPeerOfflineError(error)) throw error;
-      // A proposal the server refused (BAD_REQUEST) stays pending so the owner can fix it; anything else is gone.
-      if (item.proposal && error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST') throw error;
+      // A proposal the server refused (BAD_REQUEST, CONFLICT) stays pending so its card can say why; anything else is gone.
+      const code: unknown = error instanceof TRPCClientError ? error.data?.code : undefined;
+      if (item.proposal && (code === 'BAD_REQUEST' || code === 'CONFLICT')) throw error;
       markApproval(item, 'expired');
     }
   }

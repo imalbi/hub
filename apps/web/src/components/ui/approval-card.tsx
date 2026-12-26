@@ -47,6 +47,8 @@ export interface ApprovalCardProps extends Omit<React.FieldsetHTMLAttributes<HTM
   editor?: React.ReactNode;
   /** Hub addition: approve with a plain tap, for a proposal; the hold stays for `danger`. */
   tapApprove?: boolean;
+  /** Hub addition: why the last approval was refused, above the buttons. */
+  error?: string;
   expiresAt?: number;
   onExpire?: () => void;
   labels?: ApprovalCardLabels;
@@ -100,6 +102,7 @@ export function ApprovalCard({
   editing = false,
   editor,
   tapApprove = false,
+  error,
   expiresAt,
   onExpire,
   labels,
@@ -112,6 +115,12 @@ export function ApprovalCard({
   const decided = current !== 'pending';
   const [now, setNow] = React.useState(expiresAt ?? 0);
   const cardRef = React.useRef<HTMLFieldSetElement>(null);
+  const actionsRef = React.useRef<HTMLDivElement>(null);
+
+  // An error makes the card taller after the chat has scrolled: bring the buttons back above the message field.
+  React.useEffect(() => {
+    if (error) actionsRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
   React.useEffect(() => {
     if (current !== 'pending' || expiresAt === undefined) return undefined;
@@ -280,7 +289,13 @@ export function ApprovalCard({
 
                 {reason && <p className="mt-sm text-caption leading-relaxed text-muted-foreground">{reason}</p>}
 
-                <div className="mt-md flex flex-wrap items-center justify-end gap-xs">
+                {error && (
+                  <p role="alert" className="mt-sm text-caption text-danger">
+                    {error}
+                  </p>
+                )}
+
+                <div ref={actionsRef} className="mt-md flex flex-wrap items-center justify-end gap-xs">
                   <button
                     type="button"
                     onClick={deny}

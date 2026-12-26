@@ -142,3 +142,36 @@ export function matchInstant(text: string): InstantMatch | undefined {
   }
   return undefined;
 }
+
+const capabilitiesRe =
+  /^(?:(?:che )?cosa|che) (?:sai|puoi|riesci a) fare(?: per me)?$|^(?:in cosa|come) (?:mi )?puoi (?:essermi utile|aiutar(?:e|mi))$/;
+
+// What the owner can ask for, by the module that answers it, with one request to try.
+const capabilities: ReadonlyArray<{ module: string; does: string; ask: string }> = [
+  { module: 'calendar', does: 'dirti cosa hai in programma e preparare un evento', ask: 'Cosa ho domani?' },
+  { module: 'notes', does: 'leggere i post-it e scriverne di nuovi', ask: 'Quali note ho aperte?' },
+  { module: 'study', does: 'dirti cosa studiare e rifare la giornata', ask: 'Cosa devo studiare oggi?' },
+  { module: 'lavoro', does: 'riassumere annunci, candidature e colloqui', ask: 'Ho colloqui in programma?' },
+  { module: 'mail', does: 'cercare nella posta', ask: 'Ho mail da leggere?' },
+  { module: 'music', does: 'mettere musica per titolo o artista', ask: "Metti un po' di musica" },
+  { module: 'pomodoro', does: 'avviare e fermare il Pomodoro', ask: 'Avvia il Pomodoro' },
+  { module: 'audio', does: 'cambiare il volume del PC', ask: 'Alza il volume' },
+  { module: 'hue', does: 'accendere e spegnere la luce', ask: 'Accendi la luce' },
+];
+
+/**
+ * The answer to "Cosa sai fare?", from the modules open to the chat. Not left to a model: it lists what this Hub does
+ * not have, and the checks on free text replace it.
+ */
+export function capabilitiesAnswer(text: string, open: ReadonlySet<string>) {
+  if (!capabilitiesRe.test(normalize(text))) return undefined;
+  const mine = capabilities.filter(({ module }) => open.has(module));
+  if (mine.length === 0) return undefined;
+  return {
+    text: `Posso:\n${mine.map(({ does }) => `- ${does}`).join('\n')}`,
+    followUp: mine
+      .slice(0, 3)
+      .map(({ ask }) => ask)
+      .join('\n'),
+  };
+}

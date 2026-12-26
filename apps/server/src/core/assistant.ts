@@ -19,6 +19,7 @@ import {
   proposalText,
   proposalsText,
   questionBlockedText,
+  tooManyText,
   unclearText,
   ownProposalText,
   requestedModules,
@@ -26,14 +27,14 @@ import {
 import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
 import { pickSources } from './assistant-sources.ts';
 import { assistantTools } from './assistant-tools.ts';
-import { matchInstant } from './assistant-instant.ts';
+import { capabilitiesAnswer, matchInstant } from './assistant-instant.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
 import type { RegisteredSpecialist } from './module.ts';
 import { isClosedToAssistant } from './agent-privacy.ts';
 import type { PersonalData } from './module-states.ts';
 import { isPeerOffline } from './errors.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
-import type { createAssistantHistory } from './assistant-history.ts';
+import { MAX_TURN_ACTIONS, type createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { LlmUnavailableError, type LlmCapability, type LlmChatInput, type LlmOptions } from './capabilities.ts';
 import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
@@ -202,6 +203,7 @@ function estimateTokens(text: string) {
 
 // A plan is a few short calls; a reply over tool results may be longer. About 10 and 20 s on the local engine.
 const MAX_PLAN_TOKENS = 1024;
+const MAX_CALLS = 3;
 const MAX_REPLY_TOKENS = 2048;
 const MAX_REMEMBERED_TURNS = 50;
 const savedIdSchema = z.object({ id: z.string() });
@@ -216,14 +218,17 @@ const foundRowsSchema = z.object({
     }),
   ),
 });
-type Proposal = { path: string; input: unknown; saved?: boolean; savedId?: string };
+type Proposal = { id?: string; path: string; input: unknown; saved?: boolean; savedId?: string };
 
 /** The model's view of a turn that proposed changes: what was saved, with its id, instead of "non è ancora salvata". */
-function proposalNote(made: readonly Proposal[]): string {
+function proposalNote(made: readonly Proposal[], waiting: (id: string) => boolean): string {
   return made
-    .map(({ path, input, saved, savedId }) => {
+    .map(({ id, path, input, saved, savedId }) => {
       const data = JSON.stringify(input);
-      if (!saved) return `Proposta in attesa, non salvata (${path}): ${data}.`;
+      if (!saved)
+        return id !== undefined && waiting(id)
+          ? `Proposta in attesa, non salvata (${path}): ${data}.`
+          : `Proposta annullata o scaduta, non salvata (${path}): ${data}.`;
       const change =
         savedId && (path === 'calendar.add' || path === 'calendar.update')
           ? ` Se l'utente corregge un nome, un titolo o un orario, chiama subito calendar_update con id ${savedId}, title, day e tutti gli altri campi già presenti, senza chiedere: la modifica la conferma lui.`
@@ -490,6 +495,9 @@ export function createAssistantRouter(
           }
           return respond('success', { steps, text: instant.reply(true) });
         }
+        const open = allActions.filter((action) => !isClosed(action.path)).map(({ path }) => path.split('.')[0] ?? '');
+        const able = capabilitiesAnswer(input.text, new Set(open));
+        if (able) return respond('success', { steps, ...able });
       }
       const recentTurns = conversationId
         ? history.recentContextTurns(conversationId, turn.id, 6, ctx.config.privacy.changedAt)
@@ -623,7 +631,9 @@ export function createAssistantRouter(
       const contextMessages = buildConversationMessages(
         recentTurns.map((turn) => {
           const made = proposals.get(turn.id);
-          return made ? { ...turn, outcome: proposalNote(made) } : turn;
+          return made
+            ? { ...turn, outcome: proposalNote(made, (id) => confirmations.status(id, 0).state === 'pending') }
+            : turn;
         }),
         budgetTokens,
       );
@@ -703,9 +713,18 @@ export function createAssistantRouter(
           const action = matching.length === 1 ? matching[0] : undefined;
           // "Spegni il pc" takes no value and Hub asks before running it: a field the model adds is dropped, not a reason
           // to refuse the request.
-          return { args: action?.danger && takesOnlyConfirmation(action.schema) ? {} : args, action };
+          // The same for a read that takes no input ("query" on the list of ties): it answers with everything anyway.
+          const takesNothing =
+            action !== undefined &&
+            ((action.kind === 'query' && action.schema === null) ||
+              (action.danger && takesOnlyConfirmation(action.schema)));
+          return { args: takesNothing ? {} : args, action };
         });
-        let valid = kept.length <= 3;
+        // Proposals save nothing until the owner taps each one, so one message may prepare more of them.
+        const limit =
+          prepared.length > 0 && prepared.every(({ action }) => action?.propose) ? MAX_TURN_ACTIONS : MAX_CALLS;
+        const tooMany = kept.length > limit;
+        let valid = !tooMany;
         if (valid && !kept.some((call) => helperNames.has(call.function.name))) {
           try {
             for (const { action, args } of prepared) {
@@ -729,7 +748,7 @@ export function createAssistantRouter(
             );
           }
         }
-        return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid };
+        return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid, tooMany };
       }
       let cloudTried = false;
       let cloudSlow = false;
@@ -841,7 +860,7 @@ export function createAssistantRouter(
           ...(plainFollowUp ? { followUp: plainFollowUp } : {}),
         });
       }
-      if (answer.calls.length > 3) return clarify('Puoi limitare la richiesta a tre azioni?');
+      if (answer.tooMany) return clarify(tooManyText);
       if (!answer.valid) return clarify(unclearText);
       const calls = answer.prepared;
       stopPlanning();
@@ -932,6 +951,7 @@ export function createAssistantRouter(
         });
         if (action.propose && pending.success) {
           proposed += 1;
+          proposal.id = pending.data.id;
           if (turn.id !== null) rememberProposal(turn.id, proposal);
         }
         if (action.path === 'music.playByName' && stepStatus === 'done') {

@@ -24,6 +24,10 @@ type Status =
   | { state: 'failed'; error: string };
 type Entry = Request & { id: string; expiresAt: number; finishedAt?: number; status: Status };
 
+// A proposal being saved stays listed: it may be refused, and its card must still be there to say why.
+const waiting = ({ status, proposal }: Entry) =>
+  status.state === 'pending' || (proposal === true && status.state === 'running');
+
 const KEEP_FINISHED_MS = 10 * 60_000;
 // A proposal waits longer: the owner may read it, edit it and come back.
 const TTL_MS = 120_000;
@@ -52,7 +56,7 @@ export function createConfirmations(
   const list = (client: Client) => {
     updateExpiry();
     return [...entries.values()]
-      .filter((entry) => entry.status.state === 'pending' && (!entry.deviceForbidden || isOwner(client)))
+      .filter((entry) => waiting(entry) && (!entry.deviceForbidden || isOwner(client)))
       .map(({ id, name, action, input, expiresAt, label, proposal, turnId, writer }) => ({
         id,
         name,
@@ -119,7 +123,9 @@ export function createConfirmations(
         if (entry.proposal) {
           entry.status = { state: 'pending' };
           emit();
-          throw new TRPCError({ code: 'BAD_REQUEST', message });
+          // A conflict keeps its code: the same tap can never work, and the card says so.
+          const code = error instanceof TRPCError && error.code === 'CONFLICT' ? 'CONFLICT' : 'BAD_REQUEST';
+          throw new TRPCError({ code, message });
         }
         entry.status = { state: 'failed', error: message };
       }

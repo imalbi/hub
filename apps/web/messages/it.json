@@ -789,6 +789,7 @@
   "proposal_cancel": "Annulla",
   "proposal_save": "Salva e aggiungi",
   "proposal_error": "Non sono riuscito a salvare. Controlla i campi e riprova.",
+  "proposal_conflict": "In Hub c'è già qualcosa di uguale. Puoi annullare questa proposta.",
   "proposal_save_only": "Salva",
   "proposal_saved": "Salvato",
   "shifts_title_one": "Turno di {person}",
