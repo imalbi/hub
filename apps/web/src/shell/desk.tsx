@@ -149,7 +149,7 @@ export function DeskShell() {
                           className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
                         />
                       </div>
-                      <IslandContext value={{ island, setHasIsland }}>
+                      <IslandContext value={{ island, setHasIsland, title: active?.label() }}>
                         <Outlet />
                       </IslandContext>
                     </div>

@@ -718,3 +718,77 @@ test('the audio output name is whole on the Oggi widget at 1440', async ({ page 
     if (wasSpeakers) await speakers.click();
   }
 });
+
+test('a tab bar too wide for the phone brings the active tab into view, without scrolling the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 240, height: 812 });
+  await page.goto('/desk/system?tab=schedules');
+  const tab = page.getByRole('tab', { selected: true });
+  await expect(tab).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.getByRole('tab').first().press('Home');
+  await expect(tab).toBeInViewport({ ratio: 1 });
+  await tab.press('End');
+  await expect(tab).toBeInViewport({ ratio: 1 });
+});
+
+test('phone rows say under the title only what the left column does not, and a day once', async ({ page, pc }) => {
+  await clean(pc);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.setFixedTime(new Date('2026-11-04T09:00:00+01:00'));
+  const json = { 'content-type': 'application/json' };
+  const add = (title: string, day: string, start: string, end: string) =>
+    pc.post('/trpc/calendar.add', { data: { title, day, start, end }, headers: json });
+  await add('Visita di oggi', '2026-11-04', '09:30', '10:30');
+  await add('Primo di domani', '2026-11-05', '11:00', '12:00');
+  await add('Secondo di domani', '2026-11-05', '15:00', '16:00');
+
+  await page.goto('/desk');
+  const today = page.locator('section', { has: page.getByRole('heading', { name: 'In programma' }) });
+  await expect(today.getByRole('button', { name: '09:30 Visita di oggi fino alle 10:30' })).toBeVisible();
+  const upcoming = page.locator('section', { has: page.getByRole('heading', { name: 'Prossimi giorni' }) });
+  const first = upcoming.getByRole('button', { name: 'gio Primo di domani 11:00 - 12:00' });
+  const second = upcoming.getByRole('button', { name: 'gio Secondo di domani 15:00 - 16:00' });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await expect(second.getByText('gio')).toHaveClass('sr-only');
+  await expect(first.getByText('gio')).not.toHaveClass('sr-only');
+  const [a, b] = await Promise.all([
+    first.getByText('Primo di domani').boundingBox(),
+    second.getByText('Secondo di domani').boundingBox(),
+  ]);
+  expect(b?.x).toBe(a?.x);
+  await shot(page, 'phone-rows');
+
+  await page.goto('/desk/calendar');
+  await expect(page.getByRole('button', { name: '09:30 Visita di oggi fino alle 10:30' })).toBeVisible();
+  await shot(page, 'phone-calendar-rows');
+  await clean(pc);
+});
+
+test('a phone page with tabs has its name above them, once', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const [path, name] of [
+    ['/desk/system', 'Sistema'],
+    ['/desk/devices', 'Dispositivi'],
+  ] as const) {
+    await page.goto(path);
+    const title = page.getByRole('heading', { level: 1 });
+    await expect(title).toHaveText(name);
+    await expect(title).toBeVisible();
+  }
+  await page.goto('/desk/system');
+  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
+  const tabs = await page.getByRole('tablist').first().boundingBox();
+  expect((title?.y ?? 0) + (title?.height ?? 0)).toBeLessThanOrEqual(tabs?.y ?? 0);
+  await shot(page, 'phone-system-title');
+});
+
+test('the desk page fades out under the dock and is whole at the end of the scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/desk/system');
+  const scroller = page.locator('[data-page-scroller]').first();
+  await expect(scroller).toHaveCSS('mask-image', /linear-gradient/);
+  await shot(page, 'desk-system-fade');
+});

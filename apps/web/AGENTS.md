@@ -15,6 +15,7 @@ Notes about one module live in `AGENTS.md` inside that module's folder (`src/mod
 In `docs/agents/web-desk-layers.md`: read it before touching desk layering, overlays or scroll containers.
 
 - **Scrollbars at the card edge (2026-12-21, plan 253):** a scroller inside a padded card must never leave its bar inset by the card padding. Give the scroller a negative right margin equal to the card's right padding and the same padding back inside (e.g., `-mr-lg pr-lg`, or `-mr-lg pr-xl` when it already had `pr-xs`), and clip the rounded card with the `clip-card` utility (`index.css`), so the bar lands on the card edge and the content stays at the same x position.
+- A phone page shows its name once, with `PhoneTitle`: `ZoneTabs` puts it above the tabs (`PhoneZoneTitle`), a page without tabs writes its own. A page that brings its own tab bar (Lavoro) adds `PhoneZoneTitle` itself; a page that can be either (Dispositivi) checks `TabBarHide`.
 
 ## Where files go
 

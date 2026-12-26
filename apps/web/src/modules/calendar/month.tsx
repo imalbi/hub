@@ -110,6 +110,11 @@ export function MonthView({
             const inMonth = monthOf(day) === month;
             const shown = entries.length > capacity ? capacity - 1 : capacity;
             const hidden = entries.length - shown;
+            // When not everything fits, what has a time stays in sight and the rest goes under "+N".
+            const visible =
+              hidden > 0
+                ? [...entries.filter((entry) => entry.time), ...entries.filter((entry) => !entry.time)].slice(0, shown)
+                : entries;
             return (
               <div
                 key={day}
@@ -129,7 +134,7 @@ export function MonthView({
                   {Number(day.slice(8))}
                 </span>
                 {inMonth &&
-                  entries.slice(0, shown).map((entry) => {
+                  visible.map((entry) => {
                     const text = `${entry.time ? `${entry.time} ` : ''}${entry.title}`;
                     const look = isOther(entry)
                       ? 'border border-dashed border-foreground/25 text-muted-foreground'

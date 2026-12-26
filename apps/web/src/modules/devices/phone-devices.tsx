@@ -1,5 +1,6 @@
 import { DesktopIcon, DeviceMobileIcon, TerminalWindowIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { HoldButton } from '../../components/hold-button.tsx';
 import { Panel } from '../../components/panel.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
@@ -10,8 +11,10 @@ import { lastSeen } from '../../lib/last-seen.ts';
 import { formatPeerError } from '../../lib/peer-error.ts';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
+import { TabBarHide } from '../../shell/header-slot.tsx';
 import { useTokenAgent } from './agents-section.tsx';
 import { scopeLabel, usePairing } from './desk-panel.tsx';
+import { PhoneTitle } from '../../components/phone-title.tsx';
 
 function PhoneAgentRow({ id, name, now }: { id: number; name: string; now: number }) {
   const { calls, revoke } = useTokenAgent(id);
@@ -42,12 +45,14 @@ function PhoneAgentRow({ id, name, now }: { id: number; name: string; now: numbe
 /** Dispositivi on a phone: list and revoke paired devices and remote agent tokens. Pairing and PC access stay on the PC. */
 export function PhoneDevices() {
   const trpc = useTRPC();
+  // With other tabs beside it (File), the title sits above the bar.
+  const tabbed = useContext(TabBarHide) !== null;
   const { devices, revoke, now } = usePairing();
   const agents = useQuery({ ...trpc.agents.list.queryOptions(), enabled: devices.isSuccess });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pt-xs pb-phone-clear">
-      <h1 className="px-2xs text-heading font-semibold text-foreground">{m.devices_title()}</h1>
+      {!tabbed && <PhoneTitle className="px-2xs">{m.devices_title()}</PhoneTitle>}
       {devices.isPending && (
         <Panel className="gap-sm! p-md!">
           <LoadingSkeleton label={m.tile_loading()} rows={4} variant="list" leading="icon" trailing="pill" />

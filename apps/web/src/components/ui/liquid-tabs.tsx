@@ -129,6 +129,15 @@ export function liquidPath(left: number, right: number, rest: number, top: numbe
 
 const colorOf = (tab?: LiquidTab) => tab?.color ?? 'var(--primary)';
 
+// Hub: scrolls only the row's own scroller, never the page, so the chosen tab is in sight.
+function reveal(row: HTMLElement, value: string | undefined, behavior: ScrollBehavior) {
+  const el = row.querySelector<HTMLElement>(`[data-liquid-tab="${CSS.escape(value ?? '')}"]`);
+  const scroller = row.parentElement;
+  if (el && scroller && scroller.scrollWidth > scroller.clientWidth) {
+    scroller.scrollTo({ left: el.offsetLeft - (scroller.clientWidth - el.offsetWidth) / 2, behavior });
+  }
+}
+
 type Mark = { x: number; w: number };
 
 export function LiquidTabs({
@@ -277,6 +286,8 @@ export function LiquidTabs({
     setMeasured(true);
     let first = true;
     const observer = new ResizeObserver(() => {
+      // Hub: the scroller can narrow after mount, when the page puts controls beside the bar.
+      reveal(row, row.dataset.current, 'auto');
       if (first) {
         first = false;
         return;
@@ -285,11 +296,13 @@ export function LiquidTabs({
       aim(row.dataset.current, true);
     });
     observer.observe(row);
+    if (row.parentElement) observer.observe(row.parentElement);
     if (document.fonts) {
       void document.fonts.ready.then(() => {
         if (springs.current === s) {
           measure();
           aim(row.dataset.current, true);
+          reveal(row, row.dataset.current, 'auto');
         }
         return null;
       });
@@ -315,15 +328,7 @@ export function LiquidTabs({
     fromStopRef.current?.setAttribute('stop-color', colorOf(before));
     toStopRef.current?.setAttribute('stop-color', colorOf(after));
     aim(current, reduced);
-    const row = rowRef.current;
-    const el = row?.querySelector<HTMLElement>(`[data-liquid-tab="${CSS.escape(current ?? '')}"]`);
-    const scroller = row?.parentElement;
-    if (el && scroller && scroller.scrollWidth > scroller.clientWidth) {
-      scroller.scrollTo({
-        left: el.offsetLeft - (scroller.clientWidth - el.offsetWidth) / 2,
-        behavior: reduced ? 'auto' : 'smooth',
-      });
-    }
+    if (rowRef.current) reveal(rowRef.current, current, reduced ? 'auto' : 'smooth');
   }, [current, tabs, aim, reduced]);
 
   const pick = (next: string) => {

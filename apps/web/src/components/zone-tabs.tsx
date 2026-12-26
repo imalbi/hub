@@ -5,6 +5,7 @@ import { m } from '../paraglide/messages.js';
 import { TabBarHide, TabBarRowSlot, TabBarSlot } from '../shell/header-slot.tsx';
 import { useSlotContent } from '../shell/media-dock-slot.tsx';
 import { PageSurface } from '../shell/page-surface.tsx';
+import { PhoneZoneTitle } from '../shell/phone-zone-title.tsx';
 import { LiquidTabs } from './ui/liquid-tabs.tsx';
 import { Crossfade } from './ui/crossfade.tsx';
 
@@ -69,6 +70,7 @@ export function ZoneTabs({
       aria-labelledby={`${id}-tab-${active.id}`}
       island={
         <>
+          <PhoneZoneTitle />
           <LiquidTabs
             id={id}
             label={m.zone_tabs()}

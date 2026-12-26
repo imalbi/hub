@@ -11,6 +11,7 @@ import { PushSwitch, usePushNotifications } from '../shell/push-switch.tsx';
 import { useTheme } from '../theme/theme.tsx';
 import { useThemeOptions } from '../theme/use-theme-options.ts';
 import { moduleLabel } from './module-label.ts';
+import { PhoneTitle } from '../components/phone-title.tsx';
 
 function ThisPhone() {
   const { theme, setTheme } = useTheme();
@@ -102,7 +103,7 @@ function ModulesToCheck() {
 export function PhoneSettings() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pt-xs pb-phone-clear">
-      <h1 className="px-2xs text-heading font-semibold text-foreground">{m.zone_settings()}</h1>
+      <PhoneTitle className="px-2xs">{m.zone_settings()}</PhoneTitle>
       <ThisPhone />
       <Pc />
       <ModulesToCheck />

@@ -20,6 +20,7 @@ import {
 } from './days.ts';
 import { PhoneEntryRow } from './phone-entry-row.tsx';
 import { useEvents } from './use-calendar.tsx';
+import { PhoneTitle } from '../../components/phone-title.tsx';
 
 const AGENDA_LOOKAHEAD_DAYS = 30;
 const DAY_DOT_PX = 4;
@@ -69,7 +70,7 @@ export function PhoneCalendar({
       {sources}
       <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
         <div className="min-w-0">
-          <h1 className="text-heading font-semibold text-foreground">{m.calendar_chip()}</h1>
+          <PhoneTitle>{m.calendar_chip()}</PhoneTitle>
           <button
             type="button"
             onClick={() => onSelect(today)}

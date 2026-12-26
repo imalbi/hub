@@ -20,6 +20,7 @@ import { useNotes } from '../modules/notes/use-notes.ts';
 import { PhoneLineRow, PhoneNoteRow } from './phone-today-rows.tsx';
 import { useTodayLines } from './today-lines.tsx';
 import { m } from '../paraglide/messages.js';
+import { PhoneTitle } from '../components/phone-title.tsx';
 
 const TODAY: TodayDay[] = ['today'];
 const EVENING: TodayDay[] = ['today', 'tomorrow'];
@@ -77,7 +78,7 @@ export function PhoneToday() {
       {probes}
       <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
         <div className="min-w-0">
-          <h1 className="text-heading font-semibold text-foreground">{m.today_title()}</h1>
+          <PhoneTitle>{m.today_title()}</PhoneTitle>
           <p className="text-caption text-muted-foreground">{capitalize(dayTitle(today))}</p>
         </div>
         {notesOn && (
@@ -144,9 +145,14 @@ export function PhoneToday() {
         <section className="rounded-lg border border-border bg-surface px-md py-sm">
           <h2 className="mb-2xs text-caps text-muted-foreground">{m.phone_today_upcoming()}</h2>
           <ul className="flex flex-col divide-y divide-dashed divide-border">
-            {shownUpcoming.map(({ day, entry }) => (
+            {shownUpcoming.map(({ day, entry }, index) => (
               <li key={`${day}-${entry.id}`} className="min-w-0">
-                <PhoneEntryRow entry={entry} lead={weekdayName(day)} onOpen={openEntry} />
+                <PhoneEntryRow
+                  entry={entry}
+                  lead={weekdayName(day)}
+                  hideLead={shownUpcoming[index - 1]?.day === day}
+                  onOpen={openEntry}
+                />
               </li>
             ))}
             {remainingUpcoming > 0 && (

@@ -151,7 +151,7 @@ export function PageSurface({
                 data-page-scroller
                 data-has-island={hasIsland ? '' : undefined}
                 onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-clear ${hasBand ? 'gap-0 pt-0' : `gap-lg ${hasIsland ? 'pt-frame-clear' : ''}`} `}
+                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-fade ${hasBand ? 'gap-0 pt-0' : `gap-lg ${hasIsland ? 'pt-frame-clear' : ''}`} `}
               >
                 {content}
               </div>

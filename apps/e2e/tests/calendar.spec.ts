@@ -467,3 +467,16 @@ test('on the phone an all-day row has no time and the month button is a full tar
   );
   expect(hits).toEqual([true, true]);
 });
+
+test('a full day of the month keeps what has a time in sight before a post-it', async ({ page, pc }) => {
+  const day = '2026-11-26';
+  const json = { 'content-type': 'application/json' };
+  await pc.post('/trpc/notes.add', { data: { text: 'Post-it senza orario', forDay: day }, headers: json });
+  for (const start of ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00'])
+    await pc.post('/trpc/calendar.add', { data: { title: 'Impegno di prova', day, start }, headers: json });
+  await page.goto('/desk/calendar');
+  const cell = page.getByRole('region', { name: 'novembre 2026' }).locator(`[data-day="${day}"]`);
+  await expect(cell.getByText('09:00 Impegno di prova')).toBeVisible();
+  await expect(cell.getByLabel(/^Altri \d+ il giovedì 26 novembre/)).toBeVisible();
+  await expect(cell.getByText('Post-it senza orario')).toHaveCount(0);
+});

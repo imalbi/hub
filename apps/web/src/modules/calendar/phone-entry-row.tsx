@@ -2,8 +2,11 @@ import { m } from '../../paraglide/messages.js';
 import { isOther, type DayEntry } from './days.ts';
 import { kindName } from './kinds.ts';
 
-/** Subtitle for a phone calendar or Oggi row (multi-day span, time range + label, or all-day). */
-export function formatPhoneEntryDetail(entry: DayEntry): string | undefined {
+/** Subtitle for a phone calendar or Oggi row: what the left column (`lead`) does not already say. */
+function formatPhoneEntryDetail(entry: DayEntry, lead: string): string | undefined {
+  const { start, end } = entry.own ?? {};
+  if (start && end && lead === start)
+    return `${m.phone_calendar_until_detail({ time: end })}${entry.label ? ` · ${entry.label}` : ''}`;
   if (entry.span) return entry.span;
   if (entry.own?.end && entry.own.start) {
     return `${entry.own.start} - ${entry.own.end}${entry.label ? ` · ${entry.label}` : ''}`;
@@ -18,19 +21,22 @@ export function PhoneEntryRow({
   entry,
   lead,
   onOpen,
+  hideLead = false,
 }: {
   entry: DayEntry;
   lead: string;
+  /** Keeps `lead` for screen readers only: the row above already shows it. */
+  hideLead?: boolean;
   onOpen: (entry: DayEntry) => void;
 }) {
   const other = isOther(entry);
-  const detail = formatPhoneEntryDetail(entry);
+  const detail = formatPhoneEntryDetail(entry, lead);
   const titleText = other && entry.kind !== 'shift' ? `${entry.title} · ${entry.own.whose}` : entry.title;
   const tag = entry.kind !== 'event' ? kindName(entry.kind) : null;
   const body = (
     <>
       <span style={{ width: '2.75rem' }} className="shrink-0 text-label text-muted-foreground tabular-nums">
-        {lead}
+        {hideLead ? <span className="sr-only">{lead}</span> : lead}
       </span>
       <span className={`min-w-0 flex-1 ${other ? 'border-l border-dashed border-border pl-sm' : ''}`}>
         <span

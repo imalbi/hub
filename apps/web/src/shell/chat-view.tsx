@@ -22,6 +22,7 @@ import {
   getThinkingTraceLabels,
   UserBubble,
 } from './chat-parts.tsx';
+import { PhoneTitle } from '../components/phone-title.tsx';
 
 export type ChatViewProps = {
   mode?: 'page' | 'panel' | 'desk-page';
@@ -194,7 +195,7 @@ function ChatViewContent({
         (headerSlot ?? <h2 className="text-title text-foreground">{m.assistant_title()}</h2>)
       ) : (
         <>
-          {titleSlot ?? <h1 className="text-heading font-semibold text-foreground">{m.assistant_title()}</h1>}
+          {titleSlot ?? <PhoneTitle>{m.assistant_title()}</PhoneTitle>}
           {headerSlot}
         </>
       )}

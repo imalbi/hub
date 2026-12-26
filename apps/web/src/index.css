@@ -45,6 +45,8 @@
   /* What the resting dock (touch row, xs padding, 1px borders) covers above the frame's bottom edge. Fixed on purpose
      (owner, 2026-12-01): an expanded dock floats over the content instead of resizing the panels under it. */
   --spacing-dock-clear: calc(var(--spacing-frame-overlap) + 2px);
+  /* A scrolling page fades out from here down to the dock's top; its last row still ends above the fade. */
+  --spacing-dock-fade: calc(var(--spacing-dock-clear) + var(--spacing-lg));
   /* The same for Media (a float surface), where the dock is always open on the player: its row is the play ball plus
      xs above and below instead of a touch row. Constant there too, because Media never shows the resting dock. */
   --spacing-dock-clear-player: calc(
@@ -1065,6 +1067,10 @@ html {
     transparent calc(var(--spacing-phone-pill-bottom) + var(--spacing-ball) / 2),
     #000 calc(var(--spacing-phone-pill-bottom) + var(--spacing-ball) + var(--spacing-xs))
   );
+}
+/* The desk's page does the same before the dock's top. */
+.overflow-y-auto.pb-dock-fade {
+  mask-image: linear-gradient(to top, transparent calc(var(--spacing-dock-clear) / 2), #000 var(--spacing-dock-fade));
 }
 /* A padded card whose inner scroller bleeds to its edge (plan 253): clip to the card's rounded corners. */
 @utility clip-card {
