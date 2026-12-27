@@ -11,6 +11,7 @@ import { ThinkingTrace } from '../components/ui/thinking-trace.tsx';
 import { useIsOn } from '../lib/module-enabled.ts';
 import { moduleUIs } from '../lib/modules.ts';
 import { formatPeerError, isPeerOfflineError } from '../lib/peer-error.ts';
+import { dayDate } from '../lib/day.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
@@ -22,6 +23,8 @@ import {
   getThinkingTraceLabels,
   UserBubble,
 } from './chat-parts.tsx';
+import { currentDay, dayAbove } from './chat-days.ts';
+import { useStickToBottom } from './use-stick-to-bottom.ts';
 import { PhoneTitle } from '../components/phone-title.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { IconButton } from '../components/ui/button.tsx';
@@ -61,6 +64,13 @@ function TabBodyLayer({ direction, children }: { direction: 1 | -1; children: Re
   );
 }
 
+const dayFormatter = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function DayLine({ day, today }: { day: string | undefined; today: string }) {
+  if (!day) return null;
+  return <div className="inbox-when">{day === today ? m.inbox_today() : dayFormatter.format(dayDate(day))}</div>;
+}
+
 export function ChatView(props: ChatViewProps = {}) {
   const shared = useOptionalAssistantState();
   if (shared) return <ChatViewContent {...props} state={shared} />;
@@ -89,7 +99,9 @@ function ChatViewContent({
   const narrow = useNarrow();
   const reduced = useReducedMotion();
   const isOn = useIsOn();
+  const today = currentDay();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickRef = useStickToBottom(scrollRef);
   const composerWrapRef = useRef<HTMLDivElement | null>(null);
   const focusedPanelRef = useRef(false);
 
@@ -235,7 +247,7 @@ function ChatViewContent({
   const chatBody = (
     <>
       <motion.div
-        ref={scrollRef}
+        ref={stickRef}
         initial={animateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
         animate={animateEntrance ? { opacity: 1, y: 0 } : undefined}
         transition={
@@ -303,6 +315,7 @@ function ChatViewContent({
               initial={turn.id in extrasByTurnId ? false : itemMotion.initial}
               className="flex flex-col gap-sm"
             >
+              <DayLine day={dayAbove(turns, index, today)} today={today} />
               <ChatTurnItem
                 turn={turn}
                 extras={extrasByTurnId[turn.id]}

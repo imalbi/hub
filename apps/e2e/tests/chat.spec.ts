@@ -1000,3 +1000,135 @@ test('an answer that searched Hub lists the records it used, and a tap opens one
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
 });
+
+test('the phone prompt keeps only Send while writing, grows without cutting a line and gives the controls back', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Prompt ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+  try {
+    const field = page.getByPlaceholder('Chiedi a Hub');
+    const box = page.locator('[data-phone-composer]');
+    const pages = page.getByRole('button', { name: /^Cambia pagina/ });
+    const mic = page.getByRole('button', { name: 'Parla', exact: true });
+    const send = page.getByRole('button', { name: 'Invia', exact: true });
+    const height = async () => (await box.boundingBox())?.height ?? 0;
+    const rest = await height();
+    await expect(pages).toBeVisible();
+    await expect(mic).toBeVisible();
+    await expect(send).toHaveCount(0);
+
+    await field.click();
+    await page.keyboard.type('Che ho domani?');
+    await expect(send).toBeEnabled();
+    await expect(pages).toHaveCount(0);
+    await expect(mic).toHaveCount(0);
+    expect(await height()).toBe(rest);
+
+    await field.fill('Domani mattina ricordami di chiamare il gommista e di segnare la risposta nel calendario');
+    // Every line is inside the field, and the field stops where the row of Send starts.
+    await expect
+      .poll(async () => {
+        const [text, button] = [await field.boundingBox(), await send.boundingBox()];
+        return text && button ? Math.round(button.y - text.y - text.height) : null;
+      })
+      .toBe(0);
+    expect(await field.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
+    expect((await field.boundingBox())?.width).toBe((await box.boundingBox())?.width);
+
+    // A draft left in the field does not lock the page: with the keyboard closed the chip is back.
+    await field.blur();
+    await expect(pages).toBeVisible();
+    await field.focus();
+
+    await field.fill('una riga\n'.repeat(12));
+    await expect.poll(() => field.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    expect(await height()).toBeLessThan(260);
+
+    await field.fill('come funziona Hub?');
+    await send.click();
+    await expect(field).toHaveValue('');
+    await expect(mic).toBeVisible();
+    await expect(pages).toBeVisible();
+    await expect.poll(height).toBe(rest);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
+test('a question left open for days is dated on the page and does not take the next message as its answer', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Giorni ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+  try {
+    const field = page.getByPlaceholder('Chiedi a Hub');
+    const send = page.getByRole('button', { name: 'Invia', exact: true });
+    await field.fill('prepara la scrivania');
+    await send.click();
+    await expect(page.getByText('Quale uscita audio vuoi usare?')).toBeVisible();
+
+    // The same conversation, read three days later.
+    const past = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await page.route('**/trpc/*assistant.conversation*', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replaceAll(/"startedAt":"[^"]+"/g, `"startedAt":"${past}"`);
+      await route.fulfill({ response, body }).catch(() => undefined);
+    });
+    await page.reload();
+    const day = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+    await expect(page.getByText(day.format(new Date(past)), { exact: true })).toBeVisible();
+
+    await field.fill('come funziona Hub?');
+    await send.click();
+    await expect(page.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    const { turns } = (await (await pc.get('/trpc/assistant.conversation')).json()).result.data;
+    expect(turns).toMatchObject([
+      { request: 'prepara la scrivania', status: 'clarification', reply: null },
+      { request: 'come funziona Hub?', status: 'answered' },
+    ]);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
+test('the last message stays above the phone prompt while it grows', async ({ browser, pc }) => {
+  const deviceName = `iPhone Fondo ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+  try {
+    await page.setViewportSize({ width: 390, height: 460 });
+    const field = page.getByPlaceholder('Chiedi a Hub');
+    const answers = page.getByText('Hub controlla il PC dalla scrivania o dal telefono.');
+    for (const count of [1, 2, 3, 4]) {
+      await field.fill('come funziona Hub?');
+      await page.getByRole('button', { name: 'Invia', exact: true }).click();
+      await expect(answers).toHaveCount(count);
+    }
+    await field.fill('una riga\n'.repeat(4));
+    await expect
+      .poll(async () => {
+        const [answer, nav] = [
+          await answers.last().boundingBox(),
+          await page.locator('nav[aria-label="Zone"]').boundingBox(),
+        ];
+        return answer && nav ? answer.y + answer.height < nav.y : null;
+      })
+      .toBe(true);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});

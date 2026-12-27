@@ -120,7 +120,11 @@
     calc(max(1.625rem, env(safe-area-inset-bottom) + var(--spacing-xs)) - var(--standalone-gap, 0px))
   );
   /* Scroll clearance below content on narrow Desk pages so the last row clears the 3.5rem floating pill. */
-  --spacing-phone-clear: calc(var(--spacing-ball) + var(--spacing-phone-pill-bottom) + var(--spacing-md));
+  /* The phone prompt grows to six lines, then scrolls. */
+  --spacing-phone-composer: calc(var(--spacing-touch) + 5lh);
+  --spacing-phone-clear: calc(
+    var(--spacing-ball) + var(--spacing-phone-pill-bottom) + var(--spacing-md) + var(--phone-pill-extra, 0px)
+  );
   --spacing-safe-left: env(safe-area-inset-left);
 
   /* Type: major third (x1.25) from a 1rem body. Each step carries its line height, tracking and
@@ -197,6 +201,7 @@
     1
   );
   --motion-dock: 600ms;
+  --motion-pill: 280ms;
 }
 
 /* Colors: shadcn variable names so Hairline UI components pick them up unchanged. */
@@ -1067,9 +1072,55 @@ html {
 .overflow-y-auto.pb-phone-clear {
   mask-image: linear-gradient(
     to top,
-    transparent calc(var(--spacing-phone-pill-bottom) + var(--spacing-ball) / 2),
-    #000 calc(var(--spacing-phone-pill-bottom) + var(--spacing-ball) + var(--spacing-xs))
+    transparent calc(var(--spacing-phone-pill-bottom) + var(--phone-pill-extra, 0px) + var(--spacing-ball) / 2),
+    #000 calc(var(--spacing-phone-pill-bottom) + var(--phone-pill-extra, 0px) + var(--spacing-ball) + var(--spacing-xs))
   );
+}
+/* Half the resting height of the pill: the same shape at rest, and corners that hold when the text grows. */
+.phone-pill {
+  border-radius: calc((var(--spacing-touch) + 2 * var(--spacing-xs)) / 2 + 1px);
+}
+.phone-composer {
+  transition: height var(--motion-pill) var(--ease-out);
+}
+/* The page chip, the microphone and Send trade places: small, blurred and gone, or back. */
+.phone-composer-control {
+  transition:
+    opacity 180ms var(--ease-out),
+    scale var(--motion-pill) var(--ease-spring),
+    filter 180ms var(--ease-out);
+}
+/* Hidden once it has faded, so it is also gone for a screen reader. */
+.phone-composer-control[inert] {
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.6;
+  filter: blur(3px);
+  transition:
+    opacity 180ms var(--ease-out),
+    scale var(--motion-pill) var(--ease-out),
+    filter 180ms var(--ease-out),
+    visibility 0s 180ms;
+}
+/* One line sits in the middle of the row, level with the icons beside it. */
+.phone-composer-field,
+.phone-composer-field + span {
+  padding-block: calc((var(--spacing-touch) - 1lh) / 2);
+}
+/* Fades only the field's own padding, so a line leaves softly while it scrolls and none is cut at rest. */
+.phone-composer-field {
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 var(--spacing-xs), #000 calc(100% - var(--spacing-xs)), transparent);
+}
+.phone-composer-field::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-composer,
+  .phone-composer-control,
+  .phone-composer-control[inert] {
+    transition: none;
+  }
 }
 /* The desk's page does the same before the dock's top. */
 .overflow-y-auto.pb-dock-fade {

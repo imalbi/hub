@@ -1,6 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  ArrowUpIcon,
   CalendarBlankIcon,
   CaretUpIcon,
   ChatsIcon,
@@ -8,7 +7,6 @@ import {
   GridNineIcon,
   MagnifyingGlassIcon,
   SparkleIcon,
-  SquareIcon,
   SquaresFourIcon,
   type Icon,
 } from '@phosphor-icons/react';
@@ -18,12 +16,11 @@ import { useInteractionReducedMotion } from '../components/ui/ui-interaction-mot
 import { m } from '../paraglide/messages.js';
 import { useAssistantState } from './assistant-state.tsx';
 import { writerDisplayName, type InboxSpecialistInfo } from './inbox-view.tsx';
-import { PhoneVoiceButton } from './phone-voice.tsx';
+import { PhoneComposer } from './phone-composer.tsx';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
 import { phoneMenuZones } from './phone-menu.ts';
 import { PhoneSearch } from './phone-search.tsx';
 import { useZones, zoneAt } from './zones.ts';
-import { IconButton } from '../components/ui/button.tsx';
 
 interface PrimaryNavItem {
   id: string;
@@ -36,7 +33,7 @@ interface PrimaryNavItem {
 }
 
 const PILL_CLASS =
-  'fixed right-md bottom-phone-pill-bottom left-md z-40 desk-glass flex min-h-ball items-end gap-xs rounded-full border border-glass-border p-xs shadow-lg';
+  'fixed right-md bottom-phone-pill-bottom left-md z-40 phone-pill desk-glass flex min-h-ball items-end gap-xs border border-glass-border p-xs shadow-lg';
 
 /** Bottom glass pill on phone (<48rem): page sheet trigger + Assistente status chip or live prompt input (decisions 6, 10, 11, 12). */
 export function PhonePill({
@@ -55,7 +52,6 @@ export function PhonePill({
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [specialistDraft, setSpecialistDraft] = useState('');
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const pathname = location.pathname.replace(/\/$/, '') || '/desk';
   const onAssistantPage = pathname === '/desk/assistant';
@@ -146,16 +142,6 @@ export function PhonePill({
 
   const secondaryZones = phoneMenuZones(zones);
 
-  // Auto-grow the pill input upward up to 4 lines, then scroll inside the field.
-  useLayoutEffect(() => {
-    const field = textareaRef.current;
-    if (!field || !showComposer) return;
-    field.style.height = 'auto';
-    if (activeDraft) {
-      field.style.height = `${Math.min(field.scrollHeight, 96)}px`;
-    }
-  }, [activeDraft, showComposer]);
-
   function openPageSheet() {
     setNavOpen(true);
   }
@@ -169,13 +155,6 @@ export function PhonePill({
     if (onAssistantPage && activeTab === 'inbox' && next.length > 0) {
       void navigate({ to: '/desk/assistant', search: { tab: 'chat' }, replace: true });
     }
-  }
-
-  function handleVoiceTranscript(text: string) {
-    const existing = activeDraft.trimEnd();
-    const combined = existing ? `${existing} ${text}` : text;
-    handleDraftChange(combined.slice(0, 300));
-    textareaRef.current?.focus();
   }
 
   function submitFromPill() {
@@ -202,80 +181,18 @@ export function PhonePill({
     <>
       <nav aria-label={m.desk_zones()} className={PILL_CLASS}>
         {showComposer ? (
-          <>
-            <button
-              // raw-button: a tab chip inside the phone pill, shaped like the dock chips
-              type="button"
-              onClick={openPageSheet}
-              aria-label={m.phone_nav_open({ page: currentLabel })}
-              className="flex h-touch shrink-0 cursor-pointer items-center gap-xs rounded-full bg-muted px-sm text-label text-foreground transition-colors hover:bg-muted/80 focus-visible:outline focus-visible:outline-accent"
-            >
-              <SparkleIcon aria-hidden="true" className="size-icon" />
-              <CaretUpIcon aria-hidden="true" className="size-icon-sm text-muted-foreground" />
-            </button>
-            <form
-              className="flex min-w-0 flex-1 items-end gap-xs"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitFromPill();
-              }}
-            >
-              <div className="relative flex min-w-0 flex-1">
-                {/* raw-field: one bare line inside the pill, with its own animated placeholder */}
-                <textarea
-                  ref={textareaRef}
-                  rows={1}
-                  value={activeDraft}
-                  disabled={activeDisabled}
-                  maxLength={300}
-                  placeholder={activePlaceholder}
-                  aria-label={activePlaceholder}
-                  onChange={(event) => handleDraftChange(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.shiftKey) {
-                      event.preventDefault();
-                      submitFromPill();
-                    }
-                  }}
-                  style={{ maxHeight: '6rem' }}
-                  className="peer min-h-touch w-full resize-none overflow-y-auto bg-transparent py-xs pl-2xs text-body text-foreground placeholder:whitespace-nowrap placeholder:text-transparent focus:outline-none disabled:opacity-50"
-                />
-                {/* Drawn here because a textarea wraps its placeholder, and iOS Safari puts no ellipsis on it. */}
-                {!activeDraft && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 truncate py-xs pl-2xs text-body text-muted-foreground peer-disabled:opacity-50"
-                  >
-                    {activePlaceholder}
-                  </span>
-                )}
-              </div>
-              <PhoneVoiceButton
-                pcOffline={assistant.pcOffline}
-                disabled={activeDisabled || activeBusy}
-                onTranscript={handleVoiceTranscript}
-              />
-              {activeBusy ? (
-                <IconButton
-                  variant="primary"
-                  onClick={activeSpecialist ? () => specialistThread.stop(activeSpecialist) : assistant.handleStop}
-                  label={m.chat_stop()}
-                >
-                  <SquareIcon aria-hidden="true" weight="fill" className="size-icon-sm" />
-                </IconButton>
-              ) : (
-                <IconButton
-                  variant="primary"
-                  className="disabled:pointer-events-none"
-                  type="submit"
-                  disabled={activeDisabled || !activeDraft.trim()}
-                  label={m.chat_send()}
-                >
-                  <ArrowUpIcon aria-hidden="true" className="size-icon" />
-                </IconButton>
-              )}
-            </form>
-          </>
+          <PhoneComposer
+            value={activeDraft}
+            placeholder={activePlaceholder}
+            disabled={activeDisabled}
+            busy={activeBusy}
+            pcOffline={assistant.pcOffline}
+            pagesLabel={m.phone_nav_open({ page: currentLabel })}
+            onOpenPages={openPageSheet}
+            onChange={handleDraftChange}
+            onSubmit={submitFromPill}
+            onStop={activeSpecialist ? () => specialistThread.stop(activeSpecialist) : assistant.handleStop}
+          />
         ) : (
           <>
             <button

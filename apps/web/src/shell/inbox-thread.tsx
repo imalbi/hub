@@ -18,6 +18,7 @@ import { useAssistantState } from './assistant-state.tsx';
 import { ChatTurnItem, getThinkingTraceLabels, UserBubble, type ConversationTurn } from './chat-parts.tsx';
 import { writerUnreadCount } from './inbox-groups.ts';
 import { WriterAvatar, writerDisplayName, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
+import { useStickToBottom } from './use-stick-to-bottom.ts';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
 import { Button, IconButton } from '../components/ui/button.tsx';
 import { BUTTON_BASE, BUTTON_SIZES, BUTTON_VARIANTS, type ButtonVariant } from '../components/ui/button-styles.ts';
@@ -122,7 +123,8 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   const [replyingKey, setReplyingKey] = useState<string | null>(null);
   const [undoingId, setUndoingId] = useState<number | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<number, string>>({});
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickRef = useStickToBottom(scrollRef);
 
   const writerItems = items.filter((item) => item.writer === writer);
   const unreadCount = writerUnreadCount(writer, writerItems, unreadByWriter);
@@ -427,7 +429,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
       </div>
 
       <div
-        ref={scrollRef}
+        ref={stickRef}
         className={
           mode === 'phone'
             ? '-mx-md flex min-h-0 flex-1 scroll-pb-phone-clear flex-col gap-md overflow-y-auto px-md pb-phone-clear'

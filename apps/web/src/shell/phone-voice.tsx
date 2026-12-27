@@ -107,10 +107,13 @@ export function PhoneVoiceButton({
   pcOffline,
   disabled,
   onTranscript,
+  onActiveChange,
 }: {
   pcOffline: boolean;
   disabled?: boolean;
   onTranscript: (text: string) => void;
+  /** True while it records or writes down: the button must stay on screen until it is done. */
+  onActiveChange?: (active: boolean) => void;
 }) {
   const trpc = useTRPC();
   const transcribe = useMutation(trpc.voice.transcribeClip.mutationOptions());
@@ -301,6 +304,9 @@ export function PhoneVoiceButton({
       void startRecording();
     }
   }
+
+  const active = phase !== 'idle';
+  useEffect(() => onActiveChange?.(active), [active, onActiveChange]);
 
   if (pcOffline) {
     return (

@@ -8,6 +8,7 @@ import { useNodeState } from '../lib/node-state.ts';
 import { isPeerOfflineError } from '../lib/peer-error.ts';
 import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
+import { openQuestion } from './chat-days.ts';
 import {
   type AssistantAnswer,
   type ConversationData,
@@ -163,10 +164,6 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const assistantDisabled = stateQuery.data?.enabled === false;
   const busy = pendingAsk !== null || externalBusyCount > 0;
   const composerDisabled = pcOff || assistantDisabled || conversationQuery.isPending;
-
-  const activeClarificationTurn = turns
-    .toReversed()
-    .find((turn) => turn.status === 'clarification' && Boolean(turn.question));
 
   const livePending = pendingConfirmations.data ?? [];
   const allApprovals = new Map<string, TrackedApproval>();
@@ -334,6 +331,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   }
 
   function handleComposerSubmit(value: string) {
+    const activeClarificationTurn = openQuestion(turns);
     if (activeClarificationTurn?.question) {
       setDraft('');
       submitAsk(activeClarificationTurn.request ?? value, {

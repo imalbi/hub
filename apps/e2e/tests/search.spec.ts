@@ -144,5 +144,6 @@ test('a long specialist name stays on one line in the phone placeholder', async 
   await composer.fill('una domanda lunga '.repeat(12));
   await expect(shown).toHaveCount(0);
   expect(await height()).toBeGreaterThan(empty);
-  expect(await height()).toBeLessThanOrEqual(96);
+  // Six lines at most (board ChatBoxA), then the field scrolls.
+  expect(await height()).toBeLessThanOrEqual(164);
 });
