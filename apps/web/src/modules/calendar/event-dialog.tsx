@@ -326,8 +326,6 @@ function EventForm({
     actions.removeSeries.isError ||
     actions.editOccurrence.isError;
   const contactOptions = (contacts.data ?? []).map((entry) => ({ value: entry.name, label: entry.name }));
-  const addButtonClass =
-    '-ml-sm inline-flex min-h-touch cursor-pointer items-center gap-xs rounded-full px-sm text-label font-medium text-foreground hover:bg-muted';
 
   return (
     <div className="flex flex-col gap-md">
@@ -430,30 +428,30 @@ function EventForm({
       {showExtras && (showWithButton || showPlaceButton) && (
         <div className="flex gap-md">
           {showWithButton && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               onClick={() => {
                 focusWithRef.current = true;
                 setWithOpenChoice(true);
               }}
-              className={addButtonClass}
+              className="-ml-md text-foreground!"
             >
               <PlusIcon className="size-icon-sm" aria-hidden />
               {m.calendar_event_with()}
-            </button>
+            </Button>
           )}
           {showPlaceButton && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               onClick={() => {
                 focusPlaceRef.current = true;
                 setShowPlace(true);
               }}
-              className={addButtonClass}
+              className="-ml-md text-foreground!"
             >
               <PlusIcon className="size-icon-sm" aria-hidden />
               {m.calendar_event_place()}
-            </button>
+            </Button>
           )}
         </div>
       )}

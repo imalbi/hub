@@ -111,6 +111,9 @@ importers:
       '@tanstack/query-async-storage-persister':
         specifier: 5.108.7
         version: 5.108.7
+      '@tanstack/react-hotkeys':
+        specifier: ^1.1.0
+        version: 1.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.6
         version: 5.108.7(@types/react@19.3.0)(react@19.3.1)
@@ -1018,6 +1021,10 @@ packages:
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
 
+  '@tanstack/hotkeys@1.1.0':
+    resolution: {integrity: sha512-p3/D+XIgHS3x3JVD6zD14z13INQsBoPAzIMkB8byrp1uLKxg5PIy2dLthC2foq6ZXTWHv3gRI6TTfVewJQA9Gw==}
+    engines: {node: '>=20'}
+
   '@tanstack/query-async-storage-persister@5.108.7':
     resolution: {integrity: sha512-NryoWcj0gOUXxBomRJnMD70IZTQJAJx1OQNZERyXjrh+Zbc/PsBM/NUFDlM4v1EvougRKGhfVRwQsaZs94LVLg==}
 
@@ -1026,6 +1033,13 @@ packages:
 
   '@tanstack/query-persist-client-core@5.108.7':
     resolution: {integrity: sha512-2vXYmIE4yOikIRlV0hBpApGdrjSV+LfbUw0nwzFpSGoP+yMUDDo1CfML9DrG332U6b5FQ+ymA/yQYLDiS0sBAg==}
+
+  '@tanstack/react-hotkeys@1.1.0':
+    resolution: {integrity: sha512-jG1hB+4OCkh/um9PKasiJH2YxCX/nSSKeN7LXISSNzcLQ/D2dFzcDsKaUGhZdSBRAxOUrAbTKiMXRlN4lcBUvQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      react: '>=18.0.0'
+      react-dom: '>=18.0.0'
 
   '@tanstack/react-query-persist-client@5.108.7':
     resolution: {integrity: sha512-qPY5FyxRUIhaD284oSa8d722XYbohsKkkRXnodGs5H/+EmlJZSh74hDmI2gsbxVD5tkV5UcKnn9kDmXj/OHZlg==}
@@ -3368,6 +3382,8 @@ snapshots:
 
   '@tanstack/history@1.162.5': {}
 
+  '@tanstack/hotkeys@1.1.0': {}
+
   '@tanstack/query-async-storage-persister@5.108.7':
     dependencies:
       '@tanstack/query-core': 5.108.7
@@ -3378,6 +3394,12 @@ snapshots:
   '@tanstack/query-persist-client-core@5.108.7':
     dependencies:
       '@tanstack/query-core': 5.108.7
+
+  '@tanstack/react-hotkeys@1.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@tanstack/hotkeys': 1.1.0
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   '@tanstack/react-query-persist-client@5.108.7(@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)':
     dependencies:

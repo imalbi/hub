@@ -19,7 +19,17 @@ import { ChatTurnItem, getThinkingTraceLabels, UserBubble, type ConversationTurn
 import { writerUnreadCount } from './inbox-groups.ts';
 import { WriterAvatar, writerDisplayName, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
-import { IconButton } from '../components/ui/button.tsx';
+import { Button, IconButton } from '../components/ui/button.tsx';
+import { BUTTON_BASE, BUTTON_SIZES, BUTTON_VARIANTS, type ButtonVariant } from '../components/ui/button-styles.ts';
+import { INTERACTION_FOCUS, INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
+
+// The board's reply pill: 2rem tall and bolder than a compact button.
+const REPLY_PILL = 'min-h-xl font-semibold!';
+
+// A reply that opens a link is an anchor, so it takes the house button classes by hand.
+function linkPill(variant: ButtonVariant) {
+  return `gap-xs no-underline ${BUTTON_BASE} ${BUTTON_SIZES.compact} ${BUTTON_VARIANTS[variant]} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${REPLY_PILL}`;
+}
 
 const timeFormatter = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 const dateTimeFormatter = new Intl.DateTimeFormat('it-IT', {
@@ -254,7 +264,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
             {safeItemLink ? (
               <a
                 href={safeItemLink}
-                className="inbox-rb self-start"
+                className={`self-start ${linkPill('secondary')}`}
                 target={safeItemLink.startsWith('http') ? '_blank' : undefined}
                 rel={safeItemLink.startsWith('http') ? 'noopener noreferrer' : undefined}
               >
@@ -305,7 +315,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
             <div className="inbox-rp">
               {item.replies.map((reply, idx) => {
                 const url = safeExternalLink(reply.link);
-                const cls = reply.primary ? 'inbox-rb inbox-rb-pr' : 'inbox-rb';
+                const variant = reply.primary ? 'primary' : 'secondary';
                 if (url) {
                   return (
                     <a
@@ -313,7 +323,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
                       href={url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className={cls}
+                      className={linkPill(variant)}
                       onClick={() => {
                         if (reply.action) handleReply(item.id, idx);
                       }}
@@ -324,15 +334,16 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
                   );
                 }
                 return (
-                  <button
+                  <Button
                     key={`${item.id}-reply-${idx}-${reply.label}`}
-                    type="button"
-                    className={cls}
+                    variant={variant}
+                    size="compact"
+                    className={REPLY_PILL}
                     disabled={!reply.action || replyingKey === `${item.id}:${idx}`}
                     onClick={() => handleReply(item.id, idx)}
                   >
                     {reply.label}
-                  </button>
+                  </Button>
                 );
               })}
             </div>

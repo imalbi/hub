@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { ApprovalCard, type ApprovalStatus } from '../components/ui/approval-card.tsx';
+import { Button } from '../components/ui/button.tsx';
 import { ButtonGroup } from '../components/ui/button-group.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
 import { useTRPC } from '../lib/trpc.ts';
@@ -19,11 +20,6 @@ import {
   type ReceivedShift,
   type ShiftRow,
 } from './proposal-shifts.ts';
-
-const quietButton =
-  'min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted';
-const mainButton =
-  'min-h-touch cursor-pointer rounded-md bg-primary px-md text-label font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60';
 
 const rowTimes = ({ times }: ShiftRow) => (times.length > 0 ? times : [m.shifts_rest()]);
 
@@ -308,34 +304,33 @@ export function ShiftsCard({
         </p>
       ) : null}
       <div ref={buttonsRef} className="mt-md flex flex-wrap items-center justify-end gap-xs">
-        <button type="button" onClick={onDeny} className={quietButton}>
+        <Button variant="outline" onClick={onDeny} className="rounded-md!">
           {m.proposal_cancel()}
-        </button>
+        </Button>
         {single ? (
-          <button
-            type="button"
+          <Button
+            variant="outline"
             onClick={() => {
               setFormFailed(false);
               setForm(formValues(days));
             }}
-            className={quietButton}
+            className="rounded-md!"
           >
             {m.proposal_edit()}
-          </button>
+          </Button>
         ) : null}
         {preview.isError ? (
-          <button type="button" onClick={() => void preview.refetch()} className={mainButton}>
+          <Button onClick={() => void preview.refetch()} className="rounded-md!">
             {m.chat_error_retry()}
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
             onClick={() => void save()}
             disabled={pending || !preview.isSuccess || toSave.length === 0}
-            className={mainButton}
+            className="rounded-md!"
           >
             {single || toSave.length === 0 ? m.proposal_save_only() : m.shifts_save_days({ count: toSave.length })}
-          </button>
+          </Button>
         )}
       </div>
     </>

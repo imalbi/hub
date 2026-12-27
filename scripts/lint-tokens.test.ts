@@ -166,3 +166,54 @@ void test('a pill button drawn by hand is refused, other buttons and a stated re
     );
   }
 });
+
+void test('a pill class that comes from a constant, local or imported, is refused too', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-lint-constants-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(
+    join(dir, 'styles.ts'),
+    [
+      "const base = 'inline-flex rounded-full';",
+      'export const chip: string = `${base} px-sm`;',
+      "export const card = 'rounded-lg';",
+      '',
+    ].join('\n'),
+  );
+  const file = join(dir, 'Page.tsx');
+  const pill = "const pill =\n  'flex rounded-full border';\n";
+  for (const [refused, name] of [
+    [`${pill}<button className={pill} />;`, 'pill'],
+    [`${pill}const wide = \`\${pill} w-full\`;\n<button className={wide} />;`, 'wide'],
+    [`${pill}const wide = pill + ' w-full';\n<button className={wide} />;`, 'wide'],
+    [`${pill}<button\n  onClick={() => go()}\n  className={\`\${pill} \${on ? 'a' : 'b'}\`}\n/>;`, 'pill'],
+    [`${pill}<button className={on ? pill : 'rounded-lg'} />;`, 'pill'],
+    [
+      `function A() {\n  const tone = on\n    ? 'rounded-full'\n    : '';\n  return <button className={tone} />;\n}`,
+      'tone',
+    ],
+    ["import { chip } from './styles';\n<button className={chip} />;", 'chip'],
+    ["import { card, chip as tag } from './styles.ts';\n<button className={`${tag} ${card}`} />;", 'tag'],
+  ] as const) {
+    writeFileSync(file, `${refused}\n`);
+    const found = lintTokens(dir);
+    assert.deepEqual(
+      found.map((v) => v.rule),
+      ['raw-button'],
+      refused,
+    );
+    assert.ok(found[0]?.text.includes(`from ${name})`), refused);
+  }
+  for (const allowed of [
+    "const row = 'flex rounded-lg';\n<button className={row} />;",
+    "import { card } from './styles';\n<button className={card} />;",
+    `${pill}<button className="pill" />;`,
+    `${pill}<button className={\`pill \${sizes.pill}\`} />;`,
+    `${pill}<span className={pill} />;`,
+    `${pill}// raw-button: a dock chip\n<button className={pill} />;`,
+    `${pill}<button\n  // raw-button: a dock chip\n  className={pill}\n/>;`,
+    'const Dot = () => <span className="rounded-full" />;\n<button className={Dot} />;',
+  ]) {
+    writeFileSync(file, `${allowed}\n`);
+    assert.deepEqual(lintTokens(dir), [], allowed);
+  }
+});

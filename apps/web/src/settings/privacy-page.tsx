@@ -7,8 +7,10 @@ import { useId, useState, type ReactNode } from 'react';
 import { Panel } from '../components/panel.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
 import { Badge } from '../components/ui/badge.tsx';
+import { BUTTON_BASE, BUTTON_SIZES, BUTTON_VARIANTS } from '../components/ui/button-styles.ts';
 import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { Switch } from '../components/ui/switch.tsx';
+import { INTERACTION_FOCUS, INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
 import { createDraftStore, useDraft } from '../lib/drafts.ts';
 import { localDay } from '../lib/day.ts';
 import { useTRPC } from '../lib/trpc.ts';
@@ -47,8 +49,8 @@ const NONE: Draft = { values: {} };
 const rowGrid = 'grid grid-cols-privacy items-center gap-x-md';
 const disclosure =
   'flex min-h-touch min-w-0 cursor-pointer items-center gap-sm rounded-md text-left focus-visible:outline focus-visible:outline-accent';
-const linkButton =
-  'inline-flex min-h-touch shrink-0 items-center justify-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-accent';
+// A navigation, so a Link wearing the Button look.
+const linkButton = `shrink-0 whitespace-nowrap ${BUTTON_BASE} ${BUTTON_SIZES.md} ${BUTTON_VARIANTS.outline} ${INTERACTION_PRESS} ${INTERACTION_FOCUS}`;
 
 /** Impostazioni > Privacy (plan 264): who may use each module, the fields modules send here, where the data goes. */
 export function PrivacySettings() {

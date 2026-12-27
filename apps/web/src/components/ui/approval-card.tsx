@@ -4,10 +4,11 @@
 
 import * as React from 'react';
 import { ClockIcon, ProhibitIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { Button } from './button.tsx';
 import { HoldButton } from '../hold-button.tsx';
 import { NumberRoll } from './number-roll.tsx';
 import { TextMorph } from './text-morph.tsx';
-import { interactionIcon, INTERACTION_FOCUS, useInteractionReducedMotion } from './ui-interaction-motion.ts';
+import { interactionIcon, useInteractionReducedMotion } from './ui-interaction-motion.ts';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
@@ -296,30 +297,16 @@ export function ApprovalCard({
                 )}
 
                 <div ref={actionsRef} className="mt-md flex flex-wrap items-center justify-end gap-xs">
-                  <button
-                    type="button"
-                    onClick={deny}
-                    className={`min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted ${INTERACTION_FOCUS}`}
-                  >
+                  <Button variant="outline" onClick={deny}>
                     {denyLabel}
-                  </button>
+                  </Button>
                   {onEdit && (
-                    <button
-                      type="button"
-                      onClick={onEdit}
-                      className={`min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted ${INTERACTION_FOCUS}`}
-                    >
+                    <Button variant="outline" onClick={onEdit}>
                       {editLabel}
-                    </button>
+                    </Button>
                   )}
                   {tapApprove ? (
-                    <button
-                      type="button"
-                      onClick={() => void approve()}
-                      className={`min-h-touch cursor-pointer rounded-md bg-primary px-md text-label font-medium text-primary-foreground transition-opacity hover:opacity-90 ${INTERACTION_FOCUS}`}
-                    >
-                      {approveLabel}
-                    </button>
+                    <Button onClick={() => void approve()}>{approveLabel}</Button>
                   ) : (
                     <HoldButton
                       label={holdLabel ?? approveLabel}

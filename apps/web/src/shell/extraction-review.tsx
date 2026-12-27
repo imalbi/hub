@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
+import { Button } from '../components/ui/button.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { AboutLink } from '../modules/notes/about-link.tsx';
 import { formatPeerError } from '../lib/peer-error.ts';
@@ -10,8 +11,6 @@ import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 
 type Item = inferRouterOutputs<AppRouter>['extraction']['reviews'][number];
-export const extractionButton =
-  'min-h-touch cursor-pointer rounded-full border border-border px-md py-xs text-label disabled:cursor-default disabled:opacity-50';
 const applicationStates = {
   pending: m.extraction_pending,
   interviewing: m.extraction_interviewing,
@@ -87,25 +86,19 @@ export function ExtractionReview({
           {stale && <p role="alert">{m.extraction_stale()}</p>}
           {review.blocked && <p role="alert">{m.extraction_blocked()}</p>}
         </div>
-        <button
-          type="button"
-          className={extractionButton}
+        <Button
+          variant="outline"
           disabled={busy || !ready || !!review.blocked}
           onClick={() => request.mutate({ id: review.id })}
         >
           {m.dock_confirm()}
-        </button>
-        <button
-          type="button"
-          className={extractionButton}
-          disabled={busy}
-          onClick={() => reject.mutate({ id: review.id })}
-        >
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => reject.mutate({ id: review.id })}>
           {m.dock_discard()}
-        </button>
-        <button type="button" className={extractionButton} onClick={onOpen}>
+        </Button>
+        <Button variant="outline" onClick={onOpen}>
           {m.dock_open()}
-        </button>
+        </Button>
         {compactError && <p role="alert">{formatPeerError(compactError, m.pc_off(), m.extraction_error())}</p>}
       </section>
     );
@@ -176,37 +169,26 @@ export function ExtractionReview({
             maxLength={review.kind === 'note' ? 280 : 200}
             required={review.kind !== 'job'}
           />
-          <button className={extractionButton} disabled={busy || !ready}>
+          <Button variant="outline" type="submit" disabled={busy || !ready}>
             {m.extraction_save()}
-          </button>
+          </Button>
         </form>
       )}
       {state === 'ready' && (
         <div className="flex flex-wrap gap-sm">
-          <button
-            type="button"
-            className={extractionButton}
-            disabled={busy || !ready}
-            onClick={() => setEditing(!editing)}
-          >
+          <Button variant="outline" disabled={busy || !ready} onClick={() => setEditing(!editing)}>
             {m.extraction_edit()}
-          </button>
-          <button
-            type="button"
-            className={extractionButton}
-            disabled={busy}
-            onClick={() => reject.mutate({ id: review.id })}
-          >
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={() => reject.mutate({ id: review.id })}>
             {m.extraction_reject()}
-          </button>
-          <button
-            type="button"
-            className={extractionButton}
+          </Button>
+          <Button
+            variant="outline"
             disabled={busy || !ready || !!review.blocked || editing}
             onClick={() => request.mutate({ id: review.id })}
           >
             {m.extraction_request()}
-          </button>
+          </Button>
         </div>
       )}
       {actionError && <p role="alert">{formatPeerError(actionError, m.pc_off(), m.extraction_error())}</p>}

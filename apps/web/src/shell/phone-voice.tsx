@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CircleNotchIcon, MicrophoneIcon, MicrophoneSlashIcon, SquareIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
+import { IconButton } from '../components/ui/button.tsx';
 import { toast } from '../components/ui/toast-stack.tsx';
 import { useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { isPeerOfflineError } from '../lib/peer-error.ts';
@@ -23,9 +24,6 @@ const RECORDER_MIME_CANDIDATES = [
   'audio/ogg;codecs=opus',
   'audio/ogg',
 ] as const;
-
-const CIRCLE_BTN_CLASS =
-  'flex size-touch shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40';
 
 function pickRecorderMime(): string | undefined {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
@@ -306,15 +304,14 @@ export function PhoneVoiceButton({
 
   if (pcOffline) {
     return (
-      <button
-        type="button"
+      <IconButton
         disabled
-        aria-label={m.phone_voice_pc_off_label()}
+        label={m.phone_voice_pc_off_label()}
         title={m.phone_voice_pc_off_label()}
-        className={CIRCLE_BTN_CLASS}
+        className="text-foreground! disabled:pointer-events-none"
       >
         <MicrophoneSlashIcon aria-hidden="true" className="size-icon" />
-      </button>
+      </IconButton>
     );
   }
 
@@ -326,16 +323,15 @@ export function PhoneVoiceButton({
         : m.phone_voice_start();
 
   return (
-    <button
-      type="button"
+    <IconButton
       disabled={disabled || phase === 'transcribing'}
-      aria-label={label}
+      label={label}
       aria-pressed={phase === 'recording'}
       title={label}
       onClick={handleClick}
-      className={
-        phase === 'recording' ? `${CIRCLE_BTN_CLASS} bg-danger/15 text-danger hover:bg-danger/20` : CIRCLE_BTN_CLASS
-      }
+      className={`disabled:pointer-events-none ${
+        phase === 'recording' ? 'bg-danger/15! text-danger! hover:bg-danger/20!' : 'text-foreground!'
+      }`}
     >
       {phase === 'transcribing' ? (
         <CircleNotchIcon aria-hidden="true" className={reducedMotion ? 'size-icon' : 'size-icon animate-spin'} />
@@ -344,6 +340,6 @@ export function PhoneVoiceButton({
       ) : (
         <MicrophoneIcon aria-hidden="true" className="size-icon" />
       )}
-    </button>
+    </IconButton>
   );
 }

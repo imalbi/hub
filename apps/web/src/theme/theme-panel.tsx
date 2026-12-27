@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Panel } from '../components/panel.tsx';
 import { HoldButton } from '../components/hold-button.tsx';
+import { Button } from '../components/ui/button.tsx';
 import { ButtonGroup } from '../components/ui/button-group.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { Switch } from '../components/ui/switch.tsx';
@@ -274,8 +275,6 @@ function ThemeRow({
   const trpc = useTRPC();
   const remove = useMutation(trpc.theme.delete.mutationOptions());
   const noteId = useId();
-  const pill =
-    'min-h-touch shrink-0 rounded-full border border-border px-lg text-label hover:bg-surface focus-visible:outline focus-visible:outline-accent disabled:opacity-60';
   return (
     <li className="border-t border-dashed border-border py-xs first:border-t-0">
       <div onMouseEnter={row.disabled ? undefined : onTry} className="flex items-center gap-md">
@@ -305,9 +304,15 @@ function ThemeRow({
         </label>
         {onEdit && (
           <>
-            <button type="button" aria-label={m.theme_edit({ name: row.label })} onClick={onEdit} className={pill}>
+            <Button
+              variant="outline"
+              size="lg"
+              className="shrink-0"
+              aria-label={m.theme_edit({ name: row.label })}
+              onClick={onEdit}
+            >
               {m.theme_edit_short()}
-            </button>
+            </Button>
             <HoldButton
               label={m.theme_delete({ name: row.label })}
               idle={m.theme_delete_idle()}

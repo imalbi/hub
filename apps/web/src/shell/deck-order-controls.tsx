@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Button, IconButton } from '../components/ui/button.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { m } from '../paraglide/messages.js';
 import { rememberDeckOrder, type DeckOrder, type OrderedTile } from './deck-order.ts';
@@ -51,11 +52,7 @@ export function DeckOrderControls({
       description={m.deck_local_note()}
       closeLabel={m.deck_close()}
       size="sm"
-      trigger={
-        <button type="button" className={controlClass}>
-          {m.deck_order()}
-        </button>
-      }
+      trigger={<Button variant="secondary">{m.deck_order()}</Button>}
     >
       <div className="flex flex-col gap-xl">
         {pages.map((page, pageIndex) => (
@@ -69,24 +66,24 @@ export function DeckOrderControls({
                   <div key={tile.id} className="flex flex-col gap-xs border-b border-border pb-sm">
                     <span className="text-label">{tile.label()}</span>
                     <div className="flex flex-wrap gap-xs">
-                      <button
-                        type="button"
-                        className={controlClass}
-                        aria-label={m.deck_before({ tile: tile.label() })}
+                      <IconButton
+                        variant="secondary"
+                        className="text-label"
+                        label={m.deck_before({ tile: tile.label() })}
                         disabled={index === 0 || page.tiles[index - 1]?.locked}
                         onClick={() => move(pageIndex, index, -1)}
                       >
                         ↑
-                      </button>
-                      <button
-                        type="button"
-                        className={controlClass}
-                        aria-label={m.deck_after({ tile: tile.label() })}
+                      </IconButton>
+                      <IconButton
+                        variant="secondary"
+                        className="text-label"
+                        label={m.deck_after({ tile: tile.label() })}
                         disabled={index === page.tiles.length - 1 || page.tiles[index + 1]?.locked}
                         onClick={() => move(pageIndex, index, 1)}
                       >
                         ↓
-                      </button>
+                      </IconButton>
                       {/* raw-field: the deck is an old iPhone, its native picker is better there */}
                       <select
                         className={controlClass}
@@ -114,16 +111,15 @@ export function DeckOrderControls({
               })}
           </section>
         ))}
-        <button
-          type="button"
-          className={controlClass}
+        <Button
+          variant="secondary"
           onClick={() => {
             onChange({});
             setAnnouncement(m.deck_order_updated());
           }}
         >
           {m.deck_reset_order()}
-        </button>
+        </Button>
         <output className="sr-only">{announcement}</output>
       </div>
     </Dialog>

@@ -4,8 +4,7 @@ import { agentName, laterDay, type Note } from './days.ts';
 import { useNoteActions } from './use-notes.ts';
 import { AboutLink } from './about-link.tsx';
 import { AnimatedRow } from '../../components/animated-list.tsx';
-
-const quietButton = 'cursor-pointer rounded-full text-foreground';
+import { Button } from '../../components/ui/button.tsx';
 
 /** One post-it of the widget: a raised card whose text edits in place. `today` set means it is for a later day (dashed card). */
 export function NoteCard({ note, today, compact = false }: { note: Note; today?: string; compact?: boolean }) {
@@ -59,14 +58,15 @@ export function NoteCard({ note, today, compact = false }: { note: Note; today?:
       <div className="flex min-h-xl items-center justify-between gap-sm">
         <p className="text-caption text-muted-foreground">{draft === null ? label : m.notes_edit_hint()}</p>
         {draft === null && (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="compact"
             aria-label={m.notes_remove_named({ text: note.text })}
             onClick={() => void actions.remove(note)}
-            className={`${quietButton} bg-border px-sm text-caption opacity-0 group-focus-within:opacity-100 group-hover:opacity-100`}
+            className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
           >
             {m.notes_remove()}
-          </button>
+          </Button>
         )}
       </div>
     </AnimatedRow>

@@ -1,3 +1,5 @@
+import { useHotkeys } from '@tanstack/react-hotkeys';
+import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { useLocation, useRouter } from '@tanstack/react-router';
 import {
@@ -197,23 +199,34 @@ export function DeskDock({
       window.removeEventListener('resize', measure);
     };
   }, [handle, onClearance]);
+  // In the capture phase: the palette opens before whatever has the focus reads the keys.
+  const toggleSearch = (event: KeyboardEvent) => {
+    if (document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    if (handle) {
+      flushSync(() => setHandle(false));
+    }
+    if (searchOpen) {
+      setSelection({ pathname, id: '' });
+      restoreFocus(lastTrigger.current, searchButton);
+    } else {
+      lastTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setSelection({ pathname, id: 'search' });
+    }
+  };
+  useHotkeys(
+    [
+      {
+        hotkey: 'Control+K',
+        callback: toggleSearch,
+        options: { meta: { name: m.shortcut_palette(), group: shortcutGroups.everywhere() } },
+      },
+      { hotkey: 'Meta+K', callback: toggleSearch },
+    ],
+    { capture: true, ignoreInputs: false },
+  );
   useEffect(() => {
     function key(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
-        event.preventDefault();
-        if (handle) {
-          flushSync(() => setHandle(false));
-        }
-        if (searchOpen) {
-          setSelection({ pathname, id: '' });
-          restoreFocus(lastTrigger.current, searchButton);
-        } else {
-          lastTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          setSelection({ pathname, id: 'search' });
-        }
-        return;
-      }
       if (event.key !== 'Escape' || event.defaultPrevented || assistantOpen || document.querySelector('dialog[open]')) {
         return;
       }

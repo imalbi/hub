@@ -3,6 +3,9 @@
 
 'use client';
 
+import { useHotkey } from '@tanstack/react-hotkeys';
+import { shortcutGroups } from '../../lib/shortcut-groups.ts';
+import { m } from '../../paraglide/messages.js';
 import * as React from 'react';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { Input, type InputProps } from './input.tsx';
@@ -72,20 +75,21 @@ export function SearchInput({
   }, [current, debounce]);
 
   // The shortcut focuses the field from anywhere, unless you're typing somewhere else.
-  React.useEffect(() => {
-    if (!shortcut) return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      const typing = !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-      const hit = shortcut === '/' ? e.key === '/' && !typing : e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey);
-      if (!hit) return;
+  useHotkey(
+    shortcut === 'mod+k' ? 'Mod+K' : '/',
+    (e) => {
       e.preventDefault();
       inner.current?.focus();
       inner.current?.select();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [shortcut]);
+    },
+    {
+      enabled: shortcut !== null,
+      ignoreDefaultPrevented: false,
+      // A page may hold two search fields: the last one wins, silently.
+      conflictBehavior: 'allow',
+      meta: { name: m.shortcut_search(), group: shortcutGroups.page() },
+    },
+  );
 
   const showKey = !!shortcut && !focused && !current;
   const keyLabel = shortcut === '/' ? '/' : mac ? '⌘K' : 'Ctrl K';

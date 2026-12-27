@@ -6,3 +6,6 @@ export function isTypingTarget(target: EventTarget | null) {
       null
   );
 }
+
+/** A dialog is on screen: the page behind it takes no shortcut. */
+export const isDialogOpen = () => document.querySelector('dialog[open]') !== null;

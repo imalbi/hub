@@ -8,6 +8,7 @@
     "typeRoots": ["../apps/server/node_modules/@types", "../apps/web/node_modules/@types"],
     "paths": {
       "@/*": ["../apps/web/src/*"],
+      "@tanstack/react-hotkeys": ["../apps/web/node_modules/@tanstack/react-hotkeys"],
       "@tanstack/react-router": ["../apps/web/node_modules/@tanstack/react-router"],
       "@tanstack/react-query": ["../apps/web/node_modules/@tanstack/react-query"],
       "@trpc/tanstack-react-query": ["../apps/web/node_modules/@trpc/tanstack-react-query/dist/index.d.mts"],

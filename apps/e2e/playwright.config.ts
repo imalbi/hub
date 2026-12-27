@@ -130,6 +130,7 @@ export default defineConfig<Options>({
               'zone-pages.spec.ts',
               'modules.spec.ts',
               'desk.spec.ts',
+              'shortcuts.spec.ts',
               'devices.spec.ts',
               'mcp.spec.ts',
               'desk.visual.spec.ts',

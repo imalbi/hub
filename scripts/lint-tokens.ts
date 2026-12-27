@@ -1,5 +1,5 @@
-import { globSync, readFileSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { globSync, readFileSync, statSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 
 export type TokenViolation = {
   file: string;
@@ -44,6 +44,17 @@ function openingTag(source: string, start: number): string {
   return source.slice(start);
 }
 
+/** From an opening `{` to the one that closes it. */
+function bracedExpression(source: string, start: number): string {
+  let depth = 0;
+  for (let i = start; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') depth -= 1;
+    if (depth === 0) return source.slice(start, i + 1);
+  }
+  return source.slice(start);
+}
+
 /** Text fields drawn by hand: each page ended up with its own look. `raw-field: <reason>` above or inside allows one. */
 function rawFields(source: string): { line: number; text: string }[] {
   const lines = source.split('\n');
@@ -58,17 +69,57 @@ function rawFields(source: string): { line: number; text: string }[] {
   });
 }
 
+const CONSTANT = /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=(?=(?!>)\s*([\s\S]*?);[ \t]*$)/gmu;
+const RELATIVE_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*'(\.[^']*)'/gu;
+
+/** Names read by a class expression: quoted text, template text and property names do not count. */
+function namesIn(expression: string): string[] {
+  const code = expression.replace(/'[^'\n]*'|"[^"\n]*"/gu, ' ').replace(/([`}])[^`{}$]*(?=\$\{|`)/gu, '$1 ');
+  return code.match(/(?<![\w$.-])[A-Za-z_$][\w$]*/gu) ?? [];
+}
+
 /**
- * Pills drawn by hand. Only the button's own tag is read: a class built in a const or a helper is not seen.
- * `raw-button: <reason>` above or inside allows one.
+ * Names in a file that hold a pill class: its own constants and the ones it imports by relative path.
+ * Regex only, so the limit: string, template or expression constants. Functions, object maps, re-exports,
+ * default or namespace imports and path aliases are not followed, and scopes are ignored.
  */
-function rawButtons(source: string): number[] {
+function pillNames(file: string, source: string, seen: Map<string, Set<string>>): Set<string> {
+  const known = seen.get(file);
+  if (known) return known;
+  const names = new Set<string>();
+  seen.set(file, names);
+  for (const [, list = '', path = ''] of source.matchAll(RELATIVE_IMPORT)) {
+    const target = ['', '.ts', '.tsx', '/index.ts', '/index.tsx']
+      .map((end) => resolve(dirname(file), path + end))
+      .find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
+    if (!target) continue;
+    const imported = pillNames(target, readFileSync(target, 'utf8'), seen);
+    for (const item of list.split(',')) {
+      const [from = '', to = from] = item.trim().split(/\s+as\s+/u);
+      if (imported.has(from)) names.add(to);
+    }
+  }
+  // In file order: a constant built from another one comes after it.
+  for (const [, name = '', value = ''] of source.matchAll(CONSTANT)) {
+    if (/^\s*[({[<]|=>/u.test(value)) continue;
+    if (value.includes('rounded-full') || namesIn(value).some((used) => names.has(used))) names.add(name);
+  }
+  return names;
+}
+
+/** Pills drawn by hand. `raw-button: <reason>` above or inside allows one. */
+function rawButtons(source: string, pills: Set<string>): { line: number; from: string }[] {
   const lines = source.split('\n');
   return [...source.matchAll(/<button(?=[\s/>])/gu)].flatMap((match) => {
     const tag = openingTag(source, match.index);
     const line = source.slice(0, match.index).split('\n').length;
-    if (!tag.includes('rounded-full') || /^\s*(?:\/\/|\*|\/\*)/u.test(lines[line - 1] ?? '')) return [];
-    return /raw-button: \S/u.test(`${lines[line - 2] ?? ''}\n${tag}`) ? [] : [line];
+    const at = tag.indexOf('className={');
+    const expression = at === -1 ? '' : bracedExpression(tag, at + 'className='.length);
+    const constant = namesIn(expression).find((name) => pills.has(name));
+    if (!tag.includes('rounded-full') && !constant) return [];
+    if (/^\s*(?:\/\/|\*|\/\*)/u.test(lines[line - 1] ?? '')) return [];
+    if (/raw-button: \S/u.test(`${lines[line - 2] ?? ''}\n${tag}`)) return [];
+    return [{ line, from: constant ? ` (from ${constant})` : '' }];
   });
 }
 
@@ -76,6 +127,7 @@ export function lintTokens(rootDir: string): TokenViolation[] {
   const base = resolve(rootDir);
   const files = globSync('**/*.tsx', { cwd: base }).toSorted();
   const violations: TokenViolation[] = [];
+  const pills = new Map<string, Set<string>>();
 
   for (const rawRel of files) {
     const posix = rawRel.replaceAll('\\', '/');
@@ -95,12 +147,12 @@ export function lintTokens(rootDir: string): TokenViolation[] {
         rule: 'raw-field',
         text: field.text,
       });
-    for (const line of rawButtons(source))
+    for (const { line, from } of rawButtons(source, pillNames(full, source, pills)))
       violations.push({
         file: relative(process.cwd(), full).replaceAll('\\', '/') || posix,
         line,
         rule: 'raw-button',
-        text: '<button> pill: use Button or IconButton from components/ui, or say why with "raw-button: <reason>"',
+        text: `<button> pill${from}: use Button or IconButton from components/ui, or say why with "raw-button: <reason>"`,
       });
     for (const [index, line] of lines.entries()) {
       for (const match of line.matchAll(NUMERIC_WIDTH)) {

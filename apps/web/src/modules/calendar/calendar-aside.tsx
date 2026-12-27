@@ -80,6 +80,7 @@ export function CalendarAside({
                     : 'text-muted-foreground/50';
             return (
               <button
+                // raw-button: a day of the month grid
                 key={day}
                 type="button"
                 aria-label={dayTitle(day)}

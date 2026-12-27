@@ -1,5 +1,6 @@
 import { ModuleAvailabilityProvider } from './lib/enabled-modules.ts';
 import { NodeStateProvider } from './lib/node-state.ts';
+import { HotkeysProvider, type HotkeysProviderOptions } from '@tanstack/react-hotkeys';
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTRPCClient, httpBatchLink, httpLink, splitLink, wsLink } from '@trpc/client';
 import type { AppRouter } from '@hub/server';
@@ -91,6 +92,12 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// Each shortcut decides for itself when it takes the key, so it calls preventDefault in its callback; nothing is stopped
+// from reaching other listeners, and a key another handler took is left alone (`docs/agents/web-shortcuts.md`).
+const hotkeyDefaults: HotkeysProviderOptions = {
+  hotkey: { preventDefault: false, stopPropagation: false, ignoreDefaultPrevented: true },
+};
+
 /** What the whole app reads at startup, all of it closed to a guest: their page asks for nothing but its own data. */
 function OwnerState({ children }: { children: ReactNode }) {
   if (useIsGuest()) return children;
@@ -109,7 +116,9 @@ void keepOnDevice(queryClient, keptEntries(moduleUIs)).finally(() =>
       <QueryClientProvider client={queryClient}>
         <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
           <OwnerState>
-            <RouterProvider router={router} />
+            <HotkeysProvider defaultOptions={hotkeyDefaults}>
+              <RouterProvider router={router} />
+            </HotkeysProvider>
           </OwnerState>
         </TRPCProvider>
       </QueryClientProvider>

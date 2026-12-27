@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MicrophoneIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { useHotkey } from '@tanstack/react-hotkeys';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { StatusDot } from '../components/status-dot.tsx';
@@ -7,20 +8,14 @@ import { Dialog } from '../components/ui/dialog.tsx';
 import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
-import { isTypingTarget } from '../lib/typing-target.ts';
+import { isDialogOpen, isTypingTarget } from '../lib/typing-target.ts';
+import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { stepStatusLabel } from './assistant-step.ts';
 import { Input } from '../components/ui/input.tsx';
-import { IconButton } from '../components/ui/button.tsx';
+import { Button, IconButton } from '../components/ui/button.tsx';
 import { TogglePills } from '../components/ui/toggle-pills.tsx';
-
-const outlineButton =
-  'inline-flex min-h-touch items-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted disabled:opacity-50';
-const primaryButton =
-  'inline-flex min-h-touch items-center rounded-full bg-primary px-md text-label text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50';
-const iconButton =
-  'flex size-touch shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50';
 
 // Matches the approved Board B waveform heights as percentages of h-xl.
 const levelBars = [19, 31, 56, 81, 44, 94, 69, 38, 25, 63, 88, 50, 31, 75, 100, 56, 28, 44, 69, 38, 22, 31, 19, 16];
@@ -104,28 +99,20 @@ export function DeskVoice({
     if (state?.answer) onVoiceAnswer(state.answer);
   }, [state?.answer]);
 
-  useEffect(() => {
-    function key(event: KeyboardEvent) {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        !event.ctrlKey ||
-        !event.shiftKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.code !== 'Space'
-      )
-        return;
-      if (!assistant.data?.enabled || document.querySelector('dialog[open]')) return;
-      if (isTypingTarget(event.target)) return;
+  useHotkey(
+    'Control+Shift+Space',
+    (event) => {
+      if (event.repeat || isDialogOpen() || isTypingTarget(event.target)) return;
       event.preventDefault();
       setOpen(true);
       setEditing(false);
       if (canListen) start.mutate(conversationId ? { conversationId } : {});
-    }
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  });
+    },
+    {
+      enabled: Boolean(assistant.data?.enabled && hasMicrophone),
+      meta: { name: m.voice_shortcut_name(), group: shortcutGroups.everywhere() },
+    },
+  );
 
   if (!assistant.data?.enabled || !hasMicrophone) return null;
 
@@ -289,22 +276,12 @@ export function DeskVoice({
                 ))}
               </div>
               <div className="flex items-center justify-between gap-sm">
-                <button
-                  type="button"
-                  className={outlineButton}
-                  disabled={lost || cancel.isPending}
-                  onClick={() => cancel.mutate()}
-                >
+                <Button variant="outline" disabled={lost || cancel.isPending} onClick={() => cancel.mutate()}>
                   {m.voice_cancel()}
-                </button>
-                <button
-                  type="button"
-                  className={primaryButton}
-                  disabled={lost || stop.isPending}
-                  onClick={() => stop.mutate()}
-                >
+                </Button>
+                <Button disabled={lost || stop.isPending} onClick={() => stop.mutate()}>
                   {m.voice_stop()}
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -316,14 +293,9 @@ export function DeskVoice({
                 <Bone className="block h-md w-5/12 rounded-md" />
               </div>
               <div className="flex justify-start">
-                <button
-                  type="button"
-                  className={outlineButton}
-                  disabled={lost || cancel.isPending}
-                  onClick={() => cancel.mutate()}
-                >
+                <Button variant="outline" disabled={lost || cancel.isPending} onClick={() => cancel.mutate()}>
                   {m.voice_cancel()}
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -373,24 +345,24 @@ export function DeskVoice({
                       {text || placeholder}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    aria-label={m.voice_edit()}
+                  <IconButton
+                    label={m.voice_edit()}
                     aria-pressed={isEditing}
-                    className={iconButton}
+                    variant="outline"
+                    className="text-muted-foreground! hover:text-foreground!"
                     onClick={() => setEditing((current) => !current)}
                   >
                     <PencilSimpleIcon className="size-icon" aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={m.voice_speak_again()}
+                  </IconButton>
+                  <IconButton
+                    label={m.voice_speak_again()}
                     disabled={!canListen}
-                    className={iconButton}
+                    variant="outline"
+                    className="text-muted-foreground! hover:text-foreground!"
                     onClick={startVoice}
                   >
                     <MicrophoneIcon className="size-icon" aria-hidden />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
 
@@ -437,9 +409,9 @@ export function DeskVoice({
                       onChange={(event) => setReplyDraft({ question: clarificationText, text: event.target.value })}
                       className="min-w-0 flex-1"
                     />
-                    <button type="submit" className={primaryButton} disabled={blocked || !replyText.trim()}>
+                    <Button type="submit" disabled={blocked || !replyText.trim()}>
                       {m.assistant_continue()}
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
@@ -458,16 +430,15 @@ export function DeskVoice({
 
               {answer && !hasChoices && onOpenAssistant && (
                 <div className="flex justify-start">
-                  <button
-                    type="button"
-                    className={outlineButton}
+                  <Button
+                    variant="outline"
                     onClick={() => {
                       changeOpen(false);
                       onOpenAssistant();
                     }}
                   >
                     {m.assistant_open()}
-                  </button>
+                  </Button>
                 </div>
               )}
 
@@ -484,9 +455,8 @@ export function DeskVoice({
               <div className="flex items-center justify-between gap-sm">
                 {muted ? (
                   <>
-                    <button
-                      type="button"
-                      className={outlineButton}
+                    <Button
+                      variant="outline"
                       disabled={lost || mute.isPending}
                       onClick={() => {
                         clearErrors();
@@ -494,71 +464,46 @@ export function DeskVoice({
                       }}
                     >
                       {m.voice_unmute()}
-                    </button>
-                    <button
-                      type="button"
-                      className={primaryButton}
-                      disabled={blocked || !text.trim()}
-                      onClick={submitText}
-                    >
+                    </Button>
+                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
                       {m.voice_send()}
-                    </button>
+                    </Button>
                   </>
                 ) : hasChoices ? (
                   <>
-                    <button type="button" className={outlineButton} disabled={blocked} onClick={redoRequest}>
+                    <Button variant="outline" disabled={blocked} onClick={redoRequest}>
                       {m.voice_not_what_i_said()}
-                    </button>
-                    <button
-                      type="button"
-                      className={primaryButton}
-                      disabled={blocked || !text.trim()}
-                      onClick={submitText}
-                    >
+                    </Button>
+                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
                       {m.voice_resend()}
-                    </button>
+                    </Button>
                   </>
                 ) : hasError ? (
                   <>
-                    <button type="button" className={outlineButton} disabled={!canListen} onClick={startVoice}>
+                    <Button variant="outline" disabled={!canListen} onClick={startVoice}>
                       {m.voice_retry_voice()}
-                    </button>
-                    <button
-                      type="button"
-                      className={primaryButton}
-                      disabled={blocked || !text.trim()}
-                      onClick={submitText}
-                    >
+                    </Button>
+                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
                       {m.voice_send()}
-                    </button>
+                    </Button>
                   </>
                 ) : answer ? (
                   <>
-                    <button type="button" className={outlineButton} disabled={!canListen} onClick={startVoice}>
+                    <Button variant="outline" disabled={!canListen} onClick={startVoice}>
                       {m.voice_retry_voice()}
-                    </button>
-                    <button
-                      type="button"
-                      className={primaryButton}
-                      disabled={blocked || !text.trim()}
-                      onClick={submitText}
-                    >
+                    </Button>
+                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
                       {m.voice_resend()}
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
-                    <button type="button" className={primaryButton} disabled={!canListen} onClick={startVoice}>
+                    <Button disabled={!canListen} onClick={startVoice}>
                       {m.voice_start()}
-                    </button>
-                    <button
-                      type="button"
-                      className={outlineButton}
-                      disabled={blocked || !text.trim()}
-                      onClick={submitText}
-                    >
+                    </Button>
+                    <Button variant="outline" disabled={blocked || !text.trim()} onClick={submitText}>
                       {m.voice_send()}
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>

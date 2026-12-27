@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/button.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { m } from '../paraglide/messages.js';
 import { DeckThemeList } from './deck-theme-list.tsx';
@@ -23,11 +24,7 @@ export function DeckAppearance() {
       description={m.deck_local_note()}
       closeLabel={m.deck_close()}
       size="sm"
-      trigger={
-        <button type="button" className={selectClass}>
-          {m.deck_appearance()}
-        </button>
-      }
+      trigger={<Button variant="secondary">{m.deck_appearance()}</Button>}
     >
       <div className="flex flex-col gap-md">
         <DeckThemeList />

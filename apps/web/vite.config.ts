@@ -80,6 +80,7 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@phosphor-icons/react': fileURLToPath(new URL('./node_modules/@phosphor-icons/react', import.meta.url)),
       'motion/react': fileURLToPath(new URL('./node_modules/motion/react', import.meta.url)),
+      '@tanstack/react-hotkeys': fileURLToPath(new URL('./node_modules/@tanstack/react-hotkeys', import.meta.url)),
       '@tanstack/react-query': fileURLToPath(new URL('./node_modules/@tanstack/react-query', import.meta.url)),
       '@tanstack/react-router': fileURLToPath(new URL('./node_modules/@tanstack/react-router', import.meta.url)),
       '@trpc/tanstack-react-query': fileURLToPath(

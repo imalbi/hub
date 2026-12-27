@@ -1002,5 +1002,16 @@
   "search_incomplete": "Sto ancora leggendo alcuni file, riprova tra poco",
   "search_failed": "Ricerca non riuscita",
   "search_retry": "Riprova",
-  "kept_data": "Dati salvati {age}, in attesa di quelli aggiornati."
+  "kept_data": "Dati salvati {age}, in attesa di quelli aggiornati.",
+  "shortcuts_title": "Scorciatoie da tastiera",
+  "shortcuts_everywhere": "Ovunque",
+  "shortcuts_page": "Questa pagina",
+  "shortcuts_card": "Questa scheda",
+  "shortcut_search": "Cerca",
+  "shortcut_palette": "Cerca e comandi",
+  "shortcuts_close": "Chiudi le scorciatoie",
+  "shortcuts_open": "Mostra le scorciatoie",
+  "shortcuts_space": "Spazio",
+  "shortcut_note": "Nuovo post-it",
+  "voice_shortcut_name": "Parla con l'assistente"
 }

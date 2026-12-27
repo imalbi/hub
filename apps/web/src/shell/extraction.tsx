@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { Button } from '../components/ui/button.tsx';
 import { Dialog } from '../components/ui/dialog.tsx';
 import { formatPeerError } from '../lib/peer-error.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AnimatedItem, AnimatedRows } from '../components/animated-list.tsx';
-import { ExtractionReview, extractionButton } from './extraction-review.tsx';
+import { ExtractionReview } from './extraction-review.tsx';
 
 export function usePendingProposals() {
   const trpc = useTRPC();
@@ -44,16 +45,15 @@ export function Extraction() {
   return (
     <>
       {pending.length > 0 && (
-        <button
-          type="button"
-          className={extractionButton}
+        <Button
+          variant="outline"
           onClick={() => {
             setIds(pending.map((item) => item.review.id));
             setOpen(true);
           }}
         >
           {m.dock_proposals({ count: pending.length })}
-        </button>
+        </Button>
       )}
       <Dialog
         open={open}
@@ -98,16 +98,15 @@ export function ProposalReviews({ compact = false }: { compact?: boolean }) {
           {compact && (
             <div className="flex items-center justify-between gap-md text-caption text-muted-foreground">
               <span>{pending.length > 3 ? m.dock_more({ count: pending.length - 3 }) : ''}</span>
-              <button
-                type="button"
-                className={extractionButton}
+              <Button
+                variant="outline"
                 onClick={() => {
                   setIds(pending.map((item) => item.review.id));
                   setAll(true);
                 }}
               >
                 {m.dock_all()}
-              </button>
+              </Button>
             </div>
           )}
           {error && <p role="alert">{formatPeerError(errorValue, m.pc_off(), m.extraction_error())}</p>}
@@ -140,9 +139,9 @@ function FullProposalReviews({ ids }: { ids: string[] }) {
   }
   return (
     <div className="flex flex-col gap-sm">
-      <button type="button" className={extractionButton} onClick={refresh}>
+      <Button variant="outline" onClick={refresh}>
         {m.extraction_refresh()}
-      </button>
+      </Button>
       {ids.map((id) => (
         <ReviewedProposal key={id} id={id} refresh={refresh} />
       ))}

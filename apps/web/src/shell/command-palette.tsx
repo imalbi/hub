@@ -2,12 +2,13 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { getUntypedClient } from '@trpc/client';
-import { LightningIcon } from '@phosphor-icons/react';
+import { KeyboardIcon, LightningIcon } from '@phosphor-icons/react';
 import { CommandPalette, type CommandItem } from '../components/ui/command-palette.tsx';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
 import { formatPeerError } from '../lib/peer-error.ts';
 import { refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useDebouncedValue } from '../lib/use-debounced-value.ts';
+import { setShortcutsOpen } from './shortcuts-store.ts';
 import { WebcamDialog } from '../modules/system/webcam.tsx';
 import { useLiveModuleUIs, useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
@@ -223,6 +224,14 @@ export function DeskCommandPalette({
       // The router navigates in place; a full page load would drop the live connection and every cache.
       onSelect: () => void navigate({ to: zone.path, params: zone.params }),
     })),
+    {
+      id: 'shortcuts',
+      label: m.shortcuts_title(),
+      group: m.palette_actions(),
+      icon: <KeyboardIcon />,
+      keywords: ['tasti'],
+      onSelect: () => setShortcutsOpen(true),
+    },
     ...actions.map((action): CommandItem => {
       const fields = paletteFields(action.schema, action.danger);
       // Danger and input open a page; a danger one only through the hold inside it.

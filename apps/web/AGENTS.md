@@ -12,9 +12,9 @@ Notes about one module live in `AGENTS.md` inside that module's folder (`src/mod
 
 Every form field is a component from `components/ui` (`Input`, `Textarea`, `Select`, `PillSelect`, `StepperInput`); `pnpm lint` refuses a hand-written one, unless a `raw-field: <reason>` comment says why.
 
-Shared logic, before writing it again: a text that saves itself is `lib/use-autosave.ts` (the draft stays until the save is done, one save at a time, only a waiting text is sent on the way out); a request that follows typing goes through `lib/use-debounced-value.ts` (`useDeferredValue` still asks at every key); a page shortcut starts with `isTypingTarget` from `lib/typing-target.ts`.
+Shared logic, before writing it again: a text that saves itself is `lib/use-autosave.ts` (the draft stays until the save is done, one save at a time, only a waiting text is sent on the way out); a request that follows typing goes through `lib/use-debounced-value.ts` (`useDeferredValue` still asks at every key); a keyboard shortcut goes through `@tanstack/react-hotkeys`, read `docs/agents/web-shortcuts.md` first.
 
-A pill button is `ActionButton`, `Button` or `IconButton` from `components/ui`; `pnpm lint` refuses a hand-written `<button>` whose own tag has `rounded-full`, unless a `raw-button: <reason>` comment says why. A class built in a const or a helper slips past it: check those by eye.
+A pill button is `ActionButton`, `Button` or `IconButton` from `components/ui`; `pnpm lint` refuses a hand-written `<button>` with `rounded-full`, in its own tag or in a string constant its `className` reads (same file or relative import), unless a `raw-button: <reason>` comment says why. A class built by a function or an object map slips past it: check those by eye.
 
 ## Desk layers and scrolling
 

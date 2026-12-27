@@ -2,9 +2,13 @@ import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { MotionConfig } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useHotkey, useHotkeys, type HotkeySequence } from '@tanstack/react-hotkeys';
 import { ThemeProvider } from '../theme/theme.tsx';
-import { useZones, zoneAt } from './zones.ts';
+import { useZones, zoneAt, zones as allZones } from './zones.ts';
+import { zoneLetters } from './zone-sections.ts';
+import { ShortcutsSheet } from './shortcuts-sheet.tsx';
+import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { m } from '../paraglide/messages.js';
 import { DeskAssistantPanel } from './assistant-panel.tsx';
 import { useAssistantDrop } from './use-assistant-drop.tsx';
@@ -23,13 +27,15 @@ import { FallbackBanner } from './fallback-banner.tsx';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { RecordSourcesContext, useBriefRecordSource } from '../lib/record-sources.ts';
 import { useTRPC } from '../lib/trpc.ts';
-import { isTypingTarget } from '../lib/typing-target.ts';
+import { isDialogOpen } from '../lib/typing-target.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
 import { Toaster } from '../components/ui/toast-stack.tsx';
 
-/** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), keys 1-9, N for a post-it and the zone grid the child routes render into. */
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+
+/** The desk frame: theme, backdrop, rail (zones, status), dock (palette, voice, live activities, media), the shortcuts and the zone grid the child routes render into. */
 export function DeskShell() {
   const [island, setIsland] = useState<HTMLDivElement | null>(null);
   const [hasIsland, setHasIsland] = useState(false);
@@ -51,26 +57,35 @@ export function DeskShell() {
   const inboxSpecialists = inboxState.data?.specialists ?? [];
   const briefRecord = useBriefRecordSource();
   const recordSources = enabled ? [...liveModules.flatMap((ui) => [ui.records ?? []].flat()), briefRecord] : [];
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
-        return;
-      if (isTypingTarget(event.target)) return;
-      // N opens the post-it card from any desk page, unless a dialog (the palette, a card already open) is on screen.
-      if (notesOn && event.key.toLowerCase() === 'n' && !document.querySelector('dialog[open]')) {
-        event.preventDefault();
-        openCapture();
-        return;
-      }
-      const zone = /^[1-9]$/.test(event.key) ? zones[Number(event.key) - 1] : undefined;
-      if (zone) {
-        event.preventDefault();
-        void navigate({ to: zone.path, params: zone.params });
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [navigate, notesOn, zones]);
+  // Keys 1-9 and "V" then a letter go to a zone; N opens the post-it card. Never under a dialog.
+  const goto = (event: KeyboardEvent, zone: (typeof zones)[number]) => {
+    if (event.repeat || isDialogOpen()) return;
+    event.preventDefault();
+    void navigate({ to: zone.path, params: zone.params });
+  };
+  const everywhere = shortcutGroups.everywhere();
+  useHotkey(
+    'N',
+    (event) => {
+      if (event.repeat || isDialogOpen()) return;
+      event.preventDefault();
+      openCapture();
+    },
+    { enabled: notesOn, meta: { name: m.shortcut_note(), group: everywhere } },
+  );
+  const letters = zoneLetters(allZones.map((zone) => zone.label()));
+  useHotkeys(
+    zones.flatMap((zone) => {
+      const meta = { name: zone.label(), group: everywhere };
+      const digit = DIGITS[zones.indexOf(zone)];
+      const letter = letters[allZones.findIndex((other) => other.id === zone.id)];
+      const callback = (event: KeyboardEvent) => goto(event, zone);
+      return [
+        ...(digit ? [{ hotkey: digit, callback, options: { meta } }] : []),
+        ...(letter ? [{ hotkey: ['V', letter] satisfies HotkeySequence, callback, options: { meta } }] : []),
+      ];
+    }),
+  );
   const onAssistantPage = location.pathname.replace(/\/$/, '') === '/desk/assistant';
   return (
     <RecordSourcesContext.Provider value={recordSources}>
@@ -82,6 +97,7 @@ export function DeskShell() {
                 <RestartScreen />
                 {!drop.open && !onAssistantPage && <AgentConfirmation />}
                 {notesOn && <NoteCapture />}
+                {!narrow && <ShortcutsSheet />}
                 <Toaster
                   position="bottom-center"
                   label={m.toast_region()}

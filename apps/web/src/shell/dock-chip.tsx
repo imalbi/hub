@@ -57,6 +57,7 @@ export function DockChip({
       className="flex shrink-0"
     >
       <button
+        // raw-button: a tab of the dock, its highlight is a span that slides between tabs
         ref={ref}
         type="button"
         className={`${base} ${INTERACTION_PRESS} ${selected ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}

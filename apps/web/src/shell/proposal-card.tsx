@@ -1,6 +1,7 @@
 import { TRPCClientError } from '@trpc/client';
 import { useState } from 'react';
 import { ApprovalCard, type ApprovalStatus } from '../components/ui/approval-card.tsx';
+import { Button } from '../components/ui/button.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { Select } from '../components/ui/select.tsx';
 import { m } from '../paraglide/messages.js';
@@ -121,20 +122,12 @@ export function ProposalForm({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-xs">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="min-h-touch cursor-pointer rounded-md border border-border px-md text-label font-medium text-foreground transition-colors hover:bg-muted"
-        >
+        <Button variant="outline" onClick={onCancel}>
           {m.proposal_cancel()}
-        </button>
-        <button
-          type="submit"
-          disabled={pending}
-          className="min-h-touch cursor-pointer rounded-md bg-primary px-md text-label font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
-        >
+        </Button>
+        <Button type="submit" disabled={pending}>
           {saveLabel}
-        </button>
+        </Button>
       </div>
     </form>
   );

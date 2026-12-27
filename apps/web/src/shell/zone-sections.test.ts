@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BriefcaseIcon } from '@phosphor-icons/react';
 import type { ModuleUI, PageTab } from '../lib/module-ui.ts';
-import { moduleZones, orphanSections, pageTabs } from './zone-sections.ts';
+import { moduleZones, orphanSections, pageTabs, zoneLetters } from './zone-sections.ts';
 
 const page = () => null;
 const tab = (id: string): PageTab => ({ id, label: () => id, component: page });
@@ -62,4 +62,8 @@ void test('a fallback stays without contributions and is replaced only by sectio
     'always',
     'music',
   ]);
+});
+
+void test('each zone takes the first letter of its name that no earlier zone took', () => {
+  assert.deepEqual(zoneLetters(['Panoramica', 'Sistema', 'Studio', 'PS']), ['P', 'S', 'T', undefined]);
 });
