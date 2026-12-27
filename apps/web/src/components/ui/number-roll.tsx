@@ -166,7 +166,8 @@ const Digit = React.memo(function Digit({
   };
 
   return (
-    <span className="relative inline-block overflow-clip [clip-path:inset(0)]">
+    // inline-flex, not inline-block: WebKit sits a clipped inline-block on its bottom edge, so the colon hung under the digits.
+    <span className="relative inline-flex overflow-clip [clip-path:inset(0)]">
       <span ref={digitRef}>{digit}</span>
       <span
         ref={stripRef}

@@ -19,7 +19,7 @@ test('settled timer digits share the same text top at the desk scale', async ({ 
   const timer = page.getByRole('timer', { name: 'Tempo rimanente' });
   await expect(timer.locator(':scope > .sr-only')).toHaveText('45:00');
   const tops = await timer.evaluate((element) => {
-    const digits = [...element.querySelectorAll<HTMLElement>('span.relative.inline-block')].slice(0, 2);
+    const digits = [...element.querySelectorAll<HTMLElement>('span.relative.inline-flex')].slice(0, 2);
     return digits.map((digit) => {
       const visible = [...digit.children].find((child) => getComputedStyle(child).visibility === 'visible');
       if (!visible || !visible.firstChild) throw new Error('Missing visible digit');
@@ -39,7 +39,7 @@ test('settled timer digits share the same text top at the desk scale', async ({ 
     element.style.background = 'black';
   });
   const pixels: number[] = [];
-  for (const digit of await timer.locator('span.relative.inline-block').all()) {
+  for (const digit of await timer.locator('span.relative.inline-flex').all()) {
     if (pixels.length === 2) break;
     const png = await digit.screenshot();
     pixels.push(
@@ -73,7 +73,7 @@ test('a changing digit shows its strip only until the roll settles', async ({ pa
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Avvia', exact: true }).click();
   const timer = page.getByRole('timer', { name: 'Tempo rimanente' });
-  const digits = timer.locator('span.relative.inline-block');
+  const digits = timer.locator('span.relative.inline-flex');
   await expect
     .poll(() =>
       digits.evaluateAll((elements) =>
@@ -104,7 +104,7 @@ test('reduced motion keeps the digits in flow after a value changes', async ({ p
   await page.getByRole('button', { name: 'Avvia', exact: true }).click();
   const timer = page.getByRole('timer', { name: 'Tempo rimanente' });
   await expect(timer.locator(':scope > .sr-only')).toHaveText('00:05');
-  const digits = timer.locator('span.relative.inline-block');
+  const digits = timer.locator('span.relative.inline-flex');
   expect(
     await digits.evaluateAll((elements) =>
       elements.every(
@@ -298,7 +298,7 @@ test('the settings popover switches the preset and the sound', async ({ page, pc
 function shownDigits(page: Page) {
   return page.getByRole('timer', { name: 'Tempo rimanente' }).evaluate((timer) => {
     // Each NumberRoll digit shows its in-flow digit at rest and its strip only while rolling: read whichever is visible.
-    const digits = [...timer.querySelectorAll<HTMLElement>('span.relative.inline-block')].map((cell) => {
+    const digits = [...timer.querySelectorAll<HTMLElement>('span.relative.inline-flex')].map((cell) => {
       const flow = cell.querySelector<HTMLElement>(':scope > span:first-child');
       const strip = cell.querySelector<HTMLElement>(':scope > span[aria-hidden="true"]');
       if (!flow || !strip) return '?';
@@ -362,7 +362,7 @@ for (const [paused, via] of [
       await rail.getByRole('link', { name: 'Panoramica', exact: true }).click();
       await expect(timeText(page)).toHaveText('00:00');
       await expect(
-        page.getByRole('timer', { name: 'Tempo rimanente' }).locator('span.relative.inline-block'),
+        page.getByRole('timer', { name: 'Tempo rimanente' }).locator('span.relative.inline-flex'),
       ).toHaveCount(0);
       await expect.poll(() => pendingPushes.length).toBeGreaterThan(0);
       holdPushes = false;

@@ -103,7 +103,7 @@ export function InboxView({
     <div
       className={
         insetBottom
-          ? 'flex min-h-0 flex-1 flex-col overflow-y-auto pb-phone-clear'
+          ? '-mx-md flex min-h-0 flex-1 flex-col overflow-y-auto px-md pb-phone-clear'
           : 'flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto px-md'
       }
     >

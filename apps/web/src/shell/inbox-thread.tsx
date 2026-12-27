@@ -430,7 +430,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
         ref={scrollRef}
         className={
           mode === 'phone'
-            ? 'flex min-h-0 flex-1 scroll-pb-phone-clear flex-col gap-md overflow-y-auto pb-phone-clear'
+            ? '-mx-md flex min-h-0 flex-1 scroll-pb-phone-clear flex-col gap-md overflow-y-auto px-md pb-phone-clear'
             : 'flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col gap-md overflow-y-auto px-md'
         }
       >

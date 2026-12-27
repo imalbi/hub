@@ -162,7 +162,7 @@ export function JobsPage() {
   const list = (
     <section
       aria-label={m.jobs_title()}
-      className="flex w-full min-w-0 flex-col gap-lg overflow-y-auto max-md:pb-phone-clear md:w-1/3 md:[scrollbar-gutter:stable] md:pr-xs"
+      className="flex min-w-0 flex-col gap-lg overflow-y-auto max-md:-mx-md max-md:flex-1 max-md:px-md max-md:pb-phone-clear md:w-1/3 md:[scrollbar-gutter:stable] md:pr-xs"
     >
       {groupByDay(jobs, now).map((group) => (
         <div key={group.key} className="flex flex-col gap-xs">

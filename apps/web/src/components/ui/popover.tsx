@@ -6,7 +6,9 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side } from './floating.ts';
+import { Sheet } from './sheet.tsx';
 import { useInteractionReducedMotion } from './ui-interaction-motion.ts';
+import { useNarrow } from '../../lib/use-narrow.ts';
 
 /* ─────────────────────────────────────────────────────────
  * POPOVER: a small panel that belongs to a button
@@ -15,6 +17,7 @@ import { useInteractionReducedMotion } from './ui-interaction-motion.ts';
  *            the point on the trigger nearest to it, and flips
  *            or shifts to stay in the window
  *   inside   focus moves to the first field in it (or the panel)
+ *   phone    a bottom sheet instead (Hub): beside its trigger the panel was cut and covered the page
  *   close    Escape returns focus to the trigger; a press
  *            outside just closes; `close()` from inside too
  *
@@ -52,12 +55,13 @@ export function Popover({
   label,
   className = '',
 }: PopoverProps) {
+  const narrow = useNarrow();
   const reduced = useInteractionReducedMotion();
   const anchor = React.useRef<HTMLSpanElement>(null);
   const surface = React.useRef<HTMLDivElement>(null);
   const [own, setOwn] = React.useState(false);
   const open = controlled ?? own;
-  const { mounted, shown } = usePresence(open, 180);
+  const { mounted, shown } = usePresence(open && !narrow, 180);
   const place = useFloating({ open: mounted, anchor, floating: surface, side, align, offset: 8 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
   const id = React.useId();
@@ -70,19 +74,20 @@ export function Popover({
     if (!next && refocus) document.getElementById(trigger.props.id ?? triggerId)?.focus();
   };
 
-  useDismiss(open, (reason) => setOpen(false, reason === 'escape'), [anchor, surface]);
+  useDismiss(open && !narrow, (reason) => setOpen(false, reason === 'escape'), [anchor, surface]);
 
   React.useLayoutEffect(() => {
     if (mounted) setVars(themeVars(anchor.current));
   }, [mounted]);
 
   React.useEffect(() => {
-    if (!open || !place.ready) return;
+    if (!open || narrow || !place.ready) return;
     const el = surface.current;
     (el?.querySelector<HTMLElement>(FOCUSABLE) ?? el)?.focus({ preventScroll: true });
-  }, [open, place.ready]);
+  }, [open, narrow, place.ready]);
 
   const close = () => setOpen(false, true);
+  const content = typeof children === 'function' ? children({ close }) : children;
 
   return (
     <>
@@ -98,6 +103,11 @@ export function Popover({
           },
         })}
       </span>
+      {narrow && (
+        <Sheet side="bottom" ariaLabel={label} open={open} onOpenChange={setOpen}>
+          {content}
+        </Sheet>
+      )}
       {mounted &&
         createPortal(
           <div
@@ -116,7 +126,7 @@ export function Popover({
               ...enterStyle(shown, place.side, reduced),
             }}
           >
-            {typeof children === 'function' ? children({ close }) : children}
+            {content}
           </div>,
           document.body,
         )}

@@ -102,7 +102,7 @@ function ModulesToCheck() {
 /** Impostazioni on a phone: this device, waking the PC and what needs a look. The rest is changed from the PC. */
 export function PhoneSettings() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pt-xs pb-phone-clear">
+    <div className="-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pt-xs pb-phone-clear">
       <PhoneTitle className="px-2xs">{m.zone_settings()}</PhoneTitle>
       <ThisPhone />
       <Pc />

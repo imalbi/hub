@@ -52,7 +52,7 @@ export function PhoneDevices() {
 
   return (
     <div
-      className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pb-phone-clear ${tabbed ? '' : 'pt-xs'}`}
+      className={`-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pb-phone-clear ${tabbed ? '' : 'pt-xs'}`}
     >
       {!tabbed && <PhoneTitle className="px-2xs">{m.devices_title()}</PhoneTitle>}
       {devices.isPending && (

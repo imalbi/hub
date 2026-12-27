@@ -604,7 +604,7 @@ export function SchedulesPage() {
   const list = (
     <section
       aria-label={m.schedules_title()}
-      className="flex w-full min-w-0 flex-col gap-sm max-md:pb-phone-clear md:w-1/3"
+      className="flex min-w-0 flex-col gap-sm max-md:-mx-md max-md:flex-1 max-md:overflow-y-auto max-md:px-md max-md:pb-phone-clear md:w-1/3"
     >
       <div className="flex items-center justify-between gap-sm pl-md">
         <h3 className="text-caps text-muted-foreground">{heading}</h3>
@@ -616,7 +616,7 @@ export function SchedulesPage() {
           onClick={() => setMode({ type: 'new' })}
         />
       </div>
-      <ul className="flex min-h-0 flex-col overflow-y-auto rounded-lg border border-border p-2xs">
+      <ul className="flex flex-col rounded-lg border border-border p-2xs max-md:shrink-0 md:min-h-0 md:overflow-y-auto">
         {items.map((item, index) => (
           <ScheduleRow
             key={item.id}

@@ -165,7 +165,7 @@ export function PhoneCalendar({
         !retry && <EmptyState scene="calendar" title={m.calendar_empty()} />
       ) : (
         // The page is a `fill` surface: the agenda is its own scroller, and pb-phone-clear keeps the last day above the pill.
-        <div className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pb-phone-clear">
+        <div className="-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pb-phone-clear">
           {list.map(({ day, entries }) => (
             <section key={day} className="flex flex-col gap-xs">
               <h2 className="px-2xs text-caps text-muted-foreground">{daySectionHeading(day, today)}</h2>

@@ -246,7 +246,7 @@ function ChatViewContent({
         transition={
           animateEntrance ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.08, ease: EASE_OUT } : undefined
         }
-        className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto ${horizontalPad} pt-sm ${
+        className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto px-md pt-sm ${isDeskPage && narrow ? '-mx-md' : ''} ${
           mode === 'panel' || (isDeskPage && !narrow) ? '[scrollbar-gutter:stable]' : ''
         } ${hideInlineComposer ? 'scroll-pb-phone-clear pb-phone-clear' : 'pb-sm'}`}
       >

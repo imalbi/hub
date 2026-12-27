@@ -163,6 +163,8 @@ test('a long phone Calendario agenda scrolls and its last day clears the bottom 
   await expect(last).toBeAttached();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
+  const scroller = (await page.locator('[data-page-surface] .overflow-y-auto').boundingBox())!;
+  expect([scroller.x, scroller.width]).toEqual([0, PHONE.width]);
   const box = await last.boundingBox();
   if (!box) throw new Error('last agenda row has no box');
   const covered = await page.evaluate(
@@ -629,7 +631,10 @@ test('Programmati on the phone: list, one schedule, and a new one in a drawer th
     const row = list.getByRole('button', { name: /Raccogli offerte/ });
     await expect(row).toBeVisible();
     await shot(page, 'schedules-list');
-    expect((await list.boundingBox())!.width).toBeGreaterThan(320);
+    // The section is the page's scroller: its bar is on the screen edge.
+    await expect(list).toHaveCSS('overflow-y', 'auto');
+    const { x, width } = (await list.boundingBox())!;
+    expect([x, width]).toEqual([0, SMALL.width]);
     expect(await row.getByText('Raccogli offerte').evaluate(uncut)).toBe(true);
     await expectNoHorizontalOverflow(page, 'schedules list');
 
@@ -812,4 +817,34 @@ test('the desk page fades out under the dock and is whole at the end of the scro
   const scroller = page.locator('[data-page-scroller]').first();
   await expect(scroller).toHaveCSS('mask-image', /linear-gradient/);
   await shot(page, 'desk-system-fade');
+});
+
+test('on the phone every page scrolls with its bar on the screen edge, not over the cards', async ({ page, pc }) => {
+  await page.setViewportSize(SMALL);
+  await pc.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+  await pc.post(`${SERVER_URL}/__fake/jobs`, { data: { action: 'audio.cycleOutput' } });
+  try {
+    for (const path of [
+      '/desk',
+      '/desk/devices',
+      '/desk/settings',
+      '/desk/system',
+      '/desk/system?tab=jobs',
+      '/desk/assistant?tab=chat',
+      '/desk/assistant?tab=inbox',
+    ]) {
+      await page.goto(path);
+      const scroller = page.locator('[data-page-surface] .overflow-y-auto').first();
+      // Polled: the content that replaces a skeleton replaces its scroller too.
+      await expect
+        .poll(async () => {
+          const box = await scroller.boundingBox();
+          return box && [box.x, box.width];
+        }, path)
+        .toEqual([0, SMALL.width]);
+      await expectNoHorizontalOverflow(page, path);
+    }
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/jobs`, { data: { clear: true } });
+  }
 });
