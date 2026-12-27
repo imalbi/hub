@@ -50,6 +50,7 @@ export function AudioButton({ music }: { music?: MusicVolume }) {
       align="end"
       trigger={
         <button
+          // raw-button: a bar status chip (output and volume), shaped like the dock chips
           type="button"
           aria-label={
             volume === null ? m.media_audio_label({ output }) : m.media_audio_label_volume({ output, volume })

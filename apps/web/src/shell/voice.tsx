@@ -12,6 +12,8 @@ import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { stepStatusLabel } from './assistant-step.ts';
 import { Input } from '../components/ui/input.tsx';
+import { IconButton } from '../components/ui/button.tsx';
+import { TogglePills } from '../components/ui/toggle-pills.tsx';
 
 const outlineButton =
   'inline-flex min-h-touch items-center rounded-full border border-border px-md text-label text-foreground transition-colors hover:bg-muted disabled:opacity-50';
@@ -249,15 +251,9 @@ export function DeskVoice({
       {renderTrigger ? (
         renderTrigger({ onClick: openVoice, disabled: !canListen && blocked })
       ) : (
-        <button
-          type="button"
-          aria-label={m.voice_title()}
-          title={m.voice_shortcut()}
-          className="flex size-touch items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-          onClick={openVoice}
-        >
+        <IconButton label={m.voice_title()} title={m.voice_shortcut()} onClick={openVoice}>
           <MicrophoneIcon className="size-icon-lg" aria-hidden />
-        </button>
+        </IconButton>
       )}
       <Dialog
         open={open}
@@ -273,20 +269,16 @@ export function DeskVoice({
               {showLiveDot && <StatusDot tone="success" size="md" />}
               {statusLabel}
             </output>
-            <button
-              type="button"
-              aria-pressed={muted}
+            <TogglePills
+              label={m.voice_mute()}
+              options={[{ id: 'muted', label: m.voice_mute() }]}
+              value={muted ? ['muted'] : []}
               disabled={lost || !state || mute.isPending}
-              onClick={() => {
+              onValueChange={(next) => {
                 clearErrors();
-                mute.mutate({ muted: !muted });
+                mute.mutate({ muted: next.length > 0 });
               }}
-              className={`inline-flex min-h-touch items-center rounded-full border border-border px-md text-label transition-colors disabled:opacity-50 ${
-                muted ? 'bg-surface text-foreground' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {m.voice_mute()}
-            </button>
+            />
           </div>
 
           {capturing && (

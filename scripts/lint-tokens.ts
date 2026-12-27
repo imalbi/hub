@@ -4,7 +4,7 @@ import { relative, resolve } from 'node:path';
 export type TokenViolation = {
   file: string;
   line: number;
-  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width' | 'raw-field' | 'uppercase';
+  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width' | 'raw-button' | 'raw-field' | 'uppercase';
   text: string;
 };
 
@@ -58,6 +58,20 @@ function rawFields(source: string): { line: number; text: string }[] {
   });
 }
 
+/**
+ * Pills drawn by hand. Only the button's own tag is read: a class built in a const or a helper is not seen.
+ * `raw-button: <reason>` above or inside allows one.
+ */
+function rawButtons(source: string): number[] {
+  const lines = source.split('\n');
+  return [...source.matchAll(/<button(?=[\s/>])/gu)].flatMap((match) => {
+    const tag = openingTag(source, match.index);
+    const line = source.slice(0, match.index).split('\n').length;
+    if (!tag.includes('rounded-full') || /^\s*(?:\/\/|\*|\/\*)/u.test(lines[line - 1] ?? '')) return [];
+    return /raw-button: \S/u.test(`${lines[line - 2] ?? ''}\n${tag}`) ? [] : [line];
+  });
+}
+
 export function lintTokens(rootDir: string): TokenViolation[] {
   const base = resolve(rootDir);
   const files = globSync('**/*.tsx', { cwd: base }).toSorted();
@@ -80,6 +94,13 @@ export function lintTokens(rootDir: string): TokenViolation[] {
         line: field.line,
         rule: 'raw-field',
         text: field.text,
+      });
+    for (const line of rawButtons(source))
+      violations.push({
+        file: relative(process.cwd(), full).replaceAll('\\', '/') || posix,
+        line,
+        rule: 'raw-button',
+        text: '<button> pill: use Button or IconButton from components/ui, or say why with "raw-button: <reason>"',
       });
     for (const [index, line] of lines.entries()) {
       for (const match of line.matchAll(NUMERIC_WIDTH)) {

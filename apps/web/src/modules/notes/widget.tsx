@@ -14,6 +14,7 @@ import { NoteCard } from './card.tsx';
 import { groupBoardNotes, nearestNotes, noteDayLabel, splitNotes, type Note } from './days.ts';
 import { openCapture } from './store.ts';
 import { useNoteActions, useNotes } from './use-notes.ts';
+import { Button } from '../../components/ui/button.tsx';
 
 /** Panoramica widget: Medio shows the next 3 cards, Grande a 3-column day board, and Largo/Esteso a capped editable grid. */
 export function NotesWidget({ size }: { size: WidgetSize }) {
@@ -33,14 +34,10 @@ export function NotesWidget({ size }: { size: WidgetSize }) {
         title={m.notes_title()}
         className="h-full"
         action={
-          <button
-            type="button"
-            onClick={() => openCapture()}
-            className="flex min-h-xl cursor-pointer items-center gap-xs rounded-full border border-border px-md text-label hover:bg-muted"
-          >
+          <Button variant="outline" onClick={() => openCapture()}>
             <PlusIcon className="size-icon-xs" aria-hidden />
             {m.notes_add()}
-          </button>
+          </Button>
         }
       >
         {notes === undefined ? (
@@ -85,13 +82,9 @@ export function NotesWidget({ size }: { size: WidgetSize }) {
   const headerAction = (
     <div className="flex items-center gap-xs tracking-normal normal-case">
       <Kbd>N</Kbd>
-      <button
-        type="button"
-        onClick={() => openCapture()}
-        className="flex min-h-xl cursor-pointer items-center rounded-full border border-border px-md text-label hover:bg-muted focus-visible:outline focus-visible:outline-accent"
-      >
+      <Button variant="outline" onClick={() => openCapture()}>
         {m.notes_add()}
-      </button>
+      </Button>
     </div>
   );
 
@@ -204,13 +197,14 @@ function CompactNoteCard({ note, dayLabel }: { note: Note; dayLabel?: string }) 
 
 function RemoveButton({ note, onRemove, className = '' }: { note: Note; onRemove: () => void; className?: string }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="secondary"
+      size="compact"
+      className={`opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 ${className}`}
       aria-label={m.notes_remove_named({ text: note.text })}
       onClick={onRemove}
-      className={`cursor-pointer rounded-full border border-border bg-surface px-sm text-caption text-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:outline focus-visible:outline-accent ${className}`}
     >
       {m.notes_remove()}
-    </button>
+    </Button>
   );
 }

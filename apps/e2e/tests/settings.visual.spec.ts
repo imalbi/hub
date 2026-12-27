@@ -140,7 +140,8 @@ for (const { path, ready, file } of suffix ? pages.filter((p) => p.path === '/de
       await page.keyboard.press('Tab');
       const remove = page.getByRole('button', { name: 'Rimuovi riga 3', exact: true });
       await expect(remove).toBeFocused();
-      await expect(remove).toHaveCSS('outline-style', 'solid');
+      // The shared button shows focus as a ring (box-shadow), not an outline; unfocused it has none.
+      await expect(remove).not.toHaveCSS('box-shadow', 'none');
       await page.keyboard.press('Tab');
       await expect(page.getByRole('button', { name: 'Aggiungi: Uscite audio' })).toBeFocused();
       await page.getByRole('heading', { name: 'Audio', exact: true }).click();

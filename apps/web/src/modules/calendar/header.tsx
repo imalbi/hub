@@ -4,6 +4,7 @@ import { TabBarActions } from '../../shell/header-slot.tsx';
 import { m } from '../../paraglide/messages.js';
 import type { View } from './view-state.ts';
 import { ActionButton } from '../../components/ui/action-button.tsx';
+import { Button } from '../../components/ui/button.tsx';
 
 const roundButton =
   'flex size-touch cursor-pointer items-center justify-center rounded-full border border-border text-foreground hover:bg-muted';
@@ -28,13 +29,9 @@ export function ViewSwitch({ view, onView }: Pick<Controls, 'view' | 'onView'>) 
 
 export function NewEventButton({ onNew }: Pick<Controls, 'onNew'>) {
   return (
-    <button
-      type="button"
-      onClick={onNew}
-      className="min-h-touch shrink-0 cursor-pointer rounded-full bg-foreground px-md text-label whitespace-nowrap text-background"
-    >
+    <Button className="shrink-0" onClick={onNew}>
       {m.calendar_new()}
-    </button>
+    </Button>
   );
 }
 

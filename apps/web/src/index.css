@@ -988,7 +988,9 @@ html {
   transition-duration: var(--motion-standard);
   transition-timing-function: var(--ease-out);
 }
+/* Inside the clipped wrapper the house ring would be cut off, so the extra keeps an inner outline. */
 .split-pill-extra button:focus-visible {
+  outline: 1px solid var(--accent);
   outline-offset: -2px;
 }
 .split-pill[data-open] .split-pill-extra {

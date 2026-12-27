@@ -7,6 +7,7 @@ import { Switch } from '../components/ui/switch.tsx';
 import { m } from '../paraglide/messages.js';
 import { isObject } from './path.ts';
 import type { Column } from './schema-fields.ts';
+import { IconButton } from '../components/ui/button.tsx';
 
 type Item = Record<string, unknown>;
 
@@ -89,14 +90,12 @@ export function ObjectRows({
               </div>
             );
           })}
-          <button
-            type="button"
-            aria-label={m.settings_remove_row({ n: index + 1 })}
+          <IconButton
+            label={m.settings_remove_row({ n: index + 1 })}
             onClick={() => onChange(items.filter((_, at) => at !== index))}
-            className="flex size-touch items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
           >
             <XIcon aria-hidden className="size-icon-sm" />
-          </button>
+          </IconButton>
         </div>
       ))}
       <ActionButton

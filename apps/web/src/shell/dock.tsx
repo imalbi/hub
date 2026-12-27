@@ -85,6 +85,7 @@ function AssistantDockChip({
     );
   return (
     <button
+      // raw-button: a folding dock chip with its own look
       ref={assistantChipRef}
       type="button"
       className={`inline-flex h-touch shrink-0 origin-bottom cursor-pointer items-center justify-center rounded-full px-md text-label transition-colors focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
@@ -275,6 +276,7 @@ export function DeskDock({
           <div className="flex shrink-0 items-center gap-2xs">
             {!searchOpen && (
               <button
+                // raw-button: a folding dock chip with its own look
                 ref={searchButton}
                 type="button"
                 className={`inline-flex h-touch shrink-0 cursor-pointer items-center rounded-full border text-label text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS} ${
@@ -477,6 +479,7 @@ export function DeskDock({
           )}
           <span aria-hidden className="mx-2xs h-lg border-l border-border" />
           <button
+            // raw-button: a folding dock chip with its own look
             ref={restore}
             type="button"
             className={`flex size-touch shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring ${INTERACTION_PRESS}`}

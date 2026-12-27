@@ -11,6 +11,7 @@ import { hueOf, textRatio, type Mode } from './derive.ts';
 import { hueOfTheme, isHandMade, valuesFor } from './editor-state.ts';
 import { useTheme } from './theme.tsx';
 import type { ThemeValues } from './themes.ts';
+import { Button } from '../components/ui/button.tsx';
 
 export type Draft = { id?: number; name: string; base: string; values: ThemeValues };
 
@@ -40,9 +41,6 @@ const rest = [
   { fill: 'bg-muted-foreground', label: m.theme_rest_secondary },
   { fill: 'bg-accent', label: m.theme_rest_accent },
 ];
-
-const quietButton =
-  'min-h-touch rounded-full border border-border px-lg text-label hover:bg-muted focus-visible:outline focus-visible:outline-accent';
 
 // The typed name waits through Esc; a save and Annulla give it up.
 const nameDrafts = createDraftStore<Kept<{ name: string }>>();
@@ -150,13 +148,14 @@ export function ThemeEditor({
             ))}
           </div>
           {EyeDropper && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="lg"
+              className="self-start"
               onClick={() => void pickFromScreen(EyeDropper)}
-              className="min-h-touch self-start rounded-full bg-muted px-lg text-label hover:opacity-80 focus-visible:outline focus-visible:outline-accent"
             >
               {m.theme_eyedropper()}
-            </button>
+            </Button>
           )}
           <p aria-live="polite" className="text-label text-danger empty:hidden">
             {grey ? m.theme_eyedropper_grey() : ''}
@@ -214,23 +213,19 @@ export function ThemeEditor({
           onChange={(event) => form.change({ name: event.target.value })}
           className="min-w-0 flex-1"
         />
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="lg"
           onClick={() => {
             form.clear();
             onCancel();
           }}
-          className={quietButton}
         >
           {m.theme_cancel()}
-        </button>
-        <button
-          type="submit"
-          disabled={failing || save.isPending || !name.trim()}
-          className="min-h-touch rounded-full bg-primary px-lg text-label text-primary-foreground hover:opacity-80 focus-visible:outline focus-visible:outline-accent disabled:opacity-60"
-        >
+        </Button>
+        <Button size="lg" type="submit" disabled={failing || save.isPending || !name.trim()}>
           {m.theme_save()}
-        </button>
+        </Button>
       </footer>
     </form>
   );

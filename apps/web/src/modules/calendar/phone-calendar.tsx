@@ -24,6 +24,7 @@ import { PhoneEntryRow } from './phone-entry-row.tsx';
 import { useEvents } from './use-calendar.tsx';
 import { PhoneTitle } from '../../components/phone-title.tsx';
 import { useNotes } from '../notes/use-notes.ts';
+import { IconButton } from '../../components/ui/button.tsx';
 
 const AGENDA_LOOKAHEAD_DAYS = 30;
 const DAY_DOT_PX = 4;
@@ -93,30 +94,19 @@ export function PhoneCalendar({
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-xs">
-          <button
-            type="button"
-            aria-label={m.calendar_week_previous()}
+          <IconButton
+            variant="secondary"
+            label={m.calendar_week_previous()}
             onClick={() => onSelect(addDays(selected, -7))}
-            className="flex size-touch cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent"
           >
             <CaretLeftIcon aria-hidden="true" className="size-icon" />
-          </button>
-          <button
-            type="button"
-            aria-label={m.calendar_week_next()}
-            onClick={() => onSelect(addDays(selected, 7))}
-            className="flex size-touch cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent"
-          >
+          </IconButton>
+          <IconButton variant="secondary" label={m.calendar_week_next()} onClick={() => onSelect(addDays(selected, 7))}>
             <CaretRightIcon aria-hidden="true" className="size-icon" />
-          </button>
-          <button
-            type="button"
-            aria-label={m.calendar_new()}
-            onClick={onNew}
-            className="flex size-touch cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent"
-          >
+          </IconButton>
+          <IconButton variant="secondary" label={m.calendar_new()} onClick={onNew}>
             <PlusIcon aria-hidden="true" className="size-icon" />
-          </button>
+          </IconButton>
         </div>
       </header>
 

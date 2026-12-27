@@ -7,6 +7,7 @@ import { TagInput } from '../components/ui/tag-input.tsx';
 import { m } from '../paraglide/messages.js';
 import { tagCopy } from './field-copy.ts';
 import { isObject } from './path.ts';
+import { IconButton } from '../components/ui/button.tsx';
 
 type Row = { id: number; key: string; number: number | undefined; words: string[] };
 type Kind = 'number' | 'words';
@@ -106,14 +107,12 @@ export function MapRows({
                   />
                 )}
               </div>
-              <button
-                type="button"
-                aria-label={m.settings_remove({ name: row.key || String(index + 1) })}
+              <IconButton
+                label={m.settings_remove({ name: row.key || String(index + 1) })}
                 onClick={() => commit(rows.filter((other) => other.id !== row.id))}
-                className="flex size-touch shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
               >
                 <XIcon aria-hidden className="size-icon-sm" />
-              </button>
+              </IconButton>
             </div>
             {error && (
               <p id={`${uid}-${row.id}`} role="alert" className="pl-sm text-caption text-danger">

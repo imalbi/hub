@@ -16,6 +16,7 @@ import { overlappingKeys, type RuleRow } from './series-rule.ts';
 import { useCalendarContacts, useEventActions, useEventPeople } from './use-calendar.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { Input } from '../../components/ui/input.tsx';
+import { Button } from '../../components/ui/button.tsx';
 
 /** What the card opens on: a new event for a day, or an existing one. Null keeps it closed. */
 export type EventDraft = { event: CalendarEvent; people?: string[] } | { day: string } | null;
@@ -503,14 +504,9 @@ function EventForm({
               {m.calendar_event_remove()}
             </ActionButton>
           )}
-          <button
-            type="button"
-            disabled={!ready || pending}
-            onClick={() => void save()}
-            className="min-h-touch cursor-pointer rounded-full bg-foreground px-lg text-label font-medium text-background disabled:opacity-50"
-          >
+          <Button size="lg" disabled={!ready || pending} onClick={() => void save()}>
             {m.calendar_event_save()}
-          </button>
+          </Button>
         </div>
       </div>
       {failed && (

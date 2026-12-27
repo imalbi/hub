@@ -75,6 +75,7 @@ export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' 
         />
       </label>
       <button
+        // raw-button: on Safari this needs a strong white outline, no shared variant has one
         type="submit"
         disabled={redeem.isPending}
         className={`min-h-touch rounded-full px-lg text-label disabled:opacity-60 ${safari ? 'border border-foreground text-foreground' : 'bg-primary text-primary-foreground'}`}

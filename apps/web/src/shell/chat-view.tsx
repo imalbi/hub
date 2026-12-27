@@ -23,6 +23,8 @@ import {
   UserBubble,
 } from './chat-parts.tsx';
 import { PhoneTitle } from '../components/phone-title.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { IconButton } from '../components/ui/button.tsx';
 
 export type ChatViewProps = {
   mode?: 'page' | 'panel' | 'desk-page';
@@ -205,25 +207,18 @@ function ChatViewContent({
             <span aria-hidden="true" className="size-touch shrink-0" />
           ) : null
         ) : (
-          <button
-            type="button"
-            aria-label={m.chat_new_conversation()}
+          <IconButton
+            label={m.chat_new_conversation()}
             disabled={newConversationPending}
             onClick={handleNewConversation}
-            className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
           >
             <PencilSimpleIcon aria-hidden="true" className="size-icon" />
-          </button>
+          </IconButton>
         )}
         {onClose ? (
-          <button
-            type="button"
-            aria-label={m.assistant_close()}
-            onClick={onClose}
-            className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-          >
+          <IconButton label={m.assistant_close()} onClick={onClose}>
             <XIcon aria-hidden="true" className="size-icon" />
-          </button>
+          </IconButton>
         ) : null}
       </span>
     </>
@@ -284,15 +279,14 @@ function ChatViewContent({
               action={
                 <div className="flex flex-wrap justify-center gap-xs">
                   {chips.map((chip) => (
-                    <button
+                    <Button
+                      variant="secondary"
                       key={chip}
-                      type="button"
                       disabled={busy || composerDisabled}
                       onClick={() => submitAsk(chip)}
-                      className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md py-xs text-caption text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
                     >
                       {chip}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               }

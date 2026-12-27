@@ -11,6 +11,7 @@ import { useNoteActions, useNotes } from './use-notes.ts';
 import { AboutLink } from './about-link.tsx';
 import { AnimatedRow, AnimatedRows } from '../../components/animated-list.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
+import { Button } from '../../components/ui/button.tsx';
 
 /**
  * The post-its of a day in Oggi (step 66), in the shape the widget's size asks for: a count (Medio), a titled column
@@ -88,14 +89,15 @@ function TodayNote({ note, today, first }: { note: Note; today: string; first: b
           </span>
         )}
       </p>
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size="compact"
+        className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
         aria-label={m.notes_remove_named({ text: note.text })}
         onClick={() => void actions.remove(note)}
-        className="cursor-pointer rounded-full bg-border px-sm text-caption opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
       >
         {m.notes_remove()}
-      </button>
+      </Button>
     </AnimatedRow>
   );
 }

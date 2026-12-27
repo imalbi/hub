@@ -6,6 +6,7 @@ import { Sheet } from '../components/ui/sheet.tsx';
 import { m } from '../paraglide/messages.js';
 import { HubResultLines, hubResultClass } from './hub-result.tsx';
 import { useHubSearch } from './use-hub-search.ts';
+import { Button } from '../components/ui/button.tsx';
 
 const LIMIT = 20;
 
@@ -47,13 +48,9 @@ export function PhoneSearch({ open, onOpenChange }: { open: boolean; onOpenChang
           <p role="alert" className="text-label text-muted-foreground">
             {m.search_failed()}
           </p>
-          <button
-            type="button"
-            onClick={search.retry}
-            className="min-h-touch cursor-pointer rounded-full bg-muted px-md text-label text-foreground focus-visible:outline focus-visible:outline-accent"
-          >
+          <Button variant="secondary" onClick={search.retry}>
             {m.search_retry()}
-          </button>
+          </Button>
         </div>
       ) : search.loading ? (
         <LoadingSkeleton label={m.search_loading()} variant="list" />

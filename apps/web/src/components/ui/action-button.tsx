@@ -4,6 +4,7 @@
 
 import * as React from 'react';
 import { m } from '../../paraglide/messages.js';
+import { BUTTON_BASE, BUTTON_SIZES, BUTTON_VARIANTS, type ButtonVariant } from './button-styles.ts';
 import { TextMorph } from './text-morph.tsx';
 import {
   EASE_OUT,
@@ -29,7 +30,7 @@ export interface ActionButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLB
   /** Leading icon shown in idle state. */
   icon?: React.ReactNode;
   /** Visual variant. Defaults to primary. */
-  variant?: 'primary' | 'secondary' | 'destructive' | 'outline' | 'ghost';
+  variant?: ButtonVariant;
   /** Button sizing. Defaults to md (36px). */
   size?: 'sm' | 'md' | 'lg';
   /** Duration in ms to show success or error state before auto-reverting to idle. Defaults to 2000ms. */
@@ -72,28 +73,19 @@ function StatusAlert({ size }: { size: number | string }) {
   );
 }
 
-const variantStyles = {
-  primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
-  secondary: 'bg-surface text-foreground shadow-[inset_0_0_0_1px_var(--border)] hover:bg-muted',
-  outline: 'bg-transparent text-foreground shadow-[inset_0_0_0_1px_var(--border)] hover:bg-muted',
-  destructive:
-    'bg-danger/10 text-danger dark:text-danger shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--danger)_30%,transparent)] hover:bg-danger/15',
-  ghost: 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
-};
-
 const sizeStyles = {
   sm: {
-    height: 'min-h-touch text-label px-sm',
+    height: BUTTON_SIZES.sm,
     iconSize: 13,
     spinnerSize: 'size-sm',
   },
   md: {
-    height: 'min-h-touch text-label px-md',
+    height: BUTTON_SIZES.md,
     iconSize: 'var(--spacing-icon)',
     spinnerSize: 'size-sm',
   },
   lg: {
-    height: 'min-h-touch text-label px-lg',
+    height: BUTTON_SIZES.lg,
     iconSize: 'var(--spacing-icon)',
     spinnerSize: 'size-md',
   },
@@ -204,7 +196,7 @@ export function ActionButton({
       ? 'bg-danger/10 text-danger shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--danger)_30%,transparent)] dark:text-danger'
       : status === 'success' && variant === 'destructive'
         ? 'bg-success/10 text-success shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--success)_30%,transparent)] dark:text-success'
-        : variantStyles[variant];
+        : BUTTON_VARIANTS[variant];
 
   // Current status icon
   const showLeading = status !== 'idle' || Boolean(icon);
@@ -234,7 +226,7 @@ export function ActionButton({
           void handleClick(event);
         }}
         style={style}
-        className={`relative inline-flex cursor-pointer items-center justify-center rounded-full font-medium select-none disabled:cursor-default disabled:opacity-45 aria-disabled:cursor-default ${wrap ? 'py-2xs text-center leading-tight whitespace-normal' : 'whitespace-nowrap'} ${s.height} ${toneClass} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${className}`}
+        className={`relative ${BUTTON_BASE} ${wrap ? 'py-2xs text-center leading-tight whitespace-normal' : 'whitespace-nowrap'} ${s.height} ${toneClass} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${className}`}
         {...props}
       >
         {/* The icon slot opens and closes; icons trade places through a blur. */}

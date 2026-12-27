@@ -15,6 +15,7 @@ export function Chip({ label, onRemove }: { label: string; onRemove: () => void 
 function RemoveButton({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
     <button
+      // raw-button: the X is part of the chip, a 44px target would stretch it
       type="button"
       aria-label={m.chip_remove({ name: label })}
       onClick={onRemove}

@@ -4,6 +4,7 @@ import { Dialog } from '../components/ui/dialog.tsx';
 import { HoldButton } from '../components/hold-button.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
+import { Button } from '../components/ui/button.tsx';
 
 export function AgentConfirmation({ deck = false }: { deck?: boolean }) {
   const trpc = useTRPC();
@@ -15,13 +16,9 @@ export function AgentConfirmation({ deck = false }: { deck?: boolean }) {
   if (!item) return null;
   const actions = (
     <>
-      <button
-        type="button"
-        onClick={() => deny.mutate({ id: item.id })}
-        className="min-h-touch rounded-full border border-border px-lg text-label"
-      >
+      <Button variant="outline" size="lg" onClick={() => deny.mutate({ id: item.id })}>
         {m.confirmation_deny()}
-      </button>
+      </Button>
       <HoldButton
         label={m.confirmation_confirm_hold()}
         idle={m.confirmation_confirm()}

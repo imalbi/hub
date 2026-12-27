@@ -19,6 +19,7 @@ import { ChatTurnItem, getThinkingTraceLabels, UserBubble, type ConversationTurn
 import { writerUnreadCount } from './inbox-groups.ts';
 import { WriterAvatar, writerDisplayName, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
+import { IconButton } from '../components/ui/button.tsx';
 
 const timeFormatter = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 const dateTimeFormatter = new Intl.DateTimeFormat('it-IT', {
@@ -381,14 +382,9 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   return (
     <div className={rootPadding}>
       <div className={`inbox-thd ${padClass}`}>
-        <button
-          type="button"
-          aria-label={m.inbox_back_label()}
-          onClick={onBack}
-          className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-        >
+        <IconButton label={m.inbox_back_label()} onClick={onBack}>
           <ArrowLeftIcon size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
 
         <div className="inbox-tt">
           <div className="inbox-tt-av" aria-hidden="true">
@@ -402,26 +398,19 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
 
         <div className="flex shrink-0 items-center gap-xs">
           {isSpecialist ? (
-            <button
-              type="button"
-              aria-label={m.chat_new_conversation()}
+            <IconButton
+              label={m.chat_new_conversation()}
               title={m.chat_new_conversation()}
               disabled={newThreadMutation.isPending || pending.busy}
               onClick={() => newThreadMutation.mutate({ writer })}
-              className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-50"
             >
               <PencilSimpleIcon aria-hidden="true" className="size-icon" />
-            </button>
+            </IconButton>
           ) : null}
           {onClose ? (
-            <button
-              type="button"
-              aria-label={m.assistant_close()}
-              onClick={onClose}
-              className="flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-            >
+            <IconButton label={m.assistant_close()} onClick={onClose}>
               <XIcon aria-hidden="true" className="size-icon" />
-            </button>
+            </IconButton>
           ) : null}
         </div>
       </div>

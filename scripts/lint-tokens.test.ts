@@ -135,3 +135,34 @@ void test('a text field drawn by hand is refused with the component to use, othe
     assert.ok(found[0]?.text.includes(help), refused);
   }
 });
+
+void test('a pill button drawn by hand is refused, other buttons and a stated reason pass', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-lint-buttons-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'components/ui'), { recursive: true });
+  writeFileSync(join(dir, 'components/ui/button.tsx'), '<button className="rounded-full" />;\n');
+  const file = join(dir, 'Page.tsx');
+  for (const allowed of [
+    '<Button className="rounded-full" />',
+    '<button className="rounded-lg" />',
+    '<button type="button" />\n<span className="rounded-full" />',
+    '{/* raw-button: a map hit area */}\n<button className="rounded-full" />',
+    '<button\n  // raw-button: a dock chip\n  className="rounded-full"\n/>',
+    '// never a bare <button className="rounded-full"> here',
+  ]) {
+    writeFileSync(file, `${allowed}\n`);
+    assert.deepEqual(lintTokens(dir), [], allowed);
+  }
+  for (const refused of [
+    '<button className="rounded-full" />',
+    '<button\n  onClick={() => go()}\n  className={`rounded-full ${on}`}\n>',
+    '// raw-button:\n<button className="rounded-full" />',
+  ]) {
+    writeFileSync(file, `${refused}\n`);
+    assert.deepEqual(
+      lintTokens(dir).map((v) => v.rule),
+      ['raw-button'],
+      refused,
+    );
+  }
+});

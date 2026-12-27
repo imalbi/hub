@@ -4,6 +4,7 @@ import { Select } from '../components/ui/select.tsx';
 import { m } from '../paraglide/messages.js';
 import { paletteFields, type RegistryAction } from './palette-input.ts';
 import { Input } from '../components/ui/input.tsx';
+import { Button } from '../components/ui/button.tsx';
 
 type Field = NonNullable<ReturnType<typeof paletteFields>>[number];
 
@@ -116,13 +117,9 @@ export function PaletteForm({ action, run }: { action: RegistryAction; run: (inp
           onConfirm={submit}
         />
       ) : (
-        <button
-          type="submit"
-          disabled={status === 'pending'}
-          className="min-h-touch rounded-full bg-primary px-md text-label text-primary-foreground disabled:opacity-60"
-        >
+        <Button type="submit" disabled={status === 'pending'}>
           {status === 'pending' ? m.action_pending() : m.palette_run()}
-        </button>
+        </Button>
       )}
       <output className="text-caption text-muted-foreground">
         {status === 'success' ? m.action_done() : status === 'error' ? m.palette_error() : ''}

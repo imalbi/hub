@@ -22,6 +22,7 @@ import { PhoneLineRow, PhoneNoteRow } from './phone-today-rows.tsx';
 import { useTodayLines } from './today-lines.tsx';
 import { m } from '../paraglide/messages.js';
 import { PhoneTitle } from '../components/phone-title.tsx';
+import { IconButton } from '../components/ui/button.tsx';
 
 const TODAY: TodayDay[] = ['today'];
 const EVENING: TodayDay[] = ['today', 'tomorrow'];
@@ -84,14 +85,9 @@ export function PhoneToday() {
           <p className="text-caption text-muted-foreground">{capitalize(dayTitle(today))}</p>
         </div>
         {notesOn && (
-          <button
-            type="button"
-            aria-label={m.notes_add()}
-            onClick={() => openCapture('today')}
-            className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-accent"
-          >
+          <IconButton variant="secondary" label={m.notes_add()} onClick={() => openCapture('today')}>
             <PlusIcon aria-hidden="true" className="size-icon" />
-          </button>
+          </IconButton>
         )}
       </header>
 

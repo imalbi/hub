@@ -23,6 +23,7 @@ import { useSpecialistThread } from './specialist-thread-state.tsx';
 import { phoneMenuZones } from './phone-menu.ts';
 import { PhoneSearch } from './phone-search.tsx';
 import { useZones, zoneAt } from './zones.ts';
+import { IconButton } from '../components/ui/button.tsx';
 
 interface PrimaryNavItem {
   id: string;
@@ -203,6 +204,7 @@ export function PhonePill({
         {showComposer ? (
           <>
             <button
+              // raw-button: a tab chip inside the phone pill, shaped like the dock chips
               type="button"
               onClick={openPageSheet}
               aria-label={m.phone_nav_open({ page: currentLabel })}
@@ -254,29 +256,30 @@ export function PhonePill({
                 onTranscript={handleVoiceTranscript}
               />
               {activeBusy ? (
-                <button
-                  type="button"
+                <IconButton
+                  variant="primary"
                   onClick={activeSpecialist ? () => specialistThread.stop(activeSpecialist) : assistant.handleStop}
-                  aria-label={m.chat_stop()}
-                  className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-accent"
+                  label={m.chat_stop()}
                 >
                   <SquareIcon aria-hidden="true" weight="fill" className="size-icon-sm" />
-                </button>
+                </IconButton>
               ) : (
-                <button
+                <IconButton
+                  variant="primary"
+                  className="disabled:pointer-events-none"
                   type="submit"
                   disabled={activeDisabled || !activeDraft.trim()}
-                  aria-label={m.chat_send()}
-                  className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40"
+                  label={m.chat_send()}
                 >
                   <ArrowUpIcon aria-hidden="true" className="size-icon" />
-                </button>
+                </IconButton>
               )}
             </form>
           </>
         ) : (
           <>
             <button
+              // raw-button: a tab chip inside the phone pill, shaped like the dock chips
               type="button"
               onClick={openPageSheet}
               aria-label={m.phone_nav_open({ page: currentLabel })}

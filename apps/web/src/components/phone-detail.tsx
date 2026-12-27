@@ -10,6 +10,7 @@ export function PhoneDetail({ onBack, children }: { onBack: () => void; children
       <HideTabBar />
       <div className="flex shrink-0 items-center pt-xs">
         <button
+          // raw-button: a text back link flush with the page edge, not a pill
           type="button"
           onClick={onBack}
           className="-ml-xs flex min-h-touch cursor-pointer items-center gap-xs rounded-full px-sm text-body text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-accent"

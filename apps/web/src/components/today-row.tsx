@@ -7,6 +7,7 @@ import { TextMorph } from './ui/text-morph.tsx';
 import { FadingLine } from './ui/fading-line.tsx';
 import { Badge } from './ui/badge.tsx';
 import { m } from '../paraglide/messages.js';
+import { IconButton } from './ui/button.tsx';
 
 /** The link of an Oggi line, shared with the phone. */
 export function TodayLineLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
@@ -87,14 +88,9 @@ export function TodayRow({ line }: { line: TodayLine }) {
         <div className={`${row} ${line.action ? 'flex-1' : ''}`}>
           {body}
           {line.dismiss && (
-            <button
-              type="button"
-              aria-label={line.dismiss.label}
-              onClick={line.dismiss.run}
-              className="shrink-0 cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
+            <IconButton size="compact" label={line.dismiss.label} onClick={line.dismiss.run}>
               <XIcon className="size-icon-sm" aria-hidden />
-            </button>
+            </IconButton>
           )}
         </div>
       )}

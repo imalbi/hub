@@ -9,6 +9,7 @@ import { Switch } from '../../components/ui/switch.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { Input } from '../../components/ui/input.tsx';
+import { IconButton } from '../../components/ui/button.tsx';
 
 type Settings = inferRouterInputs<AppRouter>['pomodoro']['configure'];
 
@@ -67,15 +68,9 @@ export function PomodoroSettings({ settings }: { settings: Settings | undefined 
       className="pomodoro-settings"
       align="end"
       trigger={
-        <button
-          type="button"
-          aria-label={m.pomodoro_settings()}
-          title={m.pomodoro_settings()}
-          disabled={!settings}
-          className="flex size-touch items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:opacity-40"
-        >
+        <IconButton label={m.pomodoro_settings()} title={m.pomodoro_settings()} disabled={!settings}>
           <SlidersHorizontalIcon className="size-icon" aria-hidden />
-        </button>
+        </IconButton>
       }
     >
       {settings && (

@@ -6,6 +6,7 @@ import { addDays, dayDate } from '../../lib/day.ts';
 import { m } from '../../paraglide/messages.js';
 import { cyclePreview, overlappingKeys, pairsText, type RuleRow } from './series-rule.ts';
 import { Input } from '../../components/ui/input.tsx';
+import { IconButton } from '../../components/ui/button.tsx';
 
 const PREVIEW_DAYS = 12;
 const DEFAULT_CYCLE = 6;
@@ -142,14 +143,13 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
                     className="min-w-0"
                   />
                   {pairs.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={m.calendar_pair_remove({ times: pairsText([row]) || String(index + 1) })}
+                    <IconButton
+                      variant="outline"
+                      label={m.calendar_pair_remove({ times: pairsText([row]) || String(index + 1) })}
                       onClick={() => onRows(rows.filter((other) => other !== row))}
-                      className="size-touch shrink-0 cursor-pointer rounded-full border border-border text-body text-muted-foreground"
                     >
-                      ×
-                    </button>
+                      <span className="text-body">×</span>
+                    </IconButton>
                   )}
                 </div>
               ))}

@@ -13,6 +13,7 @@ import { m } from '../../paraglide/messages.js';
 import { AssistantHistory } from './assistant-history.tsx';
 import { lastSeen } from '../../lib/last-seen.ts';
 import { Input } from '../../components/ui/input.tsx';
+import { Button } from '../../components/ui/button.tsx';
 
 const coreClientSchema = z.object({ mcp: z.object({ client: z.enum(['claude', 'codex']) }) });
 
@@ -219,13 +220,9 @@ function TokenForm() {
           {m.agents_name()}
           <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
         </label>
-        <button
-          type="submit"
-          disabled={create.isPending}
-          className="min-h-touch rounded-full bg-primary px-lg text-label text-primary-foreground disabled:opacity-60"
-        >
+        <Button size="lg" type="submit" disabled={create.isPending}>
           {m.agents_create()}
-        </button>
+        </Button>
       </form>
       {create.data && (
         <div className="flex flex-col gap-xs">

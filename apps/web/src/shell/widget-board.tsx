@@ -11,6 +11,7 @@ import { useTRPC } from '../lib/trpc.ts';
 import { smallestWidgetSize, widgetCells, type WidgetSize } from '../lib/widget-size.ts';
 import { m } from '../paraglide/messages.js';
 import { defaultLayout, useWidgets, type WidgetItem } from './widgets.ts';
+import { IconButton } from '../components/ui/button.tsx';
 
 // The server keeps one saved board, Panoramica's.
 const zone = 'overview';
@@ -228,6 +229,7 @@ export function WidgetBoard() {
             <div className="flex flex-wrap gap-xs">
               {missing.map((widget) => (
                 <button
+                  // raw-button: a dashed empty slot, it marks where the widget goes
                   key={widget.id}
                   type="button"
                   aria-label={m.widget_add_item({ name: widget.label() })}
@@ -276,15 +278,9 @@ function ToolButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex size-touch items-center justify-center rounded-full hover:bg-muted focus-visible:outline focus-visible:outline-accent disabled:opacity-40"
-    >
+    // The toolbar draws the border: a bordered button inside it made double rings.
+    <IconButton label={label} title={label} disabled={disabled} onClick={onClick} className="text-foreground!">
       {children}
-    </button>
+    </IconButton>
   );
 }

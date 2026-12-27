@@ -3,6 +3,7 @@ import type { CurrentRecord } from '../lib/current-record.ts';
 import { NoteCard } from '../modules/notes/card.tsx';
 import { openCapture } from '../modules/notes/store.ts';
 import { useNotes } from '../modules/notes/use-notes.ts';
+import { Button } from './ui/button.tsx';
 
 export function RecordNotes({ record }: { record: CurrentRecord }) {
   const notes = (useNotes().data ?? []).filter(
@@ -18,13 +19,9 @@ export function RecordNotes({ record }: { record: CurrentRecord }) {
           ))}
         </ul>
       )}
-      <button
-        type="button"
-        onClick={() => openCapture(undefined, record)}
-        className="min-h-touch cursor-pointer self-start rounded-full border border-border px-md text-label hover:bg-muted"
-      >
+      <Button variant="outline" className="self-start" onClick={() => openCapture(undefined, record)}>
         {m.notes_add_record()}
-      </button>
+      </Button>
     </section>
   );
 }
