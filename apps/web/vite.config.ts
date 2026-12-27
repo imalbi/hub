@@ -95,7 +95,11 @@ export default defineConfig({
   },
   // Notices for the packages shipped in the bundle, generated from exactly what was bundled (plus the font below).
   build: { license: { fileName: licensesFile } },
-  define: { 'import.meta.env.HUB_EXAMPLE_MODULES': JSON.stringify(process.env.HUB_EXAMPLE_MODULES ?? '0') },
+  define: {
+    'import.meta.env.HUB_EXAMPLE_MODULES': JSON.stringify(process.env.HUB_EXAMPLE_MODULES ?? '0'),
+    // The version key of the data kept on the device: a new build never reads what an older one wrote.
+    'import.meta.env.HUB_BUILD': JSON.stringify(Date.now().toString(36)),
+  },
   plugins: [
     reactDevtoolsMcp(),
     // Must run before react() or route generation and code splitting fail silently.

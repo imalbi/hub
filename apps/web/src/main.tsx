@@ -7,6 +7,9 @@ import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getToken, useIsGuest } from './lib/auth.ts';
+import { keptEntries } from './lib/kept.ts';
+import { moduleUIs } from './lib/modules.ts';
+import { isStillStored, keepOnDevice } from './lib/persist.ts';
 import { routeTree } from './routeTree.gen.ts';
 import { toast } from './components/ui/toast-stack.tsx';
 import { shouldToastQueryError, type QueryErrorMeta } from './lib/query-error.ts';
@@ -31,6 +34,12 @@ const QUERY_ERROR_TOAST_ID = 'query-error';
 
 trackStandaloneGap();
 trackKeyboardInset();
+/** Whether the server itself has said, since the app opened, that this module is on; true for what is not a module. */
+function isOn(name: string) {
+  if (!moduleUIs.some((ui) => ui.name === name)) return true;
+  const list = queryClient.getQueryCache().find<string[]>({ queryKey: [['modules', 'enabled']], exact: false });
+  return list !== undefined && !isStillStored(list) && Boolean(list.state.data?.includes(name));
+}
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -40,7 +49,14 @@ const queryClient = new QueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
       const { data, errorUpdateCount } = query.state;
-      if (shouldToastQueryError(error, { hasData: data !== undefined, failures: errorUpdateCount, meta: query.meta })) {
+      if (
+        shouldToastQueryError(error, {
+          hasData: data !== undefined,
+          failures: errorUpdateCount,
+          meta: query.meta,
+          isOn,
+        })
+      ) {
         toast.error(m.query_load_error(), { id: QUERY_ERROR_TOAST_ID });
       }
     },
@@ -85,14 +101,18 @@ function OwnerState({ children }: { children: ReactNode }) {
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
-        <OwnerState>
-          <RouterProvider router={router} />
-        </OwnerState>
-      </TRPCProvider>
-    </QueryClientProvider>
-  </StrictMode>,
+const root = createRoot(document.getElementById('root')!);
+// The stored data goes into the cache before the first render, so no page ever shows its loading state over it.
+void keepOnDevice(queryClient, keptEntries(moduleUIs)).finally(() =>
+  root.render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
+          <OwnerState>
+            <RouterProvider router={router} />
+          </OwnerState>
+        </TRPCProvider>
+      </QueryClientProvider>
+    </StrictMode>,
+  ),
 );

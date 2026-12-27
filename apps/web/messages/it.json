@@ -1001,5 +1001,6 @@
   "chat_sources": "Trovato in Hub",
   "search_incomplete": "Sto ancora leggendo alcuni file, riprova tra poco",
   "search_failed": "Ricerca non riuscita",
-  "search_retry": "Riprova"
+  "search_retry": "Riprova",
+  "kept_data": "Dati salvati {age}, in attesa di quelli aggiornati."
 }

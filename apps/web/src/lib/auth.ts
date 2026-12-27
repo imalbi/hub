@@ -15,13 +15,14 @@ export function setToken(token: string | null, guest = false) {
   for (const listener of listeners) listener();
 }
 
-const subscribe = (listener: () => void) => {
+/** Told after `setToken` in this page. */
+export const subscribeToken = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
 
 /** The stored device token, `null` when this browser is not paired. */
-export const useToken = () => useSyncExternalStore(subscribe, getToken);
+export const useToken = () => useSyncExternalStore(subscribeToken, getToken);
 
 /** Someone else's phone: only `/ospite` is for it. Known here so no page has to ask the server before it chooses. */
-export const useIsGuest = () => useSyncExternalStore(subscribe, () => localStorage.getItem(GUEST_KEY) === '1');
+export const useIsGuest = () => useSyncExternalStore(subscribeToken, () => localStorage.getItem(GUEST_KEY) === '1');

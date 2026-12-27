@@ -13,6 +13,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { m } from '../paraglide/messages.js';
 import { useDeckPages } from './deck-page-config.ts';
 import { useJobs } from '../modules/jobs/jobs.tsx';
+import { useKeptNote } from '../lib/persist.ts';
 import { useConnectionLost } from '../lib/trpc.ts';
 import { DeckFrame } from './deck-frame.tsx';
 import { AgentConfirmation } from './agent-confirmation.tsx';
@@ -43,6 +44,7 @@ export function DeckPages() {
   const trpc = useTRPC();
   const runningJobs = useJobs().filter((job) => job.status === 'running').length;
   const connectionLost = useConnectionLost();
+  const kept = useKeptNote();
   const isOn = useIsOn();
   // A module that is off has no router: its subscription would only fail.
   const pomodoro = useSubscription(trpc.pomodoro.onState.subscriptionOptions(undefined, { enabled: isOn('pomodoro') }));
@@ -106,9 +108,7 @@ export function DeckPages() {
   return (
     <DeckFrame
       status={
-        connectionLost ? (
-          m.connection_lost()
-        ) : (
+        (kept ?? (connectionLost ? m.connection_lost() : null)) || (
           <span className="flex items-center gap-sm">
             {pomodoro.data && pomodoro.data.phase !== 'idle' && pomodoro.data.pausedRemainingMs === null && (
               <button

@@ -124,6 +124,7 @@ In `docs/agents/web-deck-tiles.md`: read it before touching the deck or its tile
 - Do not flip a button's `type` between `button` and `submit` on click (React flips it before the default action, the click then submits): render two elements.
 - a hook returned as an object must use arrow properties (`setView: (v) => ...`) or the type-aware lint flags the destructured method as unbound.
 
+- `lib/persist.ts` opens the app with the last data seen: queries listed in `lib/kept.ts` or a module's `keeps` go to IndexedDB for 7 days, are restored before the first render, and `useKeptNote` marks them until a fresh answer arrives. The copy is dropped on a new build, on a token change and on any damage. A gate that waits for the server before rendering must let `openedWithCopy()` through, or the copy never shows (`routes/desk.tsx`).
 - `lib/use-now.ts` (`useNow(target | 'clock' | null, offset?)`) is the one clock: a `useSyncExternalStore` whose snapshot is the second on screen, with a timeout per caller on the next whole second of the time left (or of the clock); `null` schedules nothing. Never tick with `setInterval` or read `Date.now()` in render.
 
 - Function components and named exports.

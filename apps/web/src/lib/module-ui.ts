@@ -2,6 +2,7 @@ import type { ApprovalStatus } from '../components/ui/approval-card.tsx';
 import type { CommandBadge } from '../components/ui/command-palette.tsx';
 import type { ComponentType } from 'react';
 import type { Icon } from '@phosphor-icons/react';
+import type { Keeps } from './kept.ts';
 import type { WidgetSize } from './widget-size.ts';
 
 export type ModuleWidget = {
@@ -101,6 +102,12 @@ export type ProposalCardProps = {
 export type ModuleUI = {
   name: string;
   copy: Record<string, string>;
+  /**
+   * Queries of this module that may be written to the device, to open the app with the last data seen: procedure paths
+   * without the module name (`range`, `list.page`), each `true` or a test of the answer. Out until listed: nothing
+   * about mail, people, chat, devices, settings or live state. Subscriptions are never stored.
+   */
+  keeps?: Keeps;
   useAvailable?: () => boolean;
   usePending?: () => boolean;
   pendingPage?: ComponentType;

@@ -3,25 +3,25 @@ import { test } from 'node:test';
 import { TRPCClientError } from '@trpc/client';
 import { shouldToastQueryError } from './query-error.ts';
 
-const answered = (code: string, httpStatus: number, reason?: string) =>
+const answered = (code: string, httpStatus: number, reason?: string, path?: string) =>
   new TRPCClientError('server text', {
-    result: { error: { message: 'x', code: -32000, data: { code, httpStatus, reason } } },
+    result: { error: { message: 'x', code: -32000, data: { code, httpStatus, reason, path } } },
   });
 const failure = answered('INTERNAL_SERVER_ERROR', 500);
-const silent = { hasData: false, failures: 1, meta: undefined };
+const silent = { hasData: false, failures: 1, meta: undefined, isOn: () => true };
 
 void test('a failed first load that nobody shows gets the toast', () => {
   assert.equal(shouldToastQueryError(failure, silent), true);
   assert.equal(shouldToastQueryError(answered('NOT_FOUND', 404), silent), true);
-  assert.equal(shouldToastQueryError(failure, { hasData: false, failures: 1, meta: { inlineError: false } }), true);
+  assert.equal(shouldToastQueryError(failure, { ...silent, meta: { inlineError: false } }), true);
 });
 
 void test('a refresh that fails over data already on screen stays quiet', () => {
-  assert.equal(shouldToastQueryError(failure, { hasData: true, failures: 1, meta: undefined }), false);
+  assert.equal(shouldToastQueryError(failure, { ...silent, hasData: true }), false);
 });
 
 void test('a query whose component shows the error opts out', () => {
-  assert.equal(shouldToastQueryError(failure, { hasData: false, failures: 1, meta: { inlineError: true } }), false);
+  assert.equal(shouldToastQueryError(failure, { ...silent, meta: { inlineError: true } }), false);
 });
 
 void test('the PC being off, a device without rights and a lost connection already have their own screen', () => {
@@ -34,4 +34,11 @@ void test('the PC being off, a device without rights and a lost connection alrea
 
 void test('a query that keeps failing at every poll is announced once', () => {
   assert.equal(shouldToastQueryError(failure, { ...silent, failures: 2 }), false);
+});
+
+void test('a procedure missing because its module is off is not an error, any other failure of it is', () => {
+  const off = { ...silent, isOn: (name: string) => name !== 'hello' };
+  assert.equal(shouldToastQueryError(answered('NOT_FOUND', 404, undefined, 'hello.getRecord'), off), false);
+  assert.equal(shouldToastQueryError(answered('NOT_FOUND', 404, undefined, 'files.get'), off), true);
+  assert.equal(shouldToastQueryError(answered('INTERNAL_SERVER_ERROR', 500, undefined, 'hello.getRecord'), off), true);
 });

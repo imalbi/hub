@@ -1491,6 +1491,16 @@ html {
   cursor: pointer;
 }
 
+/* A notice above a phone page takes over the room under the status bar, so the page must not leave it twice. */
+@media (width < 48rem) {
+  .desk-notice {
+    margin-top: calc(var(--spacing-phone-top) + var(--spacing-sm));
+  }
+  .desk-notice + * {
+    --spacing-phone-top: 0px;
+  }
+}
+
 /* Launched from the iPhone's home screen, iOS blurs a band under the status bar: phone pages start below it. */
 @media (display-mode: standalone) and (width < 48rem) {
   :root {

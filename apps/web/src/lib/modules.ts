@@ -43,6 +43,8 @@ export const moduleUIs: ModuleUI[] = [
     name: 'calendar',
     copy: {},
     todayItems: useCalendarTodayLines,
+    // `contacts`, `withPeople` and the Brief stay out: they are about other people, or written from many sources.
+    keeps: { range: true, people: true },
     settingsPanel: PeoplePanel,
     zone: { id: 'calendar', label: m.calendar_title, icon: CalendarDotsIcon, page: CalendarZone, fill: true },
     widgets: [

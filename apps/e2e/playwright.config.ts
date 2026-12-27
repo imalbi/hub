@@ -180,6 +180,7 @@ export default defineConfig<Options>({
               'proposal.spec.ts',
               'query-error.spec.ts',
               'loading.spec.ts',
+              'kept.spec.ts',
               'settings.visual.spec.ts',
             ],
       use: deskUse,

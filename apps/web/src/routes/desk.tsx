@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, createFileRoute, useRouterState } from '@tanstack/react-router';
 import { Toaster } from '../components/ui/toast-stack.tsx';
 import { useIsGuest, useToken } from '../lib/auth.ts';
+import { openedWithCopy } from '../lib/persist.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { DeckForbiddenNotice } from '../modules/devices/deck-forbidden-notice.tsx';
 import { PairingScreen } from '../modules/devices/pairing-screen.tsx';
@@ -27,7 +28,8 @@ function DeskGate() {
   const session = useQuery(trpc.pairing.session.queryOptions());
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
-  if (session.isPending && !token) return null;
+  // Without a token only the server can say this is the PC, unless its own copy already does.
+  if (session.isPending && !token && !openedWithCopy()) return null;
 
   const normalizedPath = pathname.replace(/\/$/, '');
   const isAssistantRoute = normalizedPath === '/desk/assistant';
