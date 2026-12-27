@@ -12,6 +12,8 @@ Notes about one module live in `AGENTS.md` inside that module's folder (`src/mod
 
 Every form field is a component from `components/ui` (`Input`, `Textarea`, `Select`, `PillSelect`, `StepperInput`); `pnpm lint` refuses a hand-written one, unless a `raw-field: <reason>` comment says why.
 
+Shared logic, before writing it again: a text that saves itself is `lib/use-autosave.ts` (the draft stays until the save is done, one save at a time, only a waiting text is sent on the way out); a request that follows typing goes through `lib/use-debounced-value.ts` (`useDeferredValue` still asks at every key); a page shortcut starts with `isTypingTarget` from `lib/typing-target.ts`.
+
 ## Desk layers and scrolling
 
 In `docs/agents/web-desk-layers.md`: read it before touching desk layering, overlays or scroll containers.

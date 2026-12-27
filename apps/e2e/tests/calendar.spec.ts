@@ -480,3 +480,15 @@ test('a full day of the month keeps what has a time in sight before a post-it', 
   await expect(cell.getByLabel(/^Altri \d+ il giovedì 26 novembre/)).toBeVisible();
   await expect(cell.getByText('Post-it senza orario')).toHaveCount(0);
 });
+
+test('the small month of Settimana follows the week shown', async ({ page }) => {
+  await page.goto('/desk/calendar');
+  await page.getByRole('toolbar', { name: 'Vista' }).getByRole('button', { name: 'Settimana' }).click();
+  const picker = page.locator('aside section').first();
+  await expect(picker.getByText('novembre 2026')).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Settimana successiva' }).click();
+  await expect(picker.getByText('dicembre 2026')).toBeVisible();
+  await expect(picker.locator('button[aria-pressed="true"]')).toHaveCount(7);
+  await page.getByRole('button', { name: 'Oggi', exact: true }).click();
+  await expect(picker.getByText('novembre 2026')).toBeVisible();
+});

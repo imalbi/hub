@@ -7,6 +7,7 @@ import { CommandPalette, type CommandItem } from '../components/ui/command-palet
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
 import { formatPeerError } from '../lib/peer-error.ts';
 import { refreshAfterAction } from '../lib/refresh-after-action.ts';
+import { useDebouncedValue } from '../lib/use-debounced-value.ts';
 import { WebcamDialog } from '../modules/system/webcam.tsx';
 import { useLiveModuleUIs, useIsOn } from '../lib/enabled-modules.ts';
 import { moduleUIs } from '../lib/modules.ts';
@@ -66,11 +67,7 @@ function useRecordItems(query: string, open: boolean) {
   const zones = useZones();
   const sources = useLiveModuleUIs().flatMap((ui) => [ui.records ?? []].flat());
   const trimmed = query.trim();
-  const [asked, setAsked] = useState('');
-  useEffect(() => {
-    const timer = window.setTimeout(() => setAsked(trimmed), trimmed.length < RECORD_MIN ? 0 : RECORD_DELAY);
-    return () => window.clearTimeout(timer);
-  }, [trimmed]);
+  const asked = useDebouncedValue(trimmed, trimmed.length < RECORD_MIN ? 0 : RECORD_DELAY);
   const answers = useQueries({
     queries: sources.map((source) => ({
       queryKey: ['palette-records', source.id, asked],

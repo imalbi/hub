@@ -45,6 +45,11 @@ export function WeekView({
   controls: Controls;
 }) {
   const [mini, setMini] = useState(() => monthOf(anchor));
+  // The small month follows the week shown, and still turns alone with its own arrows.
+  function goTo(day: string) {
+    setAnchor(day);
+    setMini(monthOf(day));
+  }
   const cells = monthDays(mini);
   const miniDays = monthOf(cells[35] ?? mini) === mini ? cells : cells.slice(0, 35);
   const days = weekDays(anchor);
@@ -88,9 +93,9 @@ export function WeekView({
           title={weekTitle(days)}
           previousLabel={m.calendar_week_previous()}
           nextLabel={m.calendar_week_next()}
-          onPrevious={() => setAnchor(addDays(anchor, -7))}
-          onNext={() => setAnchor(addDays(anchor, 7))}
-          onToday={() => setAnchor(today)}
+          onPrevious={() => goTo(addDays(anchor, -7))}
+          onNext={() => goTo(addDays(anchor, 7))}
+          onToday={() => goTo(today)}
           controls={controls}
         />
         {query.isPending ? (

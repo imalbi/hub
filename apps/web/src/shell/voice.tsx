@@ -7,6 +7,7 @@ import { Dialog } from '../components/ui/dialog.tsx';
 import { Bone } from '../components/ui/loading-skeleton.tsx';
 import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
+import { isTypingTarget } from '../lib/typing-target.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { stepStatusLabel } from './assistant-step.ts';
@@ -114,11 +115,7 @@ export function DeskVoice({
       )
         return;
       if (!assistant.data?.enabled || document.querySelector('dialog[open]')) return;
-      if (
-        event.target instanceof Element &&
-        event.target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]')
-      )
-        return;
+      if (isTypingTarget(event.target)) return;
       event.preventDefault();
       setOpen(true);
       setEditing(false);

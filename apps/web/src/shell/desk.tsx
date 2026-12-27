@@ -23,6 +23,7 @@ import { FallbackBanner } from './fallback-banner.tsx';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { RecordSourcesContext, useBriefRecordSource } from '../lib/record-sources.ts';
 import { useTRPC } from '../lib/trpc.ts';
+import { isTypingTarget } from '../lib/typing-target.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { NoteCapture } from '../modules/notes/capture.tsx';
 import { openCapture } from '../modules/notes/store.ts';
@@ -54,11 +55,7 @@ export function DeskShell() {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
         return;
-      if (
-        event.target instanceof Element &&
-        event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
-      )
-        return;
+      if (isTypingTarget(event.target)) return;
       // N opens the post-it card from any desk page, unless a dialog (the palette, a card already open) is on screen.
       if (notesOn && event.key.toLowerCase() === 'n' && !document.querySelector('dialog[open]')) {
         event.preventDefault();
