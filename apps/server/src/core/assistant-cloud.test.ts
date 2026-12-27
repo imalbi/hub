@@ -208,16 +208,25 @@ void test('B1: PC off and cloud set up: one cloud call with the named module too
   );
 });
 
-void test('B1: the cloud second pass after a read lists the tools with tool_choice none, so Groq answers instead of refusing', async (t) => {
+// Told to answer only with hub_answer while tools were forbidden, the model answered with nothing (2026-12-27).
+void test('B1: the cloud second pass after a read has no tools, no tool history and no order to answer with a tool', async (t) => {
   const { ask, calls, cloudBodies, close } = setup({ pc: 'offline', cloud: 'read' });
   t.after(close);
   const data = askSchema.parse((await ask('che ho in agenda domani?')).json).result.data;
   assert.equal(calls.cloud, 2);
   assert.equal(data.text, 'Domani niente in agenda.');
-  const second = z
-    .object({ tool_choice: z.literal('none'), tools: z.array(z.unknown()).min(1) })
-    .safeParse(cloudBodies[1]);
-  assert.ok(second.success);
+  const body = z.object({
+    tool_choice: z.undefined().optional(),
+    tools: z.undefined().optional(),
+    messages: z.array(z.object({ role: z.string(), content: z.string(), tool_calls: z.undefined().optional() })),
+  });
+  const { messages } = body.parse(cloudBodies[1]);
+  assert.equal(
+    messages.some(({ role }) => role === 'tool'),
+    false,
+  );
+  assert.doesNotMatch(messages[0]?.content ?? '', /Rispondi sempre tramite|chiamando hub_answer/);
+  assert.match(messages.at(-1)?.content ?? '', /Risultato letto da Hub/);
 });
 
 void test('B2: fallback never calls the cloud with the PC on; preferred goes first and falls back on 429', async (t) => {

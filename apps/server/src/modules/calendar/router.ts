@@ -133,6 +133,14 @@ const checkDays = ({ days, rest }: z.output<typeof received>, ctx: z.RefinementC
   if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['days'] });
 };
 
+/** Shifts of the same person that cover every day of the waiting card: both could not be true. */
+function sameShifts(old: unknown, next: unknown): boolean {
+  const [a, b] = [received.safeParse(old).data, received.safeParse(next).data];
+  if (!a || !b || a.person.toLowerCase() !== b.person.toLowerCase()) return false;
+  const days = new Set(withRest(b.days, b.rest).map((shift) => shift.day));
+  return withRest(a.days, a.rest).every((shift) => days.has(shift.day));
+}
+
 export function createCalendarRouter(store: CalendarStore) {
   // Reading is open to a paired phone; writing is for the PC and for agents, like the other modules' actions.
   // The relatives' calendars are settings for the owner's desk: no agent, assistant or paired deck.
@@ -267,6 +275,7 @@ export function createCalendarRouter(store: CalendarStore) {
     addShifts: agentOrLoopbackProcedure
       .meta({
         propose: true,
+        supersedes: sameShifts,
         label: 'Turni di una persona',
         description:
           'Save the work shifts of a relative on given days, one or many in a single call: use it when a message says when somebody works or rests ("Nives: domani lavoro dalle 8 alle 15", "lunedì 8-14, mercoledì riposo"), never one calendar.add per day. Every day the message names is an entry in days, a rest day too, with null start and end: "lunedì 8-14, mercoledì riposo" is two entries. "Non lavora fino al 29 (solo 19 e 26)" is one rest span, from tomorrow to the 29th except the 19th and the 26th, with no entry in days: never list the days of a period one by one, never guess times the message does not give. Hub itself finds the usual shift of those days and replaces it; the weekly series does not change. Not for the owner\'s own appointments.',

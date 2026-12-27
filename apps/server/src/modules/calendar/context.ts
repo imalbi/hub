@@ -28,14 +28,18 @@ function calendarLines(db: Db, now: Date, today: string) {
     .map((person) => person.name);
   const who: Who = todayPeople.length > 0 ? ['owner', ...todayPeople] : 'owner';
   const calendarItems = collectCalendarItems(db, today, to, who, 40);
-  const lines: string[] = [`Calendario (${today} .. ${to}, giorni non elencati = nessun impegno):`];
+  const lines: string[] = [
+    `Calendario (${today} .. ${to}, giorni non elencati = nessun impegno; tra quadre l'id per modificare o togliere):`,
+  ];
   if (calendarItems.length === 0) {
     lines.push('- Nessun impegno nei prossimi 7 giorni.');
   } else {
     for (const item of calendarItems) {
       const time = item.start ? ` ${item.start}${item.end ? `-${item.end}` : ''}` : '';
       const owner = item.person ? ` (${item.person})` : '';
-      lines.push(`- ${item.day}${time}: ${item.title}${owner}`);
+      lines.push(
+        `- ${item.day}${time}: ${item.title}${owner} [${item.seriesId ? `seriesId ${item.seriesId}` : `id ${item.id}`}]`,
+      );
     }
   }
 
@@ -49,7 +53,7 @@ function noteLines(db: Db) {
     lines.push('- Nessun post-it aperto.');
   } else {
     for (const note of noteItems) {
-      lines.push(`- ${note.forDay}: ${note.text}`);
+      lines.push(`- ${note.forDay}: ${note.text} [id ${note.id}]`);
     }
   }
 

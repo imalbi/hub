@@ -2,7 +2,8 @@ import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
 import type { Context } from './trpc.ts';
 
-export const MAX_CONTEXT_SUMMARY_CHARS = 2400;
+// Room for the ids too: about 45 characters on each line.
+export const MAX_CONTEXT_SUMMARY_CHARS = 4000;
 
 const studyTodaySchema = z.object({
   dayOff: z.boolean().optional(),

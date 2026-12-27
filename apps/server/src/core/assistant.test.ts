@@ -1000,10 +1000,10 @@ void test('askStream streams the cloud read reply in pieces and asks the provide
         const body = z
           .object({
             stream: z.boolean().optional(),
-            messages: z.array(z.object({ role: z.string() })),
+            messages: z.array(z.object({ role: z.string(), content: z.string() })),
           })
           .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
-        if (!body.messages.some((msg) => msg.role === 'tool')) {
+        if (!body.messages.at(-1)?.content.startsWith('Risultato letto da Hub')) {
           return Response.json({
             usage: { prompt_tokens: 75 },
             choices: [

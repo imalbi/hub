@@ -1,6 +1,7 @@
 // Server-side checks on what the model says, so a reply never claims more than the turn did.
 export const claimBlockedText = "Non l'ho fatto. Vuoi che lo faccia?";
 export const notCheckedText = 'Non ho controllato: chiedimelo di nuovo.';
+export const emptyReplyText = 'Ho letto i dati ma la risposta è arrivata vuota: chiedimelo di nuovo.';
 export const outsideHubText = "A questo non so rispondere: mi occupo solo di quello che c'è in Hub.";
 export const unclearText = 'Non ho capito cosa devo fare. Me lo riscrivi in un altro modo?';
 export const tooManyText = 'Sono troppe cose in una volta sola. Da quali comincio?';
@@ -81,6 +82,9 @@ export const defaultActions: ReadonlySet<string> = new Set([
   'calendar.add',
   'calendar.addShifts',
   'calendar.update',
+  // Without these a cancelled event became an edit, or "non ho uno strumento" (evaluation, 2026-12-27).
+  'calendar.remove',
+  'calendar.editOccurrence',
   'notes.add',
   'music.play',
   'music.playByName',

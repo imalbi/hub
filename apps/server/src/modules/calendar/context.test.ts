@@ -87,7 +87,8 @@ void test('buildAssistantContextSummary includes 7-day owner + showToday calenda
   });
 
   assert.match(summary, /2026-12-15 09:00-13:30: Turno Elsa \(Elsa\)/);
-  assert.match(summary, /2026-12-16 15:00: Dentista/);
+  assert.match(summary, /2026-12-16 15:00: Dentista \[id [0-9a-f-]{36}\]/);
+  assert.match(summary, /Comprare latte \[id [0-9a-f-]{36}\]/);
   assert.equal(summary.includes('Evento nascosto'), false);
   assert.equal(summary.includes('Troppo lontano'), false);
   assert.match(summary, /Comprare latte/);

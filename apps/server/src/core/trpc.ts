@@ -36,6 +36,8 @@ export type ActionMeta = {
   propose?: boolean;
   /** For a proposal: whether the input `next`, said as a correction, takes the place of the waiting `old` without losing anything it holds. */
   corrects?: (old: unknown, next: unknown) => boolean;
+  /** For a proposal: whether `next` and the waiting `old` cannot both be saved, so `old` goes away whatever the message says. */
+  supersedes?: (old: unknown, next: unknown) => boolean;
   /** Takes no input and can be scheduled via `core/scheduler.ts`. */
   schedulable?: boolean;
   /** Single-action node placement override (e.g. `capability:desktop`) forwarded from primary to secondary. */

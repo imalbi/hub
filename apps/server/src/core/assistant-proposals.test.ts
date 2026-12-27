@@ -377,6 +377,61 @@ void test('news that says "cambia" keeps the waiting all-day event of the same d
   assert.equal(talk.pending().length, 2);
 });
 
+const shifts = (person: string, ...days: Array<[string, string, string]>) => ({
+  person,
+  days: days.map(([day, start, end]) => ({ day, start, end })),
+});
+const elsa = shifts('Elsa', ['2026-12-14', '07:00', '15:00'], ['2026-12-15', '07:00', '15:00']);
+
+for (const [name, next, waiting] of [
+  [
+    'take the place of the waiting card',
+    shifts('elsa', ['2026-12-14', '09:00', '13:00'], ['2026-12-15', '09:00', '17:00']),
+    1,
+  ],
+  ['of one day only leave the card with more days', shifts('Elsa', ['2026-12-15', '09:00', '17:00']), 2],
+  ['of another person leave it', shifts('Amos', ['2026-12-14', '09:00', '13:00'], ['2026-12-15', '09:00', '17:00']), 2],
+] as const)
+  void test(`new shifts ${name}, whatever the words`, async (t) => {
+    const talk = await conversation([[['calendar_addShifts', elsa]], [['calendar_addShifts', next]]]);
+    t.after(() => talk.app.close());
+    await talk.ask('Elsa lunedì e martedì lavora');
+    await talk.ask('Gli orari sono questi');
+    assert.equal(talk.pending().length, waiting);
+    assert.deepEqual(z.object({ days: z.unknown() }).parse(talk.pending().at(-1)?.input).days, next.days);
+  });
+
+void test('an event in the summary can be moved: its id is there and the change saves', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-12T10:00:00+01:00') });
+  const change = { title: dinner.title, day: dinner.day, start: '20:30' };
+  const moves: Array<Array<[string, Record<string, unknown>]>> = [];
+  const talk = await conversation(moves);
+  t.after(() => talk.app.close());
+  await talk.app.inject({ method: 'POST', url: '/trpc/calendar.add', payload: dinner });
+  moves.push([['hub_answer', { text: 'Ciao.' }]]);
+  await talk.ask('Ciao');
+  const id = /Cena dai suoi \[id ([0-9a-f-]{36})\]/.exec(talk.bodies[0]?.messages[0]?.content ?? '')?.[1] ?? '';
+  assert.notEqual(id, '');
+  moves.push([['calendar_update', { ...change, id }]]);
+  await talk.ask('La cena slitta alle 20:30');
+  await talk.confirm();
+  assert.deepEqual(
+    (await talk.events()).map((event) => event.start),
+    ['20:30'],
+  );
+});
+
+for (const [leftOut, steps] of [
+  ['', [{ path: 'media.next', status: 'done' }]],
+  ['none', [{ path: 'media.next', status: 'done' }]],
+  ['tra dieci minuti', []],
+] as const)
+  void test(`a command with no input runs only with nothing left out: "${leftOut}"`, async (t) => {
+    const talk = await conversation([[['media_next', { leftOut }]]]);
+    t.after(() => talk.app.close());
+    assert.deepEqual((await talk.ask('Questa canzone non mi piace')).steps, steps);
+  });
+
 void test('every local request has a length limit, so a model that repeats itself cannot hold the queue', async (t) => {
   const talk = await conversation([[['hub_answer', { text: 'Ciao.' }]]]);
   t.after(() => talk.app.close());

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { z } from 'zod';
 import { assistantTools, dangerConfirmationHint } from './assistant-tools.ts';
 
 void test('danger action omits confirmed from properties and required without mutating input, and appends hint', () => {
@@ -65,7 +66,7 @@ void test('danger action keeps other required fields while removing confirmed', 
   });
 });
 
-void test('normal action keeps description and parameters unchanged', () => {
+void test('normal action keeps its description and schema; one with no input gets only leftOut', () => {
   const schema = {
     type: 'object',
     properties: {
@@ -93,5 +94,6 @@ void test('normal action keeps description and parameters unchanged', () => {
   assert.equal(tools[0]?.function.description, 'Seleziona uscita audio. Switch the default audio output');
   assert.deepEqual(tools[0]?.function.parameters, schema);
   assert.equal(tools[1]?.function.description, 'Cambia uscita audio. Switch to next device');
-  assert.deepEqual(tools[1]?.function.parameters, { type: 'object' });
+  const none = z.object({ properties: z.record(z.string(), z.unknown()) }).parse(tools[1]?.function.parameters);
+  assert.deepEqual(Object.keys(none.properties), ['leftOut']);
 });

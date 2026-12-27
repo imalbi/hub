@@ -21,6 +21,8 @@ import type { CoreConfig } from '../../core/config-schema.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../core/trpc.ts';
 
 export type BriefCalendarItem = {
+  id: string;
+  seriesId: string | null;
   day: string;
   start: string | null;
   end: string | null;
@@ -30,6 +32,7 @@ export type BriefCalendarItem = {
 };
 
 export type BriefNoteItem = {
+  id: string;
   forDay: string;
   text: string;
 };
@@ -46,6 +49,8 @@ export function collectCalendarItems(
     .range(from, to, who)
     .slice(0, limit)
     .map((event) => ({
+      id: event.id,
+      seriesId: event.seriesId,
       day: event.day,
       start: event.start,
       end: event.end,
@@ -66,13 +71,13 @@ export function collectNoteItems(
     options?.forOwner ? eq(notes.forClaude, false) : undefined,
   );
   return db
-    .select({ forDay: notes.forDay, text: notes.text })
+    .select({ id: notes.id, forDay: notes.forDay, text: notes.text })
     .from(notes)
     .where(condition)
     .orderBy(asc(notes.createdAt), asc(notes.id))
     .limit(options?.limit ?? 20)
     .all()
-    .map((note) => ({ forDay: note.forDay, text: note.text.slice(0, 400) }));
+    .map((note) => ({ id: note.id, forDay: note.forDay, text: note.text.slice(0, 400) }));
 }
 
 const itemSchema = z.strictObject({ source: z.string(), text: z.string().max(400) });

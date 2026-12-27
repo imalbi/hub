@@ -6,6 +6,7 @@ export type AssistantToolAction = {
   description: string;
   danger?: boolean;
   schema: object | null;
+  kind?: string;
 };
 
 export type AssistantTool = {
@@ -43,6 +44,27 @@ function stripConfirmed(schema: object): Record<string, unknown> {
   return out;
 }
 
+export const leftOutField = 'leftOut';
+
+/**
+ * A command with no input still gets a field from the model, which must fill one. This one has a meaning: with it empty
+ * Hub runs the command, with words in it Hub stops ("blocca il pc tra dieci minuti" must not lock it now).
+ */
+const noInputSchema = {
+  type: 'object',
+  properties: {
+    [leftOutField]: {
+      type: 'string',
+      description:
+        'The words of the request this command cannot honour: a delay, an amount, another target. Empty string when there are none.',
+    },
+  },
+};
+
+export function nothingLeftOut(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === 'string' && /^\W*(?:none|null)?\W*$/iu.test(value));
+}
+
 /** Builds OpenAI-compatible tool definitions shared by live assistant turns and `assistant:eval`. */
 export function assistantTools(actions: readonly AssistantToolAction[]): AssistantTool[] {
   return actions.map((action) => {
@@ -56,7 +78,7 @@ export function assistantTools(actions: readonly AssistantToolAction[]): Assista
       ? action.schema
         ? stripConfirmed(action.schema)
         : { type: 'object' }
-      : (action.schema ?? { type: 'object' });
+      : (action.schema ?? (action.kind === 'query' ? { type: 'object' } : noInputSchema));
 
     return {
       type: 'function',
