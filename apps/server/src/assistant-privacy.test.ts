@@ -15,7 +15,7 @@ import { TEST_NOW } from './testing/test-clock.ts';
 process.env.NODE_ENV = 'test';
 
 type Reply = { name: string; arguments: object } | string;
-const answer = (text: string): Reply => ({ name: 'hub_answer', arguments: { text } });
+const answer = (text: string): Reply => text;
 const sentSchema = z.object({
   messages: z.array(z.object({ content: z.string().nullish() })),
   tools: z.array(z.object({ function: z.object({ name: z.string() }) })).default([]),

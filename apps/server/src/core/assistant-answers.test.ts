@@ -102,7 +102,7 @@ void test('calendar shift question answers from calendar fixture without running
   assert.equal(lavoroCalls, 0);
   assert.equal(bodies.length, 2);
   assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === 'calendar_range'));
-  assert.equal(bodies[1]?.tools, undefined);
+  assert.ok(bodies[1]?.tools?.every((tool) => !tool.function.name.startsWith('lavoro_')));
   const toolMsg = bodies[1]?.messages.find((msg) => msg.role === 'tool');
   assert.ok(toolMsg);
   assert.equal(toolMsg.tool_call_id, 'call_0');
@@ -768,8 +768,7 @@ void test('followUp is stripped, validated, stored, and returned across local, r
       fetch: async (url) => {
         assert.equal(url, localUrl);
         return llmReply(100, {
-          content: '',
-          tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }],
+          content: reply,
         });
       },
     },
@@ -905,15 +904,7 @@ void test('followUp works on local read-tool second pass and cloud preferred ans
             choices: [
               {
                 message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      function: {
-                        name: 'hub_answer',
-                        arguments: JSON.stringify({ text: 'Risposta dal cloud.\nSEGUITO: Sì, preparamele' }),
-                      },
-                    },
-                  ],
+                  content: 'Risposta dal cloud.\nSEGUITO: Sì, preparamele',
                 },
               },
             ],
@@ -1004,14 +995,13 @@ void test('A3: a blocked claim, an unchecked answer and a turn that acted offer 
   const seguito = '\nSEGUITO: E domani?\nSEGUITO: E venerdì?';
 
   message = {
-    content: '',
-    tool_calls: [{ function: { name: 'hub_answer', arguments: { text: `Ho aggiunto l'evento.${seguito}` } } }],
+    content: `Ho aggiunto l'evento.${seguito}`,
   };
   const claim = await ask('come va?');
   assert.equal(claim.followUp, undefined);
   assert.doesNotMatch(claim.text, /SEGUITO/);
 
-  message = { content: `Domani non hai nulla.${seguito}` };
+  message = { content: `Ho controllato, domani non hai nulla.${seguito}` };
   const unchecked = await ask('che impegni ho in calendario?');
   assert.equal(unchecked.followUp, undefined);
 

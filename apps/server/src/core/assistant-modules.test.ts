@@ -52,11 +52,11 @@ async function offeredTools(text: string, via: 'local' | 'cloud') {
 
 const modulesOf = (names: string[]) => new Set(names.map((name) => name.split('_')[0]));
 
-void test('A1: a calendar request offers calendar tools and the clarification only, local and cloud', async () => {
+void test('A1: a calendar request adds every calendar action to the default set, local and cloud', async () => {
   for (const via of ['local', 'cloud'] as const) {
     const names = await offeredTools('domani alle 9 dentista', via);
-    assert.deepEqual(modulesOf(names), new Set(['calendar', 'hub']), via);
-    assert.ok(names.includes('calendar_add'), via);
+    assert.ok(names.includes('calendar_addSeries') && names.includes('media_next'), via);
+    assert.equal(modulesOf(names).has('system'), false, via);
   }
 });
 

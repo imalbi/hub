@@ -10,7 +10,7 @@ import { createFakeDesktop } from '../../testing/fake-desktop.ts';
 import { TEST_NOW } from '../../testing/test-clock.ts';
 import { createDeviceSockets } from '../../core/auth.ts';
 import { buildAssistantContextSummary, MAX_CONTEXT_SUMMARY_CHARS } from '../../core/assistant-context.ts';
-import { claimBlockedText, outsideHubText } from '../../core/assistant-guard.ts';
+import { claimBlockedText } from '../../core/assistant-guard.ts';
 import { configSchema } from '../../core/config.ts';
 import { createFiles } from '../../core/files.ts';
 import { createJobRunner } from '../../core/jobs.ts';
@@ -168,8 +168,7 @@ void test('A1: "Che ho domani?" answers from dated summary without tools when sc
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: reply } } }],
+                content: reply,
               },
             },
           ],
@@ -209,7 +208,7 @@ void test('A1: "Che ho domani?" answers from dated summary without tools when sc
   assert.match(seenBodies[1]?.messages[0]?.content ?? '', /Visita medica/);
 });
 
-void test('A2: planning sends tool_choice required and hub_answer, rejects plain free text, keeps followUp and claim guard', async (t) => {
+void test('tools are optional: plain words are the answer, with their followUp, and a claim with no action is still replaced', async (t) => {
   const seenRequests: Array<{ url: string; body: z.infer<typeof chatBodySchema> }> = [];
   let mode: 'free_text' | 'answer_followup' | 'answer_claim' | 'read_tool' = 'free_text';
   let readTurn = 0;
@@ -227,7 +226,7 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
         if (mode === 'free_text') {
           return Response.json({
             usage: { prompt_tokens: 100 },
-            choices: [{ message: { content: 'Invento una risposta libera senza tool.' } }],
+            choices: [{ message: { content: 'Ciao! Tutto bene.' } }],
           });
         }
         if (mode === 'answer_followup') {
@@ -236,17 +235,7 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
             choices: [
               {
                 message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      function: {
-                        name: 'hub_answer',
-                        arguments: JSON.stringify({
-                          text: 'Nessun evento in programma.\nSEGUITO: Aggiungilo domani',
-                        }),
-                      },
-                    },
-                  ],
+                  content: 'Nessun evento in programma.\nSEGUITO: Aggiungilo domani',
                 },
               },
             ],
@@ -258,15 +247,7 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
             choices: [
               {
                 message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      function: {
-                        name: 'hub_answer',
-                        arguments: JSON.stringify({ text: 'Ho aggiunto la nota.' }),
-                      },
-                    },
-                  ],
+                  content: 'Ho aggiunto la nota.',
                 },
               },
             ],
@@ -322,10 +303,10 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
     payload: { text: 'ciao come va?' },
   });
   assert.equal(freeRes.statusCode, 200, freeRes.body);
-  assert.equal(freeRes.json().result.data.text, outsideHubText);
+  assert.equal(freeRes.json().result.data.text, 'Ciao! Tutto bene.');
   assert.equal(seenRequests[0]?.url, localUrl);
-  assert.equal(seenRequests[0]?.body.tool_choice, 'required');
-  assert.ok(seenRequests[0]?.body.tools?.some((tool) => tool.function.name === 'hub_answer'));
+  assert.equal(seenRequests[0]?.body.tool_choice, undefined);
+  assert.ok(seenRequests[0]?.body.tools?.length);
 
   mode = 'answer_followup';
   const answerRes = await app.inject({
@@ -365,5 +346,5 @@ void test('A2: planning sends tool_choice required and hub_answer, rejects plain
   assert.equal(history[1].status, 'no_action');
   assert.equal(history[2].status, 'answered');
   assert.equal(history[2].followUp, 'Aggiungilo domani');
-  assert.equal(history[3].status, 'no_action');
+  assert.equal(history[3].status, 'answered');
 });

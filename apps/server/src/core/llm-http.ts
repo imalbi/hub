@@ -133,8 +133,6 @@ export type ChatInput = {
   model: string;
   messages: LlmMessage[];
   tools?: LlmTool[];
-  /** `required` forces a tool call. */
-  toolChoice?: 'required';
   numCtx: number;
   signal?: AbortSignal;
   format?: object;
@@ -176,7 +174,6 @@ async function openAiChat(fetcher: typeof fetch, input: ChatInput, endpoint: Ope
         model: input.model,
         messages: toOpenAiMessages(input.messages),
         ...(input.tools && { tools: input.tools }),
-        ...(input.toolChoice && { tool_choice: input.toolChoice }),
         stream: false,
         temperature: input.temperature ?? 0,
         ...(input.maxTokens !== undefined && !endpoint.apiKey && { max_tokens: input.maxTokens }),
@@ -368,7 +365,6 @@ async function openAiChatStream(
         model: input.model,
         messages: toOpenAiMessages(input.messages),
         ...(input.tools && { tools: input.tools }),
-        ...(input.toolChoice && { tool_choice: input.toolChoice }),
         stream: true,
         stream_options: { include_usage: true },
         temperature: input.temperature ?? 0,

@@ -306,7 +306,9 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
       });
       return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
-    const text = body.messages.at(-1)?.content;
+    // Asked by Hub to look before answering, the fake says the same again.
+    const askedAgain = body.messages.at(-1)?.content?.startsWith('Non hai letto niente') === true;
+    const text = body.messages.at(askedAgain ? -3 : -1)?.content;
     const slowAnswer = text === 'risposta lenta' || text === 'risposta molto lenta';
     if (slowAnswer || text === 'controlla calendario e post-it') {
       const delayMs = text === 'risposta molto lenta' ? 4000 : slowAnswer ? 700 : 600;
@@ -447,24 +449,14 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                 : slowAnswer
                   ? 'Risposta arrivata in background.'
                   : '';
-    const toolCalls =
-      calls.length === 0 && content
-        ? [
-            {
-              id: 'call_0',
-              type: 'function',
-              function: { name: 'hub_answer', arguments: JSON.stringify({ text: content }) },
-            },
-          ]
-        : calls.map((call, index) => ({
-            id: `call_${index}`,
-            type: 'function',
-            function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-          }));
+    const toolCalls = calls.map((call, index) => ({
+      id: `call_${index}`,
+      type: 'function',
+      function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+    }));
     return Response.json({
       usage: { prompt_tokens: 100 },
-      // Plan 214: a chat reply is a hub_answer call, as the real model sends it under tool_choice "required".
-      choices: [{ message: { content: calls.length === 0 && content ? '' : content, tool_calls: toolCalls } }],
+      choices: [{ message: { content, tool_calls: toolCalls } }],
     });
   }
   return fetch(input, init);

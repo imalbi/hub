@@ -225,31 +225,6 @@ void test('localChatStream masks transport, HTTP, and parse errors', async () =>
   );
 });
 
-void test('localChat sends tool_choice required when requested', async () => {
-  let seenBody: Record<string, unknown> = {};
-  await localChat(
-    async (_url, init) => {
-      seenBody = bodyOf(init);
-      return Response.json({
-        usage: { prompt_tokens: 10 },
-        choices: [
-          {
-            message: { content: null, tool_calls: [{ function: { name: 'hub_answer', arguments: '{"text":"ok"}' } }] },
-          },
-        ],
-      });
-    },
-    {
-      model: 'local:qwen4-35b-a3b',
-      numCtx: 16384,
-      messages: [{ role: 'user', content: 'ciao' }],
-      tools: [{ type: 'function', function: { name: 'hub_answer', description: 'Answer', parameters: {} } }],
-      toolChoice: 'required',
-    },
-  );
-  assert.equal(seenBody.tool_choice, 'required');
-});
-
 void test('a local: id reaches the loopback engine; reasoning is none unless the caller asks (plan 216)', async () => {
   const seen: Array<{ url: string; model: unknown; reasoning: unknown }> = [];
   const fetcher: typeof fetch = async (url, init) => {

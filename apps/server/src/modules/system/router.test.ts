@@ -409,8 +409,7 @@ void test('227: system.localEngine reports idle at start and spilled after local
           choices: [
             {
               message: {
-                content: null,
-                tool_calls: [{ function: { name: 'hub_answer', arguments: JSON.stringify({ text: 'ok' }) } }],
+                content: 'ok',
               },
             },
           ],

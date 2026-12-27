@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { findUngroundedFacts } from './assistant-replay.ts';
+import { findUngroundedFacts } from './assistant-grounding.ts';
 
 void describe('findUngroundedFacts', () => {
   void it('returns empty when answer facts are present in data', () => {

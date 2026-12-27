@@ -342,8 +342,7 @@ void test('voice turns default to currentConversationId and accept an explicit c
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+                content: 'Fatto.',
               },
             },
           ],

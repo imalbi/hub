@@ -10,12 +10,11 @@ import {
   cloudLimitText,
   defaultActions,
   isQuestion,
-  isRefusal,
-  namesReadDomain,
-  offersPath,
+  needsRead,
   notCheckedText,
+  claimsLook,
+  offersPath,
   emptyReplyText,
-  outsideHubText,
   pcOffCloudText,
   proposalText,
   proposalsText,
@@ -25,7 +24,7 @@ import {
   ownProposalText,
   requestedModules,
 } from './assistant-guard.ts';
-import { answerPrompt, assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
+import { assistantPrompt, specialistAssistantPrompt } from './assistant-prompt.ts';
 import { pickSources } from './assistant-sources.ts';
 import { assistantTools, leftOutField, nothingLeftOut } from './assistant-tools.ts';
 import { capabilitiesAnswer, matchInstant } from './assistant-instant.ts';
@@ -66,10 +65,9 @@ const cloudSilenceMs = 12_000;
 // With no other model to answer, a silent cloud gets longer.
 const cloudLastSilenceMs = 30_000;
 const clarifyName = 'hub_askClarification';
-const answerName = 'hub_answer';
 const handoffName = 'hub_handoff';
 const closedName = 'hub_closedModule';
-const helperNames: ReadonlySet<string> = new Set([clarifyName, answerName, handoffName, closedName]);
+const helperNames: ReadonlySet<string> = new Set([clarifyName, handoffName, closedName]);
 const confirmationOnlySchema = z.object({
   type: z.literal('object'),
   properties: z.strictObject({ confirmed: z.unknown() }),
@@ -77,8 +75,8 @@ const confirmationOnlySchema = z.object({
 function takesOnlyConfirmation(schema: unknown) {
   return confirmationOnlySchema.safeParse(schema).success;
 }
+const requiredSchema = z.object({ required: z.array(z.string()) });
 const questionSchema = z.strictObject({ question: z.string().trim().min(1).max(300) });
-const answerSchema = z.strictObject({ text: z.string().trim().min(1).max(6000) });
 const pendingSchema = z.object({ status: z.literal('awaiting confirmation'), id: z.string() });
 const actionErrorSchema = z.object({ error: z.string() });
 const playByNameResultSchema = z.discriminatedUnion('status', [
@@ -202,6 +200,8 @@ function estimateTokens(text: string) {
 // A plan is a few short calls; a reply over tool results may be longer. About 10 and 20 s on the local engine.
 const MAX_PLAN_TOKENS = 1024;
 const MAX_CALLS = 3;
+// How many times one request may read, look at the result and decide again before it must answer.
+const MAX_READ_ROUNDS = 3;
 const MAX_REPLY_TOKENS = 2048;
 const MAX_REMEMBERED_TURNS = 50;
 const savedIdSchema = z.object({ id: z.string() });
@@ -577,7 +577,8 @@ export function createAssistantRouter(
       // Instant commands above are the owner's own buttons in words: only what a model sees is filtered.
       const openActions = allActions.filter((action) => !isClosed(action.path));
       const questionActions = questionTurn ? openActions.filter((action) => action.kind === 'query') : openActions;
-      // One filter for the local and the cloud model: the modules the request names, else a small default set.
+      // One set for the local and the cloud model: every read and the everyday actions, plus all the actions of the
+      // modules the request names. The words only add: "metti qualcosa per studiare" still finds the music.
       const request = `${asked} ${input.clarification?.reply ?? ''}`;
       function namedIn(text: string) {
         const modules = requestedModules(text);
@@ -596,33 +597,20 @@ export function createAssistantRouter(
         ? questionActions.filter((action) => action.path.startsWith(`${activeSpecialist.name}.`))
         : questionTurn
           ? questionActions
-          : questionActions.filter((action) =>
-              named.size > 0
-                ? offersPath(named, action.path)
-                : action.kind === 'query' || defaultActions.has(action.path),
+          : questionActions.filter(
+              (action) => action.kind === 'query' || defaultActions.has(action.path) || offersPath(named, action.path),
             );
       const isMutationCall = (name: string) =>
         allActions.some((action) => action.kind === 'mutation' && action.path.replaceAll('.', '_') === name);
       const tools = assistantTools(actions);
-      tools.push(
-        {
-          type: 'function',
-          function: {
-            name: clarifyName,
-            description: 'Ask one concise question before acting when the request or a target is ambiguous.',
-            parameters: z.toJSONSchema(questionSchema),
-          },
+      tools.push({
+        type: 'function',
+        function: {
+          name: clarifyName,
+          description: 'Ask one concise question before acting when the request or a target is ambiguous.',
+          parameters: z.toJSONSchema(questionSchema),
         },
-        {
-          type: 'function',
-          function: {
-            name: answerName,
-            description:
-              'Reply to the user in plain Italian text (no Markdown) using only the Hub summary or tool results.',
-            parameters: z.toJSONSchema(answerSchema),
-          },
-        },
-      );
+      });
       const handoffs = activeSpecialist
         ? []
         : [...(specialists?.values() ?? [])].filter(
@@ -727,39 +715,46 @@ export function createAssistantRouter(
         const cloudMessages = [messages, withoutContext].find(fits);
         return cloudMessages && { cloud: true, tools, messages: cloudMessages, offered: actions };
       }
+      let spoke = false;
       const localSource: Source = { cloud: false, tools, messages, offered: actions };
-      async function plan(source: Source, lastResort = false) {
-        const proposal = source.cloud
-          ? await activeLlm
-              .chat(
-                {
-                  numCtx: config.numCtx,
-                  messages: source.messages,
-                  tools: source.tools,
-                  toolChoice: 'required',
-                },
-                {
-                  feature: 'assistant',
-                  lane: 'cloud',
-                  callerLogs: true,
-                  front: true,
-                  lastResort,
-                  timeoutMs: cloudChatTimeoutMs,
-                  cloudSilenceMs: lastResort ? cloudLastSilenceMs : cloudSilenceMs,
-                  signal: requestSignal,
-                },
-              )
-              .catch((error: unknown) => {
-                if (!requestSignal?.aborted) logCloudFailure(error);
-                throw error;
+      /** `live` shows the words while they come, for the reply that follows a read. */
+      async function plan(source: Source, lastResort = false, live = false) {
+        const filter =
+          live && onChunk
+            ? createFollowUpStreamFilter((chunk) => {
+                spoke = true;
+                onChunk(chunk);
               })
-          : await activeLlm.chat(
+            : undefined;
+        const proposal = source.cloud
+          ? await activeLlm[filter ? 'chatStream' : 'chat'](
               {
                 numCtx: config.numCtx,
                 messages: source.messages,
                 tools: source.tools,
-                toolChoice: 'required',
-                maxTokens: MAX_PLAN_TOKENS,
+                ...(filter && { onChunk: filter.push }),
+              },
+              {
+                feature: 'assistant',
+                lane: 'cloud',
+                callerLogs: true,
+                front: true,
+                lastResort,
+                timeoutMs: cloudChatTimeoutMs,
+                cloudSilenceMs: lastResort ? cloudLastSilenceMs : cloudSilenceMs,
+                signal: requestSignal,
+              },
+            ).catch((error: unknown) => {
+              if (!requestSignal?.aborted) logCloudFailure(error);
+              throw error;
+            })
+          : await activeLlm[live ? 'chatStream' : 'chat'](
+              {
+                numCtx: config.numCtx,
+                messages: source.messages,
+                tools: source.tools,
+                maxTokens: live ? MAX_REPLY_TOKENS : MAX_PLAN_TOKENS,
+                ...(filter && { onChunk: filter.push }),
               },
               {
                 feature: 'assistant',
@@ -769,6 +764,7 @@ export function createAssistantRouter(
                 signal: requestSignal,
               },
             );
+        filter?.flush();
         const dropped = questionTurn ? proposal.calls.filter((call) => isMutationCall(call.function.name)) : [];
         const kept = questionTurn
           ? proposal.calls.filter((call) => !isMutationCall(call.function.name))
@@ -778,6 +774,13 @@ export function createAssistantRouter(
           const args = { ...call.function.arguments };
           delete args.confirmed;
           const action = matching.length === 1 ? matching[0] : undefined;
+          // Models write "None" for an empty field, and repeat it when told: null where a value is due, else left out.
+          const required = requiredSchema.safeParse(action?.schema).data?.required;
+          for (const [field, value] of Object.entries(args)) {
+            if (value !== 'None' && value !== 'null') continue;
+            if (required?.includes(field)) args[field] = null;
+            else delete args[field];
+          }
           // "Spegni il pc" takes no value and Hub asks before running it: a field the model adds is dropped, not a reason
           // to refuse the request.
           // The same for a read that takes no input ("query" on the list of ties): it answers with everything anyway.
@@ -794,14 +797,22 @@ export function createAssistantRouter(
           prepared.length > 0 && prepared.every(({ action }) => action?.propose) ? MAX_TURN_ACTIONS : MAX_CALLS;
         const tooMany = kept.length > limit;
         let valid = !tooMany;
+        let refused: { action?: (typeof actions)[number]; reason: string } | undefined;
         if (valid && !kept.some((call) => helperNames.has(call.function.name))) {
           try {
             for (const { action, args } of prepared) {
+              refused = { action, reason: '' };
               if (!action) throw new Error('Unavailable action');
               await validateActionInput(app(), action.path, action.danger ? { ...args, confirmed: true } : args);
             }
+            refused = undefined;
           } catch (error) {
             valid = false;
+            if (refused)
+              refused.reason =
+                error instanceof z.ZodError
+                  ? error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')
+                  : String(error);
             // Names only: the values are the owner's words.
             log.warn(
               {
@@ -817,7 +828,7 @@ export function createAssistantRouter(
             );
           }
         }
-        return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid, tooMany };
+        return { ...proposal, calls: kept, blocked: dropped.length, prepared, valid, tooMany, refused };
       }
       let cloudTried = false;
       let cloudSlow = false;
@@ -861,22 +872,187 @@ export function createAssistantRouter(
           }
         }
       }
+      const executedReads: Array<{
+        name: string;
+        arguments: Record<string, unknown>;
+        content: string;
+        ok: boolean;
+      }> = [];
+      const foundRows: z.infer<typeof foundRowsSchema>['rows'] = [];
+      const searchedWords: unknown[] = [];
+      /** Runs one read and keeps its result for the model; false when it failed. */
+      async function runRead(action: (typeof actions)[number], args: Record<string, unknown>) {
+        let value: unknown;
+        let isError = false;
+        try {
+          value = await callTRPCProcedure({
+            router: app(),
+            path: action.path,
+            type: 'query',
+            ctx,
+            getRawInput: async () => (action.schema === null ? undefined : args),
+            signal: requestSignal,
+            batchIndex: 0,
+          });
+        } catch (error) {
+          isError = true;
+          value = {
+            error: error instanceof TRPCError && error.cause === undefined ? error.message : 'Query failed',
+          };
+        }
+        const found = action.path === 'search.records' && !isError ? foundRowsSchema.safeParse(value) : undefined;
+        if (found?.success) {
+          foundRows.push(...found.data.rows);
+          searchedWords.push(args.query);
+        }
+        const content = boundedResult(value);
+        steps.push({
+          path: action.path,
+          label: action.label,
+          status: isError ? 'failed' : 'done',
+          result: content,
+        });
+        executedReads.push({ name: action.path.replaceAll('.', '_'), arguments: args, content, ok: !isError });
+        turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
+        return !isError;
+      }
+      /** The request, then every read of this turn as a call with its result. */
+      function withReads(base: typeof messages): typeof messages {
+        return [
+          ...base,
+          {
+            role: 'assistant',
+            content: '',
+            tool_calls: executedReads.map(({ name, arguments: readArgs }) => ({
+              function: { name, arguments: readArgs },
+            })),
+          },
+          ...executedReads.map(({ name, content }) => ({ role: 'tool' as const, tool_name: name, content })),
+        ];
+      }
+      /** Reads, and changes that wait for the owner's tap: nothing that runs at once. */
+      const waits = (action: (typeof actions)[number]) => action.kind === 'query' || action.propose || action.danger;
+      const offer = (offered: typeof actions) => ({
+        offered,
+        tools: [...assistantTools(offered), ...tools.slice(actions.length)],
+      });
+      /**
+       * The request with what was read so far. After a read only actions that wait are offered, because its text may
+       * come from outside (a mail); a module just read brings its own changes along.
+       */
+      function nextSource(): Source {
+        const source = viaCloud && cloudSource ? cloudSource : localSource;
+        if (executedReads.length === 0) return source;
+        const read = new Set(executedReads.map(({ name }) => name.split('_')[0]));
+        const offered = questionTurn
+          ? actions
+          : openActions.filter(
+              (action) =>
+                waits(action) &&
+                (actions.includes(action) || (!activeSpecialist && read.has(action.path.split('.')[0]))),
+            );
+        return { ...source, ...offer(offered), messages: withReads(source.messages) };
+      }
+      type Decision = Awaited<ReturnType<typeof plan>>;
+      /** Why a decision cannot stand, in words for the model, with fewer tools when trying again could do harm. */
+      function objection(
+        made: Decision,
+      ): { text: string; tools?: ReturnType<typeof offer>; unread?: true } | undefined {
+        if (made.refused) {
+          const { action, reason } = made.refused;
+          // "Blocca il pc tra dieci minuti": asked again, the model would drop the minutes and lock it now.
+          return action && !waits(action)
+            ? {
+                text: `Hub non può farlo così (${reason}). Rispondi a parole dicendo cosa non puoi fare.`,
+                tools: offer(nextSource().offered.filter(waits)),
+              }
+            : { text: `Chiamata rifiutata (${reason}). Correggi i campi e chiama di nuovo; ometti quelli vuoti.` };
+        }
+        if (made.calls.length > 0) return undefined;
+        if (claimsDoneChange(made.text))
+          return {
+            text: 'Non hai eseguito niente: a parole non cambia nulla. Chiama ora lo strumento giusto, oppure rispondi senza dire di averlo fatto.',
+          };
+        if (
+          executedReads.length === 0 &&
+          needsRead(extractFollowUp(made.text).text, JSON.stringify(nextSource().messages))
+        )
+          return {
+            text: 'Non hai letto niente per dirlo. Se Hub può avere questo dato leggilo ora con lo strumento giusto; altrimenti ripeti la risposta.',
+            unread: true,
+          };
+        return undefined;
+      }
+      let decided: Decision = answer;
+      let objected = false;
+      let unchecked = false;
+      // Reads first, then decides again with what it found: "la cena è da zia" needs the dinner before the change.
+      for (let round = 1; ;) {
+        if (requestSignal?.aborted) break;
+        if (
+          decided.valid &&
+          decided.prepared.length > 0 &&
+          decided.prepared.every(({ action }) => action?.kind === 'query')
+        ) {
+          const known = new Set(executedReads.map((read) => `${read.name} ${JSON.stringify(read.arguments)}`));
+          const fresh = decided.prepared.filter(
+            ({ action, args }) => !known.has(`${action?.path.replaceAll('.', '_')} ${JSON.stringify(args)}`),
+          );
+          let ok = fresh.length > 0;
+          for (const { action, args } of fresh) if (ok && action) ok = await runRead(action, args);
+          const next: Decision | undefined =
+            ok && round < MAX_READ_ROUNDS && !requestSignal?.aborted
+              ? await plan(nextSource(), true, true).catch(() => undefined)
+              : undefined;
+          round += 1;
+          // With no usable next step the reply is written below from the reads alone.
+          if (!next || (next.valid && next.calls.length === 0 && !next.text.trim())) {
+            decided = { ...decided, text: '', calls: [], prepared: [] };
+            break;
+          }
+          decided = next;
+          continue;
+        }
+        const problem = objected ? undefined : objection(decided);
+        if (!problem) break;
+        objected = true;
+        log.warn({ event: 'assistant.asked_again' }, 'Assistant decision could not stand; asked again');
+        const source = nextSource();
+        const said = decided.text.trim() || JSON.stringify(decided.calls.map((call) => call.function));
+        const again: Decision | undefined = await plan(
+          {
+            ...source,
+            ...problem.tools,
+            messages: [
+              ...source.messages,
+              { role: 'assistant', content: said },
+              { role: 'user', content: problem.text },
+            ],
+          },
+          true,
+        ).catch(() => undefined);
+        if (!again?.valid || (again.calls.length === 0 && !again.text.trim())) {
+          unchecked = problem.unread === true;
+          break;
+        }
+        decided = again;
+      }
+      if (requestSignal?.aborted) return respond('cancelled', { steps, text: 'Richiesta interrotta.' });
       turn.update({
-        unknownTools: answer.calls
-          .filter((call, index) => !helperNames.has(call.function.name) && !answer.prepared[index]?.action)
+        unknownTools: decided.calls
+          .filter((call, index) => !helperNames.has(call.function.name) && !decided.prepared[index]?.action)
           .map((call) => call.function.name),
       });
-      if (!viaCloud && (answer.promptEvalCount === undefined || answer.promptEvalCount >= config.numCtx - 512))
+      if (!viaCloud && (decided.promptEvalCount === undefined || decided.promptEvalCount >= config.numCtx - 512))
         return respond('no_action', {
-          steps: [],
+          steps,
           text: 'Troppe azioni per il modello: alza il contesto in Impostazioni',
         });
-      if (requestSignal?.aborted) return respond('cancelled', { steps, text: 'Richiesta interrotta.' });
-      if (answer.blocked > 0) {
+      if (decided.blocked > 0) {
         log.warn({ event: 'assistant.blocked_mutation' }, 'Assistant question tried to run a mutation; dropped');
-        if (answer.calls.length === 0) return respond('no_action', { steps, text: questionBlockedText });
+        if (decided.calls.length === 0) return respond('no_action', { steps, text: questionBlockedText });
       }
-      const handoff = answer.calls.find((call) => call.function.name === handoffName);
+      const handoff = decided.calls.find((call) => call.function.name === handoffName);
       if (handoff) {
         const target = handoffs.find((item) => item.name === handoff.function.arguments.to);
         if (!target) return clarify(unclearText);
@@ -889,27 +1065,22 @@ export function createAssistantRouter(
           true,
         );
       }
-      const closedCall = answer.calls.find((call) => call.function.name === closedName);
+      const closedCall = decided.calls.find((call) => call.function.name === closedName);
       if (closedCall) {
         const name = closedModules.find((item) => item === closedCall.function.arguments.module);
         return name === undefined ? clarify(unclearText) : closedAnswer(name);
       }
-      const clarificationCalls = answer.calls.filter((call) => call.function.name === clarifyName);
+      const clarificationCalls = decided.calls.filter((call) => call.function.name === clarifyName);
       if (clarificationCalls.length) {
         const question = questionSchema.safeParse(clarificationCalls[0]?.function.arguments);
         return clarify(
-          answer.calls.length === 1 && question.success
+          decided.calls.length === 1 && question.success
             ? question.data.question
             : 'Quale singola operazione vuoi eseguire?',
         );
       }
-      const answerCalls = answer.calls.filter((call) => call.function.name === answerName);
-      if (answerCalls.length) {
-        const reply = answerSchema.safeParse(answerCalls[0]?.function.arguments);
-        if (answer.calls.length !== 1 || !reply.success) {
-          return clarify('Quale singola operazione vuoi eseguire?');
-        }
-        const parsedAnswer = extractFollowUp(reply.data.text, input.text);
+      if (decided.calls.length === 0 && decided.text.trim()) {
+        const parsedAnswer = extractFollowUp(decided.text, input.text);
         let plainAnswer = parsedAnswer.text.trim();
         let plainFollowUp = plainAnswer ? parsedAnswer.followUp : undefined;
         let blockedPlain = false;
@@ -918,31 +1089,31 @@ export function createAssistantRouter(
           plainAnswer = claimBlockedText;
           plainFollowUp = undefined;
           blockedPlain = true;
+        } else if (unchecked || (executedReads.length === 0 && claimsLook(plainAnswer))) {
+          log.warn({ event: 'assistant.unchecked_answer' }, 'Assistant spoke of Hub data with no read; replaced');
+          plainAnswer = notCheckedText;
+          plainFollowUp = undefined;
+          blockedPlain = true;
         }
         if (!plainAnswer) {
           return respond('unsupported', { steps, text: `Non so ancora farlo: ${input.text}` });
         }
-        onChunk?.(plainAnswer);
-        return respond(blockedPlain ? 'no_action' : 'answered', {
+        // Words already shown while they came are not sent twice; the final answer replaces them.
+        if (!spoke) onChunk?.(plainAnswer);
+        if (foundRows.length > 0)
+          turn.update({ sources: pickSources(plainAnswer, [asked, ...searchedWords].join(' '), foundRows) });
+        return respond(blockedPlain ? 'no_action' : steps.length > 0 ? 'success' : 'answered', {
           steps,
           text: plainAnswer,
           ...(plainFollowUp ? { followUp: plainFollowUp } : {}),
         });
       }
-      if (answer.tooMany) return clarify(tooManyText);
-      if (!answer.valid) return clarify(unclearText);
-      const calls = answer.prepared;
+      if (decided.tooMany) return clarify(tooManyText);
+      if (!decided.valid) return clarify(unclearText);
+      const calls = decided.prepared;
       stopPlanning();
       if (calls.length) stopExecution = turn.time('executionMs');
       let stopped = false;
-      const executedReads: Array<{
-        name: string;
-        arguments: Record<string, unknown>;
-        content: string;
-        ok: boolean;
-      }> = [];
-      const foundRows: z.infer<typeof foundRowsSchema>['rows'] = [];
-      const searchedWords: unknown[] = [];
       let proposed = 0;
       let musicAnswer: string | undefined;
       let musicClarification: string | undefined;
@@ -955,39 +1126,7 @@ export function createAssistantRouter(
           continue;
         }
         if (action.kind === 'query') {
-          let value: unknown;
-          let isError = false;
-          try {
-            value = await callTRPCProcedure({
-              router: app(),
-              path: action.path,
-              type: 'query',
-              ctx,
-              getRawInput: async () => (action.schema === null ? undefined : args),
-              signal: requestSignal,
-              batchIndex: 0,
-            });
-          } catch (error) {
-            isError = true;
-            value = {
-              error: error instanceof TRPCError && error.cause === undefined ? error.message : 'Query failed',
-            };
-          }
-          const found = action.path === 'search.records' && !isError ? foundRowsSchema.safeParse(value) : undefined;
-          if (found?.success) {
-            foundRows.push(...found.data.rows);
-            searchedWords.push(args.query);
-          }
-          const content = boundedResult(value);
-          steps.push({
-            path: action.path,
-            label: action.label,
-            status: isError ? 'failed' : 'done',
-            result: content,
-          });
-          executedReads.push({ name: action.path.replaceAll('.', '_'), arguments: args, content, ok: !isError });
-          turn.update({ actions: steps.map(({ path, status }) => ({ path, status })) });
-          stopped = isError;
+          stopped = !(await runRead(action, args));
           continue;
         }
         const proposal: Proposal = { path: action.path, input: args };
@@ -1057,22 +1196,7 @@ export function createAssistantRouter(
         let reply;
         try {
           const planned = viaCloud && cloudSource ? cloudSource.messages : messages;
-          const readMessages: typeof messages = [
-            { role: 'system', content: answerPrompt(systemPrompt) },
-            ...planned.slice(1),
-            {
-              role: 'assistant',
-              content: answer.text,
-              tool_calls: executedReads.map(({ name, arguments: readArgs }) => ({
-                function: { name, arguments: readArgs },
-              })),
-            },
-            ...executedReads.map(({ name, content }) => ({
-              role: 'tool' as const,
-              tool_name: name,
-              content,
-            })),
-          ];
+          const readMessages = withReads(planned);
           if (viaCloud) {
             const cloudInput: LlmChatInput = {
               numCtx: config.numCtx,
@@ -1160,60 +1284,21 @@ export function createAssistantRouter(
       ) {
         answerText = musicAnswer;
       }
-      const parsedPlain = steps.length === 0 ? extractFollowUp(answer.text, input.text) : { text: '' };
-      let plainAnswer = parsedPlain.text.trim();
-      let plainFollowUp = plainAnswer ? parsedPlain.followUp : undefined;
-      let blockedPlain = false;
-      if (plainAnswer && claimsDoneChange(plainAnswer)) {
-        log.warn({ event: 'assistant.blocked_claim' }, 'Assistant claimed a change with no action; replaced');
-        plainAnswer = claimBlockedText;
-        plainFollowUp = undefined;
-        blockedPlain = true;
-      } else if (plainAnswer && namesReadDomain(asked) && !isRefusal(plainAnswer)) {
-        log.warn({ event: 'assistant.unchecked_answer' }, 'Assistant answered about Hub data with no read; replaced');
-        plainAnswer = notCheckedText;
-        plainFollowUp = undefined;
-        blockedPlain = true;
-      } else if (plainAnswer) {
-        log.warn(
-          { event: 'assistant.blocked_free_text' },
-          'Assistant answered with free text instead of a tool; replaced',
-        );
-        plainAnswer = outsideHubText;
-        plainFollowUp = undefined;
-        blockedPlain = true;
-      }
-      const status = blockedPlain
-        ? 'no_action'
-        : requestSignal?.aborted
-          ? 'cancelled'
-          : steps.some((step) => step.status === 'failed')
-            ? 'action_failed'
-            : steps.some((step) => step.status === 'awaiting confirmation')
-              ? 'awaiting_confirmation'
-              : steps.length
-                ? 'success'
-                : plainAnswer
-                  ? 'answered'
-                  : 'unsupported';
-      if ((status === 'answered' || blockedPlain) && plainAnswer) {
-        onChunk?.(plainAnswer);
-      }
-      const finalFollowUp =
-        !requestSignal?.aborted && !blockedPlain
-          ? status === 'success'
-            ? // Only reads: after an action done Hub offers nothing.
-              executedReads.length === steps.length
-              ? readFollowUp
-              : undefined
-            : status === 'answered'
-              ? plainFollowUp
-              : undefined
-          : undefined;
+      const status = requestSignal?.aborted
+        ? 'cancelled'
+        : steps.some((step) => step.status === 'failed')
+          ? 'action_failed'
+          : steps.some((step) => step.status === 'awaiting confirmation')
+            ? 'awaiting_confirmation'
+            : steps.length
+              ? 'success'
+              : 'unsupported';
+      // Only reads: after an action done Hub offers nothing.
+      const finalFollowUp = status === 'success' && executedReads.length === steps.length ? readFollowUp : undefined;
       return respond(status, {
         steps,
         ...(answerText ? { text: answerText } : {}),
-        ...(steps.length === 0 ? { text: plainAnswer || `Non so ancora farlo: ${input.text}` } : {}),
+        ...(steps.length === 0 ? { text: `Non so ancora farlo: ${input.text}` } : {}),
         ...(finalFollowUp ? { followUp: finalFollowUp } : {}),
         ...(requestSignal?.aborted
           ? {

@@ -635,8 +635,7 @@ void test('palette ask turn with conversationId lands in the active conversation
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
+                content: 'Risposta ricevuta.',
               },
             },
           ],
@@ -765,9 +764,7 @@ void test('A1 and A2: no tool call with text answers cleanly; empty text stays u
           usage: { prompt_tokens: 80 },
           choices: [
             {
-              message: replyContent.trim()
-                ? { content: '', tool_calls: [{ function: { name: 'hub_answer', arguments: { text: replyContent } } }] }
-                : { content: replyContent, tool_calls: [] },
+              message: replyContent.trim() ? { content: replyContent } : { content: replyContent, tool_calls: [] },
             },
           ],
         }),
@@ -853,8 +850,7 @@ void test('B1: askStream streams read-tool reply chunks in order and emits singl
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: noteContent } } }],
+                content: noteContent,
               },
             },
           ],
@@ -1219,10 +1215,7 @@ void test('askStream idempotency: reattach within grace keeps run alive, replays
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [
-                  { function: { name: 'hub_answer', arguments: { text: `Risposta caller ${isolatedReplyIndex}` } } },
-                ],
+                content: `Risposta caller ${isolatedReplyIndex}`,
               },
             },
           ],
@@ -1597,8 +1590,7 @@ void test('Acceptance 02: specialist ask offers only that module tools and uses 
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Risposta ricevuta.' } } }],
+                content: 'Risposta ricevuta.',
               },
             },
           ],
@@ -1887,8 +1879,7 @@ void test('A4: the Calendario specialist answers with its prompt and the calenda
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+                content: 'Fatto.',
               },
             },
           ],
@@ -1941,8 +1932,7 @@ void test('a specialist may declare a larger context; without it the 2,400 chara
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Ecco.' } } }],
+                content: 'Ecco.',
               },
             },
           ],

@@ -12,7 +12,8 @@ void test('provides the next seven local dates, including month boundaries', () 
     /rispondi brevemente in italiano in testo semplice senza Markdown, senza mai dire di aver eseguito un'azione/,
   );
   assert.match(prompt, /non riusare mai risultati di turni precedenti/);
-  assert.match(prompt, /hub_answer/);
+  assert.match(prompt, /Usa gli strumenti solo quando servono/);
+  assert.doesNotMatch(prompt, /hub_answer/);
   assert.match(prompt, /Non nominare mai gli strumenti né i loro nomi tecnici/);
   assert.match(
     prompt,

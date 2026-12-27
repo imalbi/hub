@@ -181,7 +181,10 @@ void test('195 A choice: with no screen connected a calendar proposal still save
 });
 
 // Owner, 2026-12-22: two events in one sentence, then a correction of what was just saved.
-async function conversation(replies: Array<Array<[string, Record<string, unknown>]>>) {
+type Move = string | Array<[string, Record<string, unknown>]>;
+
+/** Each reply of the fake model: words, or the tools it calls. */
+async function conversation(replies: Move[]) {
   let confirmations: ReturnType<typeof createConfirmations> | undefined;
   let pending: Array<{ id: string; input: unknown }> = [];
   const bodies: Array<{
@@ -202,13 +205,14 @@ async function conversation(replies: Array<Array<[string, Record<string, unknown
       run: createFakeDesktop(),
       fetch: async (_url, init) => {
         bodies.push(bodySchema.parse(JSON.parse(z.string().parse(init?.body))));
-        const calls = replies[bodies.length - 1] ?? [];
+        const reply = replies[bodies.length - 1] ?? [];
+        const calls = typeof reply === 'string' ? [] : reply;
         return Response.json({
           usage: { prompt_tokens: 100 },
           choices: [
             {
               message: {
-                content: '',
+                content: typeof reply === 'string' ? reply : '',
                 tool_calls: calls.map(([name, args]) => ({ function: { name, arguments: args } })),
               },
             },
@@ -285,7 +289,7 @@ void test('an action that is not a proposal does not run while one waits', async
 });
 
 void test('after Aggiungi the model is told what was saved, edits included, with the id that corrects it', async (t) => {
-  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  const talk = await conversation([[['calendar_add', dinner]], 'Va bene.']);
   t.after(() => talk.app.close());
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   await talk.confirm(0, { ...dinner, start: '20:00' });
@@ -298,7 +302,7 @@ void test('after Aggiungi the model is told what was saved, edits included, with
 });
 
 void test('a proposal nobody confirmed is told as waiting, with no id to change', async (t) => {
-  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  const talk = await conversation([[['calendar_add', dinner]], 'Va bene.']);
   t.after(() => talk.app.close());
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   await talk.ask('Chiamala solo Cenone');
@@ -308,7 +312,7 @@ void test('a proposal nobody confirmed is told as waiting, with no id to change'
 });
 
 void test('a proposal the owner put away is told as such, not as waiting', async (t) => {
-  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  const talk = await conversation([[['calendar_add', dinner]], 'Va bene.']);
   t.after(() => talk.app.close());
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   talk.deny();
@@ -320,7 +324,7 @@ void test('a proposal the owner put away is told as such, not as waiting', async
 
 // Told as its own words, the local model copied the note again and again and never prepared the correction.
 void test('an earlier proposal is told as a call with its result, never as a sentence of the model', async (t) => {
-  const talk = await conversation([[['calendar_add', dinner]], [['hub_answer', { text: 'Va bene.' }]]]);
+  const talk = await conversation([[['calendar_add', dinner]], 'Va bene.']);
   t.after(() => talk.app.close());
   await talk.ask('Segna una cena dai suoi lunedì alle 19:30');
   await talk.ask('Scusa, alle 20');
@@ -404,11 +408,11 @@ for (const [name, next, waiting] of [
 void test('an event in the summary can be moved: its id is there and the change saves', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-12T10:00:00+01:00') });
   const change = { title: dinner.title, day: dinner.day, start: '20:30' };
-  const moves: Array<Array<[string, Record<string, unknown>]>> = [];
+  const moves: Move[] = [];
   const talk = await conversation(moves);
   t.after(() => talk.app.close());
   await talk.app.inject({ method: 'POST', url: '/trpc/calendar.add', payload: dinner });
-  moves.push([['hub_answer', { text: 'Ciao.' }]]);
+  moves.push('Ciao.');
   await talk.ask('Ciao');
   const id = /Cena dai suoi \[id ([0-9a-f-]{36})\]/.exec(talk.bodies[0]?.messages[0]?.content ?? '')?.[1] ?? '';
   assert.notEqual(id, '');
@@ -433,7 +437,7 @@ for (const [leftOut, steps] of [
   });
 
 void test('every local request has a length limit, so a model that repeats itself cannot hold the queue', async (t) => {
-  const talk = await conversation([[['hub_answer', { text: 'Ciao.' }]]]);
+  const talk = await conversation(['Ciao.']);
   t.after(() => talk.app.close());
   await talk.ask('Ciao');
   assert.ok((talk.bodies[0]?.max_tokens ?? 0) > 0);

@@ -89,15 +89,7 @@ function setup(options: {
               choices: [
                 {
                   message: {
-                    content: null,
-                    tool_calls: [
-                      {
-                        function: {
-                          name: 'hub_answer',
-                          arguments: JSON.stringify({ text: 'Non so rispondere.' }),
-                        },
-                      },
-                    ],
+                    content: 'Non so rispondere.',
                   },
                 },
               ],
@@ -106,21 +98,23 @@ function setup(options: {
             return Response.json({
               usage: { prompt_tokens: 100 },
               choices: [
-                calls.cloud === 1
-                  ? {
-                      message: {
-                        content: null,
-                        tool_calls: [
-                          {
-                            function: {
-                              name: 'calendar_range',
-                              arguments: JSON.stringify({ from: '2026-12-14', to: '2026-12-14' }),
+                calls.cloud === 2
+                  ? { message: { content: '' } }
+                  : calls.cloud === 1
+                    ? {
+                        message: {
+                          content: null,
+                          tool_calls: [
+                            {
+                              function: {
+                                name: 'calendar_range',
+                                arguments: JSON.stringify({ from: '2026-12-14', to: '2026-12-14' }),
+                              },
                             },
-                          },
-                        ],
-                      },
-                    }
-                  : { message: { content: 'Domani niente in agenda.' } },
+                          ],
+                        },
+                      }
+                    : { message: { content: 'Domani niente in agenda.' } },
               ],
             });
           return Response.json({
@@ -202,30 +196,31 @@ void test('B1: PC off and cloud set up: one cloud call with the named module too
   const names = (bodySchema.parse(cloudBodies[0]).tools ?? []).map((tool) => tool.function.name);
   assert.ok(names.includes('calendar_add'));
   assert.ok(names.includes('hub_askClarification'));
-  assert.ok(names.includes('hub_answer'));
-  assert.ok(
-    names.every((name) => name === 'hub_askClarification' || name === 'hub_answer' || name.startsWith('calendar_')),
+  assert.ok(names.includes('calendar_addSeries'));
+  assert.equal(
+    names.some((name) => name.startsWith('system_')),
+    false,
   );
 });
 
 // Told to answer only with hub_answer while tools were forbidden, the model answered with nothing (2026-12-27).
-void test('B1: the cloud second pass after a read has no tools, no tool history and no order to answer with a tool', async (t) => {
+void test('B1: a cloud that says nothing after a read is asked for the reply alone, with no tools and no tool history', async (t) => {
   const { ask, calls, cloudBodies, close } = setup({ pc: 'offline', cloud: 'read' });
   t.after(close);
   const data = askSchema.parse((await ask('che ho in agenda domani?')).json).result.data;
-  assert.equal(calls.cloud, 2);
+  assert.equal(calls.cloud, 3);
   assert.equal(data.text, 'Domani niente in agenda.');
   const body = z.object({
     tool_choice: z.undefined().optional(),
     tools: z.undefined().optional(),
     messages: z.array(z.object({ role: z.string(), content: z.string(), tool_calls: z.undefined().optional() })),
   });
-  const { messages } = body.parse(cloudBodies[1]);
+  const { messages } = body.parse(cloudBodies[2]);
   assert.equal(
     messages.some(({ role }) => role === 'tool'),
     false,
   );
-  assert.doesNotMatch(messages[0]?.content ?? '', /Rispondi sempre tramite|chiamando hub_answer/);
+  assert.doesNotMatch(messages[0]?.content ?? '', /hub_answer/);
   assert.match(messages.at(-1)?.content ?? '', /Risultato letto da Hub/);
 });
 
@@ -427,10 +422,7 @@ void test('with the PC off a slow cloud gets a second, longer try: there is no o
             choices: [
               {
                 message: {
-                  content: null,
-                  tool_calls: [
-                    { function: { name: 'hub_answer', arguments: JSON.stringify({ text: 'Non so rispondere.' }) } },
-                  ],
+                  content: 'Non so rispondere.',
                 },
               },
             ],
@@ -465,17 +457,7 @@ function streamingCloud() {
   return { handler, send: (line: string) => send(line), end: () => end() };
 }
 const thinking = 'data: {"choices":[{"delta":{"reasoning_content":"..."}}]}';
-const answerCall = `data: ${JSON.stringify({
-  choices: [
-    {
-      delta: {
-        tool_calls: [
-          { index: 0, id: 'a', function: { name: 'hub_answer', arguments: '{"text":"Non so rispondere."}' } },
-        ],
-      },
-    },
-  ],
-})}`;
+const spokenAnswer = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Non so rispondere.' } }] })}`;
 const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
 };
@@ -494,7 +476,7 @@ void test('a slow cloud that keeps working is waited for, with no local call (pl
     t.mock.timers.tick(8_000);
     stream.send(thinking);
   }
-  stream.send(answerCall);
+  stream.send(spokenAnswer);
   stream.send('data: [DONE]');
   const res = askSchema.parse((await pendingAsk).json).result.data;
   assert.deepEqual(
@@ -554,7 +536,7 @@ void test('a cloud stream cut half way proposes nothing of its own: the local mo
   const pendingAsk = preferred.ask('accendi la luce');
   while (preferred.calls.cloud < 1) await settle();
   await settle();
-  stream.send(answerCall);
+  stream.send(spokenAnswer);
   stream.end();
   const res = askSchema.parse((await pendingAsk).json).result.data;
   assert.deepEqual([preferred.calls.pc, res.cloud], [1, undefined]);
@@ -709,15 +691,7 @@ void test('227: assistant.ask overlaps two local calls when assistant.parallel i
             choices: [
               {
                 message: {
-                  content: null,
-                  tool_calls: [
-                    {
-                      function: {
-                        name: 'hub_answer',
-                        arguments: JSON.stringify({ text: 'Fatto in parallelo.' }),
-                      },
-                    },
-                  ],
+                  content: 'Fatto in parallelo.',
                 },
               },
             ],

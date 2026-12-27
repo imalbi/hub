@@ -90,19 +90,94 @@ void test('turn 55: a real calendar read and its answer pass', async (t) => {
 });
 
 void test('a plain refusal passes, even about a module domain', async (t) => {
-  const { app, ask } = setup([{ content: '', calls: [{ name: 'hub_answer', arguments: { text: 'Non so farlo.' } }] }]);
+  const { app, ask } = setup([{ content: 'Non so farlo.' }]);
   t.after(() => app.close());
   assert.equal((await ask('Aggiungi il colloquio al calendario')).text, 'Non so farlo.');
 });
 
-void test('probe 7 and 6: a plain answer about Hub data with no read says it did not check', async (t) => {
-  const { app, ask } = setup([
-    { content: 'Non ci sono candidature in attesa di risposta al momento.' },
-    { content: 'Il colloquio con Vetrix è alle 14:00.' },
+void test('probe 7 and 6: an answer about Hub data with no read is asked again, and reads this time', async (t) => {
+  const { app, ask, offered } = setup([
+    { content: 'Il dentista è alle 14:00.' },
+    { content: '', calls: [{ name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } }] },
+    { content: 'Lunedì non hai il dentista.' },
+    { content: 'Non ci sono candidature in attesa.' },
   ]);
   t.after(() => app.close());
+  const answer = await ask('A che ora è il dentista?');
+  assert.deepEqual(answer.steps, [{ path: 'calendar.range', status: 'done' }]);
+  assert.equal(answer.text, 'Lunedì non hai il dentista.');
+  assert.equal(offered.length, 3);
+  // Asked again it says nothing: its first words are not passed off as checked.
   assert.equal((await ask('Quali sono le più vecchie candidature?')).text, 'Non ho controllato: chiedimelo di nuovo.');
-  assert.equal((await ask('E il colloquio con Vetrix a che ora è?')).text, 'Non ho controllato: chiedimelo di nuovo.');
+});
+
+void test('something that is not there may be repeated once the model was asked to look', async (t) => {
+  const words = 'Non ho informazioni sulle partite.';
+  const { app, ask, offered } = setup([{ content: words }, { content: words }]);
+  t.after(() => app.close());
+  assert.equal((await ask('Chi ha vinto ieri?')).text, words);
+  assert.equal(offered.length, 2);
+});
+
+void test('a change claimed with no action gets one more try, which makes it', async (t) => {
+  const { app, ask } = setup([
+    { content: 'Ho aggiunto la nota.' },
+    { content: '', calls: [{ name: 'notes_add', arguments: { text: 'Latte' } }] },
+  ]);
+  t.after(() => app.close());
+  // "failed" only because no screen is connected here to confirm on.
+  assert.deepEqual(
+    (await ask('Aggiungi una nota: latte')).steps.map(({ path }) => path),
+    ['notes.add'],
+  );
+});
+
+void test('naming one module adds its actions and hides none of the everyday ones', async (t) => {
+  const { app, ask, offered } = setup([{ content: 'Va bene.' }]);
+  t.after(() => app.close());
+  await ask('Metti qualcosa di tranquillo mentre guardo gli annunci');
+  for (const name of ['lavoro_raccogli', 'media_next', 'calendar_add'])
+    assert.equal(offered[0]?.includes(name), true, name);
+  assert.equal(offered[0]?.includes('system_lock'), false);
+});
+
+void test('a refused read is corrected by the model, a refused command that runs at once is not offered again', async (t) => {
+  const asked: string[] = [];
+  const { app, ask, offered } = setup(
+    [
+      { content: '', calls: [{ name: 'calendar_range', arguments: { from: 'domani', to: '2026-12-14' } }] },
+      { content: '', calls: [{ name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } }] },
+      { content: 'Giornata libera.' },
+      { content: '', calls: [{ name: 'system_lock', arguments: { minutes: 10 } }] },
+      { content: 'Non posso farlo tra dieci minuti.' },
+    ],
+    asked,
+  );
+  t.after(() => app.close());
+  assert.equal((await ask('Che ho in agenda lunedì?')).text, 'Giornata libera.');
+  assert.match(asked[1] ?? '', /Chiamata rifiutata \(from:/);
+  const lock = await ask('blocca il pc tra dieci minuti');
+  assert.deepEqual(lock.steps, []);
+  assert.equal(lock.text, 'Non posso farlo tra dieci minuti.');
+  assert.equal(offered[3]?.includes('system_lock'), true);
+  assert.equal(offered[4]?.includes('system_lock'), false);
+});
+
+void test('after a read a change may follow in the same request, but nothing that runs at once is offered', async (t) => {
+  const { app, ask, offered } = setup([
+    { content: '', calls: [{ name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } }] },
+    // "None" is how models write a field they leave out.
+    { content: '', calls: [{ name: 'calendar_add', arguments: { title: 'Cena', day: '2026-12-14', start: 'None' } }] },
+  ]);
+  t.after(() => app.close());
+  const answer = await ask('Lunedì sera cena, se sono libero, e chiudi il pc');
+  assert.deepEqual(
+    answer.steps.map(({ path }) => path),
+    ['calendar.range', 'calendar.add'],
+  );
+  assert.equal(offered[0]?.includes('system_lock'), true);
+  assert.equal(offered[1]?.includes('system_lock'), false);
+  assert.equal(offered[1]?.includes('calendar_add'), true);
 });
 
 void test('probe 5: a question never runs a mutation, and is not even offered one', async (t) => {
@@ -132,6 +207,7 @@ void test('an imperative with the same mutation still runs it', async (t) => {
 void test('turn 90: "Sì" to "Vuoi che lo faccia?" runs the request before it, not an invented answer', async (t) => {
   const { app, offered } = setup([
     { content: 'Ho collegato la mail di Vetrix al colloquio.' },
+    { content: '' },
     { content: 'Ho trovato nelle inviate una mail con Vetrix.' },
   ]);
   t.after(() => app.close());
@@ -149,15 +225,16 @@ void test('turn 90: "Sì" to "Vuoi che lo faccia?" runs the request before it, n
   // The model again answered with no read: about mail, so it is not passed off as a finding.
   assert.equal(second.text, 'Non ho controllato: chiedimelo di nuovo.');
   // And it was offered the mail module again, as for the first request.
-  assert.deepEqual(offered[1], offered[0]);
+  assert.deepEqual(offered[2], offered[0]);
 });
 
 void test('"Sì" picks up the last request also when the conversation already had other turns', async (t) => {
   const asked: string[] = [];
   const { app } = setup(
     [
-      { content: '', calls: [{ name: 'hub_answer', arguments: { text: 'Ciao.' } }] },
+      { content: 'Ciao.' },
       { content: 'Ho aggiunto il colloquio nel calendario.' },
+      { content: '' },
       { content: '', calls: [{ name: 'lavoro_raccogli', arguments: {} }] },
     ],
     asked,
@@ -195,20 +272,19 @@ void test('a made-up field on an action without confirmation is still refused, i
   assert.equal(res.json().result.data.clarification, 'Non ho capito cosa devo fare. Me lo riscrivi in un altro modo?');
 });
 
-void test('an answer from outside Hub does not ask to try again', async (t) => {
-  const { app, ask } = setup([{ content: 'La capitale del Portogallo è Lisbona.' }]);
+void test('an answer from outside Hub is passed on in the words of the model', async (t) => {
+  // Asked to look first, as it names something Hub never told it, it says the same again.
+  const words = 'La capitale del Portogallo è Lisbona.';
+  const { app, ask } = setup([{ content: words }, { content: words }]);
   t.after(() => app.close());
-  assert.equal(
-    (await ask('Qual è la capitale del Portogallo?')).text,
-    "A questo non so rispondere: mi occupo solo di quello che c'è in Hub.",
-  );
+  assert.equal((await ask('Qual è la capitale del Portogallo?')).text, 'La capitale del Portogallo è Lisbona.');
 });
 
 void test('the general chat passes a request to the specialist that asked for it, and answers in the same turn', async (t) => {
   const sent: Array<{ system: string; asked: string; tools: string[] }> = [];
   const replies = [
-    { name: 'hub_handoff', arguments: { to: 'tutor' } },
-    { name: 'hub_answer', arguments: { text: 'Zero gradi e 1 bar (gas.pdf, pagina 2).' } },
+    { content: '', tool_calls: [{ function: { name: 'hub_handoff', arguments: { to: 'tutor' } } }] },
+    { content: 'Zero gradi e 1 bar (gas.pdf, pagina 2).' },
   ];
   const app = buildServer({
     dbPath: ':memory:',
@@ -236,7 +312,7 @@ void test('the general chat passes a request to the specialist that asked for it
         });
         return Response.json({
           usage: { prompt_tokens: 100 },
-          choices: [{ message: { content: '', tool_calls: [{ function: replies.shift() }] } }],
+          choices: [{ message: replies.shift() }],
         });
       },
     },

@@ -1,8 +1,9 @@
+import { findUngroundedFacts } from './assistant-grounding.ts';
+
 // Server-side checks on what the model says, so a reply never claims more than the turn did.
 export const claimBlockedText = "Non l'ho fatto. Vuoi che lo faccia?";
 export const notCheckedText = 'Non ho controllato: chiedimelo di nuovo.';
 export const emptyReplyText = 'Ho letto i dati ma la risposta è arrivata vuota: chiedimelo di nuovo.';
-export const outsideHubText = "A questo non so rispondere: mi occupo solo di quello che c'è in Hub.";
 export const unclearText = 'Non ho capito cosa devo fare. Me lo riscrivi in un altro modo?';
 export const tooManyText = 'Sono troppe cose in una volta sola. Da quali comincio?';
 export const questionBlockedText = 'Era una domanda: non ho cambiato nulla. Dimmi se vuoi che lo faccia.';
@@ -23,6 +24,23 @@ const negatedRe = /(?<!\p{L})non\s+(?:l')?(?:ho|ha|abbiamo|è stato|è stata)(?!
 /** True when a plain answer says a change was made (Italian past tense), unless it is negated. */
 export function claimsDoneChange(text: string) {
   return claimRe.test(text) && !negatedRe.test(text);
+}
+
+const lookedRe = /(?<!\p{L})ho\s+(?:\p{L}+\s+)?(?:trovato|cercato|controllato|verificato|letto|guardato)(?!\p{L})/iu;
+
+/** True when a plain answer says Hub was searched or read, unless it is negated. */
+export function claimsLook(text: string) {
+  return lookedRe.test(text) && !negatedRe.test(text);
+}
+
+const absenceRe = /(?<!\p{L})non\s+(?:ho (?:informazion|dat|trovat)|trovo|risult|ci sono|c'è|esist)/iu;
+
+/**
+ * True when an answer given with no read says it looked, that something is not there, or a date, hour or name the model
+ * was never given: all need a look first (an invented interview hour, three companies nobody wrote to).
+ */
+export function needsRead(text: string, known: string) {
+  return claimsLook(text) || absenceRe.test(text) || findUngroundedFacts(text, known).length > 0;
 }
 
 const imperatives =
@@ -46,15 +64,6 @@ const calendarRe =
 const peopleRe =
   /\b(?:contatt[oi]\b|relazion|mi (?:ha|hanno|aveva|avevano) (?:detto|raccontato)|abbiamo fatto|(?:l[oaie]|ci) (?:vedo|vediamo))/iu;
 
-// Stems, so "collooghi" (a real misspelling from the probe) and plurals still match.
-const domainRe =
-  /\b(?:agenda|calendari|event|appuntament|turni|turno (?:di|del|della)|colloqu|collo\p{L}{2,4}hi|candidatur|annunc|lavor|segnat|not[ae]\b|post-?it|promemoria|studi|mail|posta|inviat[eoai])/iu;
-
-/** True when the request is about calendar, notes, Lavoro, study or mail, which the assistant can read. */
-export function namesReadDomain(text: string) {
-  return domainRe.test(text) || calendarRe.test(text) || peopleRe.test(text);
-}
-
 // Both models carry only the tools of the modules a request names (the cloud provider caps tokens a minute).
 const moduleRes: ReadonlyArray<[string, RegExp]> = [
   ['calendar', calendarRe],
@@ -77,7 +86,7 @@ const moduleRes: ReadonlyArray<[string, RegExp]> = [
   ['system', /\b(?:pc|computer|sistema|schermo|chat|riavvi|sospend)/iu],
 ];
 
-/** Offered when a request names no module: the assistant's reads plus the everyday controls, kept lean so an unnamed turn stays small. */
+/** The everyday controls, offered on every order next to the reads; kept lean so a turn stays small. */
 export const defaultActions: ReadonlySet<string> = new Set([
   'calendar.add',
   'calendar.addShifts',
@@ -105,7 +114,7 @@ export const defaultActions: ReadonlySet<string> = new Set([
   'hue.setBrightness',
 ]);
 
-/** Action path prefixes (a module, or a module section) the request is about; empty means no cloud call and the default set locally. */
+/** Action path prefixes (a module, or a module section) the request is about: all their actions join the default set. */
 export function requestedModules(text: string) {
   return new Set(moduleRes.filter(([, re]) => re.test(text)).map(([name]) => name));
 }
@@ -113,13 +122,6 @@ export function requestedModules(text: string) {
 export function offersPath(prefixes: ReadonlySet<string>, path: string) {
   for (const prefix of prefixes) if (path === prefix || path.startsWith(`${prefix}.`)) return true;
   return false;
-}
-
-const refusalRe = /\bnon\s+(?:so|posso|riesco|sono in grado)\b/iu;
-
-/** A plain refusal ("non so farlo") claims nothing about Hub data, so it needs no read. */
-export function isRefusal(text: string) {
-  return refusalRe.test(text);
 }
 
 export const proposalText = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Aggiungi.';

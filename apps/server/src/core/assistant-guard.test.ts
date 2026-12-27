@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claimsDoneChange, isQuestion, namesReadDomain, requestedModules } from './assistant-guard.ts';
+import { claimsDoneChange, claimsLook, isQuestion, needsRead, requestedModules } from './assistant-guard.ts';
 
 void test('claimsDoneChange catches past-tense claims of a change and spares refusals', () => {
   // 2026-12-11 turn 63
@@ -21,19 +21,17 @@ void test('isQuestion needs a question mark and no imperative or polite request'
   assert.equal(isQuestion('Aggiungi il colloquio con Vetrix'), false);
 });
 
-void test('namesReadDomain matches the modules the reads cover, misspellings included', () => {
-  assert.equal(namesReadDomain('E il colloquio con Vetrix a che ora è?'), true);
-  assert.equal(namesReadDomain('Ho candidature in attesa di risposta?'), true);
-  assert.equal(namesReadDomain('Quanti collooghi ho fatto a novembre?'), true);
-  assert.equal(namesReadDomain('Che ho in agenda lunedì?'), true);
-  assert.equal(namesReadDomain('Cosa devo studiare oggi?'), true);
-  // Owner, 2026-12-14: "Che ho domani?" got an invented interview and revision with no calendar read.
-  assert.equal(namesReadDomain('Che ho domani?'), true);
-  assert.equal(namesReadDomain('E dopodomani?'), true);
-  assert.equal(namesReadDomain('Cosa faccio venerdì?'), true);
-  assert.equal(namesReadDomain('Sono libero alle 15?'), true);
-  assert.equal(namesReadDomain('Test'), false);
-  assert.equal(namesReadDomain('Metti il volume al massimo'), false);
+void test('needsRead catches what only a read can tell: a look, something missing, an hour never given', () => {
+  const known = 'Lunedì 14: Dentista 09:00-10:30';
+  assert.equal(needsRead('Non ci sono candidature in attesa di risposta.', known), true);
+  assert.equal(needsRead('Il padre di Nives non risulta tra i contatti.', known), true);
+  assert.equal(needsRead('Il colloquio è alle 14:00.', known), true);
+  assert.equal(needsRead('Ho controllato la posta: niente di nuovo.', known), true);
+  assert.equal(needsRead('Hai il dentista dalle 9:00 alle 10:30.', known), false);
+  assert.equal(needsRead('Hai scritto a Vetrix Italia il 3 dicembre.', known), true);
+  assert.equal(needsRead('Non so farlo.', known), false);
+  assert.equal(needsRead('Ciao! Tutto bene.', known), false);
+  assert.equal(claimsLook('Non ho trovato nulla.'), false);
 });
 
 void test('requestedModules sends the time left today to study, and leaves other hours alone', () => {
