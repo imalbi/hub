@@ -159,6 +159,8 @@ test('the token form is in a closed disclosure; a token is shown once, its calls
   const token = await page.getByRole('status', { name: 'Token agente' }).innerText();
   await expect(page.getByText('Agente di prova', { exact: true })).toBeVisible();
   await expect(page.getByText('Token, nessuna chiamata')).toBeVisible();
+  // The click left the pointer on Crea token: the picture must not hold its hover colour.
+  await page.mouse.move(0, 0);
   await expect(page.getByRole('region', { name: 'Agent', exact: true })).toHaveScreenshot(
     process.env.HUB_EXAMPLE_MODULES === '1' ? 'agent-section-example.png' : 'agent-section.png',
     { mask: [page.getByRole('status', { name: 'Token agente' })] },

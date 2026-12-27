@@ -177,6 +177,13 @@ if (!example) {
       const leadGroup = section.getByRole('group', { name: 'Anticipo', exact: true });
       await expect(activeSwitch).toBeChecked();
       await expect(leadGroup.getByRole('status')).toHaveText('30 minuti');
+      // The label is on the switch's own line, not above it out of line.
+      const [track, words] = await Promise.all([
+        activeSwitch.boundingBox(),
+        section.getByText('Attivo', { exact: true }).boundingBox(),
+      ]);
+      if (!track || !words) throw new Error('the switch or its label is not on screen');
+      expect(Math.abs(track.y + track.height / 2 - (words.y + words.height / 2))).toBeLessThan(1);
       await activeSwitch.uncheck();
       await section.getByRole('button', { name: 'Aumenta Anticipo' }).click();
       await expect(leadGroup.getByRole('status')).toHaveText('31 minuti');

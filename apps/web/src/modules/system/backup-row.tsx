@@ -44,15 +44,27 @@ export function BackupRow() {
   const run = useMutation(trpc.backup.run.mutationOptions());
   const replica = state.data?.replica;
   const now = useNow(replica?.at !== null && replica?.at !== undefined ? 'clock' : null);
-  const replicaLine = replica ? (
-    <p className="text-caption text-muted-foreground tabular-nums">
-      {replica.at === null
-        ? m.system_backup_replica_never()
-        : m.system_backup_replica({ when: lastSeen(replica.at, now) })}
-    </p>
-  ) : undefined;
+  const offsite = state.data?.offsite;
+  const below = (replica || offsite !== undefined) && (
+    <div className="flex flex-col text-caption text-muted-foreground tabular-nums">
+      {replica && (
+        <p>
+          {replica.at === null
+            ? m.system_backup_replica_never()
+            : m.system_backup_replica({ when: lastSeen(replica.at, now) })}
+        </p>
+      )}
+      {offsite !== undefined && (
+        <p>
+          {offsite === null
+            ? m.system_backup_offsite_never()
+            : m.system_backup_offsite({ when: backupWhen(offsite, new Date(now)) })}
+        </p>
+      )}
+    </div>
+  );
   return (
-    <DeviceRow label={m.system_backup_row()} state={stateText(state.data)} below={replicaLine}>
+    <DeviceRow label={m.system_backup_row()} state={stateText(state.data)} below={below}>
       <RegistryButton
         secondary
         label={m.system_backup_action()}

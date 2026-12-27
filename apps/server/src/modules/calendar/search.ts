@@ -10,7 +10,7 @@ import {
 } from '../../db/schema.ts';
 import { localDay } from '../../core/day.ts';
 import type { ModuleSearchSource, SearchRow } from '../../core/module.ts';
-import { expandSeries } from './series.ts';
+import { expandSeries, ruleKind } from './series.ts';
 
 // Raise it when `rows` gives something different from the same data: the index on disk outlives a new release and is
 // read again only when the version changes.
@@ -22,37 +22,53 @@ const RANGE_DAYS = 400;
 const weekdayName = new Intl.DateTimeFormat('it-IT', { weekday: 'long', timeZone: 'UTC' });
 const longDate = new Intl.DateTimeFormat('it-IT', { dateStyle: 'long', timeZone: 'UTC' });
 const list = new Intl.ListFormat('it-IT');
+const monthName = new Intl.DateTimeFormat('it-IT', { month: 'long', timeZone: 'UTC' });
 
 type SeriesRow = typeof calendarSeries.$inferSelect;
 
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
 const addDays = (day: string, days: number) => new Date(utc(day) + days * 86_400_000).toISOString().slice(0, 10);
 
+const onDay = (day: number) => (day === 8 || day === 11 ? `l'${day}` : `il ${day}`);
+
 /** The rule in the words a person would type: "ogni settimana, ogni lunedì e giovedì, fino al 7 giugno 2027". */
 function ruleWords(series: SeriesRow): string {
-  const every = series.every ?? 7;
-  const weekdays = series.days.map((day) =>
-    // 2024-01-01 was a Monday, ISO weekday 1.
-    series.every ? addDays(series.fromDay, day.offset ?? 0) : addDays('2024-01-01', (day.weekday ?? 1) - 1),
-  );
-  const names = list.format(new Set(weekdays.toSorted().map((day) => weekdayName.format(utc(day)))));
-  const rule =
-    every % 7 !== 0
-      ? `ogni ${every} giorni`
-      : every === 7
-        ? `ogni settimana, ogni ${names}`
-        : `ogni ${every / 7} settimane, ${names}`;
-  return series.untilDay ? `${rule}, fino al ${longDate.format(utc(series.untilDay))}` : rule;
+  const words = repeatWords(series);
+  return series.untilDay ? `${words}, fino al ${longDate.format(utc(series.untilDay))}` : words;
+}
+
+function repeatWords(series: SeriesRow): string {
+  const kind = ruleKind(series);
+  const { monthDay = 1, month = 1 } = series.days[0] ?? {};
+  switch (kind) {
+    // Italian elides before 8 and 11: the words are also what the owner reads in the result.
+    case 'monthly':
+      return `ogni mese, ${onDay(monthDay)}`;
+    case 'yearly':
+      return `ogni anno, ${onDay(monthDay)} ${monthName.format(Date.UTC(2024, month - 1, 1))}`;
+    case 'weekly':
+    case 'cycle': {
+      const every = series.every ?? 7;
+      const weekdays = series.days.map((day) =>
+        // 2024-01-01 was a Monday, ISO weekday 1.
+        kind === 'cycle' ? addDays(series.fromDay, day.offset ?? 0) : addDays('2024-01-01', (day.weekday ?? 1) - 1),
+      );
+      const names = list.format(new Set(weekdays.toSorted().map((day) => weekdayName.format(utc(day)))));
+      if (every % 7 !== 0) return `ogni ${every} giorni`;
+      return every === 7 ? `ogni settimana, ogni ${names}` : `ogni ${every / 7} settimane, ${names}`;
+    }
+  }
 }
 
 /** The next day the series happens from `today`, else the last one; `moved` are its occurrences edited on their own. */
 function seriesDay(row: SeriesRow, skips: string[], moved: string[], today: string): string | undefined {
   const series = { ...row, kind: row.kind === 'shift' ? ('shift' as const) : ('event' as const) };
   const from = today > row.fromDay ? today : row.fromDay;
-  const next = [
-    expandSeries(series, from, addDays(from, RANGE_DAYS), skips)[0]?.day,
-    ...moved.filter((day) => day >= today),
-  ].filter((day) => day !== undefined);
+  // A second window: a yearly series whose next occurrence was cancelled is two years away.
+  const ahead =
+    expandSeries(series, from, addDays(from, RANGE_DAYS), skips)[0]?.day ??
+    expandSeries(series, addDays(from, RANGE_DAYS + 1), addDays(from, 2 * RANGE_DAYS), skips)[0]?.day;
+  const next = [ahead, ...moved.filter((day) => day >= today)].filter((day) => day !== undefined);
   if (next.length > 0) return next.toSorted()[0];
   const yesterday = addDays(today, -1);
   const end = row.untilDay && row.untilDay < yesterday ? row.untilDay : yesterday;

@@ -1,6 +1,7 @@
 import { createExtraction, startAutoMailExtraction } from './core/extraction.ts';
 import { createExtractionAdapter } from './core/extraction-adapter.ts';
 import { createExtractionRouter } from './core/extraction-router.ts';
+import { createChangesRouter } from './core/changes-router.ts';
 import { createNodeHub, type NodeHub } from './core/node-hub.ts';
 import { createProxyRouter, trimCapabilityRouter, wrapCapabilityActions } from './core/node-proxy.ts';
 import { createNodesRouter } from './core/nodes-router.ts';
@@ -494,6 +495,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodes: createNodesRouter(effectiveNodeHub),
     schedules: schedulesRouter,
     pill: createPillRouter(pill),
+    changes: createChangesRouter(() => finalRouter),
   });
   finalRouter = appRouter;
   if (role === 'primary' && invokeAction) {

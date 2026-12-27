@@ -69,6 +69,26 @@ void test('several weekdays, a cycle and an end date are said in words', async (
   assert.equal((await find('annaffiare ogni 2 settimane lunedì')).length, 1);
 });
 
+void test('a monthly and a yearly series are said in words, on their next day', async (t) => {
+  const { calendar, find } = setup(t);
+  calendar.addSeries({ ...lesson, title: 'Rata', days: [{ monthDay: 31, start: null, end: null }] }, 'test');
+  const { id } = calendar.addSeries(
+    { ...lesson, title: 'Anniversario', days: [{ month: 3, monthDay: 3, start: null, end: null }] },
+    'test',
+  );
+  assert.deepEqual(
+    (await find('ogni mese il 31')).map((row) => [row.title, row.day]),
+    [['Rata', '2026-12-31']],
+  );
+  assert.deepEqual(
+    (await find('ogni anno il 3 marzo')).map((row) => row.day),
+    ['2027-03-03'],
+  );
+  // The next one cancelled: the year after is more than one expansion away.
+  calendar.editOccurrence(id, '2027-03-03', null);
+  assert.equal((await find('anniversario'))[0]?.day, '2028-03-03');
+});
+
 void test('the next day skips cancelled occurrences, follows moved ones and the local date', async (t) => {
   const { calendar, clock, find } = setup(t);
   const { id } = calendar.addSeries(lesson, 'test');

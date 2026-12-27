@@ -122,14 +122,13 @@ function Divided({ children }: { children: ReactNode }) {
 function Lines({ lines, max, label }: { lines: TodayLine[]; max: number; label: string }) {
   if (!lines.length) return null;
   const shown = lines.slice(0, max);
+  const cut = lines.slice(max).reduce((total, line) => total + (line.count ?? 1), 0);
   return (
     <ul aria-label={label} className="flex min-w-0 flex-col gap-xs">
       {shown.map((line) => (
         <TodayRow key={line.id} line={line} />
       ))}
-      {lines.length > max && (
-        <li className="text-caption text-muted-foreground">{m.today_more({ count: lines.length - max })}</li>
-      )}
+      {cut > 0 && <li className="text-caption text-muted-foreground">{m.today_more({ count: cut })}</li>}
     </ul>
   );
 }

@@ -1,3 +1,4 @@
+import { daysRuleLabel } from '../modules/calendar/rule-label.ts';
 import { TRPCClientError } from '@trpc/client';
 import { useState } from 'react';
 import { ApprovalCard, type ApprovalStatus } from '../components/ui/approval-card.tsx';
@@ -195,6 +196,9 @@ export function ProposalCard({
       const text = displayValue(field, value);
       return { label: fieldLabel(name), value: field?.kind === 'choice' ? choiceLabel(text) : text };
     });
+  // `days` is a list of objects, which no field draws: a monthly or yearly rule would be approved unseen.
+  const rule = daysRuleLabel(input.days);
+  if (rule) details.push({ label: m.calendar_repeat(), value: rule });
 
   const title = status === 'pending' ? item.label : summarize(input, fieldByName, item.label);
 

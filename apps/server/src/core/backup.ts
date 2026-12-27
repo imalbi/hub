@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import PQueue from 'p-queue';
 import { z } from 'zod';
 import { moduleDbPath } from '../db/index.ts';
+import { readOffsite } from './offsite.ts';
 import type { ReplicaState } from './replica-archive.ts';
 import { agentOrLoopbackProcedure, router } from './trpc.ts';
 
@@ -74,11 +75,16 @@ export type BackupSource = {
   filePath: string | null;
 };
 
-export type BackupState =
-  | { status: 'off'; replica?: ReplicaState }
-  | { status: 'never'; replica?: ReplicaState }
-  | { status: 'ok'; at: number; date: string; copies: number; bytes: number; replica?: ReplicaState }
-  | { status: 'failed'; error: string; replica?: ReplicaState };
+/** `offsite` is the last copy outside home, `null` for never; absent when the service is off. */
+type Elsewhere = { replica?: ReplicaState; offsite?: number | null };
+
+export type BackupState = Elsewhere &
+  (
+    | { status: 'off' }
+    | { status: 'never' }
+    | { status: 'ok'; at: number; date: string; copies: number; bytes: number }
+    | { status: 'failed'; error: string }
+  );
 
 type BackupOptions = {
   /** The core database path; `:memory:` turns the service off (tests, the e2e fake). */
@@ -388,12 +394,13 @@ export function createBackupRouter(
   service: Backup,
   replica?: { state(): Promise<ReplicaState>; pull(): Promise<unknown> },
 ) {
+  async function full(base: BackupState): Promise<BackupState> {
+    const offsite = base.status === 'off' ? undefined : await readOffsite(service.folder);
+    return { ...base, ...(offsite !== undefined && { offsite }), ...(replica && { replica: await replica.state() }) };
+  }
+
   return router({
-    state: agentOrLoopbackProcedure.query(async () => {
-      const base = await service.state();
-      if (!replica) return base;
-      return { ...base, replica: await replica.state() };
-    }),
+    state: agentOrLoopbackProcedure.query(async () => full(await service.state())),
     run: agentOrLoopbackProcedure
       .meta({
         label: 'Esegui backup',
@@ -404,9 +411,8 @@ export function createBackupRouter(
       .output(z.custom<BackupState>())
       .mutation(async () => {
         const base = await service.run();
-        if (!replica) return base;
-        await replica.pull();
-        return { ...base, replica: await replica.state() };
+        await replica?.pull();
+        return full(base);
       }),
   });
 }

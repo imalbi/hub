@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { recordOffsite } from '../apps/server/src/core/offsite.ts';
 import { desktopDirectories } from './installer.ts';
 
 export const REQUIRED_ENV_KEYS = [
@@ -160,6 +161,8 @@ if (import.meta.main) {
       );
     } else {
       const { targets } = runResticBackup({ backupDir });
+      // Only here, after backup, retention and check all passed: Sistema reads it.
+      await recordOffsite(backupDir, Date.now());
       process.stdout.write(`Restic backup completed for ${targets.length} target(s).\n`);
     }
   } catch (error) {

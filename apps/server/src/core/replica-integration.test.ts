@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { z } from 'zod';
 import { buildServer } from '../server.ts';
 import { startNodePairFixture } from '../testing/node-pair-fixture.ts';
+import { recordOffsite } from './offsite.ts';
 import { extractReplicaArchive } from './replica-archive.ts';
 
 process.env.NODE_ENV = 'test';
@@ -20,6 +21,7 @@ const backupStateSchema = z.object({
       copies: z.number(),
     })
     .optional(),
+  offsite: z.number().nullable().optional(),
 });
 
 const codeSchema = z.object({ code: z.string() });
@@ -35,10 +37,17 @@ void test('replica end-to-end: pull, skip unchanged, update on change, keep 3, a
   const secInitial = backupStateSchema.parse((await pair.secondaryCall('GET', 'backup.state')).data);
   assert.deepEqual(secInitial.replica, { at: null, copies: 0 });
 
+  // The PC's last copy outside home reaches the server with the next pull.
+  assert.equal(primaryInitial.offsite, null);
+  const offsiteAt = Date.UTC(2030, 4, 20, 3, 12);
+  await recordOffsite(join(pair.dir, 'backups'), offsiteAt);
+
   // 1st backup.run on secondary pulls replica from primary.
   const run1 = backupStateSchema.parse((await pair.secondaryCall('POST', 'backup.run')).data);
   assert.ok(run1.replica && run1.replica.at !== null && run1.replica.copies === 1);
   const firstAt = run1.replica.at;
+  assert.equal(run1.offsite, offsiteAt);
+  assert.equal(backupStateSchema.parse((await pair.primaryCall('GET', 'backup.state')).data).offsite, offsiteAt);
   const replicasDir = join(pair.dir, 'backups', 'replicas', 'primary');
   const dirs1 = (await readdir(replicasDir)).toSorted();
   assert.equal(dirs1.length, 1);

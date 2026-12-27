@@ -185,7 +185,8 @@ void test('SDK client sees the registry tools and can call a safe action', async
     .array(z.object({ message: z.string() }))
     .parse(JSON.parse(z.array(z.object({ text: z.string() })).parse(output.content)[0]?.text ?? 'null'));
   assert.equal(lines.length, 500);
-  assert.equal(lines[0]?.message, 'line 1');
+  // 501 lines in a 500-line buffer: the first one kept says that one is gone.
+  assert.equal(lines[0]?.message, '[truncated] line 1');
   const danger = await client.callTool({ name: 'jobs.cancel', arguments: { jobId: 'example', confirmed: true } });
   assert.equal(danger.isError, true);
   assert.match(JSON.stringify(danger.content), /no.*client|no.*desk/i);

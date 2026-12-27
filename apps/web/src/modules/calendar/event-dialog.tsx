@@ -12,7 +12,8 @@ import { type CalendarEvent } from './days.ts';
 import { dropEmptied, useFieldDraft, type Kept } from './field-draft.ts';
 import { peopleByEvent, sameNameList } from './participants.ts';
 import { RepeatEditor } from './repeat-editor.tsx';
-import { overlappingKeys, type RuleRow } from './series-rule.ts';
+import { daysRuleLabel } from './rule-label.ts';
+import { dateFrom, overlappingKeys, ruleKind, type DateRule, type RuleRow } from './series-rule.ts';
 import { useCalendarContacts, useEventActions, useEventPeople } from './use-calendar.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { Input } from '../../components/ui/input.tsx';
@@ -37,6 +38,9 @@ type Fields = {
   repeat: boolean;
   rules: RuleRow[];
   every: number | null;
+  date: DateRule;
+  /** The monthly or yearly day was picked or saved, so "Dal" leaves it alone. */
+  dateByHand: boolean;
   fromDay: string;
   untilDay: string;
   /** A new event already written whose participants then failed: the next save updates it. */
@@ -44,6 +48,20 @@ type Fields = {
 };
 // One draft for the new event and one per edited event.
 const drafts = createDraftStore<Kept<Fields>>();
+
+/** A row of the editor as the server's `days` entry. */
+function ruleDay({ key, start, end }: RuleRow, every: number | null, date: DateRule) {
+  switch (ruleKind(every, date)) {
+    case 'weekly':
+      return { weekday: key, start, end };
+    case 'cycle':
+      return { offset: key, start, end };
+    case 'monthly':
+      return { monthDay: date?.monthDay, start, end };
+    case 'yearly':
+      return { month: date?.month ?? undefined, monthDay: date?.monthDay, start, end };
+  }
+}
 
 /** The card for a new or an existing event: Invio saves, Esc closes, Elimina removes with Annulla (in the page). */
 export function EventDialog({
@@ -120,11 +138,29 @@ function EventForm({
     repeat: false,
     rules: [],
     every: null,
+    date: null,
+    dateByHand: false,
     fromDay: openedDay,
     untilDay: '',
     savedId: editing?.id ?? null,
   });
-  const { title, shift, person, place, day, start, end, scope, repeat, rules, every, fromDay, untilDay } = form.fields;
+  const {
+    title,
+    shift,
+    person,
+    place,
+    day,
+    start,
+    end,
+    scope,
+    repeat,
+    rules,
+    every,
+    date,
+    dateByHand,
+    fromDay,
+    untilDay,
+  } = form.fields;
   const withPeople = form.fields.people;
   const [showPlace, setShowPlace] = useState(!!place);
   const [confirmedPeople, setConfirmedPeople] = useState<string[] | null>(draftPeople ?? null);
@@ -182,6 +218,9 @@ function EventForm({
       : title.trim().length > 0 && (repeat || !badTimes)) &&
     (!repeat || (rulesValid && fromDay !== '' && (!untilDay || untilDay >= fromDay)));
 
+  // The rule of the occurrence being opened, said in words; the editor says it itself once the series is being edited.
+  const occurrenceRule = repeat ? null : daysRuleLabel(editing?.series?.days);
+
   function chooseScope(next: 'day' | 'series') {
     const series = editing?.series;
     if (next === 'series' && series) {
@@ -191,8 +230,13 @@ function EventForm({
         shift: series.kind === 'shift',
         person: series.person ?? '',
         every: series.every ?? null,
-        rules: series.days.flatMap(({ weekday, offset, start, end }) => {
-          const key = series.every ? offset : weekday;
+        dateByHand: series.days[0]?.monthDay !== undefined,
+        date:
+          series.days[0]?.monthDay === undefined
+            ? null
+            : { month: series.days[0].month ?? null, monthDay: series.days[0].monthDay },
+        rules: series.days.flatMap(({ weekday, offset, monthDay, start, end }) => {
+          const key = monthDay === undefined ? (series.every ? offset : weekday) : 0;
           return key === undefined ? [] : [{ key, start, end }];
         }),
         fromDay: series.fromDay,
@@ -217,7 +261,11 @@ function EventForm({
       form.change({
         rules: [{ key: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, start: start || null, end: end || null }],
       });
-    if (value) form.change({ fromDay: day });
+    if (value) changeFromDay(day);
+  }
+  function changeFromDay(next: string) {
+    form.change({ fromDay: next });
+    if (date && !dateByHand && next) form.change({ date: dateFrom(next, date.month !== null) });
   }
   async function save() {
     if (!ready || pending || savingRef.current) return;
@@ -247,9 +295,7 @@ function EventForm({
           title: input.title,
           kind: input.kind,
           person: input.person,
-          days: rules.map(({ key, start, end }) =>
-            every === null ? { weekday: key, start, end } : { offset: key, start, end },
-          ),
+          days: rules.map((row) => ruleDay(row, every, date)),
           every,
           fromDay,
           untilDay: untilDay || null,
@@ -331,6 +377,7 @@ function EventForm({
     <div className="flex flex-col gap-md">
       {editing?.seriesId && (
         <div className="flex flex-col gap-xs">
+          {occurrenceRule && <p className="text-label">{occurrenceRule}</p>}
           <p className="text-label text-muted-foreground">{m.calendar_occurrence_choose()}</p>
           <ButtonGroup
             label={m.calendar_occurrence_choose()}
@@ -484,13 +531,15 @@ function EventForm({
       {repeat && (
         <RepeatEditor
           every={every}
+          date={date}
+          onDate={(date, byHand) => form.change(byHand ? { date, dateByHand: true } : { date })}
           rows={rules}
           fromDay={fromDay}
           untilDay={untilDay}
           seed={{ start: start || null, end: end || null }}
           onEvery={(every) => form.change({ every })}
           onRows={(rules) => form.change({ rules })}
-          onFromDay={(fromDay) => form.change({ fromDay })}
+          onFromDay={changeFromDay}
           onUntilDay={(untilDay) => form.change({ untilDay })}
         />
       )}

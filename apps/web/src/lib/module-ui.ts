@@ -70,6 +70,8 @@ export type TodayLine = {
   action?: { label: string; run: () => Promise<unknown> };
   /** News the phone's Oggi shows too, with nothing to do on it: it leaves out the other lines without an `action`. */
   news?: boolean;
+  /** How many things this line stands for in Oggi's "e altre N" when it is cut; one unless set. */
+  count?: number;
 };
 /** A hook Oggi calls per day it shows; null or [] when the module has nothing to say about that day. */
 export type TodayLinesHook = (day: TodayDay) => TodayLine[] | null;

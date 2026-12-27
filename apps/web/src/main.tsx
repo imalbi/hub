@@ -9,6 +9,8 @@ import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getToken, useIsGuest } from './lib/auth.ts';
 import { keptEntries } from './lib/kept.ts';
+import { pageHeader } from './lib/live-modules.ts';
+import { useLiveData } from './lib/use-live-data.ts';
 import { moduleUIs } from './lib/modules.ts';
 import { isStillStored, keepOnDevice } from './lib/persist.ts';
 import { routeTree } from './routeTree.gen.ts';
@@ -79,7 +81,10 @@ const trpcClient = createTRPCClient<AppRouter>({
         // The rail and Oggi query alongside health; keep these separate so a test pinning health does not replace their answers.
         condition: (op) => op.path === 'modules.enabled',
         true: httpLink({ url: '/trpc', headers: authHeaders }),
-        false: httpBatchLink({ url: '/trpc', headers: authHeaders }),
+        false: httpBatchLink({
+          url: '/trpc',
+          headers: ({ opList }) => ({ ...authHeaders(), ...pageHeader(opList) }),
+        }),
       }),
     }),
   ],
@@ -98,12 +103,18 @@ const hotkeyDefaults: HotkeysProviderOptions = {
   hotkey: { preventDefault: false, stopPropagation: false, ignoreDefaultPrevented: true },
 };
 
+function LiveData() {
+  useLiveData();
+  return null;
+}
+
 /** What the whole app reads at startup, all of it closed to a guest: their page asks for nothing but its own data. */
 function OwnerState({ children }: { children: ReactNode }) {
   if (useIsGuest()) return children;
   return (
     <ModuleAvailabilityProvider>
       <NodeStateProvider>{children}</NodeStateProvider>
+      <LiveData />
     </ModuleAvailabilityProvider>
   );
 }

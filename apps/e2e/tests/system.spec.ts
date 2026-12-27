@@ -423,3 +423,27 @@ test('missing program rows stay hidden when all tools exist and warn per module 
   await expect(row).toBeVisible();
   await expect(row.getByText('Manca pdftotext: serve a Studio')).toBeVisible();
 });
+
+test('the Backup row says when the last copy outside home was made, or that there never was one', async ({ page }) => {
+  await page.clock.setFixedTime(TEST_NOW);
+  const at = new Date(TEST_NOW);
+  at.setHours(3, 12, 0, 0);
+  let offsite: number | null = null;
+  // The queries of a page travel in one batch: change the state's own answer and leave the rest.
+  await page.route(/\/trpc\/[^?]*backup\.state/, async (route) => {
+    const paths = new URL(route.request().url()).pathname.split('/trpc/')[1]?.split(',') ?? [];
+    const answers = await (await route.fetch()).json();
+    answers[paths.indexOf('backup.state')] = {
+      result: { data: { status: 'ok', at: at.getTime(), date: '2030-05-20', copies: 4, bytes: 1024, offsite } },
+    };
+    await route.fulfill({ json: answers });
+  });
+  await page.reload();
+  const row = thisPc(page).getByRole('group', { name: 'Backup', exact: true });
+  await expect(row).toContainText('Copia fuori casa: mai');
+  await page.screenshot({ path: test.info().outputPath('offsite-never.png') });
+  offsite = at.getTime();
+  await page.reload();
+  await expect(row).toContainText('Copia fuori casa: oggi, 03:12');
+  await page.screenshot({ path: test.info().outputPath('offsite.png') });
+});

@@ -75,6 +75,8 @@ const seriesFields = z.object({
       z.object({
         weekday: z.number().int().min(1).max(7).optional(),
         offset: z.number().int().min(0).max(27).optional(),
+        monthDay: z.number().int().min(1).max(31).optional(),
+        month: z.number().int().min(1).max(12).optional(),
         start: time.nullable(),
         end: time.nullable(),
       }),
@@ -82,7 +84,7 @@ const seriesFields = z.object({
     .min(1)
     .max(120)
     .describe(
-      'One entry per time pair. Weekly (no every): weekday 1 (Monday) to 7; the same weekday twice is a second pair that day (a split shift). Cycle (every set): offset 0 to every-1, day 0 being fromDay; give the same offset again for a second pair; days with no entry are rest days',
+      'One entry per time pair. Weekly (no every): weekday 1 (Monday) to 7; the same weekday twice is a second pair that day (a split shift). Cycle (every set): offset 0 to every-1, day 0 being fromDay; give the same offset again for a second pair; days with no entry are rest days. Monthly: monthDay 1 to 31 and nothing else, such as [{"monthDay": 5, "start": null, "end": null}] for "ogni 5 del mese". Yearly: month 1 to 12 and monthDay, such as month 3 and monthDay 3 for "ogni anno il 3 marzo". A month without that day takes its last day',
     ),
   every: z
     .number()
@@ -91,9 +93,9 @@ const seriesFields = z.object({
     .max(28)
     .nullish()
     .describe(
-      'Omit for a weekly series. 2 to 28 makes a cycle of that many days counted from fromDay, such as 6 for "4 days of work and 2 of rest": offsets 0 to 3 get times, 4 and 5 are rest',
+      'Omit for a weekly, monthly or yearly series. 2 to 28 makes a cycle of that many days counted from fromDay, such as 6 for "4 days of work and 2 of rest": offsets 0 to 3 get times, 4 and 5 are rest',
     ),
-  fromDay: day,
+  fromDay: day.describe('First day the series may happen; today when the request does not say'),
   untilDay: day.nullable(),
 });
 // A day, or `YYYY-MM-DD:n` for the second and later time pair of that day (the `seriesDay` of an occurrence).
@@ -197,7 +199,7 @@ export function createCalendarRouter(store: CalendarStore) {
         propose: true,
         label: 'Aggiungi serie',
         description:
-          'Add a repeating series of events or shifts instead of a single event. Weekly: one entry per weekday with its times. A cycle such as "4 days of work and 2 of rest": every 6 and an entry with an offset 0 to 3 for each working day, counted from fromDay (the first work day). A day with two time pairs (a split shift) has two entries with the same weekday or offset',
+          'Add a repeating series of events or shifts instead of a single event: "ogni 5 del mese" is monthly, "ogni anno il 3 marzo" (a birthday, a renewal) is yearly. Weekly: one entry per weekday with its times. A cycle such as "4 days of work and 2 of rest": every 6 and an entry with an offset 0 to 3 for each working day, counted from fromDay (the first work day). A day with two time pairs (a split shift) has two entries with the same weekday or offset',
       })
       .input(seriesFields)
       .mutation(({ input, ctx }) => {
@@ -208,7 +210,8 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         propose: true,
         label: 'Modifica serie',
-        description: 'Change any fields of a series (weekly or cycle), affecting its occurrences rather than one event',
+        description:
+          'Change any fields of a series (weekly, cycle, monthly or yearly), affecting its occurrences rather than one event',
       })
       .input(seriesFields.partial().extend({ id }))
       .mutation(({ input: { id: seriesId, ...input } }) => store.updateSeries(seriesId, input)),
@@ -216,12 +219,12 @@ export function createCalendarRouter(store: CalendarStore) {
       .meta({
         propose: true,
         label: 'Elimina serie',
-        description: 'Remove a weekly series while retaining separately edited occurrences as events',
+        description: 'Remove a series while retaining separately edited occurrences as events',
       })
       .input(z.object({ id }))
       .mutation(({ input }) => store.setSeriesRemoved(input.id, true)),
     restoreSeries: agentOrLoopbackProcedure
-      .meta({ label: 'Ripristina serie', description: 'Restore a removed weekly series and its generated occurrences' })
+      .meta({ label: 'Ripristina serie', description: 'Restore a removed series and its generated occurrences' })
       .input(z.object({ id }))
       .mutation(({ input }) => store.setSeriesRemoved(input.id, false)),
     editOccurrence: agentOrLoopbackProcedure
@@ -229,14 +232,14 @@ export function createCalendarRouter(store: CalendarStore) {
         propose: true,
         label: 'Modifica ricorrenza',
         description:
-          'Edit or remove one occurrence of a weekly series without changing the other days; null fields remove that occurrence',
+          'Edit or remove one occurrence of a series without changing the other days; null fields remove that occurrence',
       })
       .input(occurrence.extend({ fields: fields.nullable() }))
       .mutation(({ input }) => store.editOccurrence(input.seriesId, input.day, input.fields)),
     restoreOccurrence: agentOrLoopbackProcedure
       .meta({
         label: 'Ripristina ricorrenza',
-        description: 'Restore the rule version of one occurrence of a weekly series, removing its exception',
+        description: 'Restore the rule version of one occurrence of a series, removing its exception',
       })
       .input(occurrence)
       .mutation(({ input }) => store.restoreOccurrence(input.seriesId, input.day)),

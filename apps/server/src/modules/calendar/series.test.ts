@@ -138,3 +138,43 @@ void test('a weekly series keeps its ids and takes a second pair on the same wee
     ['series:weekly:2026-11-16'],
   );
 });
+
+const monthly = (monthDay: number): Series => ({
+  ...series,
+  title: 'Rata',
+  kind: 'event',
+  person: null,
+  fromDay: '2027-01-01',
+  days: [{ monthDay, start: null, end: null }],
+});
+const daysOf = (rule: Series, from: string, to: string, skips: string[] = []) =>
+  expandSeries(rule, from, to, skips).map((event) => event.day);
+
+void test('monthly: a short month takes its last day, then the series goes back to its own', () => {
+  assert.deepEqual(daysOf(monthly(31), '2027-01-01', '2027-05-31'), [
+    '2027-01-31',
+    '2027-02-28',
+    '2027-03-31',
+    '2027-04-30',
+    '2027-05-31',
+  ]);
+  assert.deepEqual(daysOf(monthly(29), '2028-02-01', '2028-03-31'), ['2028-02-29', '2028-03-29']);
+  assert.deepEqual(daysOf(monthly(30), '2027-12-01', '2028-02-29'), ['2027-12-30', '2028-01-30', '2028-02-29']);
+  // Across the daylight saving changes and the year, one a month on the same day.
+  assert.deepEqual(daysOf(monthly(28), '2027-03-01', '2027-04-30'), ['2027-03-28', '2027-04-28']);
+  assert.deepEqual(daysOf(monthly(31), '2027-10-31', '2027-11-30'), ['2027-10-31', '2027-11-30']);
+});
+
+void test('monthly honours start, end and skips', () => {
+  const rule = { ...monthly(5), fromDay: '2027-01-06', untilDay: '2027-04-04' };
+  assert.deepEqual(daysOf(rule, '2027-01-01', '2027-12-31'), ['2027-02-05', '2027-03-05']);
+  assert.deepEqual(daysOf(rule, '2027-01-01', '2027-12-31', ['2027-02-05']), ['2027-03-05']);
+});
+
+void test('yearly: 29 February falls on 28 in ordinary years', () => {
+  const rule: Series = { ...monthly(29), days: [{ month: 2, monthDay: 29, start: '09:00', end: null }] };
+  assert.deepEqual(daysOf(rule, '2027-01-01', '2027-12-31'), ['2027-02-28']);
+  assert.deepEqual(daysOf(rule, '2028-01-01', '2028-12-31'), ['2028-02-29']);
+  const march: Series = { ...monthly(3), days: [{ month: 3, monthDay: 3, start: null, end: null }] };
+  assert.deepEqual(daysOf(march, '2027-12-01', '2028-12-31'), ['2028-03-03']);
+});

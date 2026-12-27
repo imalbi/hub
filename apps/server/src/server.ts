@@ -65,6 +65,7 @@ import { allowedOrigins, isAllowedHost, isAllowedOrigin } from './core/origin.ts
 import { createModuleStates } from './core/module-states.ts';
 import type { ToolLookup } from './core/module-tools.ts';
 import { createBackup, startDailyCheck } from './core/backup.ts';
+import { EXPIRY_NOTICE_MS, warnExpiringDevices } from './core/device-expiry.ts';
 import { startServerWatch } from './core/server-watch.ts';
 import { readBatteryStatus } from './modules/health/battery.ts';
 import { readFreeDiskBytes } from './modules/health/module.ts';
@@ -88,6 +89,7 @@ import { createReplicaPrimary } from './core/replica-primary.ts';
 import { registerReplicaBackupRoutes } from './core/replica-routes.ts';
 import { createReplicaSecondary, startReplicaSchedule } from './core/replica-secondary.ts';
 import { RESTART_EXIT_CODE } from './core/settings-router.ts';
+import { recordOffsite } from './core/offsite.ts';
 import { readBuildId } from './core/build-id.ts';
 import { createNodeHub, resolveCaelestiaSchemePath, type NodeHub } from './core/node-hub.ts';
 import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
@@ -104,7 +106,6 @@ const defaultHubVersion = pkgVersionSchema.parse(
   JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')),
 ).version;
 
-const NODE_EXPIRY_NOTICE_MS = 14 * 86_400_000;
 // Answers only, and only where it is registered: unpacking request bodies would let a small one fill the memory, and
 // uploads, backups and the assistant keep their own bytes.
 const COMPRESS = { globalDecompression: false };
@@ -456,7 +457,7 @@ export function buildServer({
     });
     // Once per token: the Inbox keeps one item per key, and the item also reaches the phone as a push.
     warnBeforeExpiry = ({ peerId, nodeId, expiresAt }) => {
-      if (expiresAt - Date.now() > NODE_EXPIRY_NOTICE_MS) return;
+      if (expiresAt - Date.now() > EXPIRY_NOTICE_MS) return;
       const name = db.select({ name: peers.name }).from(peers).where(eq(peers.id, peerId)).get()?.name ?? nodeId;
       inbox.write({
         writer: 'devices',
@@ -690,6 +691,14 @@ export function buildServer({
       },
     );
     scheduledRouter = appRouter;
+    // Phones and guests of the Hub the owner uses; a secondary's own pairings are not watched.
+    if (config.server.role !== 'secondary') {
+      const warn = () =>
+        warnExpiringDevices(db, inbox, config.server.deviceTokenTtlDays, deps.schedulerNow?.() ?? Date.now());
+      warn();
+      const timer = setInterval(warn, 3_600_000).unref();
+      onClose(() => clearInterval(timer));
+    }
     // The secondary executes capabilities on demand; schedules run only on primary or standalone nodes.
     if (config.server.role !== 'secondary') scheduler.start();
     onClose(() => scheduler.close());
@@ -723,6 +732,7 @@ export function buildServer({
         app,
         replicaPrimary,
         privacy: () => privacyOf(config),
+        onOffsite: (at) => recordOffsite(backup.folder, at),
         maxRestoreBytes,
         resolveNodeHeader,
         stripQuery,
@@ -915,6 +925,7 @@ export function buildServer({
                   client,
                   viaHostToken: isHostTokenPeer(req, token, hostToken),
                   remoteAddress: req.socket.remoteAddress ?? '',
+                  page: req.headers['x-hub-page']?.toString(),
                   sockets,
                   nodeSockets,
                   restart: () => {

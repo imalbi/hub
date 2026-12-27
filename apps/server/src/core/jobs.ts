@@ -244,7 +244,7 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
     if (shutdownFailed) throw new Error('Job shutdown state could not be saved');
   }
   function readOutput(id: string, limit = 500) {
-    return (output.get(id) ?? parseOutput(storedOutput.get(id)?.output)).slice(-Math.min(limit, 500));
+    return markCut(output.get(id) ?? parseOutput(storedOutput.get(id)?.output)).slice(-Math.min(limit, 500));
   }
   async function* updates(signal?: AbortSignal) {
     const changes = on(events, 'update', { signal });
@@ -267,16 +267,24 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const TRUNCATED = '[truncated] ';
 
+/** A line's id counts from the job's start, so a first line past zero means the ones before it are gone. */
+function markCut(lines: JobLine[]) {
+  const [first, ...rest] = lines;
+  if (!first || first.id === 0 || first.message.startsWith(TRUNCATED)) return lines;
+  return [{ ...first, message: TRUNCATED + first.message }, ...rest];
+}
+
 function persistedOutput(lines: JobLine[]) {
-  const tail = lines.slice(-50);
-  let removed = false;
-  while (
-    tail.length > 1 &&
-    Buffer.byteLength(JSON.stringify(tail)) + (removed ? TRUNCATED.length : 0) > MAX_OUTPUT_BYTES
-  ) {
-    tail.shift();
+  // Each line's own bytes plus its comma: the array is these and one bracket more.
+  const sizes = lines.map((line) => Buffer.byteLength(JSON.stringify(line)) + 1);
+  let bytes = sizes.reduce((total, size) => total + size, 1);
+  let start = 0;
+  let removed = (lines[0]?.id ?? 0) > 0;
+  while (start < lines.length - 1 && bytes + (removed ? TRUNCATED.length : 0) > MAX_OUTPUT_BYTES) {
+    bytes -= sizes[start++] ?? 0;
     removed = true;
   }
+  const tail = lines.slice(start);
   const first = tail[0];
   if (!first) return '[]';
   if (removed || Buffer.byteLength(JSON.stringify(tail)) > MAX_OUTPUT_BYTES) {

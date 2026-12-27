@@ -65,6 +65,8 @@ export type Context = {
   /** Internal voice-to-assistant association, never accepted from request input. */
   assistantTurn?: AssistantTurn;
   remoteAddress: string;
+  /** The web page that sent the request, when it refreshes by itself what the request writes (`changes.onData`). */
+  page?: string | undefined;
   sockets: DeviceSockets;
   /** The open sockets of each paired node, so re-pairing a node id can close the old ones. Optional only so test and
    * module contexts need not build one; every context `server.ts` builds passes it. */
@@ -108,7 +110,7 @@ const confirmDanger = t.middleware(async ({ ctx, meta, getRawInput, next }) => {
 // Modules that cache derived data (the Calendario's prepared Brief) filter these by path themselves.
 const announceChange = t.middleware(async ({ ctx, path, type, next }) => {
   const result = await next();
-  if (result.ok && type === 'mutation') notifyDataChange(ctx.db, path);
+  if (result.ok && type === 'mutation') notifyDataChange(ctx.db, path, ctx.page);
   return result;
 });
 

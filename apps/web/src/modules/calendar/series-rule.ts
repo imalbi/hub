@@ -1,6 +1,24 @@
 /** One time pair of a series day. `key` is the ISO weekday (weekly) or the 0-based cycle offset (cycle). */
 export type RuleRow = { key: number; start: string | null; end: string | null };
 
+/** Monthly (`month` null) or yearly; null for a weekly or cycle series. */
+export type DateRule = { month: number | null; monthDay: number } | null;
+export type RuleKind = 'weekly' | 'cycle' | 'monthly' | 'yearly';
+
+export function ruleKind(every: number | null, date: DateRule): RuleKind {
+  if (date) return date.month === null ? 'monthly' : 'yearly';
+  return every === null ? 'weekly' : 'cycle';
+}
+
+/** The monthly or yearly rule a `YYYY-MM-DD` day stands for. */
+export const dateFrom = (day: string, yearly: boolean) => ({
+  month: yearly ? Number(day.slice(5, 7)) : null,
+  monthDay: Number(day.slice(8, 10)),
+});
+
+/** 29 for February: the yearly picker accepts the leap day. */
+export const monthLength = (month: number) => new Date(Date.UTC(2024, month, 0)).getUTCDate();
+
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 // Same reading as the server's `span` (calendar.ts): no end is one minute, an end before the start runs past midnight.

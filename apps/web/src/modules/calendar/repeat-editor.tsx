@@ -1,10 +1,20 @@
 import { DayField } from '../../components/day-field.tsx';
-import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { TogglePills } from '../../components/ui/toggle-pills.tsx';
 import { StepperInput } from '../../components/ui/stepper-input.tsx';
 import { addDays, dayDate } from '../../lib/day.ts';
 import { m } from '../../paraglide/messages.js';
-import { cyclePreview, overlappingKeys, pairsText, type RuleRow } from './series-rule.ts';
+import { Select } from '../../components/ui/select.tsx';
+import { monthName, ruleLabel } from './rule-label.ts';
+import {
+  cyclePreview,
+  dateFrom,
+  monthLength,
+  overlappingKeys,
+  pairsText,
+  ruleKind,
+  type DateRule,
+  type RuleRow,
+} from './series-rule.ts';
 import { Input } from '../../components/ui/input.tsx';
 import { IconButton } from '../../components/ui/button.tsx';
 
@@ -14,6 +24,9 @@ const dateLabel = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'num
 
 type Props = {
   every: number | null;
+  date: DateRule;
+  /** `byHand`: the owner picked the day or month, so "Dal" stops moving them. */
+  onDate: (date: DateRule, byHand?: boolean) => void;
   rows: RuleRow[];
   fromDay: string;
   untilDay: string;
@@ -25,8 +38,20 @@ type Props = {
   onUntilDay: (day: string) => void;
 };
 
-/** The repeat rule of a series: weekly weekdays or an N-day cycle, each day with one or more time pairs. */
-export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, onRows, onFromDay, onUntilDay }: Props) {
+/** The repeat rule of a series: weekly weekdays, an N-day cycle, a day of the month or of the year, with time pairs. */
+export function RepeatEditor({
+  every,
+  date,
+  onDate,
+  rows,
+  fromDay,
+  untilDay,
+  seed,
+  onEvery,
+  onRows,
+  onFromDay,
+  onUntilDay,
+}: Props) {
   const weekdays = [
     m.calendar_repeat_monday(),
     m.calendar_repeat_tuesday(),
@@ -36,20 +61,34 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
     m.calendar_repeat_saturday(),
     m.calendar_repeat_sunday(),
   ];
-  const keys = every === null ? [1, 2, 3, 4, 5, 6, 7] : Array.from({ length: every }, (_, index) => index);
+  const kind = ruleKind(every, date);
+  // A monthly or yearly series has one day, so its rows all carry key 0.
+  const keys = date ? [0] : every === null ? [1, 2, 3, 4, 5, 6, 7] : Array.from({ length: every }, (_, index) => index);
   const active = keys.filter((key) => rows.some((row) => row.key === key));
   const bad = overlappingKeys(rows);
   const cycleDate = (key: number) => (fromDay ? dateLabel.format(dayDate(addDays(fromDay, key))) : '');
-  const keyName = (key: number) =>
-    every === null ? (weekdays[key - 1] ?? '') : m.calendar_cycle_day({ n: key + 1, date: cycleDate(key) });
-  const keyShort = (key: number) => (every === null ? (weekdays[key - 1] ?? '') : `G${key + 1}`);
+  function keyName(key: number) {
+    switch (kind) {
+      case 'weekly':
+        return weekdays[key - 1] ?? '';
+      case 'cycle':
+        return m.calendar_cycle_day({ n: key + 1, date: cycleDate(key) });
+      case 'monthly':
+      case 'yearly':
+        return m.calendar_repeat_times();
+    }
+  }
+  const keyShort = (key: number) => (kind === 'cycle' ? `G${key + 1}` : keyName(key));
   const firstTimes = { start: rows[0]?.start ?? seed.start, end: rows[0]?.end ?? seed.end };
 
-  function chooseMode(next: 'weekly' | 'cycle') {
-    if ((next === 'cycle') === (every !== null)) return;
-    const weekday = fromDay ? new Date(`${fromDay}T00:00:00Z`).getUTCDay() || 7 : 1;
+  function chooseMode(next: string) {
+    if (next === kind) return;
+    // 2024-01-01 was a Monday, the first of its month.
+    const from = fromDay || '2024-01-01';
     onEvery(next === 'cycle' ? DEFAULT_CYCLE : null);
-    onRows([{ key: next === 'cycle' ? 0 : weekday, ...firstTimes }]);
+    onDate(next === 'monthly' || next === 'yearly' ? dateFrom(from, next === 'yearly') : null);
+    const key = next === 'weekly' ? dayDate(from).getDay() || 7 : 0;
+    onRows([{ key, ...firstTimes }]);
   }
   function changeEvery(next: number) {
     onEvery(next);
@@ -75,20 +114,58 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
 
   return (
     <div className="flex flex-col gap-md">
-      <ButtonGroup
+      <Select
         label={m.calendar_repeat()}
-        collapseLabels={false}
-        className="self-start"
-        items={[
-          {
-            id: 'weekly',
-            label: m.calendar_repeat_weekly(),
-            active: every === null,
-            onClick: () => chooseMode('weekly'),
-          },
-          { id: 'cycle', label: m.calendar_repeat_cycle(), active: every !== null, onClick: () => chooseMode('cycle') },
+        hideLabel
+        options={[
+          { value: 'weekly', label: m.calendar_repeat_weekly() },
+          { value: 'cycle', label: m.calendar_repeat_cycle() },
+          { value: 'monthly', label: m.calendar_repeat_monthly() },
+          { value: 'yearly', label: m.calendar_repeat_yearly() },
         ]}
+        value={kind}
+        onValueChange={chooseMode}
       />
+      {date && (
+        <div className="flex flex-col gap-xs">
+          <div className="flex flex-wrap items-center gap-sm">
+            <span className="text-label text-muted-foreground">{m.calendar_month_day()}</span>
+            <StepperInput
+              value={date.monthDay}
+              onValueChange={(monthDay) => onDate({ ...date, monthDay }, true)}
+              label={m.calendar_month_day()}
+              decreaseLabel={m.calendar_month_day_less()}
+              increaseLabel={m.calendar_month_day_more()}
+              min={1}
+              max={date.month === null ? 31 : monthLength(date.month)}
+              className="w-number-field"
+            />
+            {date.month !== null && (
+              <Select
+                label={m.calendar_year_month()}
+                hideLabel
+                className="min-w-number-field flex-1"
+                options={Array.from({ length: 12 }, (_, index) => ({
+                  value: String(index + 1),
+                  label: monthName(index + 1),
+                }))}
+                value={String(date.month)}
+                onValueChange={(value) => {
+                  const month = Number(value);
+                  onDate({ month, monthDay: Math.min(date.monthDay, monthLength(month)) }, true);
+                }}
+              />
+            )}
+          </div>
+          <p className="text-label">{ruleLabel(date)}</p>
+          {date.month === null && date.monthDay > 28 && (
+            <p className="text-caption text-muted-foreground">{m.calendar_month_short()}</p>
+          )}
+          {date.month === 2 && date.monthDay === 29 && (
+            <p className="text-caption text-muted-foreground">{m.calendar_leap_day()}</p>
+          )}
+        </div>
+      )}
       {every !== null && (
         <div className="flex items-center gap-sm">
           <span className="text-label text-muted-foreground">{m.calendar_cycle_of()}</span>
@@ -105,17 +182,19 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
           />
         </div>
       )}
-      <TogglePills
-        label={every === null ? m.calendar_weekdays() : m.calendar_cycle_pills()}
-        fill
-        options={keys.map((key) => ({
-          id: key,
-          name: keyShort(key),
-          label: every === null ? keyShort(key).slice(0, 3) : `G${key + 1}`,
-        }))}
-        value={active}
-        onValueChange={chooseKeys}
-      />
+      {!date && (
+        <TogglePills
+          label={every === null ? m.calendar_weekdays() : m.calendar_cycle_pills()}
+          fill
+          options={keys.map((key) => ({
+            id: key,
+            name: keyShort(key),
+            label: every === null ? keyShort(key).slice(0, 3) : `G${key + 1}`,
+          }))}
+          value={active}
+          onValueChange={chooseKeys}
+        />
+      )}
       {active.map((key) => {
         const pairs = rows.filter((row) => row.key === key);
         const name = keyName(key);
@@ -180,7 +259,7 @@ export function RepeatEditor({ every, rows, fromDay, untilDay, seed, onEvery, on
       {/* Stacked: the picker opens under its own field and needs the whole row. */}
       <div className="flex flex-col gap-md">
         <DayField
-          label={every === null ? m.calendar_repeat_from() : m.calendar_repeat_from_cycle()}
+          label={kind === 'cycle' ? m.calendar_repeat_from_cycle() : m.calendar_repeat_from()}
           value={fromDay}
           onValueChange={onFromDay}
         />

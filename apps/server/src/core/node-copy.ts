@@ -13,3 +13,8 @@ export const nodeTokenExpiring = (name: string, expiresAt: number) => ({
   title: `Il collegamento con ${name} scade il ${new Date(expiresAt).toLocaleDateString('it-IT')}`,
   summary: "Rifai l'abbinamento prima di quel giorno, o il computer smette di sincronizzarsi con il server.",
 });
+
+export const deviceTokenExpiring = (name: string, expiresAt: number) => ({
+  title: `L'abbinamento di ${name} scade il ${new Date(expiresAt).toLocaleDateString('it-IT')}`,
+  summary: "Rifai l'abbinamento prima di quel giorno, o il dispositivo non entra più in Hub.",
+});

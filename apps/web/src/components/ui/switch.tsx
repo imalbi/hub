@@ -158,7 +158,8 @@ export function Switch({
     <div
       className={`flex items-start gap-sm ${labelPosition === 'start' ? 'flex-row-reverse justify-between' : ''} ${className}`}
     >
-      <span className="mt-3xs">{control}</span>
+      {/* As tall as the first line of the label, so the two share its centre. */}
+      <span className="flex h-lh shrink-0 items-center text-label">{control}</span>
       <label
         htmlFor={switchId}
         className={`flex min-w-0 flex-col gap-3xs ${disabled ? 'opacity-50' : 'cursor-pointer'}`}

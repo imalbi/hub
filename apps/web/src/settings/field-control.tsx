@@ -98,13 +98,24 @@ export function FieldControl({
         </div>
       );
     case 'boolean':
-      return shell(
+      // Its label sits beside it, not above like a text field: the switch has no inset of its own to line up with.
+      return (
         <Switch
           aria-labelledby={`${id}-label`}
           aria-describedby={described}
+          label={<span id={`${id}-label`}>{label}</span>}
+          description={
+            error ? (
+              <span id={`${id}-error`} className="text-danger">
+                {error}
+              </span>
+            ) : (
+              caption && <span id={`${id}-hint`}>{caption}</span>
+            )
+          }
           checked={(value ?? field.default) === true}
           onCheckedChange={onChange}
-        />,
+        />
       );
     case 'choice':
       return (

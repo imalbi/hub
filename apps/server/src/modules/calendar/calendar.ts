@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
+import { notifyDataChange } from '../../core/data-changes.ts';
 import type { Db } from '../../db/index.ts';
 import {
   calendarEventPeople,
@@ -10,7 +11,7 @@ import {
   calendarSeriesSkips,
 } from '../../db/schema.ts';
 import type { CalendarCapability, LinkedChange } from '../../core/capabilities.ts';
-import { expandSeries, keyDay, type Series } from './series.ts';
+import { expandSeries, keyDay, ruleKind, type RuleKind, type Series, type SeriesDay } from './series.ts';
 import { isDay } from '../notes/notes.ts';
 
 export type CalendarEvent = {
@@ -635,33 +636,59 @@ function span(day: { start: string | null; end: string | null }): [number, numbe
   return [start, end > start ? end : end + 1440];
 }
 
+/** The slot of a day under its kind (what makes two entries pairs of the same day), or null when it does not fit. */
+function ruleSlot(kind: RuleKind, { weekday, offset, month, monthDay }: SeriesDay, every: number): number | null {
+  const within = (value: number | undefined, min: number, max: number) =>
+    value !== undefined && value >= min && value <= max ? value : null;
+  const none = (...values: (number | undefined)[]) => values.every((value) => value === undefined);
+  switch (kind) {
+    case 'weekly':
+      return none(offset, month, monthDay) ? within(weekday, 1, 7) : null;
+    case 'cycle':
+      return none(weekday, month, monthDay) ? within(offset, 0, every - 1) : null;
+    case 'monthly':
+      return none(weekday, offset, month) ? within(monthDay, 1, 31) : null;
+    case 'yearly': {
+      const inYear = within(month, 1, 12);
+      if (inYear === null || !none(weekday, offset)) return null;
+      // 2024 is a leap year, so 29 February is accepted and 30 February or 31 April are not.
+      const valid = within(monthDay, 1, new Date(Date.UTC(2024, inYear, 0)).getUTCDate());
+      return valid === null ? null : inYear * 100 + valid;
+    }
+  }
+}
+
+const SLOT_RULE: Record<RuleKind, string> = {
+  weekly: 'A weekly series needs a weekday 1 to 7 on each day',
+  cycle: 'A cycle needs an offset from 0 to every-1 on each day',
+  monthly: 'A monthly series needs a monthDay 1 to 31 on each entry',
+  yearly: 'A yearly series needs a month and a monthDay that exist in it on each entry',
+};
+
 export function validateSeries(series: SeriesFields) {
   const every = series.every ?? null;
+  const kind = ruleKind(series);
   if (
     (series.untilDay && series.untilDay < series.fromDay) ||
     !series.days.length ||
     series.days.some((day) => !fitsKind({ ...day, kind: series.kind, person: series.person }))
   )
     throw new TRPCError({ code: 'BAD_REQUEST', message: KIND_RULE });
+  if (every !== null && kind !== 'cycle')
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'every is only for a cycle of days' });
   if (every !== null && (!Number.isInteger(every) || every < 2 || every > MAX_CYCLE_DAYS))
     throw new TRPCError({ code: 'BAD_REQUEST', message: `A cycle repeats every 2 to ${MAX_CYCLE_DAYS} days` });
   const slots = new Map<number, { start: string | null; end: string | null }[]>();
   for (const day of series.days) {
-    const slot = every === null ? day.weekday : day.offset;
-    const valid =
-      every === null
-        ? day.offset === undefined && slot !== undefined && slot >= 1 && slot <= 7
-        : day.weekday === undefined && slot !== undefined && slot >= 0 && slot < every;
-    if (!valid || slot === undefined)
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message:
-          every === null
-            ? 'A weekly series needs a weekday 1 to 7 on each day'
-            : 'A cycle needs an offset from 0 to every-1 on each day',
-      });
+    const slot = ruleSlot(kind, day, every ?? 0);
+    if (slot === null) throw new TRPCError({ code: 'BAD_REQUEST', message: SLOT_RULE[kind] });
     slots.set(slot, [...(slots.get(slot) ?? []), day]);
   }
+  if ((kind === 'monthly' || kind === 'yearly') && slots.size > 1)
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'A monthly or yearly series has one day: all entries share it',
+    });
   for (const pairs of slots.values()) {
     const spans = pairs.map(span);
     const overlap = spans.some((a, i) => spans.some((b, j) => j > i && (!a || !b || (a[0] < b[1] && b[0] < a[1]))));
@@ -689,6 +716,8 @@ export function createCalendarCapability(
   now: () => Date = () => new Date(),
 ): CalendarCapability {
   const linkedRow = (ref: string) => db.select().from(calendarEvents).where(eq(calendarEvents.sourceRef, ref)).get();
+  // Another module's action writes here, so the change is announced under its own name too.
+  const wrote = () => notifyDataChange(db, 'calendar.linked');
   return {
     onLinkedChange(prefix, listener) {
       const entry = { prefix, listener };
@@ -700,6 +729,7 @@ export function createCalendarCapability(
       if (!row) {
         const { id } = calendar.add(fields, ref.split(':')[0] ?? ref);
         db.update(calendarEvents).set({ sourceRef: ref }).where(eq(calendarEvents.id, id)).run();
+        wrote();
         return;
       }
       const same =
@@ -713,6 +743,7 @@ export function createCalendarCapability(
         .set({ ...fields, removedAt: null, updatedAt: now() })
         .where(eq(calendarEvents.id, row.id))
         .run();
+      wrote();
     },
     ensureLinked(ref, fields, adoptTitleIncludes) {
       if (linkedRow(ref)) return;
@@ -737,7 +768,8 @@ export function createCalendarCapability(
       else this.upsertLinked(ref, fields);
     },
     removeLinked(ref) {
-      db.delete(calendarEvents).where(eq(calendarEvents.sourceRef, ref)).run();
+      const { changes } = db.delete(calendarEvents).where(eq(calendarEvents.sourceRef, ref)).run();
+      if (changes) wrote();
     },
     ownerAllDayEvents(from, to) {
       return calendar

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /**
- * Label, control and one caption line for a control that has no label of its own (stepper, switch, rows). Same
+ * Label, control and one caption line for a control that has no label of its own (stepper, rows). Same
  * insets as the vendored `Field`, so every row of the form lines up. The control is named through `${id}-label` and
  * described by `${id}-hint`.
  */

@@ -12,9 +12,11 @@ import { smallestWidgetSize, widgetCells, type WidgetSize } from '../lib/widget-
 import { m } from '../paraglide/messages.js';
 import { defaultLayout, useWidgets, type WidgetItem } from './widgets.ts';
 import { IconButton } from '../components/ui/button.tsx';
+import { toast } from '../components/ui/toast-stack.tsx';
 
 // The server keeps one saved board, Panoramica's.
 const zone = 'overview';
+const UNDO_MS = 8000;
 
 const sizeLabel: Record<WidgetSize, () => string> = {
   small: m.widget_size_small,
@@ -77,6 +79,25 @@ export function WidgetBoard() {
     save.mutate({ zone, items: sorted });
   }
 
+  function resetBoard() {
+    const previous = queryClient.getQueryData(queryKey);
+    reset.mutate(
+      { zone },
+      {
+        onSuccess: () => {
+          queryClient.setQueryData(queryKey, null);
+          // Nothing saved was already the default board: there is nothing to give back.
+          if (previous)
+            toast(m.widget_reset_done(), {
+              id: 'widget-reset',
+              duration: UNDO_MS,
+              action: { label: m.widget_reset_undo(), onClick: () => commit(previous) },
+            });
+        },
+      },
+    );
+  }
+
   function fromLayout(layout: Layout) {
     const position = new Map(layout.map(({ i, x, y }) => [i, { x, y }]));
     return items.map((item) => ({ ...item, ...position.get(item.widget) }));
@@ -122,7 +143,7 @@ export function WidgetBoard() {
                 },
                 {
                   label: m.widget_reset(),
-                  onClick: () => reset.mutate({ zone }, { onSuccess: () => queryClient.setQueryData(queryKey, null) }),
+                  onClick: resetBoard,
                 },
               ]}
             />

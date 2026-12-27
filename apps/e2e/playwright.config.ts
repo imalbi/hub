@@ -148,6 +148,7 @@ export default defineConfig<Options>({
               'notes.spec.ts',
               'notes.visual.spec.ts',
               'calendar.spec.ts',
+              'calendar-live.spec.ts',
               'calendar-day-notes.spec.ts',
               'calendar.visual.spec.ts',
               'calendar-views.spec.ts',

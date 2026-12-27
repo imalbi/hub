@@ -12,6 +12,7 @@ import {
   type ReplicaManifest,
   type ReplicaState,
 } from './replica-archive.ts';
+import { OFFSITE_HEADER, readOffsite } from './offsite.ts';
 import { serverPrivacySchema, type ServerPrivacy } from './server-privacy.ts';
 
 export const REPLICA_KEEP = 3;
@@ -251,7 +252,10 @@ export function createReplicaSecondary({
     let partialDir: string | null = null;
     await pullPrivacy(headers);
     try {
-      const manifestRes = await fetchFn(new URL('/node/backup/manifest', primaryUrl), { headers });
+      const offsite = await readOffsite(backupRoot);
+      const manifestRes = await fetchFn(new URL('/node/backup/manifest', primaryUrl), {
+        headers: { ...headers, ...(offsite !== null && { [OFFSITE_HEADER]: String(offsite) }) },
+      });
       if (!manifestRes.ok) throw new Error('Manifest request failed');
       const remoteManifest = replicaManifestSchema.parse(await manifestRes.json());
 

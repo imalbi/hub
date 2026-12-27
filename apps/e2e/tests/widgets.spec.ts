@@ -521,3 +521,19 @@ test('Dispositivi caps phones and remote agents without an inner scroller', asyn
     await page.screenshot({ path: `/tmp/149bd-devices-${width}.png`, animations: 'disabled' });
   }
 });
+
+test('Ripristina can be taken back from its toast', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  const edit = page.getByRole('button', { name: 'Modifica', exact: true });
+  await edit.click();
+  await andSaved(page, () => page.getByRole('button', { name: /^Rimuovi Pomodoro/ }).click());
+  await page.locator('.split-pill').getByRole('button', { name: 'Ripristina', exact: true }).click();
+  await expect(cell(page, 'pomodoro')).toBeVisible();
+  const undo = page.getByRole('button', { name: 'Annulla', exact: true });
+  await expect(page.getByText('Disposizione ripristinata')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('widget-reset-undo.png') });
+  await andSaved(page, () => undo.click());
+  await page.reload();
+  await expect(cell(page, 'media')).toBeVisible();
+  await expect(cell(page, 'pomodoro')).toHaveCount(0);
+});

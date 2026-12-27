@@ -375,22 +375,36 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     }));
   }
 
+  /** The answer never settled it: the live list decides again whether the card is there. */
+  function releaseApproval(id: string) {
+    setResolvedApprovals((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)));
+  }
+
   async function handleApprove(item: TrackedApproval['item'], edited?: Record<string, unknown>) {
+    // The live list drops the item before the answer arrives: held here, the card stays mounted and keeps its state.
+    markApproval(item, 'pending');
     try {
       await confirmMutation.mutateAsync({ id: item.id, confirmed: true, ...(edited ? { input: edited } : {}) });
       markApproval(item, 'approved', edited);
       await refreshAfterAction(queryClient);
     } catch (error) {
-      if (isPeerOfflineError(error)) throw error;
+      if (isPeerOfflineError(error)) {
+        releaseApproval(item.id);
+        throw error;
+      }
       // A proposal the server refused (BAD_REQUEST, CONFLICT) stays pending so its card can say why; anything else is gone.
       const code: unknown = error instanceof TRPCClientError ? error.data?.code : undefined;
       // No code: the request never got there, and the proposal is still waiting.
-      if (item.proposal && (code === undefined || code === 'BAD_REQUEST' || code === 'CONFLICT')) throw error;
+      if (item.proposal && (code === undefined || code === 'BAD_REQUEST' || code === 'CONFLICT')) {
+        releaseApproval(item.id);
+        throw error;
+      }
       markApproval(item, 'expired');
     }
   }
 
   function handleDeny(item: TrackedApproval['item']) {
+    markApproval(item, 'pending');
     void denyMutation
       .mutateAsync({ id: item.id })
       .then(() => {
@@ -398,7 +412,10 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
       })
       .catch((error: unknown) => {
         // No code: the request never got there (or the PC is off), and the proposal is still waiting.
-        if (isPeerOfflineError(error) || !(error instanceof TRPCClientError) || error.data?.code === undefined) return;
+        if (isPeerOfflineError(error) || !(error instanceof TRPCClientError) || error.data?.code === undefined) {
+          releaseApproval(item.id);
+          return;
+        }
         markApproval(item, 'expired');
       });
   }

@@ -80,6 +80,8 @@
   "widget_move_before": "Sposta prima {name}",
   "widget_move_after": "Sposta dopo {name}",
   "widget_reset": "Ripristina",
+  "widget_reset_done": "Disposizione ripristinata",
+  "widget_reset_undo": "Annulla",
   "widget_size_small": "Piccolo",
   "widget_size_medium": "Medio",
   "widget_size_large": "Grande",

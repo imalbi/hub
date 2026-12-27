@@ -66,7 +66,7 @@ While in fallback, the PC polls `GET /node/backup/manifest` on its configured pr
 
 ## Off-site backup (R2 + restic)
 
-The PC pushes both its dated backup folders and `replicas/primary/` off-site nightly via restic (`deploy/restic-backup.ts`), `deploy/hub-backup.service`, and `deploy/hub-backup.timer` (`Persistent=true`, `RandomizedDelaySec=30m`). Retention is `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, followed by `restic check --read-data-subset=5%`.
+The PC pushes both its dated backup folders and `replicas/primary/` off-site nightly via restic (`deploy/restic-backup.ts`), `deploy/hub-backup.service`, and `deploy/hub-backup.timer` (`Persistent=true`, `RandomizedDelaySec=30m`). Retention is `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, followed by `restic check --read-data-subset=5%`. A run that passes all three writes `offsite.json` (only its time) in the backup folder; the PC sends it to the server with its next manifest request (`x-hub-offsite-at`, so within the hour), and Sistema's Backup row shows it as `Copia fuori casa` (`mai` until the first one).
 
 One-time setup by the owner:
 

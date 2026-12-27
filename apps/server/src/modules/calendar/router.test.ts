@@ -354,6 +354,71 @@ void test('cycle series validate offsets and overlaps, and skip or edit one pair
   assert.equal((await call('calendar.updateSeries', { id, every: 2 })).statusCode, 400);
 });
 
+void test('monthly and yearly series validate their day and take the same edits as weekly ones', async (t) => {
+  const { app, call, range } = open();
+  t.after(() => app.close());
+  const input = {
+    title: 'Rata',
+    kind: 'event',
+    person: null,
+    fromDay: '2027-01-01',
+    untilDay: null,
+    days: [{ monthDay: 31, start: '09:00', end: null }],
+  };
+  const pair = { start: null, end: null };
+  const bad = [
+    { ...input, every: 6 },
+    { ...input, days: [{ monthDay: 32, ...pair }] },
+    { ...input, days: [{ monthDay: 5, weekday: 1, ...pair }] },
+    {
+      ...input,
+      days: [
+        { monthDay: 5, ...pair },
+        { monthDay: 20, ...pair },
+      ],
+    },
+    { ...input, days: [{ month: 3, ...pair }] },
+    { ...input, days: [{ month: 4, monthDay: 31, ...pair }] },
+    { ...input, days: [{ month: 2, monthDay: 30, ...pair }] },
+    {
+      ...input,
+      days: [
+        { month: 3, monthDay: 3, ...pair },
+        { monthDay: 3, start: '10:00', end: null },
+      ],
+    },
+  ];
+  for (const payload of bad)
+    assert.equal((await call('calendar.addSeries', payload)).statusCode, 400, JSON.stringify(payload.days));
+  assert.equal(
+    (await call('calendar.addSeries', { ...input, days: [{ month: 2, monthDay: 29, ...pair }] })).statusCode,
+    200,
+  );
+  const added = await call('calendar.addSeries', input);
+  assert.equal(added.statusCode, 200);
+  const id = z.object({ result: z.object({ data: z.object({ id: z.string() }) }) }).parse(added.json()).result.data.id;
+  const days = async () =>
+    (await range('2027-03-01', '2027-05-31')).events.filter((event) => event.seriesId === id).map((event) => event.day);
+  assert.deepEqual(await days(), ['2027-03-31', '2027-04-30', '2027-05-31']);
+  const april = { seriesId: id, day: '2027-04-30' };
+  const fields = { title: 'Rata spostata', day: '2027-05-03' };
+  assert.equal((await call('calendar.editOccurrence', { ...april, fields })).statusCode, 200);
+  assert.deepEqual(await days(), ['2027-03-31', '2027-05-03', '2027-05-31']);
+  assert.equal((await call('calendar.restoreOccurrence', april)).statusCode, 200);
+  assert.equal((await call('calendar.editOccurrence', { ...april, fields: null })).statusCode, 200);
+  assert.deepEqual(await days(), ['2027-03-31', '2027-05-31']);
+  assert.equal(
+    (await call('calendar.editOccurrence', { seriesId: id, day: '2027-04-29', fields: null })).statusCode,
+    400,
+  );
+  assert.equal((await call('calendar.updateSeries', { id, untilDay: '2027-04-30' })).statusCode, 200);
+  assert.deepEqual(await days(), ['2027-03-31']);
+  assert.equal((await call('calendar.removeSeries', { id })).statusCode, 200);
+  assert.deepEqual(await days(), []);
+  assert.equal((await call('calendar.restoreSeries', { id })).statusCode, 200);
+  assert.deepEqual(await days(), ['2027-03-31']);
+});
+
 void test('range bounds reject huge spans quickly while allowing a full year', async (t) => {
   const { app, call, range } = open();
   t.after(() => app.close());

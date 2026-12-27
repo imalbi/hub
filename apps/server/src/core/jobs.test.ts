@@ -185,8 +185,10 @@ void test('tracked jobs stream bounded output, persist it, and finish only once'
     },
     1,
   );
-  assert.equal(reopened.output(job.id).length, 50);
-  assert.equal(reopened.output(job.id)[0]?.message, '550');
+  // Every line still held fits in the byte limit, and the first says that earlier ones are gone.
+  assert.equal(reopened.output(job.id).length, 500);
+  assert.equal(reopened.output(job.id)[0]?.message, '[truncated] 100');
+  assert.equal(runner.output(job.id)[0]?.message, '[truncated] 100');
   await lines.return(undefined);
   await changes.return(undefined);
   runner.close();

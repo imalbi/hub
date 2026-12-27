@@ -236,7 +236,16 @@ export const calendarSeries = sqliteTable('calendar_series', {
   person: text('person'),
   personId: text('person_id'),
   days: text('days', { mode: 'json' })
-    .$type<{ weekday?: number; offset?: number; start: string | null; end: string | null }[]>()
+    .$type<
+      {
+        weekday?: number;
+        offset?: number;
+        monthDay?: number;
+        month?: number;
+        start: string | null;
+        end: string | null;
+      }[]
+    >()
     .notNull(),
   every: integer('every'),
   fromDay: text('from_day').notNull(),

@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { resolveNode } from './auth.ts';
+import { OFFSITE_HEADER } from './offsite.ts';
 import { StageRestoreError, type ReplicaPrimary } from './replica-primary.ts';
 import type { ServerPrivacy } from './server-privacy.ts';
 import { RESTART_EXIT_CODE } from './settings-router.ts';
@@ -28,6 +29,7 @@ export function registerReplicaBackupRoutes({
   app,
   replicaPrimary,
   privacy,
+  onOffsite,
   maxRestoreBytes,
   resolveNodeHeader,
   stripQuery,
@@ -37,6 +39,8 @@ export function registerReplicaBackupRoutes({
   app: FastifyInstance;
   replicaPrimary: ReplicaPrimary;
   privacy: () => ServerPrivacy;
+  /** The PC's last copy outside home, as it says it. */
+  onOffsite: (at: number) => Promise<void>;
   maxRestoreBytes: number;
   resolveNodeHeader: (authorization: string | undefined) => ReturnType<typeof resolveNode>;
   stripQuery: (url: string | undefined) => string;
@@ -59,7 +63,12 @@ export function registerReplicaBackupRoutes({
         }
         return undefined;
       });
-      backupScope.get('/manifest', async (_req, reply) => {
+      backupScope.get('/manifest', async (req, reply) => {
+        const offsite = Number(req.headers[OFFSITE_HEADER]);
+        if (Number.isSafeInteger(offsite) && offsite > 0 && offsite <= Date.now() + 300_000) {
+          // A full disk here must not stop the copy the PC came for.
+          await onOffsite(offsite).catch((error: unknown) => app.log.warn({ err: error }, 'Off-site time not kept'));
+        }
         reply.header('Cache-Control', 'no-store');
         return replicaPrimary.getManifest();
       });
