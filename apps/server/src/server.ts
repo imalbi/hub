@@ -18,6 +18,7 @@ import { peerOffline } from './core/errors.ts';
 import { createFiles } from './core/files.ts';
 import { registerMcp } from './core/mcp.ts';
 import { createConfirmations } from './core/confirmations.ts';
+import { createAssistantStateStore } from './core/assistant-state-store.ts';
 import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -349,9 +350,13 @@ export function buildServer({
   if (config.server.role === 'primary') nodeHub.onCapability('desktop', pill.resend);
   let warnBeforeExpiry: (peer: NonNullable<Awaited<ReturnType<typeof resolveNode>>>) => void = () => {};
   const verifiedPeers = new WeakMap<IncomingMessage, NonNullable<Awaited<ReturnType<typeof resolveNode>>>>();
-  const confirmations = createConfirmations(Date.now, ({ name }) => {
-    push.notify({ title: `Conferma richiesta: ${name}`, url: '/chat' });
-  });
+  const confirmations = createConfirmations(
+    Date.now,
+    ({ name }) => {
+      push.notify({ title: `Conferma richiesta: ${name}`, url: '/chat' });
+    },
+    { store: createAssistantStateStore(db) },
+  );
   deps.onConfirmations?.(confirmations);
   /** A node's token is read only from `Authorization: Bearer`, never the query string, and never logged. */
   const resolveNodeHeader = (authorization: string | undefined) => resolveNode(db, bearerToken(authorization));

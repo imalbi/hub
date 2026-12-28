@@ -7,6 +7,8 @@ import { assistantTurns } from '../db/schema.ts';
 
 /** The most one turn may do: eight proposals side by side. */
 export const MAX_TURN_ACTIONS = 8;
+/** How many past turns the assistant conversation shows, oldest dropped past this. */
+export const MAX_CONTEXT_TURNS = 30;
 
 type Row = typeof assistantTurns.$inferSelect;
 type Patch = Partial<
@@ -390,7 +392,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
         throw new Error('History unavailable');
       }
     },
-    recentContextTurns(conversationId: string, excludeId: number | null, limit = 6, since = 0) {
+    recentContextTurns(conversationId: string, excludeId: number | null, limit = MAX_CONTEXT_TURNS, since = 0) {
       try {
         const conditions = [
           eq(assistantTurns.conversationId, conversationId),

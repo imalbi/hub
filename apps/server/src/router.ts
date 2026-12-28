@@ -13,7 +13,7 @@ import { isClosedToAssistant } from './core/agent-privacy.ts';
 /* oxlint-disable no-underscore-dangle -- Compose the existing typed router record with registry discovery. */
 import { moduleDbPath, openDatabase } from './db/index.ts';
 import { router } from './core/trpc.ts';
-import { createRegistryRouter, listActions } from './core/registry.ts';
+import { createRegistryRouter, listActions, validateActionInput } from './core/registry.ts';
 import { createScheduler, invokeScheduledAction, type Scheduler } from './core/scheduler.ts';
 import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
@@ -21,6 +21,8 @@ import { buildCoreContextLines } from './modules/calendar/context.ts';
 import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
 import { createPush, createPushRouter, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
+import { createAssistantStateStore } from './core/assistant-state-store.ts';
+import { SqliteCheckpointSaver } from './core/assistant-checkpointer.ts';
 import { createPill, createPillRouter } from './core/pill.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
@@ -51,7 +53,8 @@ import {
   type ModuleInstance,
   type RegisteredSpecialist,
 } from './core/module.ts';
-import { TRPCError, type AnyRouter } from '@trpc/server';
+import { callTRPCProcedure, TRPCError, type AnyRouter } from '@trpc/server';
+import { z } from 'zod';
 import { configSchemaOf, createModuleStates, type ModuleStates } from './core/module-states.ts';
 import { findMissingTools, hasToolInPath, type ToolLookup } from './core/module-tools.ts';
 import type { publicModules } from './modules.ts';
@@ -408,6 +411,32 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
         .map(({ path, label }) => ({ path, label }));
     },
   });
+  const assistantStateStore = createAssistantStateStore(deps.db);
+  const assistantCheckpointer = new SqliteCheckpointSaver(assistantStateStore);
+  if (voiceContext) {
+    confirmations.attachHydrator((row) => {
+      const action = listActions(registered).find((item) => item.path === row.action && !item.pageOnly);
+      if (!action) return null;
+      return {
+        validate: async (edited) => {
+          await validateActionInput(registered, action.path, z.record(z.string(), z.unknown()).parse(edited));
+        },
+        run: async (edited) => {
+          const chosen = edited ?? row.input;
+          return callTRPCProcedure({
+            router: registered,
+            path: action.path,
+            type: action.kind,
+            ctx: { ...voiceContext, client: { kind: 'loopback' }, agentRequest: true },
+            getRawInput: async () => chosen,
+            signal: undefined,
+            batchIndex: 0,
+          });
+        },
+      };
+    });
+    confirmations.loadPersisted();
+  }
   const assistant = createAssistantRouter(
     () => registered,
     confirmations,
@@ -419,6 +448,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     llm,
     buildCoreContextLines,
     (name) => states.get(name)?.personalData,
+    assistantCheckpointer,
   );
   effectiveInbox.setSpecialists(
     [...effectiveSpecialists.values()].map(({ name, description, label, chat }) => ({

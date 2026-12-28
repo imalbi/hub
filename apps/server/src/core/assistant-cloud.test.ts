@@ -714,3 +714,150 @@ void test('227: assistant.ask overlaps two local calls when assistant.parallel i
   assert.equal(askSchema.parse(first.json()).result.data.text, 'Fatto in parallelo.');
   assert.equal(askSchema.parse(second.json()).result.data.text, 'Fatto in parallelo.');
 });
+
+void test(
+  'A1: over the cloud prompt cap, the oldest turns are dropped first and the latest stay',
+  { timeout: 15_000 },
+  async (t) => {
+    const cloudBodies: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: configSchema.parse({
+        assistant: {
+          enabled: true,
+          numCtx: 65536,
+          cloud: {
+            url: cloudUrl,
+            apiKey: secretKey,
+            model: 'cloud-model',
+            mode: 'preferred',
+            perMinute: 40,
+          },
+        },
+      }),
+      deps: {
+        run: createFakeDesktop(),
+        hasTool: () => true,
+        fetch: async (input, init) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          if (!url.startsWith(cloudUrl)) throw new Error(`unexpected local call: ${url}`);
+          const parsed = z
+            .object({ messages: z.array(z.object({ role: z.string(), content: z.string() })) })
+            .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+          cloudBodies.push(parsed);
+          const turnNumber = cloudBodies.length;
+          return Response.json({
+            usage: { prompt_tokens: 100 },
+            choices: [{ message: { content: `esito-${String(turnNumber).padStart(2, '0')} ${'z'.repeat(5500)}` } }],
+          });
+        },
+      },
+    });
+    t.after(() => app.close());
+
+    const conversationId = 'conv-cloud-trim';
+    for (let i = 1; i <= 16; i += 1) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/trpc/assistant.ask',
+        payload: { text: `richiesta-${String(i).padStart(2, '0')}`, conversationId },
+      });
+      assert.equal(res.statusCode, 200);
+    }
+
+    const lastUsers = (cloudBodies.at(-1)?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.content);
+    assert.equal(lastUsers.includes('richiesta-01'), false);
+    assert.equal(lastUsers.includes('richiesta-15'), true);
+    assert.equal(lastUsers.at(-1), 'richiesta-16');
+    assert.ok(lastUsers.length > 2, `expected trimmed history to keep recent turns, got ${lastUsers.length}`);
+  },
+);
+
+void test(
+  'B3: when the cloud fails at the second step after a read, the local model finishes and the read runs once',
+  { timeout: 15_000 },
+  async (t) => {
+    let cloudCalls = 0;
+    const localBodies: string[] = [];
+    const warnings: Array<Record<string, unknown>> = [];
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: configSchema.parse({
+        assistant: {
+          enabled: true,
+          numCtx: 16384,
+          cloud: {
+            url: cloudUrl,
+            apiKey: secretKey,
+            model: 'cloud-model',
+            mode: 'preferred',
+            perMinute: 40,
+          },
+        },
+      }),
+      deps: {
+        run: createFakeDesktop(),
+        hasTool: () => true,
+        fetch: async (input, init) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          const body = typeof init?.body === 'string' ? init.body : '';
+          if (url.startsWith(cloudUrl)) {
+            cloudCalls += 1;
+            if (cloudCalls === 1) {
+              return Response.json({
+                usage: { prompt_tokens: 100 },
+                choices: [
+                  {
+                    message: {
+                      content: '',
+                      tool_calls: [
+                        {
+                          id: 'c1',
+                          type: 'function',
+                          function: {
+                            name: 'calendar_range',
+                            arguments: JSON.stringify({ from: '2026-12-14', to: '2026-12-14' }),
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              });
+            }
+            return Response.json({ error: { message: 'backend exploded' } }, { status: 500 });
+          }
+          localBodies.push(body);
+          return Response.json({
+            timings: { prompt_n: 500 },
+            choices: [{ message: { content: 'Dal locale: nessun impegno il 14.' } }],
+          });
+        },
+      },
+    });
+    const warnSchema = z.record(z.string(), z.unknown());
+    app.log.warn = (first: unknown) => {
+      const parsed = warnSchema.safeParse(first);
+      if (parsed.success) warnings.push(parsed.data);
+    };
+    t.after(() => app.close());
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/trpc/assistant.ask',
+      payload: { text: 'cosa ho in agenda il 14 dicembre 2026?' },
+    });
+    assert.equal(res.statusCode, 200);
+    const data = askSchema.parse(res.json()).result.data;
+    assert.equal(cloudCalls, 2);
+    assert.equal(localBodies.length, 1);
+    assert.equal(localBodies[0]?.includes('calendar_range'), true);
+    assert.equal(data.steps.filter((step) => step.status === 'done').length, 1);
+    assert.equal(data.cloud, undefined);
+    assert.equal(data.text, 'Dal locale: nessun impegno il 14.');
+    assert.equal(
+      warnings.some((entry) => entry.event === 'assistant.cloud.failed'),
+      true,
+    );
+  },
+);

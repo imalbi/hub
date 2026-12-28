@@ -417,3 +417,67 @@ export const pushSubscriptions = sqliteTable(
   },
   (table) => [index('push_subs_device_idx').on(table.deviceId)],
 );
+
+// Per-turn LangGraph checkpoints; deleted as soon as the turn finishes or its last waiting proposal closes.
+export const assistantCheckpoints = sqliteTable(
+  'assistant_checkpoints',
+  {
+    threadId: text('thread_id').notNull(),
+    checkpointNs: text('checkpoint_ns').notNull(),
+    checkpointId: text('checkpoint_id').notNull(),
+    parentCheckpointId: text('parent_checkpoint_id'),
+    type: text('type').notNull(),
+    checkpoint: text('checkpoint').notNull(),
+    metadataType: text('metadata_type').notNull(),
+    metadata: text('metadata').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.threadId, table.checkpointNs, table.checkpointId] }),
+    index('assistant_checkpoints_thread_idx').on(table.threadId),
+  ],
+);
+
+// Intermediate task writes linked to an assistant checkpoint.
+export const assistantCheckpointWrites = sqliteTable(
+  'assistant_checkpoint_writes',
+  {
+    threadId: text('thread_id').notNull(),
+    checkpointNs: text('checkpoint_ns').notNull(),
+    checkpointId: text('checkpoint_id').notNull(),
+    taskId: text('task_id').notNull(),
+    idx: integer('idx').notNull(),
+    channel: text('channel').notNull(),
+    taskPath: text('task_path').notNull(),
+    type: text('type').notNull(),
+    value: text('value').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.threadId, table.checkpointNs, table.checkpointId, table.taskId, table.idx] }),
+    index('assistant_checkpoint_writes_thread_idx').on(table.threadId),
+  ],
+);
+
+// Waiting assistant proposals that survive restarts; deleted when confirmed, denied, or expired.
+export const pendingProposals = sqliteTable(
+  'pending_proposals',
+  {
+    id: text('id').primaryKey(),
+    threadId: text('thread_id'),
+    agentId: integer('agent_id').notNull(),
+    name: text('name').notNull(),
+    action: text('action').notNull(),
+    label: text('label').notNull(),
+    inputJson: text('input_json').notNull(),
+    deviceForbidden: integer('device_forbidden', { mode: 'boolean' }).notNull(),
+    turnId: integer('turn_id'),
+    writer: text('writer'),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    status: text('status').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('pending_proposals_thread_idx').on(table.threadId),
+    index('pending_proposals_expires_idx').on(table.expiresAt),
+  ],
+);

@@ -442,71 +442,69 @@ void test('A1: conversationId replays previous request and answer text only, and
   }
 });
 
-void test('A2: conversation context keeps at most the newest 6 turns and fits under num_ctx - 512', async () => {
-  // Unit check of the helper budget & 6-turn cap.
-  const synthetic = Array.from({ length: 8 }, (_, index) => ({
-    request: `req-${index}-${'x'.repeat(60)}`,
-    outcome: `ans-${index}-${'y'.repeat(60)}`,
-  }));
-  assert.deepEqual(
-    buildConversationMessages(synthetic, 5000).map((m) => m.content.slice(0, 5)),
-    ['req-2', 'ans-2', 'req-3', 'ans-3', 'req-4', 'ans-4', 'req-5', 'ans-5', 'req-6', 'ans-6', 'req-7', 'ans-7'],
-  );
-  // Tight budget drops older turns while preserving the newest pair(s).
-  assert.deepEqual(
-    buildConversationMessages(synthetic, 110).map((m) => m.content.slice(0, 5)),
-    ['req-6', 'ans-6', 'req-7', 'ans-7'],
-  );
+void test(
+  'A1: conversation context keeps up to 30 turns, preserves a fact 14 exchanges earlier, and drops oldest under budget',
+  { timeout: 15_000 },
+  async () => {
+    // Unit check of the helper budget & 30-turn cap.
+    const synthetic = Array.from({ length: 35 }, (_, index) => ({
+      request: `req-${String(index).padStart(2, '0')}-${'x'.repeat(40)}`,
+      outcome: `ans-${String(index).padStart(2, '0')}-${'y'.repeat(40)}`,
+    }));
+    const capped = buildConversationMessages(synthetic, 50_000).map((m) => m.content.slice(0, 6));
+    assert.equal(capped.length, 60);
+    assert.equal(capped[0], 'req-05');
+    assert.equal(capped.at(-1), 'ans-34');
 
-  // End-to-end ask check: with 8 turns in history, newest ask sees only the newest 6 (and respects tight numCtx).
-  const seenInSmallCtx: Array<{ messages: Array<{ role: string; content: string }> }> = [];
-  let answerIndex = 0;
-  // A wide context, so this case checks the 6-turn cap alone; the budget is covered by the helper checks above.
-  const app = buildServer({
-    dbPath: ':memory:',
-    config: configSchema.parse({ assistant: { enabled: true, numCtx: 32768 } }),
-    deps: {
-      run: createFakeDesktop(),
-      fetch: async (_input, init) => {
-        const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
-        seenInSmallCtx.push(body);
-        if (!body.messages.some((m) => m.role === 'tool')) {
+    // Tight budget drops older turns while preserving the newest pair(s).
+    assert.deepEqual(
+      buildConversationMessages(synthetic.slice(0, 8), 110).map((m) => m.content.slice(0, 6)),
+      ['req-06', 'ans-06', 'req-07', 'ans-07'],
+    );
+
+    // End-to-end ask check: a fact said 14 exchanges earlier stays in context, and past 30 turns the oldest drop first.
+    const seenRequests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: configSchema.parse({ assistant: { enabled: true, numCtx: 32768 } }),
+      deps: {
+        run: createFakeDesktop(),
+        fetch: async (_input, init) => {
+          const body = chatBodySchema.parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+          seenRequests.push(body);
           return Response.json({
             usage: { prompt_tokens: 100 },
-            choices: [{ message: { content: '', tool_calls: [{ function: { name: 'notes_open', arguments: {} } }] } }],
+            choices: [{ message: { content: `ok-${seenRequests.length}`, tool_calls: [] } }],
           });
-        }
-        answerIndex += 1;
-        return Response.json({
-          usage: { prompt_tokens: 120 },
-          choices: [{ message: { content: `risposta-${answerIndex}`, tool_calls: [] } }],
-        });
+        },
       },
-    },
-  });
-  try {
-    const convId = 'conv-cap-6';
-    for (let i = 1; i <= 8; i += 1) {
-      await app.inject({
-        method: 'POST',
-        url: '/trpc/assistant.ask',
-        payload: { text: `turno-${i}`, conversationId: convId },
-      });
-    }
-    const ninth = await app.inject({
-      method: 'POST',
-      url: '/trpc/assistant.ask',
-      payload: { text: 'turno-9', conversationId: convId },
     });
-    assert.equal(ninth.statusCode, 200);
-    // 2 fetch calls per ask -> index 16 is the first call of turn 9.
-    const ninthMessages = seenInSmallCtx[16]?.messages ?? [];
-    const userHistory = ninthMessages.filter((m) => m.role === 'user').map((m) => m.content);
-    assert.deepEqual(userHistory, ['turno-3', 'turno-4', 'turno-5', 'turno-6', 'turno-7', 'turno-8', 'turno-9']);
-  } finally {
-    await app.close();
-  }
-});
+    try {
+      const convId = 'conv-cap-30';
+      for (let i = 1; i <= 35; i += 1) {
+        const text = i === 1 ? 'turno-1 fatto codice-verde-4417' : `turno-${i}`;
+        await app.inject({
+          method: 'POST',
+          url: '/trpc/assistant.ask',
+          payload: { text, conversationId: convId },
+        });
+      }
+      // 1 fetch call per ask -> index 14 is turn 15 (14 exchanges after turn 1).
+      const fifteenthUsers = (seenRequests[14]?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.content);
+      assert.equal(fifteenthUsers[0], 'turno-1 fatto codice-verde-4417');
+      assert.equal(fifteenthUsers.length, 15);
+
+      // Turn 35 sees only the newest 30 prior turns (5..34) plus turn 35.
+      const lastUsers = (seenRequests[34]?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.content);
+      assert.deepEqual(
+        lastUsers,
+        Array.from({ length: 31 }, (_, i) => `turno-${i + 5}`),
+      );
+    } finally {
+      await app.close();
+    }
+  },
+);
 
 void test('A3: deck cannot use conversation procedures while owner-desk shares the active conversation', async () => {
   const app = buildServer({

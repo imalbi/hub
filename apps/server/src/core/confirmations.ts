@@ -1,6 +1,7 @@
 import { isOwner, type Client } from './auth.ts';
 import { randomUUID } from 'node:crypto';
 import { TRPCError } from '@trpc/server';
+import type { createAssistantStateStore } from './assistant-state-store.ts';
 
 type Request = {
   agentId: number;
@@ -15,6 +16,8 @@ type Request = {
   /** The assistant turn that asked, and the specialist whose thread holds it (null: the main chat). */
   turnId?: number | null;
   writer?: string | null;
+  /** LangGraph checkpoint thread id cleaned up once the proposal closes. */
+  threadId?: string | null;
   validate?: (edited: unknown) => Promise<void>;
   run: (edited?: unknown) => Promise<unknown>;
 };
@@ -24,14 +27,29 @@ type Status =
   | { state: 'failed'; error: string };
 type Entry = Request & { id: string; expiresAt: number; finishedAt?: number; status: Status };
 
+export type ProposalHydrator = (row: {
+  id: string;
+  agentId: number;
+  name: string;
+  action: string;
+  input: unknown;
+  deviceForbidden: boolean;
+  label: string;
+  turnId: number | null;
+  writer: string | null;
+}) => {
+  validate: (edited: unknown) => Promise<void>;
+  run: (edited?: unknown) => Promise<unknown>;
+} | null;
+
 // A proposal being saved stays listed: it may be refused, and its card must still be there to say why.
 const waiting = ({ status, proposal }: Entry) =>
   status.state === 'pending' || (proposal === true && status.state === 'running');
 
 const KEEP_FINISHED_MS = 10 * 60_000;
-// A proposal waits longer: the owner may read it, edit it and come back.
+// Danger actions keep a short window; proposals wait 24 hours (plan 295, O1).
 const TTL_MS = 120_000;
-const PROPOSAL_TTL_MS = 10 * 60_000;
+const PROPOSAL_TTL_MS = 24 * 60 * 60_000;
 type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'> & {
   label: string;
   proposal: boolean;
@@ -42,15 +60,34 @@ type Notice = Pick<Entry, 'id' | 'name' | 'action' | 'input' | 'expiresAt'> & {
 export function createConfirmations(
   now: () => number = Date.now,
   onRequest?: (entry: { id: string; name: string; action: string }) => void,
+  persistence?: {
+    store: ReturnType<typeof createAssistantStateStore>;
+    hydrate?: ProposalHydrator;
+  },
 ) {
   const entries = new Map<string, Entry>();
   const listeners = new Map<(items: Notice[]) => void, Client>();
+  let hydrator = persistence?.hydrate;
+  const store = persistence?.store;
+
+  const scheduleEmit = (delay: number) => {
+    setTimeout(emit, Math.max(0, delay)).unref();
+  };
+
   // Entries hold their `run` closure, so finished ones go after a grace period; `status` answers a gone id as expired.
   const updateExpiry = () => {
+    const currentNow = now();
+    if (store) {
+      const pruned = store.pruneExpiredProposals(currentNow);
+      for (const id of pruned.deletedIds) {
+        const entry = entries.get(id);
+        if (entry && entry.status.state === 'pending') entry.status = { state: 'expired' };
+      }
+    }
     for (const [id, entry] of entries) {
-      if (entry.status.state === 'pending' && now() >= entry.expiresAt) entry.status = { state: 'expired' };
+      if (entry.status.state === 'pending' && currentNow >= entry.expiresAt) entry.status = { state: 'expired' };
       if (entry.status.state === 'pending' || entry.status.state === 'running') continue;
-      if (now() >= (entry.finishedAt ?? entry.expiresAt) + KEEP_FINISHED_MS) entries.delete(id);
+      if (currentNow >= (entry.finishedAt ?? entry.expiresAt) + KEEP_FINISHED_MS) entries.delete(id);
     }
   };
   const list = (client: Client) => {
@@ -79,7 +116,63 @@ export function createConfirmations(
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Confirmation is no longer pending' });
     return entry;
   };
+  const parseInputJson = (raw: string): unknown => {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  };
   return {
+    attachHydrator(next: ProposalHydrator) {
+      hydrator = next;
+    },
+    loadPersisted() {
+      if (!store || !hydrator) return 0;
+      const currentNow = now();
+      store.dropLeftovers();
+      store.pruneExpiredProposals(currentNow);
+      let loaded = 0;
+      for (const row of store.listLiveProposals(currentNow)) {
+        if (entries.has(row.id)) continue;
+        const input = parseInputJson(row.inputJson);
+        const handlers = hydrator({
+          id: row.id,
+          agentId: row.agentId,
+          name: row.name,
+          action: row.action,
+          input,
+          deviceForbidden: row.deviceForbidden,
+          label: row.label,
+          turnId: row.turnId,
+          writer: row.writer,
+        });
+        if (!handlers) continue;
+        entries.set(row.id, {
+          id: row.id,
+          agentId: row.agentId,
+          name: row.name,
+          action: row.action,
+          input,
+          deviceForbidden: row.deviceForbidden,
+          label: row.label,
+          proposal: true,
+          turnId: row.turnId,
+          writer: row.writer,
+          threadId: row.threadId,
+          expiresAt: row.expiresAt,
+          status: { state: 'pending' },
+          validate: handlers.validate,
+          run: handlers.run,
+        });
+        const delay = row.expiresAt - currentNow;
+        scheduleEmit(delay);
+        scheduleEmit(delay + KEEP_FINISHED_MS);
+        loaded += 1;
+      }
+      if (loaded > 0) emit();
+      return loaded;
+    },
     subscribe(listener: (items: Notice[]) => void, client: Client = { kind: 'loopback' }) {
       listeners.set(listener, client);
       listener(list(client));
@@ -90,9 +183,28 @@ export function createConfirmations(
     request(request: Request) {
       if (![...listeners.values()].some((client) => !request.deviceForbidden || isOwner(client))) return null;
       const id = randomUUID();
+      const createdAt = now();
       const ttl = request.proposal ? PROPOSAL_TTL_MS : TTL_MS;
-      entries.set(id, { ...request, id, expiresAt: now() + ttl, status: { state: 'pending' } });
-      for (const delay of [ttl, ttl + KEEP_FINISHED_MS]) setTimeout(emit, delay).unref();
+      const expiresAt = createdAt + ttl;
+      if (request.proposal && store) {
+        store.saveProposal({
+          id,
+          threadId: request.threadId ?? null,
+          agentId: request.agentId,
+          name: request.name,
+          action: request.action,
+          label: request.label ?? request.action,
+          inputJson: JSON.stringify(request.input ?? {}),
+          deviceForbidden: request.deviceForbidden === true,
+          turnId: request.turnId ?? null,
+          writer: request.writer ?? null,
+          expiresAt,
+          status: 'pending',
+          createdAt,
+        });
+      }
+      entries.set(id, { ...request, id, expiresAt, status: { state: 'pending' } });
+      for (const delay of [ttl, ttl + KEEP_FINISHED_MS]) scheduleEmit(delay);
       emit();
       try {
         onRequest?.({ id, name: request.name, action: request.action });
@@ -113,14 +225,19 @@ export function createConfirmations(
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid proposal input' });
         }
       }
+      if (entry.proposal && store && !store.claimProposal(id))
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Confirmation is no longer pending' });
       entry.status = { state: 'running' };
       emit();
       try {
-        entry.status = { state: 'confirmed', result: await entry.run(edited) };
+        const result = await entry.run(edited);
+        entry.status = { state: 'confirmed', result };
+        if (entry.proposal && store) store.deleteProposal(id);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Action failed';
         // A proposal that fails on save must reach the card, not vanish as "ok"; it still waits, so Riprova works.
         if (entry.proposal) {
+          store?.releaseProposal(id);
           entry.status = { state: 'pending' };
           emit();
           // A conflict keeps its code: the same tap can never work, and the card says so.
@@ -135,6 +252,7 @@ export function createConfirmations(
     deny(id: string, client: Client = { kind: 'loopback' }) {
       const entry = requirePending(id);
       if (entry.deviceForbidden && !isOwner(client)) throw new TRPCError({ code: 'FORBIDDEN' });
+      if (entry.proposal && store) store.deleteProposal(id);
       entry.status = { state: 'denied' };
       entry.finishedAt = now();
       emit();

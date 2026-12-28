@@ -135,6 +135,26 @@ void test('B1: an earlier answer that quoted the module is not sent again after 
   assert.doesNotMatch(sent[2]?.text ?? '', /Ottavia/);
 });
 
+void test(
+  'A2: with a long history, turns older than privacy.changedAt are never sent',
+  { timeout: 15_000 },
+  async (t) => {
+    const { post, close, sent, replies } = await setup(t);
+    const conversationId = 'prova-lunga';
+    for (let i = 1; i <= 15; i += 1) {
+      replies.push(answer(`Dettaglio segreto ${i} di Ottavia.`));
+      await post('assistant.ask', { text: `vecchio-${i}`, conversationId });
+    }
+    assert.match(sent[14]?.text ?? '', /"vecchio-1"/);
+    assert.equal((await close(['notes'])).data.ok, true);
+    replies.push(answer('Ecco cosa hai chiesto dopo.'));
+    await post('assistant.ask', { text: 'nuovo-1', conversationId });
+    const afterClose = sent[15]?.text ?? '';
+    assert.doesNotMatch(afterClose, /vecchio-\d+|Ottavia/);
+    assert.match(afterClose, /nuovo-1/);
+  },
+);
+
 void test('B1: a closed specialist answers without calling a model', async (t) => {
   const { post, sent } = await setup(t, { privacy: { closedToAssistant: ['extra'] } });
   const { data } = await post('assistant.ask', { text: 'Chi conosco?', specialist: 'extra' });
