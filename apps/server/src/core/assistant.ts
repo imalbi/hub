@@ -281,20 +281,34 @@ function correctedProposals(
 }
 
 type ContextTurn = {
+  /** The day it was written, "oggi" for today: an old "domani" is not tomorrow. */
+  day?: string | undefined;
   request: string;
   outcome: string;
   /** The proposals this turn made: told as calls with their result, since a model copies a note it reads as its own words. */
   calls?: ReadonlyArray<{ path: string; input: unknown; outcome: string }>;
 };
 
+const dayName = (date: Date) => date.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+
+/** One day line where the day changes; a chat all of today needs none. */
+function dayLines(turns: readonly ContextTurn[]): ContextTurn[] {
+  return turns.map((turn, index) => {
+    const before = index === 0 ? 'oggi' : turns[index - 1]?.day;
+    return { ...turn, day: turn.day === before ? undefined : turn.day };
+  });
+}
+
 export function buildConversationMessages(
   turns: readonly ContextTurn[],
   budgetTokens: number,
 ): LlmChatInput['messages'] {
-  const recent = turns.slice(-MAX_CONTEXT_TURNS).map(turnMessages);
-  let kept: LlmChatInput['messages'] = [];
+  const recent = turns.slice(-MAX_CONTEXT_TURNS);
+  let kept = 0;
   let used = 0;
-  for (const messages of recent.toReversed()) {
+  for (const turn of recent.toReversed()) {
+    // Costed with its day, which is at most what it will carry.
+    const messages = turnMessages(turn);
     const cost = messages.reduce(
       (sum, message) =>
         sum +
@@ -304,12 +318,13 @@ export function buildConversationMessages(
     );
     if (used + cost > budgetTokens) break;
     used += cost;
-    kept = [...messages, ...kept];
+    kept += 1;
   }
-  return kept;
+  return kept ? dayLines(recent.slice(-kept)).flatMap(turnMessages) : [];
 }
 
-function turnMessages({ request, outcome, calls }: ContextTurn): LlmChatInput['messages'] {
+function turnMessages({ day, request: said, outcome, calls }: ContextTurn): LlmChatInput['messages'] {
+  const request = day ? `[${day}] ${said}` : said;
   if (!calls?.length)
     return [
       { role: 'user', content: request },
@@ -688,13 +703,15 @@ export function createAssistantRouter(
           .get(turn.id)
           ?.filter((made) => !isClosed(made.path))
           .map((made) => ({ path: made.path, input: made.input, outcome: proposalOutcome(made, isWaiting) }));
-        return { ...turn, calls };
+        const day = localDay(turn.startedAt) === localDay(new Date()) ? 'oggi' : dayName(turn.startedAt);
+        return { ...turn, day, calls };
       });
       const contextMessages = buildConversationMessages(conversationTurns, budgetTokens);
       const messages: LlmChatInput['messages'] = [
         { role: 'system', content: systemPrompt },
         ...contextMessages,
-        { role: 'user', content: asked },
+        // Under an older day's line, today's message has to say it is today's.
+        { role: 'user', content: (conversationTurns.at(-1)?.day ?? 'oggi') === 'oggi' ? asked : `[oggi] ${asked}` },
       ];
       if (input.clarification) {
         messages.push(
@@ -715,7 +732,7 @@ export function createAssistantRouter(
         for (let start = 0; start <= conversationTurns.length; start += 1) {
           const cloudMessages = [
             ...messages.slice(0, 1),
-            ...conversationTurns.slice(start).flatMap(turnMessages),
+            ...dayLines(conversationTurns.slice(start)).flatMap(turnMessages),
             ...currentTurnMessages,
           ];
           if (fits(cloudMessages)) return { cloud: true, tools, messages: cloudMessages, offered: actions };

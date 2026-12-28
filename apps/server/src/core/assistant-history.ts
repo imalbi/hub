@@ -403,7 +403,12 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
         ];
         if (excludeId !== null) conditions.push(ne(assistantTurns.id, excludeId));
         return db
-          .select({ id: assistantTurns.id, request: assistantTurns.request, outcome: assistantTurns.outcome })
+          .select({
+            id: assistantTurns.id,
+            startedAt: assistantTurns.startedAt,
+            request: assistantTurns.request,
+            outcome: assistantTurns.outcome,
+          })
           .from(assistantTurns)
           .where(and(...conditions))
           .orderBy(desc(assistantTurns.startedAt), desc(assistantTurns.id))
@@ -412,7 +417,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
           .toReversed()
           .flatMap((row) =>
             row.request && row.outcome && row.request.trim().length > 0 && row.outcome.trim().length > 0
-              ? [{ id: row.id, request: row.request, outcome: row.outcome }]
+              ? [{ id: row.id, startedAt: row.startedAt, request: row.request, outcome: row.outcome }]
               : [],
           );
       } catch {

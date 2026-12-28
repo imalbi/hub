@@ -86,3 +86,48 @@ void test('a read that fails beside one that worked still gets an answer', { tim
   );
   assert.equal(text, 'Hai le note aperte, la sonda non risponde.');
 });
+
+void test(
+  'a message from an earlier day says its day, so its "domani" is not read as today\'s',
+  { timeout: 15_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 27, 17, 0).getTime() });
+    const users: string[][] = [];
+    const app = buildServer({
+      dbPath: ':memory:',
+      config: configSchema.parse({ assistant: { enabled: true } }),
+      deps: {
+        run: createFakeDesktop(),
+        fetch: async (_input, init) => {
+          const sent = z
+            .object({ messages: z.array(z.object({ role: z.string(), content: z.string() })) })
+            .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+          users.push(sent.messages.filter((message) => message.role === 'user').map((message) => message.content));
+          return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: { content: 'Va bene.' } }] });
+        },
+      },
+    });
+    t.after(() => app.close());
+    const say = (text: string) =>
+      app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text, conversationId: 'due-giorni' } });
+
+    await say('domani resto a casa');
+    await say('anche la sera');
+    assert.deepEqual(users.at(-1), ['domani resto a casa', 'anche la sera']);
+
+    t.mock.timers.tick(24 * 60 * 60_000);
+    await say('che impegni ho domani?');
+    assert.deepEqual(users.at(-1), [
+      '[domenica 27 dicembre] domani resto a casa',
+      'anche la sera',
+      '[oggi] che impegni ho domani?',
+    ]);
+    await say('e dopodomani?');
+    assert.deepEqual(users.at(-1), [
+      '[domenica 27 dicembre] domani resto a casa',
+      'anche la sera',
+      '[oggi] che impegni ho domani?',
+      'e dopodomani?',
+    ]);
+  },
+);
