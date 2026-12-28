@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "bb6e1e5e-79b5-4bbf-b509-3814fe7b3204",
+  "id": "c1a143a3-a346-4f00-89a5-ecbb90783487",
   "prevIds": [
     "593241b4-026e-465a-b5e6-6a6ba3555fa3"
   ],
@@ -16,14 +16,6 @@
     },
     {
       "name": "agents",
-      "entityType": "tables"
-    },
-    {
-      "name": "assistant_checkpoint_writes",
-      "entityType": "tables"
-    },
-    {
-      "name": "assistant_checkpoints",
       "entityType": "tables"
     },
     {
@@ -381,186 +373,6 @@
       "notNull": true,
       "autoincrement": false,
       "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "thread_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "checkpoint_ns",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "checkpoint_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "task_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "idx",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "channel",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "task_path",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "type",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "value",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "thread_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "checkpoint_ns",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "checkpoint_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "parent_checkpoint_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "type",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "checkpoint",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "metadata_type",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "metadata",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "created_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
       "generated": null,
       "entityType": "columns"
     },
@@ -2126,16 +1938,6 @@
     },
     {
       "table": "pending_proposals",
-      "name": "thread_id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "pending_proposals",
       "name": "agent_id",
       "type": "integer",
       "notNull": true,
@@ -2607,34 +2409,6 @@
       "entityType": "indexes"
     },
     {
-      "table": "assistant_checkpoint_writes",
-      "name": "assistant_checkpoint_writes_thread_idx",
-      "columns": [
-        {
-          "value": "thread_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "assistant_checkpoints_thread_idx",
-      "columns": [
-        {
-          "value": "thread_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
       "table": "calendar_people",
       "name": "calendar_people_name_idx",
       "columns": [
@@ -2644,20 +2418,6 @@
         }
       ],
       "isUnique": true,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_proposals",
-      "name": "pending_proposals_thread_idx",
-      "columns": [
-        {
-          "value": "thread_id",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -2764,30 +2524,6 @@
       "onDelete": "CASCADE",
       "nameExplicit": false,
       "entityType": "fks"
-    },
-    {
-      "table": "assistant_checkpoint_writes",
-      "name": "assistant_checkpoint_writes_pk",
-      "columns": [
-        "thread_id",
-        "checkpoint_ns",
-        "checkpoint_id",
-        "task_id",
-        "idx"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "assistant_checkpoints",
-      "name": "assistant_checkpoints_pk",
-      "columns": [
-        "thread_id",
-        "checkpoint_ns",
-        "checkpoint_id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
     },
     {
       "table": "calendar_event_people",

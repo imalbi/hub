@@ -18,7 +18,7 @@ import { peerOffline } from './core/errors.ts';
 import { createFiles } from './core/files.ts';
 import { registerMcp } from './core/mcp.ts';
 import { createConfirmations } from './core/confirmations.ts';
-import { createAssistantStateStore } from './core/assistant-state-store.ts';
+import { createProposalStore } from './core/proposal-store.ts';
 import { registerFiles } from './core/file-routes.ts';
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -355,7 +355,7 @@ export function buildServer({
     ({ name }) => {
       push.notify({ title: `Conferma richiesta: ${name}`, url: '/chat' });
     },
-    { store: createAssistantStateStore(db) },
+    { store: createProposalStore(db) },
   );
   deps.onConfirmations?.(confirmations);
   /** A node's token is read only from `Authorization: Bearer`, never the query string, and never logged. */

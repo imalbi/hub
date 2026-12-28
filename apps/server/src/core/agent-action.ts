@@ -17,7 +17,6 @@ export async function callAgentAction(
     internal = false,
     propose = false,
     askedIn,
-    threadId,
     onConfirmed,
     confirmedExecution,
   }: {
@@ -27,8 +26,6 @@ export async function callAgentAction(
     propose?: boolean;
     /** The assistant's message this call answers, so its card stands under it. */
     askedIn?: { turnId: number | null; writer: string | null };
-    /** LangGraph checkpoint thread id cleaned up when this proposal closes. */
-    threadId?: string | null;
     /** Runs after a confirmed action succeeds, with the input really saved (the owner may have edited it). */
     onConfirmed?: (input: unknown, result: unknown) => void;
     confirmedExecution?: { deviceForbidden: boolean; run: (invoke: () => Promise<unknown>) => Promise<unknown> };
@@ -66,7 +63,6 @@ export async function callAgentAction(
         label: action.label,
         proposal: propose,
         ...askedIn,
-        ...(threadId !== undefined ? { threadId } : {}),
         validate: async (edited) => {
           await validateActionInput(router, action.path, z.record(z.string(), z.unknown()).parse(edited));
         },

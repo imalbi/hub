@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { callTRPCProcedure, TRPCError, type AnyRouter } from '@trpc/server';
 import {
   AIMessage,
@@ -46,7 +45,6 @@ import { isPeerOffline } from './errors.ts';
 import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followup.ts';
 import { MAX_CONTEXT_TURNS, MAX_TURN_ACTIONS, type createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
-import type { SqliteCheckpointSaver } from './assistant-checkpointer.ts';
 import { LlmUnavailableError, type LlmCapability, type LlmChatInput, type LlmOptions } from './capabilities.ts';
 import {
   HubChatModel,
@@ -393,7 +391,6 @@ export function createAssistantRouter(
   // The dated calendar and notes lines come from the Calendario module, wired by router.ts.
   coreContext: CoreContext = (_db, now) => ({ today: localDay(now), lines: [] }),
   personalDataOf: (module: string) => PersonalData | undefined = () => undefined,
-  checkpointer?: SqliteCheckpointSaver,
 ) {
   const activeLlm = llm ?? disabledLlm;
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
@@ -496,7 +493,6 @@ export function createAssistantRouter(
         : {}),
     });
     const askedIn = { turnId: turn.id, writer: handedOff ? null : (activeSpecialist?.name ?? null) };
-    const threadId = `turn:${turn.id ?? randomUUID()}`;
     const stopPlanning = turn.time('planningMs');
     let stopExecution: (() => void) | undefined;
     const steps: AssistantStep[] = [];
@@ -1371,7 +1367,6 @@ export function createAssistantRouter(
                 internal: true,
                 propose: action.propose,
                 askedIn,
-                ...(action.propose ? { threadId } : {}),
                 onConfirmed: (saved, value) => {
                   proposal.input = saved;
                   proposal.savedId = savedIdSchema.safeParse(value).data?.id ?? savedIdSchema.safeParse(saved).data?.id;
@@ -1441,7 +1436,6 @@ export function createAssistantRouter(
       const agent = createAgent({
         model: chatModel,
         tools: agentTools,
-        ...(checkpointer ? { checkpointer } : {}),
         middleware: [
           modelCallLimitMiddleware({ runLimit: MAX_READ_ROUNDS + 3, exitBehavior: 'error' }),
           toolCallLimitMiddleware({ runLimit: MAX_TURN_ACTIONS * MAX_READ_ROUNDS, exitBehavior: 'error' }),
@@ -1452,7 +1446,7 @@ export function createAssistantRouter(
       try {
         await agent.invoke(
           { messages: toLangChainMessages(localSource.messages) },
-          { configurable: { thread_id: threadId }, signal: requestSignal, recursionLimit: 60 },
+          { signal: requestSignal, recursionLimit: 60 },
         );
       } catch (error) {
         if (!requestSignal?.aborted) throw error;
@@ -1646,7 +1640,6 @@ export function createAssistantRouter(
       });
       throw error;
     } finally {
-      await checkpointer?.deleteUnlessProposed(threadId);
       stopPlanning();
       stopExecution?.();
       if (!ctx.assistantTurn) turn.finish();

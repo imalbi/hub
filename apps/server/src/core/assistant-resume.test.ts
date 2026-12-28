@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { z } from 'zod';
 import { openDb } from '../db/index.ts';
-import { assistantCheckpoints, assistantCheckpointWrites, pendingProposals } from '../db/schema.ts';
+import { pendingProposals } from '../db/schema.ts';
 import { buildServer } from '../server.ts';
 import { createFakeDesktop } from '../testing/fake-desktop.ts';
-import { createAssistantStateStore } from './assistant-state-store.ts';
+import { createProposalStore } from './proposal-store.ts';
 import { configSchema } from './config.ts';
 import { createConfirmations } from './confirmations.ts';
 
@@ -18,14 +18,10 @@ const eventsSchema = z.object({
 const calendarRange =
   '/trpc/calendar.range?input=' + encodeURIComponent(JSON.stringify({ from: '2026-12-14', to: '2026-12-14' }));
 
-function countTables(dbPath: string) {
+function savedProposals(dbPath: string) {
   const db = openDb(dbPath);
   try {
-    return {
-      proposals: db.select().from(pendingProposals).all().length,
-      checkpoints: db.select().from(assistantCheckpoints).all().length,
-      writes: db.select().from(assistantCheckpointWrites).all().length,
-    };
+    return db.select().from(pendingProposals).all().length;
   } finally {
     db.$client.close();
   }
@@ -70,7 +66,7 @@ void test('O1: proposals wait 24 hours while danger confirmations keep 2 minutes
   let now = 1_000;
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
-  const store = createAssistantStateStore(db);
+  const store = createProposalStore(db);
   const confirmations = createConfirmations(() => now, undefined, { store });
   t.after(confirmations.subscribe(() => {}));
 
@@ -132,8 +128,7 @@ void test(
     assert.equal(first.pending().length, 1);
     const savedProposalId = first.pending()[0]?.id ?? '';
     assert.ok(savedProposalId);
-    assert.equal(countTables(dbPath).proposals, 1);
-    assert.ok(countTables(dbPath).checkpoints > 0);
+    assert.equal(savedProposals(dbPath), 1);
 
     await first.close();
 
@@ -162,68 +157,64 @@ void test(
       events.map((event) => [event.title, event.start]),
       [['Colloquio Aurora', '11:30']],
     );
-    assert.deepEqual(countTables(dbPath), { proposals: 0, checkpoints: 0, writes: 0 });
+    assert.equal(savedProposals(dbPath), 0);
   },
 );
 
-void test(
-  'C2: denied, expired, and non-waiting turns leave no state in checkpoint tables',
-  { timeout: 15_000 },
-  async (t) => {
-    const dir = mkdtempSync(join(tmpdir(), 'hub-slice-c2-'));
-    const dbPath = join(dir, 'hub.db');
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
+void test('C2: denied, expired, and non-waiting turns leave no saved proposal', { timeout: 15_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-slice-c2-'));
+  const dbPath = join(dir, 'hub.db');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
 
-    const replies: Array<{ text: string; calls?: Array<{ name: string; args: Record<string, unknown> }> }> = [
-      { text: 'Nessun problema.' },
-      { text: '', calls: [{ name: 'calendar_add', args: { title: 'Spesa', day: '2026-12-14' } }] },
-      { text: '', calls: [{ name: 'calendar_add', args: { title: 'Corsa', day: '2026-12-14' } }] },
-    ];
-    const server = makeServer(dbPath, async () => {
-      const next = replies.shift() ?? { text: 'Ok.' };
-      return Response.json({
-        usage: { prompt_tokens: 100 },
-        choices: [
-          {
-            message: {
-              content: next.text,
-              ...(next.calls
-                ? { tool_calls: next.calls.map(({ name, args }) => ({ function: { name, arguments: args } })) }
-                : {}),
-            },
+  const replies: Array<{ text: string; calls?: Array<{ name: string; args: Record<string, unknown> }> }> = [
+    { text: 'Nessun problema.' },
+    { text: '', calls: [{ name: 'calendar_add', args: { title: 'Spesa', day: '2026-12-14' } }] },
+    { text: '', calls: [{ name: 'calendar_add', args: { title: 'Corsa', day: '2026-12-14' } }] },
+  ];
+  const server = makeServer(dbPath, async () => {
+    const next = replies.shift() ?? { text: 'Ok.' };
+    return Response.json({
+      usage: { prompt_tokens: 100 },
+      choices: [
+        {
+          message: {
+            content: next.text,
+            ...(next.calls
+              ? { tool_calls: next.calls.map(({ name, args }) => ({ function: { name, arguments: args } })) }
+              : {}),
           },
-        ],
-      });
+        },
+      ],
     });
-    t.after(() => server.close());
+  });
+  t.after(() => server.close());
 
-    // Plain answer: zero checkpoints remain immediately.
-    await server.app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'Ciao' } });
-    assert.deepEqual(countTables(dbPath), { proposals: 0, checkpoints: 0, writes: 0 });
+  // Plain answer: zero checkpoints remain immediately.
+  await server.app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'Ciao' } });
+  assert.equal(savedProposals(dbPath), 0);
 
-    // Denied proposal: zero rows remain.
-    await server.app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'Segna spesa lunedì' } });
-    assert.equal(server.pending().length, 1);
-    assert.equal(countTables(dbPath).proposals, 1);
-    server.confirmations.deny(server.pending()[0]?.id ?? '');
-    assert.deepEqual(countTables(dbPath), { proposals: 0, checkpoints: 0, writes: 0 });
+  // Denied proposal: zero rows remain.
+  await server.app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'Segna spesa lunedì' } });
+  assert.equal(server.pending().length, 1);
+  assert.equal(savedProposals(dbPath), 1);
+  server.confirmations.deny(server.pending()[0]?.id ?? '');
+  assert.equal(savedProposals(dbPath), 0);
 
-    // Expired proposal: force expiry in DB and confirm cleanup.
-    await server.app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'Segna corsa lunedì' } });
-    const expiringId = server.pending()[0]?.id ?? '';
-    assert.ok(expiringId);
-    const db = openDb(dbPath);
-    try {
-      db.update(pendingProposals)
-        .set({ expiresAt: new Date(Date.now() - 1_000) })
-        .run();
-    } finally {
-      db.$client.close();
-    }
-    assert.equal(server.confirmations.status(expiringId, 0).state, 'expired');
-    assert.deepEqual(countTables(dbPath), { proposals: 0, checkpoints: 0, writes: 0 });
-  },
-);
+  // Expired proposal: force expiry in DB and confirm cleanup.
+  await server.app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'Segna corsa lunedì' } });
+  const expiringId = server.pending()[0]?.id ?? '';
+  assert.ok(expiringId);
+  const db = openDb(dbPath);
+  try {
+    db.update(pendingProposals)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .run();
+  } finally {
+    db.$client.close();
+  }
+  assert.equal(server.confirmations.status(expiringId, 0).state, 'expired');
+  assert.equal(savedProposals(dbPath), 0);
+});
 
 void test(
   'C3: a module closed while a proposal waits leaks none of its card data to the model',
@@ -298,41 +289,12 @@ void test(
   },
 );
 
-void test(
-  'a waiting danger action leaves no saved state: it has no proposal to close it',
-  { timeout: 15_000 },
-  async (t) => {
-    const dir = mkdtempSync(join(tmpdir(), 'hub-slice-c-danger-'));
-    const dbPath = join(dir, 'hub.db');
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const server = makeServer(dbPath, async () =>
-      Response.json({
-        usage: { prompt_tokens: 100 },
-        choices: [{ message: { content: '', tool_calls: [{ function: { name: 'system_powerOff', arguments: {} } }] } }],
-      }),
-    );
-    const res = await server.app.inject({
-      method: 'POST',
-      url: '/trpc/assistant.ask',
-      payload: { text: 'spegni il pc' },
-    });
-    assert.equal(res.statusCode, 200);
-    assert.equal(server.pending()[0]?.action, 'system.powerOff');
-    await server.close();
-    assert.deepEqual(countTables(dbPath), { proposals: 0, checkpoints: 0, writes: 0 });
-  },
-);
-
-void test('a start after a crash drops half-saved proposals and state nothing waits on', { timeout: 15_000 }, (t) => {
+void test('a start after a crash never offers again a save cut short', { timeout: 15_000 }, (t) => {
   const db = openDb(':memory:');
   t.after(() => db.$client.close());
-  const store = createAssistantStateStore(db);
-  const checkpoint = { checkpointNs: '', parentCheckpointId: null, type: 'json', checkpoint: '', metadataType: 'json' };
-  store.putCheckpoint({ ...checkpoint, threadId: 'turn:1', checkpointId: 'a', metadata: '', createdAt: 1 });
-  store.putCheckpoint({ ...checkpoint, threadId: 'turn:2', checkpointId: 'b', metadata: '', createdAt: 1 });
-  store.saveProposal({
+  const store = createProposalStore(db);
+  store.save({
     id: 'half-saved',
-    threadId: 'turn:2',
     agentId: 0,
     name: 'assistente',
     action: 'calendar.add',
@@ -341,14 +303,13 @@ void test('a start after a crash drops half-saved proposals and state nothing wa
     deviceForbidden: false,
     turnId: 2,
     writer: null,
-    expiresAt: 10_000,
+    expiresAt: new Date(10_000),
     status: 'running',
-    createdAt: 1,
+    createdAt: new Date(1),
   });
   const confirmations = createConfirmations(() => 2, undefined, { store, hydrate: () => null });
 
   confirmations.loadPersisted();
 
   assert.equal(db.select().from(pendingProposals).all().length, 0);
-  assert.equal(db.select().from(assistantCheckpoints).all().length, 0);
 });

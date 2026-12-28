@@ -21,8 +21,6 @@ import { buildCoreContextLines } from './modules/calendar/context.ts';
 import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
 import { createPush, createPushRouter, resolveVapidSubject, type PushService } from './core/push.ts';
 import { createAssistantHistory } from './core/assistant-history.ts';
-import { createAssistantStateStore } from './core/assistant-state-store.ts';
-import { SqliteCheckpointSaver } from './core/assistant-checkpointer.ts';
 import { createPill, createPillRouter } from './core/pill.ts';
 import { createVoice, type VoiceDeps } from './core/voice.ts';
 import { voiceRuntime } from './core/voice-runtime.ts';
@@ -411,8 +409,6 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
         .map(({ path, label }) => ({ path, label }));
     },
   });
-  const assistantStateStore = createAssistantStateStore(deps.db);
-  const assistantCheckpointer = new SqliteCheckpointSaver(assistantStateStore);
   if (voiceContext) {
     confirmations.attachHydrator((row) => {
       const action = listActions(registered).find((item) => item.path === row.action && !item.pageOnly);
@@ -448,7 +444,6 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     llm,
     buildCoreContextLines,
     (name) => states.get(name)?.personalData,
-    assistantCheckpointer,
   );
   effectiveInbox.setSpecialists(
     [...effectiveSpecialists.values()].map(({ name, description, label, chat }) => ({
