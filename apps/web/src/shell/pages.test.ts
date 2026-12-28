@@ -44,3 +44,30 @@ void test('tiles go before the tail, so the holds stay last', () => {
     'off',
   ]);
 });
+
+void test('unpositioned tiles skip an own page even when it has room', () => {
+  const deck = { id: 'study', label: 'Study', tiles: ['study'] };
+  const withRoom = [
+    { id: 'desk', label: 'Desk', tiles: ['a'], count: 12 },
+    { id: 'system', label: 'System', tiles: ['power', 'off'], count: 2, tail: 1 },
+    { id: 'display', label: 'Monitor', tiles: ['pc'], count: 1, own: true },
+  ];
+  assert.deepEqual(
+    placeDeckTiles(withRoom, deck).map((page) => ({ id: page.id, tiles: page.tiles })),
+    [
+      { id: 'desk', tiles: ['a'] },
+      { id: 'system', tiles: ['power', 'study', 'off'] },
+      { id: 'display', tiles: ['pc'] },
+    ],
+  );
+  const full = withRoom.map((page) => (page.own ? page : { ...page, count: 12 }));
+  assert.deepEqual(
+    placeDeckTiles(full, deck).map((page) => ({ id: page.id, tiles: page.tiles })),
+    [
+      { id: 'desk', tiles: ['a'] },
+      { id: 'system', tiles: ['power', 'off'] },
+      { id: 'display', tiles: ['pc'] },
+      { id: 'study', tiles: ['study'] },
+    ],
+  );
+});

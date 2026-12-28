@@ -31,6 +31,8 @@ type Page = {
   tiles: ComponentType[];
   /** Below the tiles, for a page that needs more than buttons. */
   extra?: ComponentType;
+  /** Opened by a module for itself: unpositioned tiles from other modules never land here. */
+  own?: boolean;
 };
 
 /** The deck's pages, mirroring the desk zones, in swipe order. */
@@ -133,7 +135,7 @@ export function useDeckPages() {
     if (!deck || !isOn(module.name) || deck.at === undefined) continue;
     const target = result.find((page) => page.id === deck.page);
     if (target) target.tiles.splice(deck.at, 0, ...deck.tiles);
-    else result.push(deck);
+    else result.push({ ...deck, own: true });
   }
   if (hasWakeTargets && !wakeAwake && isOn('wake')) {
     result.find((page) => page.id === 'desk')?.tiles.push(WakeTile);

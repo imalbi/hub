@@ -1,14 +1,15 @@
-type Page<T, L, E> = { id: string; label: L; tiles: T[]; count: number; tail?: number; extra?: E };
+type Page<T, L, E> = { id: string; label: L; tiles: T[]; count: number; tail?: number; extra?: E; own?: boolean };
 
 /**
  * Places a module's unpositioned tiles together on the last page with room for all of them (12 rendered tiles a page),
- * before that page's `tail` (Sistema's holds stay last, board D1); with no room anywhere they get a page of their own.
+ * skipping pages a module opened for itself (`own`), before that page's `tail` (Sistema's holds stay last, board D1);
+ * with no room anywhere they get a page of their own.
  */
 export function placeDeckTiles<T, L, E>(
   pages: Page<T, L, E>[],
   deck: { id: string; label: L; tiles: T[] },
 ): Page<T, L, E>[] {
-  const index = pages.findLastIndex((page) => page.count + deck.tiles.length <= 12);
+  const index = pages.findLastIndex((page) => !page.own && page.count + deck.tiles.length <= 12);
   if (index < 0) {
     let id = deck.id;
     let suffix = 2;

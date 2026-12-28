@@ -161,8 +161,10 @@ export type ModuleUI = {
    */
   systemRows?: ComponentType | ComponentType[];
   /**
-   * `page` names an existing deck page to add the tiles to, instead of a page of their own. Tiles are appended; `at`
-   * inserts them at that index instead, and then `page: 'desk'` means Scrivania itself, not its overflow page Scrivania 2.
+   * `page` names an existing deck page to add the tiles to, instead of a page of their own. Without `at`, tiles go
+   * together to the last shared page with room (skipping pages another module opened for itself). With `at` and a
+   * matching `page` they are inserted at that index (`page: 'desk'` means Scrivania itself); with `at` and no matching
+   * `page` they open a page of their own that never receives other modules' unpositioned tiles.
    */
   deck?: { id: string; label: () => string; tiles: ComponentType[]; page?: string; at?: number };
   /**
