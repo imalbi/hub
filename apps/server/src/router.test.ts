@@ -77,6 +77,7 @@ void test('every mutation carries an Italian label and an English description in
     'audio.toggleMicMute',
     'audio.toggleMute',
     'backup.run',
+    'bar.run',
     'calendar.add',
     'calendar.addPeople',
     'calendar.addSeries',

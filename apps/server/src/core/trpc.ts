@@ -44,6 +44,8 @@ export type ActionMeta = {
   runsOn?: `capability:${string}`;
   /** Fire-and-forget primary action callable by a paired secondary via a `report` node-link frame. */
   nodeReport?: boolean;
+  /** Opt-in action callable from the desktop bar through `bar.run` (and `bar-ask` on the primary). */
+  fromBar?: boolean;
   job?: boolean;
   timeoutMs?: number;
 };

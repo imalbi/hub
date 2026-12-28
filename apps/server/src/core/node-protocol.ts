@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { themeValuesSchema } from './theme-values.ts';
 import { assistantAnswerSchema } from './assistant.ts';
 
-export const NODE_PROTOCOL = 8;
+export const NODE_PROTOCOL = 9;
+export const BAR_MAX_JSON_BYTES = 4096;
 export const BAR_SEARCH_MAX_ROWS = 6;
 export const BAR_SEARCH_MAX_TITLE = 160;
 export const BAR_SEARCH_MAX_EXCERPT = 200;
@@ -178,6 +179,27 @@ export const searchAskFrameSchema = z.strictObject({
 
 export type SearchAskFrame = z.infer<typeof searchAskFrameSchema>;
 
+/** Returns true when `value` JSON-encodes within `BAR_MAX_JSON_BYTES` UTF-8 bytes (or is undefined). */
+export function fitsBarJsonBytes(value: unknown): boolean {
+  if (value === undefined) return true;
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
+    return false;
+  }
+  return Buffer.byteLength(encoded, 'utf8') <= BAR_MAX_JSON_BYTES;
+}
+
+export const barAskFrameSchema = z.strictObject({
+  t: z.literal('bar-ask'),
+  reqId: z.string().min(1),
+  path: z.string().min(1),
+  input: z.unknown().refine(fitsBarJsonBytes, 'Input too large').optional(),
+});
+
+export type BarAskFrame = z.infer<typeof barAskFrameSchema>;
+
 export const reportFrameSchema = z.strictObject({
   t: z.literal('report'),
   action: z.string().min(1),
@@ -197,6 +219,7 @@ export const secondaryFrameSchema = z.discriminatedUnion('t', [
   llmResFrameSchema,
   assistantAskFrameSchema,
   searchAskFrameSchema,
+  barAskFrameSchema,
   reportFrameSchema,
   cancelFrameSchema,
 ]);
@@ -255,6 +278,25 @@ export const searchResFrameSchema = z.discriminatedUnion('ok', [searchResOkFrame
 
 export type SearchResFrame = z.infer<typeof searchResFrameSchema>;
 
+const barResOkFrameSchema = z.strictObject({
+  t: z.literal('bar-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(true),
+  data: z.unknown().refine(fitsBarJsonBytes, 'Response too large').optional(),
+});
+
+const barResErrFrameSchema = z.strictObject({
+  t: z.literal('bar-res'),
+  reqId: z.string().min(1),
+  ok: z.literal(false),
+  code: z.string().min(1),
+  message: z.string().max(300),
+});
+
+export const barResFrameSchema = z.discriminatedUnion('ok', [barResOkFrameSchema, barResErrFrameSchema]);
+
+export type BarResFrame = z.infer<typeof barResFrameSchema>;
+
 export const primaryFrameSchema = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('req'),
@@ -293,6 +335,7 @@ export const primaryFrameSchema = z.discriminatedUnion('t', [
   llmFetchFrameSchema,
   assistantResFrameSchema,
   searchResFrameSchema,
+  barResFrameSchema,
 ]);
 
 export type PrimaryFrame = z.infer<typeof primaryFrameSchema>;

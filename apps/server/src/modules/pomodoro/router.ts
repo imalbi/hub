@@ -5,11 +5,11 @@ import { protectedProcedure, router } from '../../core/trpc.ts';
 
 export function createPomodoroRouter(pomodoro: PomodoroLive) {
   return router({
-    state: protectedProcedure.query(() => pomodoro.state()),
+    state: protectedProcedure.meta({ fromBar: true }).query(() => pomodoro.state()),
     today: protectedProcedure.query(() => pomodoro.today()),
     onState: protectedProcedure.subscription(({ signal }) => pomodoro.subscribe(signal)),
     start: protectedProcedure
-      .meta({ label: 'Avvia Pomodoro', description: 'Start a Pomodoro focus session from idle' })
+      .meta({ label: 'Avvia Pomodoro', description: 'Start a Pomodoro focus session from idle', fromBar: true })
       .mutation(() => pomodoro.act('start')),
     // Separate from start so the palette keeps running "Avvia Pomodoro" without a form.
     startTagged: protectedProcedure
@@ -24,10 +24,11 @@ export function createPomodoroRouter(pomodoro: PomodoroLive) {
       .meta({
         label: 'Metti in pausa Pomodoro',
         description: 'Pause the current Pomodoro phase, preserving its remaining time',
+        fromBar: true,
       })
       .mutation(() => pomodoro.act('pause')),
     resume: protectedProcedure
-      .meta({ label: 'Riprendi Pomodoro', description: 'Resume the paused Pomodoro phase' })
+      .meta({ label: 'Riprendi Pomodoro', description: 'Resume the paused Pomodoro phase', fromBar: true })
       .mutation(() => pomodoro.act('resume')),
     skip: protectedProcedure
       .meta({
@@ -39,6 +40,7 @@ export function createPomodoroRouter(pomodoro: PomodoroLive) {
       .meta({
         label: 'Ferma Pomodoro',
         description: 'Stop Pomodoro and return to idle without completing the current phase',
+        fromBar: true,
       })
       .mutation(() => pomodoro.act('stop')),
     configure: protectedProcedure

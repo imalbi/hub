@@ -885,3 +885,87 @@ void test('A1/A2: node-hub drops bad search rows, cancels superseded search, and
   assert.equal(serializedLogs.includes('SECRET_NEW_TITLE'), false);
   assert.equal(serializedLogs.includes('BAD_FOREIGN_HREF'), false);
 });
+
+void test(
+  'A1/A2: node-hub answers bar-ask once per frame, passes error codes, caps the answer and logs no payload',
+  { timeout: 5_000 },
+  async (t) => {
+    const { db, rows } = setupDb(t);
+    const logs: Array<Record<string, unknown>> = [];
+    const collect = (obj: Record<string, unknown>) => logs.push(obj);
+    const hub = createNodeHub({
+      db,
+      role: 'primary',
+      hubVersion: '1.0.0',
+      buildId: 'abc',
+      log: { info: collect, warn: collect, error: collect },
+    });
+    t.after(() => hub.close());
+
+    const calls: Array<{ path: string; input: unknown }> = [];
+    let release = () => {};
+    let slowAborted = false;
+    hub.setBar(async (path, input, signal) => {
+      calls.push({ path, input });
+      if (path === 'demo.refused') throw new TRPCError({ code: 'FORBIDDEN', message: 'Not from the bar' });
+      if (path === 'demo.big') return 'x'.repeat(5_000);
+      if (path === 'demo.slow') {
+        signal.addEventListener('abort', () => (slowAborted = true), { once: true });
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return { secret: 'SECRET_ANSWER' };
+    });
+
+    const socket = new FakeNodeSocket();
+    hub.attach({ peerId: rows[0].id, nodeId: 'pc-main', expiresAt: rows[0].expiresAt.getTime() }, socket);
+    socket.receive(validHello());
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const answers = () => socket.sent.map((raw): unknown => JSON.parse(raw));
+
+    // A slow call is not cancelled by the ones behind it, unlike the search.
+    socket.receive({ t: 'bar-ask', reqId: 'b-slow', path: 'demo.slow' });
+    socket.receive({ t: 'bar-ask', reqId: 'b-ok', path: 'demo.ok', input: { secret: 'SECRET_INPUT' } });
+    await flush();
+    assert.deepEqual(answers(), [{ t: 'bar-res', reqId: 'b-ok', ok: true, data: { secret: 'SECRET_ANSWER' } }]);
+    assert.equal(slowAborted, false);
+    assert.deepEqual(calls.at(-1), { path: 'demo.ok', input: { secret: 'SECRET_INPUT' } });
+
+    socket.receive({ t: 'cancel', reqId: 'b-slow' });
+    release();
+    await flush();
+    assert.equal(slowAborted, true);
+    assert.equal(socket.sent.length, 1);
+
+    socket.receive({ t: 'bar-ask', reqId: 'b-no', path: 'demo.refused' });
+    socket.receive({ t: 'bar-ask', reqId: 'b-big', path: 'demo.big' });
+    await flush();
+    const byId = new Map(
+      socket.sent.map((raw) => {
+        const frame = primaryFrameSchema.parse(JSON.parse(raw));
+        return ['reqId' in frame ? frame.reqId : '', frame] as const;
+      }),
+    );
+    assert.deepEqual(byId.get('b-no'), {
+      t: 'bar-res',
+      reqId: 'b-no',
+      ok: false,
+      code: 'FORBIDDEN',
+      message: 'Not from the bar',
+    });
+    const big = byId.get('b-big');
+    assert.ok(big?.t === 'bar-res' && !big.ok);
+    assert.equal(big.code, 'PAYLOAD_TOO_LARGE');
+    assert.equal(socket.readyState, 1);
+    assert.equal(calls.length, 4);
+
+    for (const [path, outcome] of [
+      ['demo.ok', 'ok'],
+      ['demo.refused', 'error'],
+    ])
+      assert.ok(
+        logs.some((entry) => entry.path === path && entry.outcome === outcome && typeof entry.durationMs === 'number'),
+        `log for ${path}`,
+      );
+    assert.equal(/SECRET_|xxxx/.test(JSON.stringify(logs)), false);
+  },
+);

@@ -97,6 +97,7 @@ import { createRemoteLlmFetch, probeLocalLlm } from './core/llm-remote.ts';
 import { createNodeLink, type NodeLink } from './core/node-link.ts';
 import type { RemoteAssistant } from './core/voice-router.ts';
 import type { RemoteSearch } from './core/search-router.ts';
+import type { RemoteBar } from './core/bar-router.ts';
 import { listActionCapabilities } from './core/remote-policy.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
 import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
@@ -520,6 +521,7 @@ export function buildServer({
       'nodes',
       'pill',
       'search',
+      'bar',
     ];
     const refuseForeignPage = async (req: FastifyRequest, reply: FastifyReply) => {
       if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, allowlist))
@@ -653,6 +655,16 @@ export function buildServer({
             },
           }
         : undefined;
+    const remoteBar: RemoteBar | undefined =
+      config.server.role === 'secondary' && config.server.primary
+        ? {
+            isConnected: () => nodeLink?.isConnected() ?? false,
+            call: (path, input, signal) => {
+              if (!nodeLink) return Promise.reject(peerOffline());
+              return nodeLink.barCall(path, input, signal);
+            },
+          }
+        : undefined;
     const appRouter = createAppRouter(
       [...publicModules, ...(deps.testModules ?? [])],
       moduleDeps,
@@ -679,6 +691,7 @@ export function buildServer({
         assistantFetch: effectiveFetch,
         remoteAssistant,
         remoteSearch,
+        remoteBar,
         autoBackup,
         hasAutoBackup: deps.hasAutoBackup,
         briefDelivery: deps.briefDelivery,

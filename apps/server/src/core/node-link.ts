@@ -12,6 +12,7 @@ import {
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
   NODE_PROTOCOL,
+  fitsBarJsonBytes,
   parsePrimaryFrame,
   type DesktopNotification,
   type DesktopPill,
@@ -29,6 +30,7 @@ import { themeValuesSchema } from './theme-values.ts';
 const HEARTBEAT_DEAD_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_TIMEOUT_MS;
 const ASSISTANT_ASK_TIMEOUT_MS = 45_000;
 const SEARCH_ASK_TIMEOUT_MS = 4_000;
+const BAR_CALL_TIMEOUT_MS = 4_000;
 const DEFAULT_RECONNECT_MS = 5_000;
 // At boot the hub can start before the local LLM engine answers; keep probing so the link can announce local-llm later.
 const DEFAULT_PROBE_RETRY_MS = 15_000;
@@ -217,6 +219,17 @@ export function createNodeLink({
     reject: (error: unknown) => void;
     cleanupSignal?: () => void;
   } | null = null;
+  const pendingBar = new Map<
+    string,
+    {
+      path: string;
+      timer: NodeJS.Timeout;
+      startedAt: number;
+      resolve: (data: unknown) => void;
+      reject: (error: unknown) => void;
+      cleanupSignal?: () => void;
+    }
+  >();
   let caelestiaAbort: AbortController | null = null;
 
   function abortInFlight() {
@@ -258,10 +271,24 @@ export function createNodeLink({
     entry.reject(error);
   }
 
+  function rejectPendingBar() {
+    for (const [reqId, entry] of pendingBar) {
+      pendingBar.delete(reqId);
+      clearTimeout(entry.timer);
+      entry.cleanupSignal?.();
+      log.warn(
+        { nodeId, path: entry.path, outcome: 'offline', durationMs: Date.now() - entry.startedAt },
+        'Forwarded bar-ask failed',
+      );
+      entry.reject(peerOffline());
+    }
+  }
+
   function abortAllWork() {
     abortInFlight();
     rejectPendingAssistant();
     rejectPendingSearch(peerOffline(), 'offline', false);
+    rejectPendingBar();
     abortSubscriptions();
     abortCaelestia();
   }
@@ -848,6 +875,22 @@ export function createNodeLink({
         }
         log.warn({ nodeId, outcome: 'error', code: frame.code, durationMs }, 'Forwarded search-ask');
         entry.reject(receivedError(frame.code, frame.message));
+        return;
+      }
+      if (frame.t === 'bar-res') {
+        const entry = pendingBar.get(frame.reqId);
+        if (!entry) return;
+        pendingBar.delete(frame.reqId);
+        clearTimeout(entry.timer);
+        entry.cleanupSignal?.();
+        const durationMs = Date.now() - entry.startedAt;
+        if (frame.ok) {
+          log.info({ nodeId, path: entry.path, outcome: 'ok', durationMs }, 'Forwarded bar-ask');
+          entry.resolve(frame.data);
+          return;
+        }
+        log.warn({ nodeId, path: entry.path, outcome: 'error', code: frame.code, durationMs }, 'Forwarded bar-ask');
+        entry.reject(receivedError(frame.code, frame.message));
       }
     });
 
@@ -1034,13 +1077,67 @@ export function createNodeLink({
     });
   }
 
+  function barCall(path: string, input?: unknown, signal?: AbortSignal): Promise<unknown> {
+    if (signal?.aborted) {
+      return Promise.reject(
+        signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'),
+      );
+    }
+    if (input !== undefined && !fitsBarJsonBytes(input)) {
+      log.warn({ nodeId, path, outcome: 'error', code: 'PAYLOAD_TOO_LARGE', durationMs: 0 }, 'Forwarded bar-ask');
+      return Promise.reject(new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Input too large' }));
+    }
+    const ws = socket;
+    if (stopped || !ws || ws.readyState !== WS_OPEN) {
+      return Promise.reject(peerOffline());
+    }
+    const reqId = randomUUID();
+    const startedAt = Date.now();
+    return new Promise((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => {
+        if (!pendingBar.delete(reqId)) return;
+        if (timer) clearTimeout(timer);
+        sendFrame(ws, { t: 'cancel', reqId });
+        log.info({ nodeId, path, outcome: 'cancelled', durationMs: Date.now() - startedAt }, 'Forwarded bar-ask');
+        reject(
+          signal?.reason instanceof Error
+            ? signal.reason
+            : new DOMException('The operation was aborted.', 'AbortError'),
+        );
+      };
+      const cleanupSignal = signal
+        ? () => {
+            signal.removeEventListener('abort', onAbort);
+          }
+        : undefined;
+      timer = setTimeout(() => {
+        if (!pendingBar.delete(reqId)) return;
+        cleanupSignal?.();
+        sendFrame(ws, { t: 'cancel', reqId });
+        log.warn({ nodeId, path, outcome: 'timeout', durationMs: Date.now() - startedAt }, 'Forwarded bar-ask');
+        reject(new TRPCError({ code: 'TIMEOUT', message: 'Primary bar request timed out' }));
+      }, BAR_CALL_TIMEOUT_MS);
+      timer.unref();
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      pendingBar.set(reqId, { path, timer, startedAt, resolve, reject, cleanupSignal });
+      if (!sendFrame(ws, { t: 'bar-ask', reqId, path, ...(input !== undefined ? { input } : {}) })) {
+        pendingBar.delete(reqId);
+        clearTimeout(timer);
+        cleanupSignal?.();
+        log.warn({ nodeId, path, outcome: 'offline', durationMs: Date.now() - startedAt }, 'Forwarded bar-ask');
+        reject(peerOffline());
+      }
+    });
+  }
+
   function report(action: string, input?: unknown): boolean {
     const ws = socket;
     if (!ws) return false;
     return sendFrame(ws, { t: 'report', action, ...(input !== undefined && { input }) });
   }
 
-  return { start, stop, isConnected, askAssistant, searchBar, report };
+  return { start, stop, isConnected, askAssistant, searchBar, barCall, report };
 }
 
 export type NodeLink = ReturnType<typeof createNodeLink>;

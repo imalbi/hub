@@ -37,6 +37,7 @@ import { createJobsRouter } from './core/jobs-router.ts';
 import { streamSpawn } from './core/exec.ts';
 import { createSearchIndex, type SearchIndex } from './core/search.ts';
 import { createSearchRouter, type RemoteSearch } from './core/search-router.ts';
+import { createBarRouter, runBarAction, type RemoteBar } from './core/bar-router.ts';
 import { BAR_SEARCH_MAX_ROWS, filterSearchBarRows } from './core/node-protocol.ts';
 import { createSettingsRouter, createEnabledRouter } from './core/settings-router.ts';
 import { createCatalogService, type CatalogService } from './core/catalog.ts';
@@ -101,6 +102,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     assistantFetch = deps.fetch,
     remoteAssistant,
     remoteSearch,
+    remoteBar,
     autoBackup = false,
     hasAutoBackup = () => autoBackup,
     briefDelivery = true,
@@ -133,6 +135,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     assistantFetch?: typeof fetch;
     remoteAssistant?: RemoteAssistant;
     remoteSearch?: RemoteSearch;
+    remoteBar?: RemoteBar;
     autoBackup?: boolean;
     hasAutoBackup?: () => boolean;
     briefDelivery?: boolean;
@@ -467,6 +470,9 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     });
   }
   if (role === 'primary' && voiceContext) {
+    effectiveNodeHub.setBar((path, input, signal) =>
+      runBarAction({ getRouter: () => finalRouter, path, input, ctx: voiceContext, signal }),
+    );
     effectiveNodeHub.setAssistantAsk(async (text, signal) => {
       if (!parsedCore.assistant.enabled) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
       const conversationId = history.currentConversationId();
@@ -520,6 +526,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     nodes: createNodesRouter(effectiveNodeHub),
     schedules: schedulesRouter,
     pill: createPillRouter(pill),
+    bar: createBarRouter(() => finalRouter, remoteBar),
     changes: createChangesRouter(() => finalRouter),
   });
   finalRouter = appRouter;

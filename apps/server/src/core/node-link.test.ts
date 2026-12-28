@@ -1559,3 +1559,89 @@ void test('A2: node-link searchBar returns rows, cancels older search, enforces 
   assert.equal(serializedLogs.includes('SECRET_RESULT_TITLE'), false);
   assert.equal(serializedLogs.includes('never-answers'), false);
 });
+
+void test(
+  'A2: node-link barCall pairs answers by reqId, times out at 4s, never resends and logs no payload',
+  { timeout: 5_000 },
+  async (t) => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const tokenPath = await createTokenFixture(t, 'tok_bar_call');
+    const logs: Array<Record<string, unknown>> = [];
+    const collect = (obj: Record<string, unknown>) => logs.push(obj);
+    const sockets: FakeClientSocket[] = [];
+    const link = createNodeLink({
+      nodeId: 'pc-main',
+      primaryUrl: 'https://hub.example.test',
+      tokenPath,
+      reconnectMs: 1_000,
+      log: { info: collect, warn: collect, error: collect },
+      connectSocket: (url, init) => {
+        const sock = new FakeClientSocket(url, init.headers);
+        sockets.push(sock);
+        return sock;
+      },
+    });
+    t.after(() => link.stop());
+
+    await assert.rejects(async () => link.barCall('demo.offline', undefined), { code: 'PRECONDITION_FAILED' });
+    assert.equal(await link.start(), true);
+    const ws = sockets[0];
+    ws.open();
+
+    const askSchema = z.strictObject({
+      t: z.literal('bar-ask'),
+      reqId: z.string(),
+      path: z.string(),
+      input: z.unknown().optional(),
+    });
+    const lastAsk = () => askSchema.parse(JSON.parse(ws.sent.at(-1) ?? '{}'));
+
+    // Two tiles at once: neither cancels the other.
+    const first = link.barCall('demo.first', { secret: 'SECRET_INPUT' });
+    const firstAsk = lastAsk();
+    const second = link.barCall('demo.second', undefined);
+    const secondAsk = lastAsk();
+    assert.deepEqual(firstAsk.input, { secret: 'SECRET_INPUT' });
+    assert.notEqual(firstAsk.reqId, secondAsk.reqId);
+    ws.receive({ t: 'bar-res', reqId: secondAsk.reqId, ok: true, data: 2 });
+    ws.receive({ t: 'bar-res', reqId: firstAsk.reqId, ok: true, data: { secret: 'SECRET_ANSWER' } });
+    assert.deepEqual(await first, { secret: 'SECRET_ANSWER' });
+    assert.equal(await second, 2);
+
+    const refused = link.barCall('demo.refused', undefined);
+    ws.receive({ t: 'bar-res', reqId: lastAsk().reqId, ok: false, code: 'FORBIDDEN', message: 'Not from the bar' });
+    await assert.rejects(refused, { code: 'FORBIDDEN' });
+
+    const sentBefore = ws.sent.length;
+    await assert.rejects(async () => link.barCall('demo.big', 'x'.repeat(5_000)), { code: 'PAYLOAD_TOO_LARGE' });
+    assert.equal(ws.sent.length, sentBefore);
+
+    const slow = link.barCall('demo.slow', undefined);
+    const slowId = lastAsk().reqId;
+    mock.timers.tick(4_000);
+    await assert.rejects(slow, { code: 'TIMEOUT' });
+    assert.deepEqual(JSON.parse(ws.sent.at(-1) ?? '{}'), { t: 'cancel', reqId: slowId });
+
+    const dropped = link.barCall('demo.dropped', undefined);
+    ws.drop(1006);
+    await assert.rejects(dropped, { code: 'PRECONDITION_FAILED' });
+    mock.timers.tick(1_000);
+    assert.equal(sockets.length, 2);
+    sockets[1].open();
+    mock.timers.tick(4_000);
+    assert.equal(
+      sockets[1].sent.some((raw) => raw.includes('bar-ask')),
+      false,
+    );
+
+    for (const [path, outcome] of [
+      ['demo.first', 'ok'],
+      ['demo.slow', 'timeout'],
+    ])
+      assert.ok(
+        logs.some((entry) => entry.path === path && entry.outcome === outcome && typeof entry.durationMs === 'number'),
+        `log for ${path}`,
+      );
+    assert.equal(/SECRET_|xxxx/.test(JSON.stringify(logs)), false);
+  },
+);

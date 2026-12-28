@@ -18,6 +18,7 @@ import {
   MAX_FRAME_BYTES,
   NODE_PROTOCOL,
   filterSearchBarRows,
+  fitsBarJsonBytes,
   parseSecondaryFrame,
   skewFor,
   type ClockSkew,
@@ -127,6 +128,7 @@ type PendingLlmRequest = {
 
 type AssistantAskHandler = (text: string, signal: AbortSignal) => Promise<AssistantAnswer>;
 type SearchBarHandler = (query: string, signal: AbortSignal) => Promise<SearchBarRow[]>;
+type BarHandler = (path: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 
 type ReportTarget = {
   router: AnyRouter;
@@ -160,6 +162,7 @@ type ActiveConnection = {
   assistantQueue: Promise<void>;
   inFlightAssistant: Map<string, AbortController>;
   inFlightSearch: Map<string, AbortController>;
+  inFlightBar: Map<string, AbortController>;
   subscriptions: Map<string, DesiredSubscription>;
   cleanup: () => void;
 };
@@ -276,6 +279,7 @@ export function createNodeHub({
   const capabilityListeners = new Map<string, Set<() => void>>();
   let assistantAskHandler: AssistantAskHandler | undefined;
   let searchHandler: SearchBarHandler | undefined;
+  let barHandler: BarHandler | undefined;
   let reportTarget: ReportTarget | undefined;
   let currentFallback: FallbackStateInfo | undefined;
   let currentFallbackNotice: FallbackNoticeInfo | undefined;
@@ -347,6 +351,10 @@ export function createNodeHub({
     }
     for (const [reqId, controller] of conn.inFlightSearch) {
       conn.inFlightSearch.delete(reqId);
+      controller.abort();
+    }
+    for (const [reqId, controller] of conn.inFlightBar) {
+      conn.inFlightBar.delete(reqId);
       controller.abort();
     }
   }
@@ -505,6 +513,7 @@ export function createNodeHub({
         assistantQueue: Promise.resolve(),
         inFlightAssistant: new Map(),
         inFlightSearch: new Map(),
+        inFlightBar: new Map(),
         subscriptions: new Map(),
         cleanup: disposeListeners,
       };
@@ -661,6 +670,87 @@ export function createNodeHub({
       }
     }
 
+    async function executeBarAsk(
+      conn: ActiveConnection,
+      reqId: string,
+      path: string,
+      input: unknown,
+      controller: AbortController,
+    ) {
+      if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+        if (conn.inFlightBar.get(reqId) === controller) conn.inFlightBar.delete(reqId);
+        return;
+      }
+      const startedAt = Date.now();
+      if (!barHandler) {
+        log.warn({ nodeId: conn.nodeId, path, outcome: 'unavailable', durationMs: 0 }, 'Handled bar-ask');
+        sendFrame(conn.socket, {
+          t: 'bar-res',
+          reqId,
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          message: 'Bar relay unavailable',
+        });
+        if (conn.inFlightBar.get(reqId) === controller) conn.inFlightBar.delete(reqId);
+        return;
+      }
+      try {
+        const data = await barHandler(path, input, controller.signal);
+        if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+          log.info(
+            { nodeId: conn.nodeId, path, outcome: 'cancelled', durationMs: Date.now() - startedAt },
+            'Handled bar-ask',
+          );
+          return;
+        }
+        if (data !== undefined && !fitsBarJsonBytes(data)) {
+          log.warn(
+            {
+              nodeId: conn.nodeId,
+              path,
+              outcome: 'error',
+              code: 'PAYLOAD_TOO_LARGE',
+              durationMs: Date.now() - startedAt,
+            },
+            'Handled bar-ask',
+          );
+          sendFrame(conn.socket, {
+            t: 'bar-res',
+            reqId,
+            ok: false,
+            code: 'PAYLOAD_TOO_LARGE',
+            message: 'Response too large',
+          });
+          return;
+        }
+        log.info({ nodeId: conn.nodeId, path, outcome: 'ok', durationMs: Date.now() - startedAt }, 'Handled bar-ask');
+        sendFrame(conn.socket, { t: 'bar-res', reqId, ok: true, ...(data !== undefined ? { data } : {}) });
+      } catch (error) {
+        if (controller.signal.aborted || active.get(conn.nodeId) !== conn || conn.socket.readyState !== WS_OPEN) {
+          log.info(
+            { nodeId: conn.nodeId, path, outcome: 'cancelled', durationMs: Date.now() - startedAt },
+            'Handled bar-ask',
+          );
+          return;
+        }
+        const trpcError = getTRPCErrorFromUnknown(error);
+        // Never log error.message: it may carry action input or response text.
+        log.warn(
+          { nodeId: conn.nodeId, path, outcome: 'error', code: trpcError.code, durationMs: Date.now() - startedAt },
+          'Handled bar-ask',
+        );
+        sendFrame(conn.socket, {
+          t: 'bar-res',
+          reqId,
+          ok: false,
+          code: trpcError.code,
+          message: trpcError.message.slice(0, 300),
+        });
+      } finally {
+        if (conn.inFlightBar.get(reqId) === controller) conn.inFlightBar.delete(reqId);
+      }
+    }
+
     async function executeReport(nodeId: string, action: string, input: unknown) {
       if (!reportTarget) {
         log.warn({ nodeId, action }, 'Dropped node report: handler unavailable');
@@ -766,6 +856,11 @@ export function createNodeHub({
           activeConn.inFlightSearch.delete(frame.reqId);
           searchController.abort();
         }
+        const barController = activeConn.inFlightBar.get(frame.reqId);
+        if (barController) {
+          activeConn.inFlightBar.delete(frame.reqId);
+          barController.abort();
+        }
         return;
       }
       if (frame.t === 'assistant-ask' && activeConn) {
@@ -788,6 +883,14 @@ export function createNodeHub({
         const controller = new AbortController();
         conn.inFlightSearch.set(frame.reqId, controller);
         void executeSearchAsk(conn, frame.reqId, frame.query, controller);
+        return;
+      }
+      if (frame.t === 'bar-ask' && activeConn) {
+        if (activeConn.inFlightBar.has(frame.reqId)) return;
+        const conn = activeConn;
+        const controller = new AbortController();
+        conn.inFlightBar.set(frame.reqId, controller);
+        void executeBarAsk(conn, frame.reqId, frame.path, frame.input, controller);
         return;
       }
       if (frame.t === 'report' && activeConn) {
@@ -1130,6 +1233,10 @@ export function createNodeHub({
     searchHandler = handler;
   }
 
+  function setBar(handler: BarHandler) {
+    barHandler = handler;
+  }
+
   function setReportTarget(target: ReportTarget) {
     reportTarget = target;
   }
@@ -1181,6 +1288,7 @@ export function createNodeHub({
     llmFetch,
     setAssistantAsk,
     setSearch,
+    setBar,
     setReportTarget,
     setFallback,
     setFallbackNotice,

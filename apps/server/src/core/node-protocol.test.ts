@@ -21,8 +21,8 @@ const validScheme = {
   },
 };
 
-void test('R1: NODE_PROTOCOL is 8 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
-  assert.equal(NODE_PROTOCOL, 8);
+void test('R1: NODE_PROTOCOL is 9 and notify, caelestia, and llm-fetch/llm-res frames parse', () => {
+  assert.equal(NODE_PROTOCOL, 9);
 
   const notify = parsePrimaryFrame(
     JSON.stringify({ t: 'notify', title: 'Concentrazione completata', body: '', sound: true }),
@@ -375,4 +375,38 @@ void test('A1: search-ask and search-res validate strictly and filter bad rows',
   // A long text is cut, never a reason to lose the row.
   assert.equal(filtered[1]?.title.length, 160);
   assert.equal(filtered[2]?.excerpt.length, 200);
+});
+
+void test('A1: bar-ask and bar-res are strict and carry at most 4 KiB of input or data', { timeout: 5_000 }, () => {
+  const ask = { t: 'bar-ask', reqId: 'b-1', path: 'pomodoro.start', input: { tag: 'prova' } };
+  const ok = { t: 'bar-res', reqId: 'b-1', ok: true, data: { phase: 'focus' } };
+  const failed = { t: 'bar-res', reqId: 'b-1', ok: false, code: 'FORBIDDEN', message: 'Not from the bar' };
+  const asked = (frame: object) => parseSecondaryFrame(JSON.stringify(frame));
+  const answered = (frame: object) => parsePrimaryFrame(JSON.stringify(frame));
+
+  assert.deepEqual(asked(ask), ask);
+  assert.deepEqual(answered(ok), ok);
+  assert.deepEqual(answered(failed), failed);
+  // Actions without input or result: JSON drops the key.
+  assert.ok(asked({ t: 'bar-ask', reqId: 'b-1', path: 'pomodoro.state' }));
+  assert.ok(answered({ t: 'bar-res', reqId: 'b-1', ok: true }));
+
+  // Each frame goes one way only.
+  assert.equal(answered(ask), null);
+  assert.equal(asked(ok), null);
+
+  for (const extra of [{ confirmed: true }, { caller: { kind: 'owner' } }, { kind: 'mutation' }])
+    assert.equal(asked({ ...ask, ...extra }), null);
+  assert.equal(asked({ ...ask, path: '' }), null);
+  assert.equal(asked({ ...ask, reqId: '' }), null);
+  assert.equal(answered({ ...ok, extra: 1 }), null);
+  assert.equal(answered({ ...failed, data: {} }), null);
+
+  // The limit counts the UTF-8 bytes of the JSON value: a string of n ASCII letters is n + 2.
+  assert.ok(asked({ ...ask, input: 'a'.repeat(4094) }));
+  assert.equal(asked({ ...ask, input: 'a'.repeat(4095) }), null);
+  assert.equal(asked({ ...ask, input: { text: '\u00e8'.repeat(2100) } }), null);
+  assert.ok(answered({ ...ok, data: 'a'.repeat(4094) }));
+  assert.equal(answered({ ...ok, data: 'a'.repeat(4095) }), null);
+  assert.equal(answered({ ...ok, data: { text: '\u00e8'.repeat(2100) } }), null);
 });
