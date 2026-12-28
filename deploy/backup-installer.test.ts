@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
+import { renderBackupUnits, runBackupInstaller, type BackupFs, type BackupTemplates } from './backup-installer.ts';
 import {
-  renderBackupUnits,
-  runBackupInstaller,
-  validateResticEnv,
-  type BackupFs,
-  type BackupTemplates,
-} from './backup-installer.ts';
-import { collectBackupTargets, runResticBackup, type BackupTargetFs } from './restic-backup.ts';
+  collectBackupTargets,
+  resticEnvFromKeyring,
+  resticProcessEnv,
+  runResticBackup,
+  type BackupTargetFs,
+  type SecretToolExec,
+} from './restic-backup.ts';
 
 type FakeEntry = {
   kind: 'file' | 'symlink';
@@ -78,43 +80,106 @@ const realTemplates: BackupTemplates = {
   timer: readFileSync(new URL('./hub-backup.timer', import.meta.url), 'utf8'),
 };
 
-const validEnvText = [
-  'RESTIC_REPOSITORY=s3:https://acct123.r2.cloudflarestorage.com/hub-backups/hub',
-  'RESTIC_PASSWORD_FILE=/etc/hub/restic-pass',
-  'AWS_ACCESS_KEY_ID=test-access-key',
-  'AWS_SECRET_ACCESS_KEY=test-secret-key',
-].join('\n');
+const invented: Record<string, string> = {
+  'access-key-id': 'test-access-key',
+  'secret-access-key': 'test-secret-key',
+  endpoint: 'https://acct123.r2.test/',
+  'restic-password': 'test-passphrase',
+};
+
+function fakeSecretTool(entries: Record<string, string> = invented): SecretToolExec {
+  return (_binary, args) => {
+    const value = entries[args.at(-1) ?? ''];
+    if (value === undefined) throw Object.assign(new Error('Command failed'), { status: 1, stdout: '' });
+    return `${value}\n`;
+  };
+}
 
 const baseOpts = {
   repo: '/opt/hub',
   node: '/opt/node/bin/node',
   configDir: '/tmp/fake-config',
   stateDir: '/tmp/fake-state/hub',
-  envFile: '/tmp/fake-config/hub/restic.env',
   backupDir: '/tmp/fake-state/hub/backups',
   templates: realTemplates,
+  secretTool: fakeSecretTool(),
 };
 
-void test('env example ships placeholders only and no real secrets', () => {
-  const example = readFileSync(new URL('./hub-backup.env.example', import.meta.url), 'utf8');
-  const { fs } = createFakeFs({ '/tmp/env.example': example });
-  const result = validateResticEnv('/tmp/env.example', fs);
-  assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.equal(result.reasons.length, 4);
-  }
+void test('resticEnvFromKeyring builds the restic env from the four entries, without the password', () => {
+  const calls: string[][] = [];
+  const lookup = fakeSecretTool({ ...invented, 'access-key-id': '  test-access-key  ' });
+  const env = resticEnvFromKeyring((binary, args) => {
+    calls.push([binary, ...args]);
+    return lookup(binary, args);
+  });
+  assert.deepEqual(env, {
+    AWS_ACCESS_KEY_ID: 'test-access-key',
+    AWS_SECRET_ACCESS_KEY: 'test-secret-key',
+    RESTIC_REPOSITORY: 's3:https://acct123.r2.test/hub-backup/hub',
+    RESTIC_PASSWORD_COMMAND: 'secret-tool lookup service hub-backup key restic-password',
+  });
+  assert.deepEqual(
+    calls,
+    ['access-key-id', 'secret-access-key', 'endpoint', 'restic-password'].map((name) => [
+      'secret-tool',
+      'lookup',
+      'service',
+      'hub-backup',
+      'key',
+      name,
+    ]),
+  );
+});
+
+void test('resticEnvFromKeyring names missing or empty entries and never leaks a value', () => {
+  const failing: SecretToolExec = (binary, args) => {
+    if (args.at(-1) === 'secret-access-key') {
+      throw Object.assign(new Error('Command failed: test-leak'), { stdout: 'test-leak', stderr: 'test-leak' });
+    }
+    return args.at(-1) === 'endpoint' ? ' \n' : fakeSecretTool()(binary, args);
+  };
+  assert.throws(
+    () => resticEnvFromKeyring(failing),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /: secret-access-key, endpoint\./);
+      assert.doesNotMatch(inspect(error), /test-leak|test-access-key|test-passphrase/);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      resticEnvFromKeyring(() => {
+        throw Object.assign(new Error('spawnSync secret-tool ENOENT'), { code: 'ENOENT' });
+      }),
+    /access-key-id, secret-access-key, endpoint, restic-password/,
+  );
+});
+
+void test('resticProcessEnv drops inherited restic password and repository file variables', () => {
+  const env = resticProcessEnv(resticEnvFromKeyring(fakeSecretTool()), {
+    PATH: '/usr/bin',
+    RESTIC_PASSWORD: 'old',
+    RESTIC_PASSWORD_FILE: '/old',
+    RESTIC_REPOSITORY_FILE: '/old',
+    RESTIC_REPOSITORY: 'old',
+  });
+  assert.equal(env.PATH, '/usr/bin');
+  assert.equal(env.RESTIC_REPOSITORY, 's3:https://acct123.r2.test/hub-backup/hub');
+  assert.equal('RESTIC_PASSWORD' in env, false);
+  assert.equal('RESTIC_PASSWORD_FILE' in env, false);
+  assert.equal('RESTIC_REPOSITORY_FILE' in env, false);
 });
 
 void test('renderBackupUnits renders valid service and timer with escaped paths', () => {
   const rendered = renderBackupUnits({
     repo: '/opt/hub %repo',
     node: '/opt/node/bin/node',
-    envFile: '/tmp/cfg/restic.env',
     backupDir: '/tmp/state/backups',
     templates: realTemplates,
   });
   assert.match(rendered.service, /Type=oneshot/);
-  assert.match(rendered.service, /EnvironmentFile=\/tmp\/cfg\/restic\.env/);
+  assert.doesNotMatch(rendered.service, /EnvironmentFile/);
   assert.match(
     rendered.service,
     /ExecStart=:"\/opt\/node\/bin\/node" "\/opt\/hub %%repo\/deploy\/restic-backup\.ts" "--backup-dir" "\/tmp\/state\/backups"/,
@@ -124,7 +189,7 @@ void test('renderBackupUnits renders valid service and timer with escaped paths'
   assert.match(rendered.timer, /WantedBy=timers\.target/);
 });
 
-void test('dry-run writes nothing and executes no systemctl commands even when env is missing', () => {
+void test('dry-run writes nothing and executes no systemctl commands even when keyring entries are missing', () => {
   const { fs, files } = createFakeFs();
   const commands: string[][] = [];
   const output = runBackupInstaller({
@@ -132,67 +197,37 @@ void test('dry-run writes nothing and executes no systemctl commands even when e
     apply: false,
     uninstall: false,
     fs,
+    secretTool: fakeSecretTool({}),
     exec: (binary, args) => commands.push([binary, ...args]),
   });
   assert.match(output, /Dry run: no files or services changed/);
-  assert.match(output, /Env check: REFUSED \(Missing env file/);
+  assert.match(output, /Keyring check: REFUSED \(.*access-key-id, secret-access-key, endpoint, restic-password/);
   assert.equal(files.size, 0);
   assert.equal(commands.length, 0);
 });
 
-void test('apply refuses when env file is missing, symlinked, incomplete, relative password path, or has placeholders', () => {
-  const badCases: { label: string; entry?: FakeEntry; pattern: RegExp }[] = [
-    { label: 'missing', pattern: /Missing env file/ },
-    { label: 'symlink', entry: { kind: 'symlink', content: validEnvText, mode: 0o777 }, pattern: /symlink/ },
-    {
-      label: 'missing keys',
-      entry: { kind: 'file', content: 'RESTIC_REPOSITORY=s3:https://r2.test/bucket\n', mode: 0o600 },
-      pattern: /Missing RESTIC_PASSWORD_FILE/,
-    },
-    {
-      label: 'placeholder',
-      entry: {
-        kind: 'file',
-        content: validEnvText.replace('test-secret-key', '<r2-secret-access-key>'),
-        mode: 0o600,
-      },
-      pattern: /AWS_SECRET_ACCESS_KEY still contains a placeholder/,
-    },
-    {
-      label: 'relative password file',
-      entry: {
-        kind: 'file',
-        content: validEnvText.replace('/etc/hub/restic-pass', 'relative-pass'),
-        mode: 0o600,
-      },
-      pattern: /RESTIC_PASSWORD_FILE must be an absolute path/,
-    },
-  ];
-
-  for (const item of badCases) {
-    const initial: Record<string, FakeEntry> = item.entry ? { [baseOpts.envFile]: item.entry } : {};
-    const { fs, files } = createFakeFs(initial);
-    const commands: string[][] = [];
-    assert.throws(
-      () =>
-        runBackupInstaller({
-          ...baseOpts,
-          apply: true,
-          uninstall: false,
-          fs,
-          exec: (binary, args) => commands.push([binary, ...args]),
-        }),
-      item.pattern,
-      item.label,
-    );
-    assert.equal(commands.length, 0, `${item.label}: should not call systemctl`);
-    assert.equal(files.has('/tmp/fake-config/systemd/user/hub-backup.service'), false, item.label);
-    assert.equal(files.has('/tmp/fake-config/systemd/user/hub-backup.timer'), false, item.label);
-  }
+void test('apply refuses when a keyring entry is missing', () => {
+  const { 'restic-password': _omitted, ...incomplete } = invented;
+  const { fs, files } = createFakeFs();
+  const commands: string[][] = [];
+  assert.throws(
+    () =>
+      runBackupInstaller({
+        ...baseOpts,
+        apply: true,
+        uninstall: false,
+        fs,
+        secretTool: fakeSecretTool(incomplete),
+        exec: (binary, args) => commands.push([binary, ...args]),
+      }),
+    /Refusing to enable hub-backup\.timer: .*: restic-password\./,
+  );
+  assert.equal(commands.length, 0);
+  assert.equal(files.size, 0);
 });
 
-void test('apply writes units + manifest and enables timer when env file is valid, and uninstall removes them cleanly', () => {
-  const { fs, files } = createFakeFs({ [baseOpts.envFile]: validEnvText });
+void test('apply writes units + manifest and enables timer when the keyring is complete, and uninstall removes them cleanly', () => {
+  const { fs, files } = createFakeFs();
   const commands: string[][] = [];
 
   const installOut = runBackupInstaller({
@@ -202,7 +237,7 @@ void test('apply writes units + manifest and enables timer when env file is vali
     fs,
     exec: (binary, args) => commands.push([binary, ...args]),
   });
-  assert.match(installOut, /Env check: ok/);
+  assert.match(installOut, /Keyring check: ok/);
   assert.equal(files.has('/tmp/fake-config/systemd/user/hub-backup.service'), true);
   assert.equal(files.has('/tmp/fake-config/systemd/user/hub-backup.timer'), true);
   assert.equal(files.has('/tmp/fake-state/hub/backup-install.json'), true);
@@ -211,8 +246,7 @@ void test('apply writes units + manifest and enables timer when env file is vali
     ['systemctl', '--user', 'enable', '--now', 'hub-backup.timer'],
   ]);
 
-  // Remove the env file to verify uninstall still succeeds without it.
-  files.delete(baseOpts.envFile);
+  // Uninstall must succeed without the keyring entries.
   commands.length = 0;
 
   runBackupInstaller({
@@ -220,6 +254,7 @@ void test('apply writes units + manifest and enables timer when env file is vali
     apply: true,
     uninstall: true,
     fs,
+    secretTool: fakeSecretTool({}),
     exec: (binary, args) => commands.push([binary, ...args]),
   });
   assert.equal(files.has('/tmp/fake-config/systemd/user/hub-backup.service'), false);
@@ -233,7 +268,6 @@ void test('apply writes units + manifest and enables timer when env file is vali
 
 void test('installer refuses unowned existing unit and modified owned unit', () => {
   const { fs } = createFakeFs({
-    [baseOpts.envFile]: validEnvText,
     '/tmp/fake-config/systemd/user/hub-backup.timer': '[Timer]\nOnCalendar=daily\n',
   });
   assert.throws(
@@ -247,7 +281,7 @@ void test('installer refuses unowned existing unit and modified owned unit', () 
     /not owned by this installer/,
   );
 
-  const owned = createFakeFs({ [baseOpts.envFile]: validEnvText });
+  const owned = createFakeFs();
   runBackupInstaller({ ...baseOpts, apply: true, uninstall: false, fs: owned.fs, exec: () => {} });
   owned.files.set('/tmp/fake-config/systemd/user/hub-backup.service', {
     kind: 'file',
@@ -260,7 +294,7 @@ void test('installer refuses unowned existing unit and modified owned unit', () 
   );
 });
 
-void test('runResticBackup collects dated folders and replicas/primary, invokes restic with expected args, and refuses placeholders', () => {
+void test('runResticBackup collects dated folders and replicas/primary, invokes restic with expected args', () => {
   const dirTree = new Map<string, { isDirectory: boolean; isSymbolicLink: boolean; children: string[] }>([
     [
       '/backups',
@@ -303,17 +337,16 @@ void test('runResticBackup collects dated folders and replicas/primary, invokes 
     '/backups/replicas/primary',
   ]);
 
+  const env = { RESTIC_REPOSITORY: 's3:https://acct123.r2.test/hub-backup/hub' };
   const calls: { binary: string; args: string[] }[] = [];
   runResticBackup({
     backupDir: '/backups',
-    env: {
-      RESTIC_REPOSITORY: 's3:https://acct123.r2.cloudflarestorage.com/hub-backups/hub',
-      RESTIC_PASSWORD_FILE: '/etc/hub/restic-pass',
-      AWS_ACCESS_KEY_ID: 'test-access-key',
-      AWS_SECRET_ACCESS_KEY: 'test-secret-key',
-    },
+    env,
     fs: targetFs,
-    exec: (binary, args) => calls.push({ binary, args }),
+    exec: (binary, args, childEnv) => {
+      assert.equal(childEnv, env);
+      calls.push({ binary, args });
+    },
   });
 
   assert.deepEqual(calls, [
@@ -323,27 +356,22 @@ void test('runResticBackup collects dated folders and replicas/primary, invokes 
     },
     {
       binary: 'restic',
-      args: ['forget', '--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '6', '--prune'],
+      args: [
+        'forget',
+        '--group-by',
+        'host',
+        '--keep-daily',
+        '7',
+        '--keep-weekly',
+        '4',
+        '--keep-monthly',
+        '6',
+        '--prune',
+      ],
     },
     {
       binary: 'restic',
       args: ['check', '--read-data-subset=5%'],
     },
   ]);
-
-  assert.throws(
-    () =>
-      runResticBackup({
-        backupDir: '/backups',
-        env: {
-          RESTIC_REPOSITORY: 's3:https://<account-id>.r2.cloudflarestorage.com/<bucket>/hub',
-          RESTIC_PASSWORD_FILE: '/etc/hub/restic-pass',
-          AWS_ACCESS_KEY_ID: 'test-access-key',
-          AWS_SECRET_ACCESS_KEY: 'test-secret-key',
-        },
-        fs: targetFs,
-        exec: () => {},
-      }),
-    /placeholder/,
-  );
 });

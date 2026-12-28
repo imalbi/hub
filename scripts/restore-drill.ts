@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { resticEnvFromKeyring, resticProcessEnv, type SecretToolExec } from '../deploy/restic-backup.ts';
 
-export type DrillExec = (binary: string, args: string[]) => void;
+export type DrillExec = (binary: string, args: string[], env: NodeJS.ProcessEnv) => void;
 
 export type RestoreDrillOptions = {
   sourceDir?: string;
@@ -15,6 +16,7 @@ export type RestoreDrillOptions = {
   requireNonEmpty?: boolean;
   resticBin?: string;
   exec?: DrillExec;
+  secretTool?: SecretToolExec;
   repoRoot?: string;
   onTempDir?: (dir: string) => void;
 };
@@ -44,8 +46,8 @@ function parseHealthResponse(value: unknown): { ok: true; role: string } {
 
 const DEFAULT_REPO_ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '');
 
-function defaultExec(binary: string, args: string[]): void {
-  execFileSync(binary, args, { stdio: 'inherit' });
+function defaultExec(binary: string, args: string[], env: NodeJS.ProcessEnv): void {
+  execFileSync(binary, args, { env, stdio: 'inherit' });
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -226,6 +228,7 @@ export async function runRestoreDrill({
   requireNonEmpty = false,
   resticBin = 'restic',
   exec = defaultExec,
+  secretTool,
   repoRoot = DEFAULT_REPO_ROOT,
   onTempDir,
 }: RestoreDrillOptions): Promise<RestoreDrillResult> {
@@ -241,7 +244,8 @@ export async function runRestoreDrill({
     if (restic) {
       const restoredDir = join(tempRoot, 'restored');
       await mkdir(restoredDir, { recursive: true, mode: 0o700 });
-      exec(resticBin, ['restore', 'latest', '--target', restoredDir]);
+      const env = resticProcessEnv(resticEnvFromKeyring(secretTool));
+      exec(resticBin, ['restore', 'latest', '--target', restoredDir], env);
       const candidates = await findRestoredSourceDirs(restoredDir);
       effectiveSource = candidates[0];
       if (!effectiveSource) {

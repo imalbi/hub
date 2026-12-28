@@ -69,20 +69,37 @@ Known limit: a scheduled mail check or collection that the server ran after its 
 
 ## Off-site backup (R2 + restic)
 
-The PC pushes both its dated backup folders and `replicas/primary/` off-site nightly via restic (`deploy/restic-backup.ts`), `deploy/hub-backup.service`, and `deploy/hub-backup.timer` (`Persistent=true`, `RandomizedDelaySec=30m`). Retention is `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, followed by `restic check --read-data-subset=5%`. A run that passes all three writes `offsite.json` (only its time) in the backup folder; the PC sends it to the server with its next manifest request (`x-hub-offsite-at`, so within the hour), and Sistema's Backup row shows it as `Copia fuori casa` (`mai` until the first one).
+The PC pushes both its dated backup folders and `replicas/primary/` off-site nightly via restic (`deploy/restic-backup.ts`), `deploy/hub-backup.service`, and `deploy/hub-backup.timer` (`Persistent=true`, `RandomizedDelaySec=30m`). Retention is `restic forget --group-by host --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`, followed by `restic check --read-data-subset=5%`. A run that passes all three writes `offsite.json` (only its time) in the backup folder; the PC sends it to the server with its next manifest request (`x-hub-offsite-at`, so within the hour), and Sistema's Backup row shows it as `Copia fuori casa` (`mai` until the first one).
+
+The restic keys live in the desktop keyring (service `hub-backup`), read with `secret-tool` (libsecret), so no file holds them. restic gets the password through `RESTIC_PASSWORD_COMMAND`. The run needs an unlocked keyring: a timer that fires before login fails with the missing entry names and runs again the next day.
 
 One-time setup by the owner:
 
-1. Create a Cloudflare R2 bucket and an R2 API token with object read/write access to that bucket.
-2. Copy `deploy/hub-backup.env.example` to `~/.config/hub/restic.env` (`chmod 0600`), store the repository passphrase in a separate `0600` file referenced by `RESTIC_PASSWORD_FILE` (and keep a copy in your password manager), and replace every placeholder (`RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`).
-3. Initialize the repository once with `set -a; source ~/.config/hub/restic.env; set +a; restic init`.
-4. Preview the systemd user units with `pnpm backup:install`, then enable the timer with `pnpm backup:install --apply`. `backup:install --apply` refuses to enable `hub-backup.timer` if the env file is missing, symlinked, or still contains placeholders. Remove the units with `pnpm backup:install --uninstall --apply`.
+1. Create a Cloudflare R2 bucket named `hub-backup` and an R2 API token with object read/write access to it.
+2. Store the four entries. Each command asks for the value at a prompt, so it stays out of the shell history. `endpoint` is the account's S3 endpoint, `https://<account-id>.r2.cloudflarestorage.com`, without the bucket. Keep a copy of the restic password outside the PC (password manager or paper): without it the snapshots cannot be read.
+
+```bash
+secret-tool store --label='Hub backup access key id' service hub-backup key access-key-id
+secret-tool store --label='Hub backup secret access key' service hub-backup key secret-access-key
+secret-tool store --label='Hub backup endpoint' service hub-backup key endpoint
+secret-tool store --label='Hub backup restic password' service hub-backup key restic-password
+```
+
+3. Initialize the repository once, from the repo root:
+
+```bash
+node -e "import('./deploy/restic-backup.ts').then((m) => require('node:child_process').execFileSync('restic', ['init'], { stdio: 'inherit', env: m.resticProcessEnv(m.resticEnvFromKeyring()) }))"
+```
+
+4. Preview the systemd user units with `pnpm backup:install`, then enable the timer with `pnpm backup:install --apply`. The preview shows `Keyring check: ok` or the missing entry names, and `--apply` refuses to enable `hub-backup.timer` while an entry is missing. Remove the units with `pnpm backup:install --uninstall --apply`.
+
+To restore on a new PC: install `restic` and `secret-tool`, store the same four entries again, and run `pnpm backup:drill --restic --require-non-empty`.
 
 ## Restore drill
 
 `scripts/restore-drill.ts` verifies that a copy actually restores and boots without touching live data:
 
-1. Copy a dated backup or replica folder into a temporary directory, or pass `--restic` (with the restic env loaded) to run `restic restore latest --target <tmp>` first.
+1. Copy a dated backup or replica folder into a temporary directory, or pass `--restic` (keys from the keyring) to run `restic restore latest --target <tmp>` first.
 2. Run `PRAGMA integrity_check` on `hub.db` and every `modules/*.db`.
 3. Boot an isolated `standalone` server on a free loopback port (`HUB_DB`, empty `HUB_CONFIG`, `HUB_PORT`), verify `/trpc/health` answers `ok: true` with `role: 'standalone'`, stop it by PID, check `notes`, `calendar_events`, and `devices` row counts, and delete the temporary directory.
 
@@ -92,4 +109,4 @@ pnpm backup:drill ~/.local/state/hub/backups/2026-12-08 --require-non-empty
 pnpm backup:drill --restic --require-non-empty
 ```
 
-Periodic owner chore (quarterly): run `pnpm backup:drill --restic --require-non-empty` with `~/.config/hub/restic.env` loaded to verify the off-site snapshot restores cleanly and boots.
+Periodic owner chore (quarterly): run `pnpm backup:drill --restic --require-non-empty` to verify the off-site snapshot restores cleanly and boots.

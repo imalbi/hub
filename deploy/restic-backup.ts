@@ -1,19 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { recordOffsite } from '../apps/server/src/core/offsite.ts';
 import { desktopDirectories } from './installer.ts';
 
-export const REQUIRED_ENV_KEYS = [
-  'RESTIC_REPOSITORY',
-  'RESTIC_PASSWORD_FILE',
-  'AWS_ACCESS_KEY_ID',
-  'AWS_SECRET_ACCESS_KEY',
-] as const;
-
 const DATE_FOLDER = /^\d{4}-\d{2}-\d{2}$/;
-const PLACEHOLDER_PREFIX = /^(?:CHANGE_ME|REPLACE_ME|TODO|YOUR_)/i;
 
 export type BackupTargetFs = {
   readdirSync(
@@ -23,15 +15,66 @@ export type BackupTargetFs = {
   lstatSync(path: string): { isDirectory(): boolean; isSymbolicLink(): boolean };
 };
 
-export type ResticExec = (binary: string, args: string[]) => void;
+export type ResticExec = (binary: string, args: string[], env: NodeJS.ProcessEnv) => void;
+
+export type SecretToolExec = (binary: string, args: string[]) => string;
 
 const nodeTargetFs: BackupTargetFs = {
   readdirSync: (path, options) => readdirSync(path, options),
   lstatSync: (path) => lstatSync(path),
 };
 
-function defaultExec(binary: string, args: string[]): void {
-  execFileSync(binary, args, { stdio: 'inherit' });
+function defaultExec(binary: string, args: string[], env: NodeJS.ProcessEnv): void {
+  execFileSync(binary, args, { env, stdio: 'inherit' });
+}
+
+function defaultSecretTool(binary: string, args: string[]): string {
+  // The timeout bounds an unlock prompt nobody answers.
+  return execFileSync(binary, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
+}
+
+const lookupArgs = (name: string) => ['lookup', 'service', 'hub-backup', 'key', name];
+
+export function resticEnvFromKeyring(secretTool: SecretToolExec = defaultSecretTool) {
+  const missing: string[] = [];
+  const read = (name: string): string => {
+    let value = '';
+    try {
+      value = secretTool('secret-tool', lookupArgs(name)).trim();
+    } catch {
+      // Dropped on purpose: an execFileSync error can carry the secret on stdout.
+    }
+    if (!value) missing.push(name);
+    return value;
+  };
+  const accessKeyId = read('access-key-id');
+  const secretAccessKey = read('secret-access-key');
+  const endpoint = read('endpoint');
+  // Presence only: restic reads it itself through RESTIC_PASSWORD_COMMAND.
+  read('restic-password');
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing keyring entries for service hub-backup: ${missing.join(', ')}. Store them with secret-tool (see docs/backup.md), or check that secret-tool is installed and the keyring is unlocked.`,
+    );
+  }
+  return {
+    AWS_ACCESS_KEY_ID: accessKeyId,
+    AWS_SECRET_ACCESS_KEY: secretAccessKey,
+    RESTIC_REPOSITORY: `s3:${endpoint.replace(/\/+$/, '')}/hub-backup/hub`,
+    RESTIC_PASSWORD_COMMAND: ['secret-tool', ...lookupArgs('restic-password')].join(' '),
+  };
+}
+
+export function resticProcessEnv(
+  resticEnv: Record<string, string>,
+  base: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env = { ...base };
+  // Inherited values would win over, or conflict with, the keyring ones.
+  delete env.RESTIC_PASSWORD;
+  delete env.RESTIC_PASSWORD_FILE;
+  delete env.RESTIC_REPOSITORY_FILE;
+  return { ...env, ...resticEnv };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -46,14 +89,6 @@ function isValidDateFolder(name: string): boolean {
   const day = Number(dayText);
   const utc = new Date(Date.UTC(year, month - 1, day));
   return utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day;
-}
-
-export function hasPlaceholder(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return true;
-  if (trimmed.includes('<') || trimmed.includes('>')) return true;
-  if (PLACEHOLDER_PREFIX.test(trimmed)) return true;
-  return /\bexample\.com\b/i.test(trimmed);
 }
 
 export function collectBackupTargets(backupDir: string, fs: BackupTargetFs = nodeTargetFs): string[] {
@@ -98,38 +133,28 @@ export function collectBackupTargets(backupDir: string, fs: BackupTargetFs = nod
 
 export function runResticBackup({
   backupDir,
-  env = process.env,
+  env = resticProcessEnv(resticEnvFromKeyring()),
   resticBin = 'restic',
   subset = '5%',
   exec = defaultExec,
   fs = nodeTargetFs,
 }: {
   backupDir: string;
-  env?: Record<string, string | undefined>;
+  env?: NodeJS.ProcessEnv;
   resticBin?: string;
   subset?: string;
   exec?: ResticExec;
   fs?: BackupTargetFs;
 }): { targets: string[] } {
-  const missingOrPlaceholder: string[] = [];
-  for (const key of REQUIRED_ENV_KEYS) {
-    const value = env[key];
-    if (!value || hasPlaceholder(value)) missingOrPlaceholder.push(key);
-  }
-  if (missingOrPlaceholder.length > 0) {
-    throw new Error(
-      `Missing or placeholder restic environment values: ${missingOrPlaceholder.join(', ')}. Configure the env file first.`,
-    );
-  }
-  const passwordFile = env.RESTIC_PASSWORD_FILE;
-  if (!passwordFile || !isAbsolute(passwordFile)) {
-    throw new Error('RESTIC_PASSWORD_FILE must be an absolute path');
-  }
-
   const targets = collectBackupTargets(backupDir, fs);
-  exec(resticBin, ['backup', ...targets]);
-  exec(resticBin, ['forget', '--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '6', '--prune']);
-  exec(resticBin, ['check', `--read-data-subset=${subset}`]);
+  exec(resticBin, ['backup', ...targets], env);
+  // Grouping by path too (restic's default) would keep every snapshot: the dated folders change daily.
+  exec(
+    resticBin,
+    ['forget', '--group-by', 'host', '--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '6', '--prune'],
+    env,
+  );
+  exec(resticBin, ['check', `--read-data-subset=${subset}`], env);
   return { targets };
 }
 

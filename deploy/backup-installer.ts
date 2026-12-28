@@ -11,9 +11,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { desktopDirectories, diff, fillTemplate, systemdPath } from './installer.ts';
-import { hasPlaceholder, REQUIRED_ENV_KEYS } from './restic-backup.ts';
+import { resticEnvFromKeyring, type SecretToolExec } from './restic-backup.ts';
 
 export type BackupUnitFiles = {
   service: string | null;
@@ -68,79 +68,27 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function defaultResticEnvFile(env: NodeJS.ProcessEnv, home: string): string {
-  return join(desktopDirectories(env, home).configDir, 'hub/restic.env');
-}
-
 export function defaultBackupDir(env: NodeJS.ProcessEnv, home: string): string {
   return join(desktopDirectories(env, home).stateDir, 'backups');
 }
 
-export function parseEnvFile(text: string): Record<string, string> {
-  const entries: Record<string, string> = {};
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq <= 0) continue;
-    const key = line.slice(0, eq).trim();
-    let value = line.slice(eq + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    entries[key] = value;
-  }
-  return entries;
-}
-
-export function validateResticEnv(
-  envFile: string,
-  fs: Pick<BackupFs, 'lstatSync' | 'readFileSync'> = nodeBackupFs,
-): { ok: true } | { ok: false; reasons: string[] } {
-  if (!isAbsolute(envFile)) {
-    return { ok: false, reasons: [`Env file path must be absolute: ${envFile}`] };
-  }
-  let text: string;
+function keyringError(secretTool: SecretToolExec | undefined): string | null {
   try {
-    const stat = fs.lstatSync(envFile);
-    if (!stat.isFile()) {
-      return { ok: false, reasons: [`Env file is a symlink or non-regular file: ${envFile}`] };
-    }
-    text = fs.readFileSync(envFile, 'utf8');
+    resticEnvFromKeyring(secretTool);
+    return null;
   } catch (error) {
-    if (isObject(error) && error.code === 'ENOENT') {
-      return { ok: false, reasons: [`Missing env file: ${envFile}`] };
-    }
-    throw error;
+    return error instanceof Error ? error.message : 'Keyring lookup failed';
   }
-
-  const parsed = parseEnvFile(text);
-  const reasons: string[] = [];
-  for (const key of REQUIRED_ENV_KEYS) {
-    const value = parsed[key];
-    if (!value) {
-      reasons.push(`Missing ${key}`);
-    } else if (hasPlaceholder(value)) {
-      reasons.push(`${key} still contains a placeholder`);
-    }
-  }
-  const passwordFile = parsed.RESTIC_PASSWORD_FILE;
-  if (passwordFile && !hasPlaceholder(passwordFile) && !isAbsolute(passwordFile)) {
-    reasons.push('RESTIC_PASSWORD_FILE must be an absolute path');
-  }
-  return reasons.length === 0 ? { ok: true } : { ok: false, reasons };
 }
 
 export function renderBackupUnits({
   repo,
   node,
-  envFile,
   backupDir,
   templates,
 }: {
   repo: string;
   node: string;
-  envFile: string;
   backupDir: string;
   templates: BackupTemplates;
 }): { service: string; timer: string } {
@@ -148,7 +96,6 @@ export function renderBackupUnits({
     service: fillTemplate(templates.service, {
       NODE: systemdPath(node),
       REPO: systemdPath(repo),
-      ENV_FILE: systemdPath(envFile),
       BACKUP_DIR: systemdPath(backupDir),
     }),
     timer: templates.timer,
@@ -249,25 +196,25 @@ export function runBackupInstaller({
   node,
   configDir,
   stateDir,
-  envFile,
   backupDir,
   templates,
   apply,
   uninstall,
   fs = nodeBackupFs,
   exec = defaultExec,
+  secretTool,
 }: {
   repo: string;
   node: string;
   configDir: string;
   stateDir: string;
-  envFile: string;
   backupDir: string;
   templates: BackupTemplates;
   apply: boolean;
   uninstall: boolean;
   fs?: BackupFs;
   exec?: BackupExec;
+  secretTool?: SecretToolExec;
 }): string {
   const paths = {
     service: join(configDir, 'systemd/user/hub-backup.service'),
@@ -280,21 +227,20 @@ export function runBackupInstaller({
     service: readText(paths.service, fs),
     timer: readText(paths.timer, fs),
   };
-  const rendered = renderBackupUnits({ repo, node, envFile, backupDir, templates });
+  const rendered = renderBackupUnits({ repo, node, backupDir, templates });
   const plan = uninstall
     ? prepareBackupUninstall(current, previous)
     : prepareBackupInstall(current, rendered, previous);
   const changed = keys.filter((key) => current[key] !== plan.next[key]);
   const manifestAfter = plan.state === null ? null : JSON.stringify(plan.state, null, 2) + '\n';
-  const envCheck = uninstall ? null : validateResticEnv(envFile, fs);
+  const keyringProblem = uninstall ? null : keyringError(secretTool);
 
   const output = [
     apply ? 'Apply' : 'Dry run: no files or services changed',
     uninstall ? 'Uninstall off-site backup timer' : 'Install off-site backup timer',
     `Node: ${node}`,
     `Backup dir: ${backupDir}`,
-    `Env file: ${envFile}`,
-    ...(envCheck ? [envCheck.ok ? 'Env check: ok' : `Env check: REFUSED (${envCheck.reasons.join('; ')})`] : []),
+    ...(uninstall ? [] : [keyringProblem ? `Keyring check: REFUSED (${keyringProblem})` : 'Keyring check: ok']),
     ...changed.map((key) => diff(paths[key], current[key], plan.next[key])),
     ...(manifestBefore !== manifestAfter
       ? [`${manifestAfter === null ? 'Remove' : 'Write'} ownership manifest: ${manifest}`]
@@ -309,11 +255,7 @@ export function runBackupInstaller({
 
   if (!apply) return output.join('\n');
 
-  if (!uninstall && envCheck && !envCheck.ok) {
-    throw new Error(
-      `Refusing to enable hub-backup.timer: ${envCheck.reasons.join('; ')}. Copy deploy/hub-backup.env.example to ${envFile} and fill all placeholders.`,
-    );
-  }
+  if (keyringProblem) throw new Error(`Refusing to enable hub-backup.timer: ${keyringProblem}`);
 
   for (const key of keys) {
     if (readText(paths[key], fs) !== current[key]) throw new Error(`File changed during install: ${paths[key]}`);

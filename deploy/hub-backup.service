@@ -8,6 +8,5 @@ Wants=network-online.target
 Type=oneshot
 UMask=0077
 NoNewPrivileges=yes
-EnvironmentFile=@ENV_FILE@
 ExecStart=:"@NODE@" "@REPO@/deploy/restic-backup.ts" "--backup-dir" "@BACKUP_DIR@"
 # <<< hub-backup

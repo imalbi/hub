@@ -161,16 +161,18 @@ void test('restore drill fails with a clear message on corrupt hub.db or module 
 });
 
 void test('restore drill --restic invokes mocked restic restore and cleans up temp dir on success and failure', async () => {
-  const calls: { binary: string; args: string[] }[] = [];
+  const calls: { binary: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
+  const secretTool = (): string => 'invented\n';
   let tempSuccess: string | undefined;
   const result = await runRestoreDrill({
     restic: true,
     requireNonEmpty: true,
+    secretTool,
     onTempDir: (dir) => {
       tempSuccess = dir;
     },
-    exec: (binary, args) => {
-      calls.push({ binary, args });
+    exec: (binary, args, env) => {
+      calls.push({ binary, args, env });
       const targetIndex = args.indexOf('--target');
       const targetDir = targetIndex >= 0 ? args[targetIndex + 1] : undefined;
       assert.ok(targetDir);
@@ -185,6 +187,8 @@ void test('restore drill --restic invokes mocked restic restore and cleans up te
   assert.equal(calls[0]?.args[0], 'restore');
   assert.equal(calls[0]?.args[1], 'latest');
   assert.equal(calls[0]?.args[2], '--target');
+  assert.equal(calls[0]?.env.RESTIC_REPOSITORY, 's3:invented/hub-backup/hub');
+  assert.equal(calls[0]?.env.AWS_ACCESS_KEY_ID, 'invented');
   assert.ok(tempSuccess);
   assert.equal(existsSync(tempSuccess), false);
 
@@ -193,6 +197,7 @@ void test('restore drill --restic invokes mocked restic restore and cleans up te
     () =>
       runRestoreDrill({
         restic: true,
+        secretTool,
         onTempDir: (dir) => {
           tempFailure = dir;
         },
