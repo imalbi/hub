@@ -6,6 +6,8 @@ import { StageRestoreError, type ReplicaPrimary } from './replica-primary.ts';
 import type { ServerPrivacy } from './server-privacy.ts';
 import { RESTART_EXIT_CODE } from './settings-router.ts';
 
+const MERGE_BASE_PATTERN = /^[0-9a-f]{64}$/;
+
 function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   return value !== null && typeof value === 'object' && Symbol.asyncIterator in value;
 }
@@ -89,6 +91,14 @@ export function registerReplicaBackupRoutes({
         if (mediaType !== 'application/octet-stream') {
           return reply.code(415).send({ error: 'Content-Type must be application/octet-stream' });
         }
+        const rawMergeBase = req.headers['x-hub-merge-base'];
+        let mergeBase: string | undefined;
+        if (rawMergeBase !== undefined) {
+          if (typeof rawMergeBase !== 'string' || !MERGE_BASE_PATTERN.test(rawMergeBase)) {
+            return reply.code(400).send({ error: 'Invalid merge base header' });
+          }
+          mergeBase = rawMergeBase;
+        }
         if (!isAsyncIterable(req.body)) {
           return reply.code(400).send({ error: 'Missing archive body' });
         }
@@ -97,6 +107,7 @@ export function registerReplicaBackupRoutes({
             Readable.from(limitArchiveStream(req.body, maxRestoreBytes)),
             {
               maxBytes: maxRestoreBytes,
+              mergeBase,
             },
           );
           if (deps.exit) {

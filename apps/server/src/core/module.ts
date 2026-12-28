@@ -1,5 +1,6 @@
 import type { Pill } from './pill.ts';
 import type { PersonalData } from './module-states.ts';
+import type { MergeRule } from './replica-merge.ts';
 import type { AnyProcedure, AnyRouter } from '@trpc/server';
 import { createCapabilityRegistry, type CapabilityRegistry } from './capabilities.ts';
 export {
@@ -224,6 +225,7 @@ export type ModuleDefinition = {
   personalData?: PersonalData;
   specialist?: ModuleSpecialistSpec;
   migrations?: string;
+  mergeRules?: Readonly<Record<string, MergeRule>>;
   create: (deps: ModuleDeps & { config: unknown }) => ModuleInstance;
 };
 
@@ -265,6 +267,8 @@ export function defineModule<
   >;
   migrations?: M;
   coreDb?: C;
+  /** Per-table merge rules for the module's own database when returning from fallback. */
+  mergeRules?: Readonly<Record<string, MergeRule>>;
   create: (
     deps: DiscoveredDeps &
       (M extends string ? { db: Db } : C extends true ? { db: Db } : unknown) & {

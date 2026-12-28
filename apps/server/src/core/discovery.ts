@@ -26,6 +26,7 @@ import { router } from './trpc.ts';
 import type { DiscoveredDeps, ModuleInstance } from './module.ts';
 import { configSchemaOf, type ModuleInfo, type ModuleStates } from './module-states.ts';
 import { findMissingTools, hasToolInPath, type ToolLookup } from './module-tools.ts';
+import type { MergeRule } from './replica-merge.ts';
 import { toolNameSchema } from './tool-name.ts';
 
 // Only this server discovery point may load private or installed module source paths.
@@ -39,6 +40,13 @@ export const moduleNameSchema = z
   .string()
   .regex(/^[a-z][a-z\d-]{0,39}$/)
   .refine((value) => !['then', 'call', 'apply', '__proto__', 'constructor', 'prototype'].includes(value));
+
+const mergeRuleSchema = z.strictObject({
+  ignore: z.boolean().optional(),
+  serverWins: z.boolean().optional(),
+  skipColumns: z.array(z.string().min(1)).optional(),
+  renumber: z.boolean().optional(),
+});
 
 // `db` is the module's own database, present only when it declared `migrations`; never the core one.
 type DiscoveredCreate = (deps: DiscoveredDeps & { db?: Db; config: unknown }) => ModuleInstance;
@@ -79,6 +87,7 @@ const definitionSchema = z.object({
     .optional(),
   // A relative path would resolve against the server's working directory.
   migrations: z.string().refine(isAbsolute).optional(),
+  mergeRules: z.record(z.string().min(1), mergeRuleSchema).optional(),
   // Public modules only: a discovered module asking for the core database is refused, not served.
   coreDb: z.never().optional(),
   create: z.custom<DiscoveredCreate>((value) => typeof value === 'function'),
@@ -118,6 +127,7 @@ export async function discoverModules({
   available = [],
   remoteNodes,
   onRunsOn,
+  onMergeRules,
   inbox,
   onSpecialist,
   onSearch,
@@ -148,6 +158,8 @@ export async function discoverModules({
   remoteNodes?: NodeHub;
   /** Gets each parsed module's placement, so a secondary knows which discovered modules the primary may call. */
   onRunsOn?: (name: string, runsOn: ModuleRunsOn) => void;
+  /** Gets each parsed module's per-table fallback merge rules. */
+  onMergeRules?: (name: string, rules: Readonly<Record<string, MergeRule>>) => void;
   inbox?: InboxWriter;
   onSpecialist?: (specialist: RegisteredSpecialist) => void;
   onSearch?: (name: string, source: NonNullable<ModuleInstance['search']>) => void;
@@ -200,6 +212,7 @@ export async function discoverModules({
         };
         // Importing reads the definition only; `create` (database, timers, routes) never runs for an off module.
         if (definition.runsOn) onRunsOn?.(definition.name, definition.runsOn);
+        if (definition.mergeRules) onMergeRules?.(definition.name, definition.mergeRules);
         if (off.includes(definition.name)) {
           states?.set({ ...info, status: 'off' });
           continue;

@@ -3,7 +3,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
@@ -736,4 +736,193 @@ void test('an older server without the list leaves the last known one in place',
   });
   await secondary.pull();
   assert.deepEqual((await readServerPrivacy(path))?.closedToAgents, ['notes']);
+});
+
+const moduleApi = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
+
+/** An invented discovered module with one owner table and one service table it declares as such. */
+async function writeMemoModule(root: string, name = 'memo') {
+  const migration = join(root, name, 'drizzle', '20261105000000_init');
+  await mkdir(migration, { recursive: true });
+  await writeFile(
+    join(migration, 'migration.sql'),
+    'CREATE TABLE `memo` (`id` text PRIMARY KEY);\n--> statement-breakpoint\nCREATE TABLE `cache` (`id` text PRIMARY KEY, `v` text NOT NULL);',
+  );
+  await writeFile(
+    join(root, name, 'server.ts'),
+    `import { defineModule } from ${moduleApi('./module.ts')}; import { router } from ${moduleApi('./trpc.ts')};
+export default defineModule({
+  name: ${JSON.stringify(name)},
+  migrations: ${JSON.stringify(join(root, name, 'drizzle'))},
+  mergeRules: { cache: { serverWins: true } },
+  create: () => ({ router: router({}) }),
+});`,
+  );
+}
+
+function sql(path: string, statement: string) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`PRAGMA busy_timeout = 5000; ${statement}`);
+  } finally {
+    db.close();
+  }
+}
+
+function column(path: string, query: string) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return db
+      .prepare(query)
+      .all()
+      .map((row) => Object.values(row)[0]);
+  } finally {
+    db.close();
+  }
+}
+
+void test('both wrote different things: the PC writes come back onto the server', { timeout: 30_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-fallback-merge-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const primaryDir = join(root, 'primary');
+  const secondaryDir = join(root, 'secondary');
+  const moduleRoot = join(root, 'module-root');
+  await mkdir(primaryDir);
+  await mkdir(secondaryDir);
+  await writeMemoModule(moduleRoot);
+  await writeMemoModule(moduleRoot, 'tags');
+  const primaryDb = join(primaryDir, 'hub.db');
+  const secondaryDb = join(secondaryDir, 'hub.db');
+  const tokenPath = join(secondaryDir, 'node.token');
+  const fixedNow = () => new Date(Date.UTC(2026, 11, 8, 12));
+  const primaryConfig: Config = {
+    ...emptyConfig,
+    server: { ...emptyConfig.server, role: 'primary', nodeId: 'hub' },
+  };
+  await pairSecondaryToPrimary(primaryDb, primaryConfig, tokenPath);
+
+  const apps: ReturnType<typeof buildServer>[] = [];
+  t.after(async () => {
+    for (const app of apps) await app.close().catch(() => undefined);
+  });
+  async function start(
+    dbPath: string,
+    config: Config,
+    exits: number[],
+    { port = 0, fetchFn }: { port?: number; fetchFn?: typeof fetch } = {},
+  ) {
+    const boot = await prepareServerBoot({ dbPath, config, now: fixedNow });
+    const app = buildServer({
+      dbPath: boot.dbPath,
+      config: boot.config,
+      fallback: boot.fallback,
+      fallbackNotice: boot.fallbackNotice,
+      moduleRoots: [moduleRoot],
+      deps: {
+        run: createFakeDesktop(),
+        buildId: 'test-build',
+        fallbackReturnMs: 40,
+        exit: (code) => void exits.push(code),
+        replicaNow: fixedNow,
+        ...(fetchFn && { fetch: fetchFn }),
+      },
+    });
+    apps.push(app);
+    await app.listen({ host: '127.0.0.1', port });
+    const address = app.server.address();
+    assert.ok(address && typeof address === 'object');
+    return { app, boot, port: address.port };
+  }
+
+  const memoDb = (dir: string) => join(dir, 'modules', 'memo.db');
+  const primary = await start(primaryDb, primaryConfig, []);
+  sql(memoDb(primaryDir), `INSERT INTO cache VALUES ('k', 'base')`);
+  sql(
+    primaryDb,
+    `INSERT INTO job_schedules (id, action, kind, every_minutes, enabled) VALUES ('s1', 'invented.run', 'every', 60, 0)`,
+  );
+
+  const secondaryConfig: Config = {
+    ...emptyConfig,
+    server: {
+      ...emptyConfig.server,
+      role: 'secondary',
+      nodeId: 'pc',
+      fallbackAfterMs: 1000,
+      primary: { url: `http://127.0.0.1:${primary.port}`, tokenFile: tokenPath, reconnectMs: 1000 },
+    },
+  };
+  const enterExits: number[] = [];
+  const secondary = await start(secondaryDb, secondaryConfig, enterExits);
+  const pulled = await secondary.app.inject({ method: 'POST', url: '/trpc/backup.run', payload: {} });
+  assert.equal(pulled.statusCode, 200);
+  await primary.app.close();
+  await waitUntil(() => enterExits.includes(RESTART_EXIT_CODE), 5000, 'fallback entry');
+  await secondary.app.close();
+
+  // The server is asked to restore only after it wrote once more: the first push is refused.
+  let restores = 0;
+  const statuses: number[] = [];
+  const lateWrite: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.endsWith('/node/backup/restore')) return fetch(input, init);
+    if (restores++ === 0) sql(primaryDb, noteSql('late-server'));
+    const res = await fetch(input, init);
+    statuses.push(res.status);
+    return res;
+  };
+  const noteSql = (id: string) =>
+    `INSERT INTO notes (id, text, for_day, source, created_at, updated_at) VALUES ('${id}', '${id}', '2026-12-08', 'desk', 1, 1)`;
+  const returnExits: number[] = [];
+  const standIn = await start(secondaryDb, secondaryConfig, returnExits, { fetchFn: lateWrite });
+  const fallback = standIn.boot.fallback;
+  assert.ok(fallback);
+  const fallbackDir = dirname(standIn.boot.dbPath);
+  sql(standIn.boot.dbPath, `${noteSql('from-pc')}; UPDATE job_schedules SET last_run_at = 2`);
+  sql(memoDb(fallbackDir), `UPDATE cache SET v = 'pc'; INSERT INTO memo VALUES ('from-pc')`);
+  const tagsDb = (dir: string) => join(dir, 'modules', 'tags.db');
+  sql(tagsDb(fallbackDir), `INSERT INTO memo VALUES ('tag-from-pc')`);
+  const replica = join(secondaryDir, 'backups', 'replicas', 'primary', fallback.replicaFolder);
+  assert.equal(existsSync(join(replica, 'hub.db')), true);
+
+  // The server's own writes while the PC could not see it: service data and an Inbox row on the id the PC took.
+  sql(
+    primaryDb,
+    `${noteSql('from-server')}; UPDATE job_schedules SET last_run_at = 3;
+     INSERT INTO agent_results (writer, created_at, title, summary) VALUES ('system', 1, 'Invented server item', '')`,
+  );
+  sql(memoDb(primaryDir), `UPDATE cache SET v = 'server'`);
+  sql(tagsDb(primaryDir), `INSERT INTO memo VALUES ('tag-from-server')`);
+
+  const primaryExits: number[] = [];
+  const returned = await start(primaryDb, primaryConfig, primaryExits, { port: primary.port });
+  await waitUntil(
+    () => primaryExits.includes(RESTART_EXIT_CODE) && returnExits.includes(RESTART_EXIT_CODE),
+    10_000,
+    'the merged push',
+  );
+  assert.deepEqual(statuses, [409, 200]);
+  assert.equal(existsSync(fallbackFilePath(secondaryDb)), false);
+  assert.equal(existsSync(fallbackNoticeFilePath(secondaryDb)), false);
+  assert.equal(existsSync(replica), true);
+  const parked = join(secondaryDir, 'backups', '2026-12-08-fallback', 'hub.db');
+  assert.deepEqual(column(parked, 'SELECT id FROM notes'), ['from-pc']);
+  await standIn.app.close();
+  await returned.app.close();
+
+  const swapped = await start(primaryDb, primaryConfig, []);
+  assert.deepEqual(column(primaryDb, 'SELECT id FROM notes ORDER BY id'), ['from-pc', 'from-server', 'late-server']);
+  assert.deepEqual(column(primaryDb, 'SELECT last_run_at FROM job_schedules'), [3]);
+  assert.deepEqual(column(memoDb(primaryDir), 'SELECT id FROM memo'), ['from-pc']);
+  assert.deepEqual(column(memoDb(primaryDir), 'SELECT v FROM cache'), ['server']);
+  assert.deepEqual(column(tagsDb(primaryDir), 'SELECT id FROM memo ORDER BY id'), ['tag-from-pc', 'tag-from-server']);
+  assert.deepEqual(
+    (await inboxItems(swapped.app))
+      .map(({ title, outcome }) => [title, outcome])
+      .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    [
+      ['Il server non risponde', 'Rientrato'],
+      ['Invented server item', null],
+    ],
+  );
 });

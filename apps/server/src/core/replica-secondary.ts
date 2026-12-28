@@ -72,7 +72,7 @@ export function parseReplicaTimestamp(name: string): number | null {
   return utc;
 }
 
-async function* webBodyToAsyncIterable(body: NonNullable<Response['body']>): AsyncGenerator<Uint8Array> {
+export async function* webBodyToAsyncIterable(body: NonNullable<Response['body']>): AsyncGenerator<Uint8Array> {
   const reader = body.getReader();
   try {
     while (true) {

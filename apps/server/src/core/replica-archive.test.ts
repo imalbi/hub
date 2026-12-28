@@ -10,6 +10,7 @@ import {
   REPLICA_MAGIC,
   createReplicaArchiveStream,
   extractReplicaArchive,
+  manifestDigest,
   manifestsMatch,
   replicaManifestSchema,
   type ReplicaManifest,
@@ -162,4 +163,26 @@ void test('manifestsMatch compares sorted file sets by name and sha256 only', ()
     }),
     false,
   );
+});
+
+void test('manifestDigest follows the names and checksums only', { timeout: 5_000 }, () => {
+  const file = (name: string, sha: string, bytes = 1) => ({ name, sha256: sha.repeat(64), bytes, dataVersion: bytes });
+  const manifest = (generatedAt: number, ...files: ReplicaManifest['files']): ReplicaManifest => ({
+    version: 1,
+    generatedAt,
+    files,
+  });
+  const core = file('hub.db', 'a');
+  const extra = file('modules/x.db', 'b');
+  const digest = manifestDigest(manifest(1, core, extra));
+  assert.match(digest, /^[\w+/=-]{20,128}$/);
+  assert.equal(manifestDigest(manifest(2, file('modules/x.db', 'b', 9), core)), digest);
+  for (const other of [
+    manifest(1, core),
+    manifest(1, core, file('modules/x.db', 'c')),
+    manifest(1, core, file('modules/y.db', 'b')),
+    manifest(1, file('hub.db', 'b'), file('modules/x.db', 'a')),
+  ]) {
+    assert.notEqual(manifestDigest(other), digest);
+  }
 });

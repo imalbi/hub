@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, renameSync, statSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
@@ -10,6 +10,7 @@ import {
   createReplicaArchiveStream,
   DEFAULT_MAX_ARCHIVE_BYTES,
   extractReplicaArchive,
+  manifestDigest,
   verifyReplicaDatabases,
   type ReplicaFileEntry,
   type ReplicaManifest,
@@ -35,17 +36,7 @@ type CachedSnapshot = {
   refs: number;
 };
 
-async function statToken(path: string): Promise<string> {
-  try {
-    const entry = await stat(path, { bigint: true });
-    return `${entry.size}:${entry.mtimeNs}`;
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 'missing';
-    throw error;
-  }
-}
-
-async function sha256File(path: string): Promise<string> {
+export async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256');
   const stream = createReadStream(path);
   for await (const chunk of stream) {
@@ -129,6 +120,32 @@ export async function snapshotDatabaseSources({
   };
 }
 
+function statToken(path: string): string {
+  try {
+    const entry = statSync(path, { bigint: true });
+    return `${entry.size}:${entry.mtimeNs}`;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 'missing';
+    throw error;
+  }
+}
+
+/** Synchronous so a restore can compare and promote with no write in between. */
+function computeSignal(list: readonly BackupSource[]): { signal: string; dataVersions: Map<string, number> } {
+  const parts: string[] = [];
+  const dataVersions = new Map<string, number>();
+  for (const source of list) {
+    const dataVersion = readPragmaInt(source.db, 'PRAGMA data_version', 'data_version');
+    const schemaVersion = readPragmaInt(source.db, 'PRAGMA schema_version', 'schema_version');
+    const totalChanges = readPragmaInt(source.db, 'SELECT total_changes() AS c', 'c');
+    dataVersions.set(source.relPath, dataVersion);
+    const files =
+      source.filePath === null ? 'mem' : `${statToken(source.filePath)}:${statToken(`${source.filePath}-wal`)}`;
+    parts.push(`${source.relPath}=${dataVersion}:${schemaVersion}:${totalChanges}:${files}`);
+  }
+  return { signal: parts.join('|'), dataVersions };
+}
+
 export function createReplicaPrimary({
   dbPath,
   sources,
@@ -177,27 +194,6 @@ export function createReplicaPrimary({
     return effectiveCacheDir;
   }
 
-  async function computeSignal(list: readonly BackupSource[]): Promise<{
-    signal: string;
-    dataVersions: Map<string, number>;
-  }> {
-    const parts: string[] = [];
-    const dataVersions = new Map<string, number>();
-    for (const source of list) {
-      const dataVersion = readPragmaInt(source.db, 'PRAGMA data_version', 'data_version');
-      const schemaVersion = readPragmaInt(source.db, 'PRAGMA schema_version', 'schema_version');
-      const totalChanges = readPragmaInt(source.db, 'SELECT total_changes() AS c', 'c');
-      dataVersions.set(source.relPath, dataVersion);
-      if (source.filePath !== null) {
-        const [mainSig, walSig] = await Promise.all([statToken(source.filePath), statToken(`${source.filePath}-wal`)]);
-        parts.push(`${source.relPath}=${dataVersion}:${schemaVersion}:${totalChanges}:${mainSig}:${walSig}`);
-      } else {
-        parts.push(`${source.relPath}=${dataVersion}:${schemaVersion}:${totalChanges}:mem`);
-      }
-    }
-    return { signal: parts.join('|'), dataVersions };
-  }
-
   async function cleanupSnapshotDir(dir: string) {
     try {
       await rm(dir, { recursive: true, force: true });
@@ -211,7 +207,7 @@ export function createReplicaPrimary({
     const list = sources();
     if (list.length === 0) throw new Error('No database sources registered');
 
-    const { signal, dataVersions } = await computeSignal(list);
+    const { signal, dataVersions } = computeSignal(list);
     if (cached && cached.signal === signal) {
       return cached;
     }
@@ -284,7 +280,7 @@ export function createReplicaPrimary({
 
   async function stageRestore(
     input: Readable | AsyncIterable<Uint8Array>,
-    options: { maxBytes?: number } = {},
+    options: { maxBytes?: number; mergeBase?: string } = {},
   ): Promise<{ files: number; bytes: number; manifest: ReplicaManifest }> {
     if (closed) throw new Error('Replica primary service is closed');
     if (dbPath === ':memory:') {
@@ -325,7 +321,19 @@ export function createReplicaPrimary({
         const { manifest, totalBytes } = await extractReplicaArchive(stream, partialDir, { maxBytes: limit });
         await verifyReplicaDatabases(partialDir, manifest);
         await writeFile(join(partialDir, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
-        await rename(partialDir, pendingDir);
+        if (options.mergeBase !== undefined) {
+          const current = await ensureSnapshot();
+          if (manifestDigest(current.manifest) !== options.mergeBase) {
+            throw new StageRestoreError(409, 'Primary data changed since merge base');
+          }
+          // Close the window between the snapshot check and promotion with no await before renameSync.
+          if (computeSignal(sources()).signal !== current.signal) {
+            throw new StageRestoreError(409, 'Primary data changed during restore check');
+          }
+          renameSync(partialDir, pendingDir);
+        } else {
+          await rename(partialDir, pendingDir);
+        }
         const durationMs = Math.max(0, now().getTime() - startedAt);
         log.info(
           { outcome: 'staged', files: manifest.files.length, bytes: totalBytes, durationMs },

@@ -73,10 +73,12 @@ import { readFreeDiskBytes } from './modules/health/module.ts';
 import { DEFAULT_MAX_ARCHIVE_BYTES } from './core/replica-archive.ts';
 import {
   clearFallbackNotice,
+  primaryReplicasDirPath,
   resolveBackupRoot,
   type FallbackNotice,
   type FallbackRuntime,
 } from './core/replica-boot.ts';
+import { coreMergeRules, type MergeRule } from './core/replica-merge.ts';
 import { linkRefused, nodeTokenExpiring, tokenRefusedInFallback } from './core/node-copy.ts';
 import { privacyOf, serverPrivacyPath, writeServerPrivacy } from './core/server-privacy.ts';
 import {
@@ -235,6 +237,7 @@ export function buildServer({
     logger: process.env.NODE_ENV === 'test' ? false : { serializers: { req: serializeRequest } },
     // A tRPC HTTP batch puts every procedure in one path parameter; the default 100 refused a page's batch with 414.
     routerOptions: { maxParamLength: 5000 },
+    forceCloseConnections: true,
   });
   const localEngineGuard =
     config.server.role !== 'primary' && deps.readLocalEngineMemory
@@ -564,6 +567,9 @@ export function buildServer({
         );
     };
     const discoveredRunsOn = new Map<string, ModuleRunsOn>();
+    const mergeRules: Record<string, Readonly<Record<string, MergeRule>>> = {
+      'hub.db': coreMergeRules,
+    };
     const specialists = new Map<string, RegisteredSpecialist>();
     deps.onSpecialists?.(specialists);
     const searchIndex = createSearchIndex({ dbPath, coreDb: db, log: app.log });
@@ -586,6 +592,9 @@ export function buildServer({
         .flatMap((module) => [module.name, ...(module.provides ?? [])]),
       onRoutes: registerModuleRoutes,
       onRunsOn: (name, runsOn) => discoveredRunsOn.set(name, runsOn),
+      onMergeRules: (name, rules) => {
+        mergeRules[`modules/${name}.db`] = rules;
+      },
       inbox: inbox.writer,
       onSpecialist: (specialist) => specialists.set(specialist.name, specialist),
       onSearch: (name, source) => searchIndex.register(name, source),
@@ -761,8 +770,11 @@ export function buildServer({
       const returnWatcher = createFallbackReturnWatcher({
         fallback,
         backupRoot: resolveBackupRoot(fallback.normalDbPath, config.backup.dir),
+        replicaDir: join(primaryReplicasDirPath(fallback.normalDbPath, config.backup.dir), fallback.replicaFolder),
+        rules: mergeRules,
         sources: () => backup.sources(),
         intervalMs: deps.fallbackReturnMs,
+        maxArchiveBytes: deps.maxRestoreBytes ?? DEFAULT_MAX_ARCHIVE_BYTES,
         fetchFn: baseFetch,
         now: deps.replicaNow,
         log: app.log,

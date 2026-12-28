@@ -45,16 +45,25 @@ export type ReplicaManifest = z.infer<typeof replicaManifestSchema>;
 /** `at` is when the newest copy was written; `checkedAt` is the last time it was confirmed equal to the server (a pull or a matching manifest check), never before `at`. */
 export type ReplicaState = { at: number | null; copies: number; checkedAt: number | null };
 
+function sortManifestFiles(files: readonly ReplicaFileEntry[]): ReplicaFileEntry[] {
+  return [...files].toSorted((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+}
+
 export function manifestsMatch(a: ReplicaManifest, b: ReplicaManifest): boolean {
   if (a.files.length !== b.files.length) return false;
-  const sortFiles = (files: readonly ReplicaFileEntry[]) =>
-    [...files].toSorted((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
-  const left = sortFiles(a.files);
-  const right = sortFiles(b.files);
+  const left = sortManifestFiles(a.files);
+  const right = sortManifestFiles(b.files);
   return left.every((entry, i) => {
     const other = right[i];
     return other !== undefined && entry.name === other.name && entry.sha256 === other.sha256;
   });
+}
+
+export function manifestDigest(manifest: ReplicaManifest): string {
+  const hash = createHash('sha256');
+  const pairs = sortManifestFiles(manifest.files).map((entry) => [entry.name, entry.sha256]);
+  hash.update(JSON.stringify(pairs));
+  return hash.digest('hex');
 }
 
 async function writeChunk(stream: NodeJS.WritableStream, chunk: Buffer): Promise<void> {

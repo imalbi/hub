@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { Readable } from 'node:stream';
-import { extractReplicaArchive, type ReplicaManifest } from './replica-archive.ts';
+import { extractReplicaArchive, manifestDigest, type ReplicaManifest } from './replica-archive.ts';
 import { fallbackFilePath, fallbackNoticeFilePath, type FallbackRuntime } from './replica-boot.ts';
 import { createFallbackEnterWatcher, createFallbackReturnWatcher, primaryIsUp } from './replica-fallback.ts';
 
@@ -130,6 +130,8 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
       let exits = 0;
       const offlineWatcher = createFallbackReturnWatcher({
         fallback,
+        replicaDir: join(dir, 'no-replica'),
+        rules: {},
         backupRoot: join(dir, 'backups'),
         sources: () => [{ relPath: 'hub.db', filePath: null, db: fallbackDb }],
         fetchFn: async () => {
@@ -147,9 +149,12 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
       // 2. Unchanged primary -> push restore archive
       const extractDir = join(dir, 'extracted');
       let postedAuth: string | undefined;
+      let postedBase: string | null = null;
       let restoreCalls = 0;
       const pushWatcher = createFallbackReturnWatcher({
         fallback,
+        replicaDir: join(dir, 'no-replica'),
+        rules: {},
         backupRoot: join(dir, 'backups'),
         sources: () => [{ relPath: 'hub.db', filePath: null, db: fallbackDb }],
         fetchFn: async (input, init) => {
@@ -160,6 +165,7 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
           if (url.endsWith('/node/backup/restore')) {
             restoreCalls += 1;
             postedAuth = new Headers(init?.headers).get('authorization') ?? undefined;
+            postedBase = new Headers(init?.headers).get('x-hub-merge-base');
             const body = init?.body;
             assert.ok(body instanceof Uint8Array);
             await extractReplicaArchive(Readable.from([Buffer.from(body)]), extractDir);
@@ -174,6 +180,7 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
       assert.equal(await pushWatcher.checkNow(), 'restored');
       assert.equal(restoreCalls, 1);
       assert.equal(postedAuth, 'Bearer secret-node-token');
+      assert.equal(postedBase, manifestDigest(baseManifest));
       assert.equal(exits, 1);
       assert.equal(existsSync(fallbackFilePath(normalDbPath)), false);
       const restoredDb = new DatabaseSync(join(extractDir, 'hub.db'), { readOnly: true });
@@ -181,11 +188,13 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
       restoredDb.close();
       await pushWatcher.close();
 
-      // 3. Diverged primary -> preserve <date>-fallback, write fallback-notice.json, no restore push
+      // 3. Diverged primary with no kept replica to merge from -> preserve <date>-fallback, write fallback-notice.json, no restore push
       await writeFile(fallbackFilePath(normalDbPath), '{}');
       let restoreCalledOnDiverge = 0;
       const conflictWatcher = createFallbackReturnWatcher({
         fallback,
+        replicaDir: join(dir, 'no-replica'),
+        rules: {},
         backupRoot: join(dir, 'backups'),
         sources: () => [{ relPath: 'hub.db', filePath: null, db: fallbackDb }],
         now: () => new Date(Date.UTC(2026, 11, 8, 15, 0, 0)),
@@ -194,7 +203,7 @@ void test('createFallbackReturnWatcher handles offline, unchanged primary push, 
           if (url.endsWith('/node/backup/manifest')) {
             return Response.json(sampleManifest('2'.repeat(64)));
           }
-          restoreCalledOnDiverge += 1;
+          if (url.endsWith('/node/backup/restore')) restoreCalledOnDiverge += 1;
           return new Response(null, { status: 500 });
         },
         onExit: () => {
@@ -280,6 +289,8 @@ void test('in fallback a refused token is told apart from an offline server, and
         tokenPath,
         normalDbPath: join(dir, 'hub.db'),
       },
+      replicaDir: join(dir, 'no-replica'),
+      rules: {},
       backupRoot: join(dir, 'backups'),
       sources: () => [],
       fetchFn: () => Promise.resolve(new Response(null, { status: 403 })),
