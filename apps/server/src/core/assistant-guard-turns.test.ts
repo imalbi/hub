@@ -74,6 +74,20 @@ void test('turn 63: "Ho aggiunto il colloquio" with no action is replaced', asyn
   assert.equal(answer.text, "Non l'ho fatto. Vuoi che lo faccia?");
 });
 
+void test('a proposal sentence with no proposal behind it is replaced, also after a read', async (t) => {
+  const parrot = 'Ho preparato la proposta. Non è ancora salvata: controlla e tocca Aggiungi.';
+  const { app, ask } = setup([
+    { content: parrot },
+    { content: parrot },
+    { content: '', calls: [{ name: 'calendar_range', arguments: { from: '2026-12-14', to: '2026-12-14' } }] },
+    { content: '' },
+    { content: parrot },
+  ]);
+  t.after(() => app.close());
+  assert.equal((await ask('Sposta il turno di Irma a venerdì')).text, "Non l'ho fatto. Vuoi che lo faccia?");
+  assert.equal((await ask('Che impegni ho il 14 dicembre?')).text, "Non l'ho fatto. Vuoi che lo faccia?");
+});
+
 void test('turn 55: a real calendar read and its answer pass', async (t) => {
   const reply = 'Lunedì 14 dicembre hai un turno dalle 9:00 alle 13:30 con Elsa.';
   const { app, ask } = setup([

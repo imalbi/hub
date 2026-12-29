@@ -35,6 +35,9 @@
   --spacing-4xl: 6rem;
   /* Fixed sizes that are not gaps: minimum touch target and icon boxes. */
   --spacing-touch: 2.75rem;
+  /* The phone's full screen level pill (`level-slider.tsx`): wide and tall enough for a thumb, as iOS draws it. */
+  --spacing-level-width: 8.25rem;
+  --spacing-level-height: 21.5rem;
   /* The deck QR: about 4 px per module so a phone camera reads it across a desk. */
   --spacing-qr: 10rem;
   /* Large circular transport button (3.5rem). */
@@ -166,6 +169,7 @@
   --radius-md: 0.75rem;
   --radius-lg: 1.25rem;
   --radius-xl: 2rem;
+  --radius-level: 3.25rem;
   --radius-full: 9999px;
 
   --blur-*: initial;

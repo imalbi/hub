@@ -21,9 +21,18 @@ const claimRe = new RegExp(
 );
 const negatedRe = /(?<!\p{L})non\s+(?:l')?(?:ho|ha|abbiamo|è stato|è stata)(?!\p{L})/iu;
 
-/** True when a plain answer says a change was made (Italian past tense), unless it is negated. */
+// The card sentences the server writes itself: with nothing proposed, the model only copied them from the history.
+const proposalRe =
+  /(?<!\p{L})ho preparato (?:(?:la|una|\d+) )?propost|controlla e tocca|finché non (?:confermi|tocchi)/iu;
+
+/** True when a plain answer says a proposal card is waiting. */
+export function claimsProposal(text: string) {
+  return proposalRe.test(text);
+}
+
+/** True when a plain answer says a change was made (Italian past tense) or prepared, unless it is negated. */
 export function claimsDoneChange(text: string) {
-  return claimRe.test(text) && !negatedRe.test(text);
+  return claimsProposal(text) || (claimRe.test(text) && !negatedRe.test(text));
 }
 
 const lookedRe = /(?<!\p{L})ho\s+(?:\p{L}+\s+)?(?:trovato|cercato|controllato|verificato|letto|guardato)(?!\p{L})/iu;

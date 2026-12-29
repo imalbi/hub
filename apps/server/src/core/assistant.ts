@@ -14,6 +14,7 @@ import { callAgentAction } from './agent-action.ts';
 import {
   claimBlockedText,
   claimsDoneChange,
+  claimsProposal,
   closedModuleText,
   cloudFailedText,
   cloudLimitText,
@@ -1611,8 +1612,9 @@ export function createAssistantRouter(
           });
         const parsedRead = extractFollowUp(reply.text, input.text);
         const readBody = parsedRead.text.trim();
-        answerText = readBody || emptyReplyText;
-        readFollowUp = readBody ? parsedRead.followUp : undefined;
+        // A read answer may tell of past changes, but never of a card: this path proposed none.
+        answerText = claimsProposal(readBody) ? claimBlockedText : readBody || emptyReplyText;
+        readFollowUp = readBody && answerText === readBody ? parsedRead.followUp : undefined;
         // Every row matches the question and the searched words, so neither says which rows the reply used.
         if (foundRows.length > 0)
           turn.update({ sources: pickSources(answerText, [asked, ...searchedWords].join(' '), foundRows) });

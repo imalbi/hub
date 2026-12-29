@@ -10,7 +10,7 @@ for (const width of [375, 390]) {
     const audio = page.getByRole('region', { name: 'Audio', exact: true });
     await expect(thisPc.getByRole('button', { name: /^Accendi/ })).toBeVisible();
     await expect(audio.getByRole('button', { name: 'Casse' })).toBeVisible();
-    await expect(audio.getByRole('slider', { name: 'Volume' })).toBeEnabled();
+    await expect(audio.getByRole('button', { name: /^Volume:/ })).toBeEnabled();
     await expect(audio.locator('[data-readout]').first()).toBeVisible();
 
     const problems = await page.evaluate(() => {
@@ -34,11 +34,11 @@ for (const width of [375, 390]) {
 
     const first = await thisPc.boundingBox();
     const second = await audio.boundingBox();
-    const slider = await audio.getByRole('slider', { name: 'Volume' }).boundingBox();
-    if (!first || !second || !slider) throw new Error('missing box');
+    const level = await audio.getByRole('button', { name: /^Volume:/ }).boundingBox();
+    if (!first || !second || !level) throw new Error('missing box');
     expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
-    // The track has real width: most of the panel, not the leftover of one line.
-    expect(slider.width).toBeGreaterThan(second.width * 0.7);
+    // The row takes the panel's width, so the whole line is the tap target.
+    expect(level.width).toBeGreaterThan(second.width * 0.7);
 
     const last = audio.locator('[data-readout]').last();
     await last.scrollIntoViewIfNeeded();

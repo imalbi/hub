@@ -110,7 +110,7 @@ test('failed audio reads stay unknown independently and recover without losing a
   setAudio(healthy);
   await expect(slider).toHaveValue('35');
   if (deck) {
-    await controls.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await page.keyboard.press('Escape');
     await expect(audio).toHaveAccessibleName('Audio: Cuffie · 35%');
   } else {
     try {

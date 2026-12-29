@@ -384,7 +384,8 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
     return entries.map((entry) => (entry.kind === 'item' ? renderInboxItem(entry.item) : renderTurn(entry.turn)));
   }
 
-  const padClass = mode === 'phone' ? '' : 'px-md';
+  // On the phone the header line runs edge to edge and the messages scroll right up to it.
+  const padClass = mode === 'phone' ? '-mx-md px-md' : 'px-md';
   const rootPadding =
     mode === 'panel'
       ? 'flex min-h-0 flex-1 flex-col gap-md pt-md pb-md'
@@ -432,7 +433,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
         ref={stickRef}
         className={
           mode === 'phone'
-            ? '-mx-md flex min-h-0 flex-1 scroll-pb-phone-clear flex-col gap-md overflow-y-auto px-md pb-phone-clear'
+            ? '-mx-md -mt-md flex min-h-0 flex-1 scroll-pb-phone-clear flex-col gap-md overflow-y-auto px-md pt-md pb-phone-clear'
             : 'flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col gap-md overflow-y-auto px-md'
         }
       >

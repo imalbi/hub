@@ -28,9 +28,9 @@ test.describe('the deck', () => {
     await freezePomodoro(page);
     await page.goto('/deck');
     await page.getByRole('button', { name: /^Audio: Cuffie/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Cuffie', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Volume', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('slider', { name: 'Volume', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Casse' })).toBeInViewport({ ratio: 1 });
     await waitForDeckCover(page);
     await page.evaluate(async () => {
       await document.fonts.ready;

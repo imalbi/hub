@@ -25,6 +25,7 @@ In `docs/agents/web-desk-layers.md`: read it before touching desk layering, over
 - **No popovers on a phone (owner, 2026-12-27):** `ui/popover.tsx` turns into a bottom `Sheet` under 48rem by itself; do not place a floating panel by hand there.
 - A phone page shows its name once, with `PhoneTitle`: `ZoneTabs` puts it above the tabs (`PhoneZoneTitle`), a page without tabs writes its own. A page that brings its own tab bar (Lavoro) adds `PhoneZoneTitle` itself; a page that can be either (Dispositivi) checks `TabBarHide`.
 - A phone page is a `fill` surface holding `PhonePage` (`components/phone-page.tsx`): header and `pinned` stay put, the rest is the one scroller. Do not copy its scroll classes into a page: the copies are how the scrollbar fix had to be applied page by page. A `ZoneTabs` page passes no `title`.
+- A level on the phone (volume, brightness) is `components/level-slider.tsx`: `LevelRow` in a list, `LevelSlider` behind a tile, switches that belong to it in `actions` (`modules/audio/level-actions.tsx`). The pill moves relative to the finger, a tap never jumps it, one write per gesture. Position bars and filters stay horizontal; the desk keeps `ui/slider.tsx`.
 
 ## Where files go
 

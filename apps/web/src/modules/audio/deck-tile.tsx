@@ -1,6 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useState } from 'react';
+import { LevelSlider } from '../../components/level-slider.tsx';
+import { useNarrow } from '../../lib/use-narrow.ts';
 import { SpeakerHighIcon, SpeakerSlashIcon, MicrophoneIcon, MicrophoneSlashIcon } from '@phosphor-icons/react';
 import { Tile } from '../../components/tile.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
@@ -8,11 +10,13 @@ import { Dialog } from '../../components/ui/dialog.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { m } from '../../paraglide/messages.js';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
+import { AudioLevelActions } from './level-actions.tsx';
 import { OutputSwitch } from './output-switch.tsx';
 
 export function AudioControlTile() {
   const trpc = useTRPC();
   const stale = useConnectionLost();
+  const narrow = useNarrow();
   const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
   const volume = useMutation(trpc.audio.setVolume.mutationOptions());
   const mute = useMutation(trpc.audio.toggleMute.mutationOptions());
@@ -46,8 +50,19 @@ export function AudioControlTile() {
         stale={stale}
         onPress={() => setOpen(true)}
       />
+      {/* The phone goes straight to the level, with the outputs and mute under it. */}
+      <LevelSlider
+        open={open && narrow}
+        onClose={() => setOpen(false)}
+        label={m.audio_volume()}
+        icon={audio.data?.muted ? SpeakerSlashIcon : SpeakerHighIcon}
+        value={shown}
+        disabled={disabled}
+        onCommit={(value) => volume.mutateAsync({ value: value / 100 })}
+        actions={<AudioLevelActions mute />}
+      />
       <Dialog
-        open={open}
+        open={open && !narrow}
         onOpenChange={setOpen}
         size="sm"
         title={audio.data?.current?.label ?? m.audio_control()}

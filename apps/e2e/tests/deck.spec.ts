@@ -112,14 +112,15 @@ test('deck keeps short loading text while live tile state is delayed', async ({ 
 test('the audio dialog selects outputs and returns focus to its tile', async ({ page }) => {
   await audioTile(page).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toHaveAccessibleName('Cuffie');
+  await expect(dialog).toHaveAccessibleName('Volume');
   const outputs = dialog.getByRole('toolbar', { name: 'Uscite configurate' });
   await outputs.getByRole('button', { name: 'Casse', exact: true }).click();
-  await expect(dialog).toHaveAccessibleName('Casse');
+  await expect(outputs.getByRole('button', { name: 'Casse', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(audioTile(page)).toHaveAccessibleName('Audio: Casse · 80%');
   await outputs.getByRole('button', { name: 'Cuffie', exact: true }).click();
-  await expect(dialog).toHaveAccessibleName('Cuffie');
-  await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
+  await expect(audioTile(page)).toHaveAccessibleName('Audio: Cuffie · 80%');
+  // A tap outside the pill closes it.
+  await page.mouse.click(20, 20);
   await expect(dialog).not.toBeVisible();
   await expect(audioTile(page)).toBeFocused();
   await audioTile(page).click();
@@ -439,14 +440,14 @@ test('audio volume commits once on release and mute reflects live state', async 
   });
   try {
     await audioTile(page).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: 'Volume' });
     const slider = dialog.getByRole('slider', { name: 'Volume', exact: true });
     await expect(slider).toHaveValue('80');
-    const box = await slider.boundingBox();
-    if (!box) throw new Error('Missing volume slider geometry');
-    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+    const box = await dialog.locator('[data-level]').boundingBox();
+    if (!box) throw new Error('Missing volume pill geometry');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.9, { steps: 8 });
     await expect(slider).not.toHaveValue('80');
     expect(writes).toHaveLength(0);
     expect((await (await pc.get('/trpc/audio.state')).json()).result.data.volume).toBe(0.8);

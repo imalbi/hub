@@ -1,11 +1,15 @@
 import { useMutation } from '@tanstack/react-query';
+import { SpeakerHighIcon } from '@phosphor-icons/react';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useState } from 'react';
+import { LevelRow } from '../../components/level-slider.tsx';
+import { useNarrow } from '../../lib/use-narrow.ts';
 import { DeviceRow } from '../../components/device-row.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
+import { AudioLevelActions } from './level-actions.tsx';
 import { OutputSwitch } from './output-switch.tsx';
 
 /** The rows of the "Audio" panel in Sistema: output, volume, mute and microphone. Each row is a direct child of its list. */
@@ -13,6 +17,7 @@ export function AudioRows() {
   const trpc = useTRPC();
   const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
   const stale = useConnectionLost();
+  const narrow = useNarrow();
   const volume = useMutation(trpc.audio.setVolume.mutationOptions());
   const mute = useMutation(trpc.audio.toggleMute.mutationOptions());
   const micMute = useMutation(trpc.audio.toggleMicMute.mutationOptions());
@@ -37,26 +42,37 @@ export function AudioRows() {
         {/* A long output name ends with an ellipsis instead of pushing the switch out of the panel. */}
         <OutputSwitch className="max-md:max-w-full max-md:[&_button]:min-w-0 max-md:[&_button>span]:truncate" />
       </div>
-      <div className="flex items-center gap-lg max-md:flex-wrap max-md:justify-between max-md:gap-y-0">
-        {/* Touch height on the content, as the buttons give the other rows, so every row is the same height. */}
-        <span className="flex min-h-touch w-label-col items-center text-label">{m.audio_volume()}</span>
-        <Slider
+      {narrow ? (
+        <LevelRow
           label={m.audio_volume()}
-          min={0}
-          max={100}
-          step={1}
-          value={shown ?? 0}
-          format={(v) => (shown === null ? m.tile_unavailable() : `${v}%`)}
-          disabled={!audio.data || stale || shown === null}
-          onValueChange={([val]) => setDraft(val)}
-          onValueCommit={commit}
-          // The bubble's headroom floats over the row above, so the track lines up with the label and the value.
-          className="-mt-xl -mb-xs flex-1 max-md:order-last max-md:basis-full"
+          icon={SpeakerHighIcon}
+          value={shown}
+          disabled={!audio.data || stale}
+          onCommit={(value) => volume.mutateAsync({ value: value / 100 })}
+          actions={<AudioLevelActions mute />}
         />
-        <span className={`${shown === null ? 'shrink-0' : 'w-2xl'} text-right text-label tabular-nums`}>
-          {shown === null ? m.tile_unavailable() : `${shown}%`}
-        </span>
-      </div>
+      ) : (
+        <div className="flex items-center gap-lg">
+          {/* Touch height on the content, as the buttons give the other rows, so every row is the same height. */}
+          <span className="flex min-h-touch w-label-col items-center text-label">{m.audio_volume()}</span>
+          <Slider
+            label={m.audio_volume()}
+            min={0}
+            max={100}
+            step={1}
+            value={shown ?? 0}
+            format={(v) => (shown === null ? m.tile_unavailable() : `${v}%`)}
+            disabled={!audio.data || stale || shown === null}
+            onValueChange={([val]) => setDraft(val)}
+            onValueCommit={commit}
+            // The bubble's headroom floats over the row above, so the track lines up with the label and the value.
+            className="-mt-xl -mb-xs flex-1"
+          />
+          <span className={`${shown === null ? 'shrink-0' : 'w-2xl'} text-right text-label tabular-nums`}>
+            {shown === null ? m.tile_unavailable() : `${shown}%`}
+          </span>
+        </div>
+      )}
       <DeviceRow
         label={m.tile_audio_output()}
         state={
