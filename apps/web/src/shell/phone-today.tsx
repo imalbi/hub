@@ -21,7 +21,7 @@ import { useNotes } from '../modules/notes/use-notes.ts';
 import { PhoneLineRow, PhoneNoteRow } from './phone-today-rows.tsx';
 import { useTodayLines } from './today-lines.tsx';
 import { m } from '../paraglide/messages.js';
-import { PhoneTitle } from '../components/phone-title.tsx';
+import { PhonePage } from '../components/phone-page.tsx';
 import { IconButton } from '../components/ui/button.tsx';
 
 const TODAY: TodayDay[] = ['today'];
@@ -31,7 +31,7 @@ const TOMORROW_FROM_HOUR = 19;
 const UPCOMING_DAYS = 7;
 const MAX_UPCOMING_ROWS = 5;
 
-/** Narrow phone Oggi home (boards TelefonoNavC / TelefonoStati): scheduled today, due post-its, and upcoming days. */
+/** Narrow phone Home (boards TelefonoNavC / TelefonoStati): scheduled today, due post-its, and upcoming days. */
 export function PhoneToday() {
   const isOn = useIsOn();
   const notesOn = isOn('notes');
@@ -76,21 +76,19 @@ export function PhoneToday() {
   const remainingUpcoming = Math.max(0, upcomingRows.length - shownUpcoming.length);
 
   return (
-    <div className="flex min-w-0 flex-col gap-md">
-      {contributions.sources}
-      {probes}
-      <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
-        <div className="min-w-0">
-          <PhoneTitle>{m.today_title()}</PhoneTitle>
-          <p className="text-caption text-muted-foreground">{capitalize(dayTitle(today))}</p>
-        </div>
-        {notesOn && (
+    <PhonePage
+      title={m.home_title()}
+      subtitle={<p className="text-caption text-muted-foreground">{capitalize(dayTitle(today))}</p>}
+      actions={
+        notesOn && (
           <IconButton variant="secondary" label={m.notes_add()} onClick={() => openCapture('today')}>
             <PlusIcon aria-hidden="true" className="size-icon" />
           </IconButton>
-        )}
-      </header>
-
+        )
+      }
+    >
+      {contributions.sources}
+      {probes}
       <section className="rounded-lg border border-border bg-surface px-md py-sm">
         <h2 className="mb-2xs text-caps text-muted-foreground">{m.phone_today_scheduled()}</h2>
         {eventsQuery.isPending ? (
@@ -177,6 +175,6 @@ export function PhoneToday() {
       )}
 
       <EventDialog draft={draft} onClose={() => setDraft(null)} onSaved={() => setDraft(null)} onRemoved={showUndo} />
-    </div>
+    </PhonePage>
   );
 }

@@ -687,7 +687,7 @@ test('B1: leaving /desk/assistant keeps a slow turn running and shows Risposta p
     await pill.getByRole('button', { name: 'Cambia pagina: Assistente' }).click();
     const sheet = page.getByRole('dialog', { name: 'Pagine' });
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('link', { name: 'Oggi' }).click();
+    await sheet.getByRole('link', { name: 'Home' }).click();
     await expect(page).toHaveURL(/\/desk\/?$/);
 
     const assistantPillLink = pill.locator('a[href="/desk/assistant"]');

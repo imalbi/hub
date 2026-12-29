@@ -11,7 +11,7 @@ function Overview() {
   return (
     <div data-fill className="col-span-12 flex h-full min-h-0 flex-col">
       {narrow ? (
-        <PageSurface>
+        <PageSurface fill>
           <PhoneToday />
         </PageSurface>
       ) : (

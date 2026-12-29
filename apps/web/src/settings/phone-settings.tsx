@@ -11,7 +11,7 @@ import { PushSwitch, usePushNotifications } from '../shell/push-switch.tsx';
 import { useTheme } from '../theme/theme.tsx';
 import { useThemeOptions } from '../theme/use-theme-options.ts';
 import { moduleLabel } from './module-label.ts';
-import { PhoneTitle } from '../components/phone-title.tsx';
+import { PhonePage } from '../components/phone-page.tsx';
 
 function ThisPhone() {
   const { theme, setTheme } = useTheme();
@@ -102,12 +102,11 @@ function ModulesToCheck() {
 /** Impostazioni on a phone: this device, waking the PC and what needs a look. The rest is changed from the PC. */
 export function PhoneSettings() {
   return (
-    <div className="-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pt-xs pb-phone-clear">
-      <PhoneTitle className="px-2xs">{m.zone_settings()}</PhoneTitle>
+    <PhonePage title={m.zone_settings()}>
       <ThisPhone />
       <Pc />
       <ModulesToCheck />
       <p className="px-2xs text-label text-muted-foreground">{m.settings_phone_from_pc()}</p>
-    </div>
+    </PhonePage>
   );
 }

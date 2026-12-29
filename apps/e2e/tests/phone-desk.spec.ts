@@ -35,7 +35,7 @@ test.afterEach(async ({ pc }) => {
 
 test('B1: four core public phone pages and Desk zones have zero horizontal overflow at 390x844', async ({ page }) => {
   await page.goto('/desk');
-  await expect(page.getByRole('heading', { level: 1, name: 'Oggi' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await expectNoHorizontalOverflow(page, '/desk');
 
   await page.goto('/desk/calendar');
@@ -71,7 +71,7 @@ test('Nav C: bottom pill opens page Sheet without visible X, closes on Escape, a
   await expect(pill).toBeVisible();
   await expect(pill.getByRole('button', { name: /Riproduci|Pausa/i })).toHaveCount(0);
 
-  await pill.getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  await pill.getByRole('button', { name: 'Cambia pagina: Home' }).click();
   const sheet = page.getByRole('dialog', { name: 'Pagine' });
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-sheet-grip]')).toBeVisible();
@@ -95,7 +95,7 @@ test('Nav C: bottom pill opens page Sheet without visible X, closes on Escape, a
 test('Nav D: the page Sheet ends with Deck, which opens the deck layout', async ({ page }, testInfo) => {
   await page.goto('/desk');
   const pill = page.locator('nav[aria-label="Zone"]');
-  await pill.getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  await pill.getByRole('button', { name: 'Cambia pagina: Home' }).click();
   const sheet = page.getByRole('dialog', { name: 'Pagine' });
   await expect(sheet).toBeVisible();
   const links = sheet.getByRole('link');
@@ -670,7 +670,7 @@ test('Programmati on the phone: list, one schedule, and a new one in a drawer th
 });
 
 for (const path of ['/desk/nope', '/desk/nope/deeper']) {
-  test(`${path} says Pagina non trovata inside the desk, with a way back to Oggi`, async ({ page }) => {
+  test(`${path} says Pagina non trovata inside the desk, with a way back to Home`, async ({ page }) => {
     await page.setViewportSize(SMALL);
     const errors: string[] = [];
     page.on('console', (message) => {
@@ -686,15 +686,15 @@ for (const path of ['/desk/nope', '/desk/nope/deeper']) {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await shot(page, `not-found-desk-${path.split('/').length}`);
     await page.setViewportSize(SMALL);
-    await page.getByRole('button', { name: 'Vai a Oggi' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Oggi' })).toBeVisible();
+    await page.getByRole('button', { name: 'Vai alla Home' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   });
 }
 
 test('a long page name in the phone navigation wraps instead of being cut', async ({ page }) => {
   await page.setViewportSize(SMALL);
   await page.goto('/desk');
-  await page.locator('nav[aria-label="Zone"]').getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  await page.locator('nav[aria-label="Zone"]').getByRole('button', { name: 'Cambia pagina: Home' }).click();
   const label = page.getByRole('dialog', { name: 'Pagine' }).getByText('Impostazioni', { exact: true });
   // The long name is a private module's: borrow a public tile for it.
   await label.evaluate((element) => (element.textContent = 'Ricerca lavoro'));

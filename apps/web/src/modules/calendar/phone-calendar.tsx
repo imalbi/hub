@@ -22,7 +22,7 @@ import {
 } from './days.ts';
 import { PhoneEntryRow } from './phone-entry-row.tsx';
 import { useEvents } from './use-calendar.tsx';
-import { PhoneTitle } from '../../components/phone-title.tsx';
+import { PhonePage } from '../../components/phone-page.tsx';
 import { useNotes } from '../notes/use-notes.ts';
 import { IconButton } from '../../components/ui/button.tsx';
 
@@ -80,20 +80,19 @@ export function PhoneCalendar({
   const list = agendaDays(shown, selected, AGENDA_LOOKAHEAD_DAYS);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">
-      {sources}
-      <header className="flex items-end justify-between gap-sm px-2xs pt-xs">
-        <div className="min-w-0">
-          <PhoneTitle>{m.calendar_chip()}</PhoneTitle>
-          <button
-            type="button"
-            onClick={() => onSelect(today)}
-            className="relative cursor-pointer text-caption text-muted-foreground after:absolute after:inset-x-0 after:top-1/2 after:h-touch after:-translate-y-1/2 hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-          >
-            {capitalize(monthTitle(monthOf(selected)))}
-          </button>
-        </div>
-        <div className="flex shrink-0 items-center gap-xs">
+    <PhonePage
+      title={m.calendar_chip()}
+      subtitle={
+        <button
+          type="button"
+          onClick={() => onSelect(today)}
+          className="relative cursor-pointer text-caption text-muted-foreground after:absolute after:inset-x-0 after:top-1/2 after:h-touch after:-translate-y-1/2 hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+        >
+          {capitalize(monthTitle(monthOf(selected)))}
+        </button>
+      }
+      actions={
+        <>
           <IconButton
             variant="secondary"
             label={m.calendar_week_previous()}
@@ -107,55 +106,58 @@ export function PhoneCalendar({
           <IconButton variant="secondary" label={m.calendar_new()} onClick={onNew}>
             <PlusIcon aria-hidden="true" className="size-icon" />
           </IconButton>
-        </div>
-      </header>
+        </>
+      }
+      pinned={
+        <>
+          <fieldset className={`m-0 flex gap-xs border-0 p-0 ${events.isPending ? 'opacity-60' : ''}`}>
+            <legend className="sr-only">{m.calendar_view_week()}</legend>
+            {stripDays.map((day) => {
+              const active = day === selected;
+              const hasEntries = (shown.get(day)?.length ?? 0) > 0;
+              const weekdayInitial = weekdayName(day).slice(0, 1).toUpperCase();
+              const dayNumber = day.slice(8, 10).replace(/^0/, '');
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-label={dayTitle(day)}
+                  aria-pressed={active}
+                  aria-current={day === today ? 'date' : undefined}
+                  onClick={() => onSelect(day)}
+                  className={`flex flex-1 cursor-pointer flex-col items-center gap-3xs rounded-lg py-xs text-caption transition-colors focus-visible:outline focus-visible:outline-accent ${
+                    active ? 'bg-foreground/15 text-foreground' : 'text-muted-foreground hover:bg-muted'
+                  }`}
+                >
+                  <span>{weekdayInitial}</span>
+                  <span
+                    className={`rounded-full px-xs text-body tabular-nums ${
+                      day === today ? 'bg-foreground font-semibold text-background' : 'font-medium text-foreground'
+                    }`}
+                  >
+                    {dayNumber}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    style={{ width: DAY_DOT_PX, height: DAY_DOT_PX }}
+                    className={`rounded-full bg-current ${hasEntries ? 'opacity-60' : 'opacity-0'}`}
+                  />
+                </button>
+              );
+            })}
+          </fieldset>
 
-      <fieldset className={`m-0 flex gap-xs border-0 p-0 ${events.isPending ? 'opacity-60' : ''}`}>
-        <legend className="sr-only">{m.calendar_view_week()}</legend>
-        {stripDays.map((day) => {
-          const active = day === selected;
-          const hasEntries = (shown.get(day)?.length ?? 0) > 0;
-          const weekdayInitial = weekdayName(day).slice(0, 1).toUpperCase();
-          const dayNumber = day.slice(8, 10).replace(/^0/, '');
-          return (
-            <button
-              key={day}
-              type="button"
-              aria-label={dayTitle(day)}
-              aria-pressed={active}
-              aria-current={day === today ? 'date' : undefined}
-              onClick={() => onSelect(day)}
-              className={`flex flex-1 cursor-pointer flex-col items-center gap-3xs rounded-lg py-xs text-caption transition-colors focus-visible:outline focus-visible:outline-accent ${
-                active ? 'bg-foreground/15 text-foreground' : 'text-muted-foreground hover:bg-muted'
-              }`}
-            >
-              <span>{weekdayInitial}</span>
-              <span
-                className={`rounded-full px-xs text-body tabular-nums ${
-                  day === today ? 'bg-foreground font-semibold text-background' : 'font-medium text-foreground'
-                }`}
-              >
-                {dayNumber}
-              </span>
-              <span
-                aria-hidden="true"
-                style={{ width: DAY_DOT_PX, height: DAY_DOT_PX }}
-                className={`rounded-full bg-current ${hasEntries ? 'opacity-60' : 'opacity-0'}`}
-              />
-            </button>
-          );
-        })}
-      </fieldset>
-
-      {retry && <DayFailure retry={retry} />}
-
+          {retry && <DayFailure retry={retry} />}
+        </>
+      }
+    >
+      {sources}
       {events.isPending ? (
         <LoadingSkeleton label={m.tile_loading()} variant="list" leading="dot" rows={5} />
       ) : list.length === 0 ? (
         !retry && <EmptyState scene="calendar" title={m.calendar_empty()} />
       ) : (
-        // The page is a `fill` surface: the agenda is its own scroller, and pb-phone-clear keeps the last day above the pill.
-        <div className="-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pb-phone-clear">
+        <>
           {list.map(({ day, entries }) => (
             <section key={day} className="flex flex-col gap-xs">
               <h2 className="px-2xs text-caps text-muted-foreground">{daySectionHeading(day, today)}</h2>
@@ -170,8 +172,8 @@ export function PhoneCalendar({
               </div>
             </section>
           ))}
-        </div>
+        </>
       )}
-    </div>
+    </PhonePage>
   );
 }

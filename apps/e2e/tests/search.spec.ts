@@ -37,7 +37,7 @@ async function openPhoneSearch(page: Page) {
   await page.setViewportSize(PHONE);
   await page.goto('/desk');
   const pill = page.locator('nav[aria-label="Zone"]');
-  await pill.getByRole('button', { name: 'Cambia pagina: Oggi' }).click();
+  await pill.getByRole('button', { name: 'Cambia pagina: Home' }).click();
   await page.getByRole('dialog', { name: 'Pagine' }).getByRole('button', { name: 'Cerca in Hub' }).click();
   const sheet = page.getByRole('dialog', { name: 'Cerca in Hub' });
   const field = sheet.getByRole('searchbox', { name: 'Cerca in Hub' });

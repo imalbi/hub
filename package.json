@@ -39,7 +39,8 @@
     "demo": "node scripts/demo.ts",
     "voice:models": "node scripts/voice-models.ts",
     "node:pair": "node apps/server/src/node-pair.ts",
-    "pairing:code": "node scripts/pairing-code.ts"
+    "pairing:code": "node scripts/pairing-code.ts",
+    "hub:call": "node scripts/hub-call.ts"
   },
   "devDependencies": {
     "oxlint": "^1.90.0",

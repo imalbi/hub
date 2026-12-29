@@ -24,6 +24,7 @@ In `docs/agents/web-desk-layers.md`: read it before touching desk layering, over
 - **Phone scrollers reach the screen edge (owner, 2026-12-27):** a `fill` page sits inside the `px-md` of `PageSurface`, so its own scroller takes `-mx-md px-md` (never `w-full`, which ignores the margins); without it the bar runs over the cards. Guarded in `phone-desk.spec.ts`.
 - **No popovers on a phone (owner, 2026-12-27):** `ui/popover.tsx` turns into a bottom `Sheet` under 48rem by itself; do not place a floating panel by hand there.
 - A phone page shows its name once, with `PhoneTitle`: `ZoneTabs` puts it above the tabs (`PhoneZoneTitle`), a page without tabs writes its own. A page that brings its own tab bar (Lavoro) adds `PhoneZoneTitle` itself; a page that can be either (Dispositivi) checks `TabBarHide`.
+- A phone page is a `fill` surface holding `PhonePage` (`components/phone-page.tsx`): header and `pinned` stay put, the rest is the one scroller. Do not copy its scroll classes into a page: the copies are how the scrollbar fix had to be applied page by page. A `ZoneTabs` page passes no `title`.
 
 ## Where files go
 

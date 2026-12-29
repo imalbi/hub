@@ -36,6 +36,7 @@
 - Syncthing (plan 194 decision 5): `boot-start.sh` starts it only when `syncthing` is installed (Termux `pkg`), because the deploy overwrites the boot script. Folders are send-only on the PC, receive-only under `~/sync/` on the server; the server's Studio paths and Lavoro `paths.local.json` point there.
 - Termux:Boot runs every file in `~/.termux/boot/`, backups included: a `start.sh.bak` there starts a second Hub at boot ("database is locked", `host.token` rewritten by the instance that then dies, node link refused). Keep backups in `~/.termux/boot-old/`.
 - Deploy ships `scripts/` too. To pair clients or nodes on that server over ssh, run `pnpm pairing:code [--scope deck|owner-desk|guest|node]` (reads `host.token` next to the database).
+- To read or drive the server over ssh: `pnpm hub:call <procedure> [json] [--write]` there (same token, so PC-level: no agent approval step; `danger` actions still need `confirmed: true`).
 
 # Server migrate
 

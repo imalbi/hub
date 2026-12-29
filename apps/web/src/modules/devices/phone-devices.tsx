@@ -14,7 +14,7 @@ import { m } from '../../paraglide/messages.js';
 import { TabBarHide } from '../../shell/header-slot.tsx';
 import { useTokenAgent } from './agents-section.tsx';
 import { scopeLabel, usePairing } from './desk-panel.tsx';
-import { PhoneTitle } from '../../components/phone-title.tsx';
+import { PhonePage } from '../../components/phone-page.tsx';
 
 function PhoneAgentRow({ id, name, now }: { id: number; name: string; now: number }) {
   const { calls, revoke } = useTokenAgent(id);
@@ -51,10 +51,7 @@ export function PhoneDevices() {
   const agents = useQuery({ ...trpc.agents.list.queryOptions(), enabled: devices.isSuccess });
 
   return (
-    <div
-      className={`-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pb-phone-clear ${tabbed ? '' : 'pt-xs'}`}
-    >
-      {!tabbed && <PhoneTitle className="px-2xs">{m.devices_title()}</PhoneTitle>}
+    <PhonePage title={tabbed ? undefined : m.devices_title()}>
       {devices.isPending && (
         <Panel className="gap-sm! p-md!">
           <LoadingSkeleton label={m.tile_loading()} rows={4} variant="list" leading="icon" trailing="pill" />
@@ -124,6 +121,6 @@ export function PhoneDevices() {
           <p className="px-2xs text-label text-muted-foreground">{m.devices_phone_from_pc()}</p>
         </>
       )}
-    </div>
+    </PhonePage>
   );
 }

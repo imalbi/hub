@@ -90,21 +90,21 @@ export function PhonePill({
 
   const currentLabel =
     pathname === '/desk'
-      ? m.today_title()
+      ? m.home_title()
       : pathname === '/desk/calendar'
-        ? (calendarZone?.label() ?? m.today_title())
+        ? (calendarZone?.label() ?? m.home_title())
         : pathname === '/desk/messaggi'
           ? (messagesZone?.label() ?? m.zone_messages())
           : onAssistantPage
             ? m.assistant_title()
-            : (currentZone?.label() ?? m.today_title());
+            : (currentZone?.label() ?? m.home_title());
 
   const primaryItems: PrimaryNavItem[] = [
     {
       id: 'overview',
       to: '/desk',
       icon: SquaresFourIcon,
-      label: m.today_title(),
+      label: m.home_title(),
       active: pathname === '/desk',
     },
     ...(calendarZone
