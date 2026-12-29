@@ -27,5 +27,12 @@ function ModuleZone() {
         </ContentBoundary>
       </div>
     );
-  return <ZonePage zone={zone.id} own={[{ id: zone.id, label: zone.label, component: zone.page, fill: zone.fill }]} />;
+  return (
+    <ZonePage
+      zone={zone.id}
+      own={[
+        { id: zone.id, label: zone.label, component: zone.page, fill: zone.fill, reserveIsland: zone.reserveIsland },
+      ]}
+    />
+  );
 }

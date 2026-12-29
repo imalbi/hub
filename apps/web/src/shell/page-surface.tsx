@@ -19,6 +19,7 @@ export function PageSurface({
   float = false,
   island,
   islandEmpty = false,
+  reserveIsland = false,
   bar,
   barVisible = true,
   dayLine,
@@ -31,6 +32,8 @@ export function PageSurface({
   island?: ReactNode;
   /** The island is mounted (its slot must exist for portals) but has nothing to show: it stays hidden. */
   islandEmpty?: boolean;
+  /** Keep the desktop island top clearance before late `TabBarActions` portals arrive. */
+  reserveIsland?: boolean;
   bar?: ReactNode;
   barVisible?: boolean;
   dayLine?: ReactNode;
@@ -47,6 +50,7 @@ export function PageSurface({
     if (scrollKey !== undefined) surface.current?.scrollTo(0, 0);
   }, [scrollKey]);
   const hasIsland = Boolean(island) && !islandEmpty;
+  const frameClear = hasIsland || reserveIsland;
   const hasBand = Boolean(bar) && barVisible;
   useLayoutEffect(() => {
     setHasIsland?.(!narrow && hasIsland);
@@ -59,7 +63,7 @@ export function PageSurface({
     const update = () => {
       if (hasBand && header && header.offsetHeight > 0) {
         element.style.setProperty('scroll-padding-top', `${header.offsetHeight}px`);
-      } else if (hasIsland) {
+      } else if (frameClear) {
         element.style.setProperty('scroll-padding-top', 'var(--spacing-frame-clear)');
       } else {
         element.style.removeProperty('scroll-padding-top');
@@ -70,7 +74,7 @@ export function PageSurface({
     const observer = new ResizeObserver(update);
     observer.observe(header);
     return () => observer.disconnect();
-  }, [scrolls, hasIsland, hasBand]);
+  }, [scrolls, frameClear, hasBand]);
   const content = (
     <>
       {bar && (
@@ -82,7 +86,7 @@ export function PageSurface({
             !hasBand
               ? 'contents'
               : scrolls
-                ? `sticky top-0 z-20 shrink-0 ${narrow ? 'bg-background py-sm' : `bg-surface pb-lg ${hasIsland ? 'pt-frame-clear' : 'pt-lg'}`}`
+                ? `sticky top-0 z-20 shrink-0 ${narrow ? 'bg-background py-sm' : `bg-surface pb-lg ${frameClear ? 'pt-frame-clear' : 'pt-lg'}`}`
                 : 'shrink-0'
           }
         >
@@ -143,7 +147,7 @@ export function PageSurface({
             data-page-surface
             // Chromium needs clip-path only on scrolling surfaces to clip the scrollbar (step 75).
             // A scrolling surface clears the dock inside its scroller, so content runs to the bottom edge.
-            className={`relative mb-3xl ${scrolls ? '' : float ? 'pb-0' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${hasIsland ? 'pt-frame-clear' : ''}`}`}
+            className={`relative mb-3xl ${scrolls ? '' : float ? 'pb-0' : 'pb-dock-clear'} ${float ? '' : 'overflow-hidden'} flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface ${scrolls ? '[clip-path:inset(0_round_var(--radius-xl))]' : `gap-lg p-lg ${frameClear ? 'pt-frame-clear' : ''}`}`}
           >
             {scrolls ? (
               <div
@@ -151,7 +155,7 @@ export function PageSurface({
                 data-page-scroller
                 data-has-island={hasIsland ? '' : undefined}
                 onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-fade ${hasBand ? 'gap-0 pt-0' : `gap-lg ${hasIsland ? 'pt-frame-clear' : ''}`} `}
+                className={`flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain bg-surface p-lg pb-dock-fade ${hasBand ? 'gap-0 pt-0' : `gap-lg ${frameClear ? 'pt-frame-clear' : ''}`} `}
               >
                 {content}
               </div>

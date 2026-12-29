@@ -56,8 +56,8 @@ export function usePushNotifications() {
       enabled: supported && Boolean(statusQuery.data?.device),
     }),
   );
-  const subscribeMutation = useMutation(trpc.push.subscribe.mutationOptions());
-  const unsubscribeMutation = useMutation(trpc.push.unsubscribe.mutationOptions());
+  const subscribeMutation = useMutation(trpc.push.subscribe.mutationOptions({ meta: { inlineError: true } }));
+  const unsubscribeMutation = useMutation(trpc.push.unsubscribe.mutationOptions({ meta: { inlineError: true } }));
 
   async function handleCheckedChange(next: boolean): Promise<void> {
     if (next) {

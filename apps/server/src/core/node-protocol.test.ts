@@ -410,3 +410,55 @@ void test('A1: bar-ask and bar-res are strict and carry at most 4 KiB of input o
   assert.equal(answered({ ...ok, data: 'a'.repeat(4095) }), null);
   assert.equal(answered({ ...ok, data: { text: '\u00e8'.repeat(2100) } }), null);
 });
+
+void test('hello parses optional remotePolicy, accepts old PC without it, and rejects invalid policy shapes', () => {
+  const baseHello = {
+    t: 'hello',
+    nodeId: 'pc-main',
+    protocol: NODE_PROTOCOL,
+    hubVersion: '1.0.0',
+    buildId: 'build-1',
+    nowMs: 1_700_000_000_000,
+    role: 'secondary',
+    capabilities: ['desktop'],
+    modules: [{ name: 'system', status: 'on' }],
+  };
+
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify(baseHello)), baseHello);
+
+  const withPolicy = {
+    ...baseHello,
+    remotePolicy: {
+      allowDanger: false,
+      denyActions: ['system.powerOff', 'system.reboot'],
+      allowModules: ['audio', 'system'],
+    },
+  };
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify(withPolicy)), withPolicy);
+
+  const withoutAllowModules = {
+    ...baseHello,
+    remotePolicy: { allowDanger: true, denyActions: [] },
+  };
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify(withoutAllowModules)), withoutAllowModules);
+
+  assert.equal(
+    parseSecondaryFrame(
+      JSON.stringify({ ...baseHello, remotePolicy: { allowDanger: false, denyActions: [], extra: true } }),
+    ),
+    null,
+  );
+  assert.equal(
+    parseSecondaryFrame(JSON.stringify({ ...baseHello, remotePolicy: { allowDanger: 'no', denyActions: [] } })),
+    null,
+  );
+
+  const longPolicy = {
+    ...baseHello,
+    remotePolicy: {
+      allowDanger: false,
+      denyActions: Array.from({ length: 300 }, (_, i) => `mod.${'a'.repeat(130)}${i}`),
+    },
+  };
+  assert.deepEqual(parseSecondaryFrame(JSON.stringify(longPolicy)), longPolicy);
+});

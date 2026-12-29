@@ -1,6 +1,5 @@
 import { Panel } from '../../components/panel.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
-import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { Switch } from '../../components/ui/switch.tsx';
 import { m } from '../../paraglide/messages.js';
 import type { CalendarPerson } from './days.ts';
@@ -19,11 +18,7 @@ export function PeoplePanel() {
   const { people, update } = useCalendarPeople();
   return (
     <Panel title={m.calendar_people_title()} subtitle={m.calendar_people_caption()} className="max-w-dialog-md">
-      {people.isPending ? (
-        <LoadingSkeleton label={m.tile_loading()} rows={2} />
-      ) : people.isError ? (
-        <p className="text-body text-muted-foreground">{m.tile_unavailable()}</p>
-      ) : people.data.length === 0 ? (
+      {people.data.length === 0 ? (
         <EmptyState scene="calendar" title={m.calendar_people_empty()} />
       ) : (
         <ul className="flex flex-col gap-md">

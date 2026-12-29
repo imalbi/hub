@@ -57,7 +57,7 @@ export function PrivacySettings() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const page = useQuery(trpc.settings.privacy.queryOptions());
-  const save = useMutation(trpc.settings.savePrivacy.mutationOptions());
+  const save = useMutation(trpc.settings.savePrivacy.mutationOptions({ meta: { inlineError: true } }));
   // What was changed and not saved; the server's value is never copied into it, like the other settings pages.
   const draft = useDraft(drafts, 'privacy', NONE);
   const [blocked, setBlocked] = useState<ReadonlySet<string>>(new Set());

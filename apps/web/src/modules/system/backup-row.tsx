@@ -41,7 +41,7 @@ export function BackupRow() {
   const queryClient = useQueryClient();
   // Scheduled backups run on the server with no push or poll.
   const state = useQuery(trpc.backup.state.queryOptions(undefined, { staleTime: 0 }));
-  const run = useMutation(trpc.backup.run.mutationOptions());
+  const run = useMutation(trpc.backup.run.mutationOptions({ meta: { inlineError: true } }));
   const replica = state.data?.replica;
   const now = useNow(replica?.at !== null && replica?.at !== undefined ? 'clock' : null);
   const offsite = state.data?.offsite;

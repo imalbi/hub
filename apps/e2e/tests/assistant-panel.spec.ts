@@ -227,10 +227,11 @@ test('B3: desk dock Assistente chip and panel Inbox tab sync unread count live a
     await expect(panel.getByRole('button', { name: 'Lavoro, Nessuna novità urgente.' })).toBeVisible();
 
     await panel.getByRole('button', { name: 'Backup, Controllo scadenze e lavori in coda.' }).click();
-    await expect(panel.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
-    await expect(panel.getByPlaceholder(/^Chiedi a /)).toHaveCount(0);
-    await expect(panel.getByText('Controllo scadenze e lavori in coda.')).toBeVisible();
+    const threadLayer = panel.locator('[data-inbox-layer="thread"]');
+    await expect(threadLayer.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
+    await expect(threadLayer.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
+    await expect(threadLayer.getByPlaceholder(/^Chiedi a /)).toHaveCount(0);
+    await expect(threadLayer.getByText('Controllo scadenze e lavori in coda.')).toBeVisible();
 
     await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
     await panel.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
@@ -588,7 +589,7 @@ test('Plan 237 A3: thread badge and markWriterRead use server unreadByWriter whe
 
     // Direct navigation to the thread verifies InboxThread triggers markWriterRead from unreadByWriter.
     await page.goto('/desk/assistant?tab=inbox&writer=lavoro');
-    await expect(page.getByText('Tutto letto in finestra.')).toBeVisible();
+    await expect(page.locator('[data-inbox-layer="thread"]').getByText('Tutto letto in finestra.')).toBeVisible();
     await expect
       .poll(async () => {
         const res = await pc.get('/trpc/inbox.state');

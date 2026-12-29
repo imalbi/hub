@@ -56,11 +56,11 @@ export function DeskVoice({
   const editField = useRef<HTMLInputElement>(null);
   const source = state?.text ?? '';
   const text = draft.source === source ? draft.text : source;
-  const start = useMutation(trpc.voice.start.mutationOptions());
-  const submit = useMutation(trpc.voice.text.mutationOptions());
-  const stop = useMutation(trpc.voice.stop.mutationOptions());
-  const cancel = useMutation(trpc.voice.cancel.mutationOptions());
-  const mute = useMutation(trpc.voice.mute.mutationOptions());
+  const start = useMutation(trpc.voice.start.mutationOptions({ meta: { inlineError: true } }));
+  const submit = useMutation(trpc.voice.text.mutationOptions({ meta: { inlineError: true } }));
+  const stop = useMutation(trpc.voice.stop.mutationOptions({ meta: { inlineError: true } }));
+  const cancel = useMutation(trpc.voice.cancel.mutationOptions({ meta: { inlineError: true } }));
+  const mute = useMutation(trpc.voice.mute.mutationOptions({ meta: { inlineError: true } }));
   const phase = state?.phase;
   const capturing = phase === 'capturing';
   const working = phase === 'transcribing' || phase === 'thinking' || phase === 'speaking';

@@ -78,9 +78,9 @@ test('the rows keep the order of the board: this PC, then the audio rows, readin
   const pcRows = thisPc(page).getByRole('group');
   await expect(pcRows.first()).toHaveAccessibleName('Blocca lo schermo');
   // The monitor row arrives with its own query: read the order only once it is there.
-  await expect(thisPc(page).getByRole('group', { name: 'Monitor verticale', exact: true })).toBeVisible();
+  await expect(thisPc(page).getByRole('group', { name: 'Monitor secondario', exact: true })).toBeVisible();
   const names = await pcRows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
-  expect(names.slice(0, 5)).toEqual(['Blocca lo schermo', 'Chat', 'Lettore', 'Webcam', 'Monitor verticale']);
+  expect(names.slice(0, 5)).toEqual(['Blocca lo schermo', 'Chat', 'Lettore', 'Webcam', 'Monitor secondario']);
   const audio = page.getByRole('region', { name: 'Audio', exact: true });
   await expect(audio.getByRole('toolbar', { name: 'Uscite configurate' })).toBeVisible();
   await expect(audio.getByRole('slider', { name: 'Volume' })).toBeVisible();
@@ -93,14 +93,14 @@ test('a monitor row turns its own monitor on and off and follows the owner short
   const calls = async () => (await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls;
   const before = (await calls()).length;
   try {
-    await expect(row('Monitor verticale')).toContainText('Spento');
-    await row('Monitor verticale').getByRole('button', { name: 'Accendi Monitor verticale' }).click();
-    await expect(row('Monitor verticale')).toContainText('Acceso');
-    await expect(row('Monitor verticale').getByRole('button', { name: 'Spegni Monitor verticale' })).toBeVisible();
+    await expect(row('Monitor secondario')).toContainText('Spento');
+    await row('Monitor secondario').getByRole('button', { name: 'Accendi Monitor secondario' }).click();
+    await expect(row('Monitor secondario')).toContainText('Acceso');
+    await expect(row('Monitor secondario').getByRole('button', { name: 'Spegni Monitor secondario' })).toBeVisible();
     expect((await calls()).slice(before)).toEqual([['fake-monitor-DP-2']]);
     // The shortcut flips it without Hub being asked; the row catches up at the next poll.
     await pc.post(`${SERVER_URL}/__fake/monitor`, { data: { output: 'DP-2', disabled: true } });
-    await expect(row('Monitor verticale')).toContainText('Spento', { timeout: 15_000 });
+    await expect(row('Monitor secondario')).toContainText('Spento', { timeout: 15_000 });
   } finally {
     await pc.post(`${SERVER_URL}/__fake/monitor`, { data: { output: 'DP-2', disabled: true } });
   }
@@ -223,9 +223,9 @@ test('the Backup row says it never ran, then shows the time and count a run answ
 });
 
 test('configured orientation commands turn on an off monitor and keep the live state in sync', async ({ page, pc }) => {
-  const row = thisPc(page).getByRole('group', { name: 'Monitor verticale', exact: true });
-  const horizontal = row.getByRole('button', { name: 'Orizzontale Monitor verticale', exact: true });
-  const vertical = row.getByRole('button', { name: 'Verticale Monitor verticale', exact: true });
+  const row = thisPc(page).getByRole('group', { name: 'Monitor secondario', exact: true });
+  const horizontal = row.getByRole('button', { name: 'Orizzontale Monitor secondario', exact: true });
+  const vertical = row.getByRole('button', { name: 'Verticale Monitor secondario', exact: true });
   const status = await pc.get('/trpc/system.monitors');
   const [{ output }] = (await status.json()).result.data;
   const calls = async () => (await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls;
@@ -272,10 +272,10 @@ for (const state of ['absent', 'unknown', 'unconfigured']) {
       });
     });
     await page.reload();
-    const row = thisPc(page).getByRole('group', { name: 'Monitor verticale', exact: true });
+    const row = thisPc(page).getByRole('group', { name: 'Monitor secondario', exact: true });
     if (state === 'unconfigured') {
       await expect(row.getByRole('button', { name: /^Orizzontale|^Verticale/ })).toHaveCount(0);
-      await expect(row.getByRole('button', { name: 'Accendi Monitor verticale' })).toBeEnabled();
+      await expect(row.getByRole('button', { name: 'Accendi Monitor secondario' })).toBeEnabled();
     } else {
       await expect(row).toContainText(state === 'absent' ? 'Non collegato' : 'Sconosciuto');
       for (const button of await row.getByRole('button').all()) await expect(button).toBeDisabled();
@@ -286,8 +286,8 @@ for (const state of ['absent', 'unknown', 'unconfigured']) {
 test('monitor orientation controls disable while disconnected and recover', async ({ page }) => {
   const sockets = await controlSockets(page);
   await page.reload();
-  const row = thisPc(page).getByRole('group', { name: 'Monitor verticale', exact: true });
-  const horizontal = row.getByRole('button', { name: 'Orizzontale Monitor verticale', exact: true });
+  const row = thisPc(page).getByRole('group', { name: 'Monitor secondario', exact: true });
+  const horizontal = row.getByRole('button', { name: 'Orizzontale Monitor secondario', exact: true });
   await expect(horizontal).toBeEnabled();
   await sockets.cut();
   for (const button of await row.getByRole('button').all()) await expect(button).toBeDisabled();

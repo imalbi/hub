@@ -9,7 +9,7 @@ import { Dialog } from '../../components/ui/dialog.tsx';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 
-type Monitor = ReturnType<typeof useMonitors>['monitors'][number];
+export type Monitor = ReturnType<typeof useMonitors>['monitors'][number];
 
 const stateText = {
   on: m.monitor_on,
@@ -33,8 +33,10 @@ function monitorText({ state, orientation }: Monitor) {
 
 function MonitorControls({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
   const trpc = useTRPC();
-  const toggle = useMutation(trpc.system.monitor.toggle.mutationOptions());
-  const setOrientation = useMutation(trpc.system.monitor.setOrientation.mutationOptions());
+  const toggle = useMutation(trpc.system.monitor.toggle.mutationOptions({ meta: { inlineError: true } }));
+  const setOrientation = useMutation(
+    trpc.system.monitor.setOrientation.mutationOptions({ meta: { inlineError: true } }),
+  );
   const { output, label, state, orientation, supportsHorizontal, supportsVertical } = monitor;
   const disabled = stale || state === 'absent' || state === 'unknown';
   return (
@@ -69,8 +71,8 @@ function MonitorControls({ monitor, stale }: { monitor: Monitor; stale: boolean 
 }
 
 /** One row of "Questo PC" per configured monitor, with its configured actions. */
-export function MonitorRows() {
-  const { monitors, stale } = useMonitors();
+export function MonitorRows({ monitors }: { monitors: Monitor[] }) {
+  const stale = useConnectionLost();
   return monitors.map((monitor) => (
     <DeviceRow key={monitor.output} label={monitor.label} state={monitorText(monitor)} stale={stale}>
       <MonitorControls monitor={monitor} stale={stale} />

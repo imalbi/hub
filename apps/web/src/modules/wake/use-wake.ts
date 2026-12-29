@@ -11,6 +11,7 @@ export function useWake() {
   const targets = useQuery(trpc.wake.targets.queryOptions());
   const send = useMutation(
     trpc.wake.send.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => {
         toast.success(m.wake_sent());
       },

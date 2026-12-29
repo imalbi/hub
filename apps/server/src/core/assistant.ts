@@ -39,6 +39,7 @@ import { pickSources } from './assistant-sources.ts';
 import { assistantTools, leftOutField, nothingLeftOut } from './assistant-tools.ts';
 import { capabilitiesAnswer, matchInstant } from './assistant-instant.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS, buildAssistantContextSummary, capLines } from './assistant-context.ts';
+import { stringifyMasked } from './assistant-secrets.ts';
 import type { RegisteredSpecialist } from './module.ts';
 import { isClosedToAssistant } from './agent-privacy.ts';
 import type { PersonalData } from './module-states.ts';
@@ -55,7 +56,8 @@ import {
   toolTalkAsText,
 } from './llm-langchain.ts';
 import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
-import { listActions, validateActionInput } from './registry.ts';
+import { listAgentActions, type ActionRefused } from './agent-action.ts';
+import { validateActionInput } from './registry.ts';
 import { loopbackProcedure, router, type Context } from './trpc.ts';
 import { localDay } from './day.ts';
 
@@ -63,8 +65,8 @@ import { localDay } from './day.ts';
 export const deniedPrefixes = ['settings', 'agents', 'pairing', 'devices', 'confirmations'];
 const yesRe = /^(?:s[iì]|ok|okay|vai|fallo|certo|procedi)(?!\p{L})/iu;
 
-export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>) {
-  return listActions(app, hidden).filter(
+export function assistantActions(app: AnyRouter, hidden?: ReadonlySet<string>, isRefused?: ActionRefused) {
+  return listAgentActions(app, hidden, isRefused).filter(
     (action) =>
       ((action.kind === 'mutation' && !action.pageOnly) || (action.kind === 'query' && action.assistantRead)) &&
       !helperNames.has(action.path.replaceAll('.', '_')) &&
@@ -203,7 +205,7 @@ const disabledLlm: LlmCapability = {
 
 function boundedResult(value: unknown) {
   try {
-    const text = JSON.stringify(value) ?? 'null';
+    const text = stringifyMasked(value) ?? 'null';
     return text.length > 4000 ? `${text.slice(0, 4000)} …` : text;
   } catch {
     return 'Risultato non rappresentabile.';
@@ -407,6 +409,7 @@ export function createAssistantRouter(
   // The dated calendar and notes lines come from the Calendario module, wired by router.ts.
   coreContext: CoreContext = (_db, now) => ({ today: localDay(now), lines: [] }),
   personalDataOf: (module: string) => PersonalData | undefined = () => undefined,
+  isRefused?: ActionRefused,
 ) {
   const activeLlm = llm ?? disabledLlm;
   const detachGraceMs = streamOptions?.detachGraceMs ?? STREAM_DETACH_GRACE_MS;
@@ -531,7 +534,7 @@ export function createAssistantRouter(
       respond('no_action', { steps, text: closedModuleText(labelOf(name)), closedModule: name });
     try {
       if (activeSpecialist && isClosed(activeSpecialist.name)) return closedAnswer(activeSpecialist.name);
-      const allActions = assistantActions(app(), await hidden());
+      const allActions = assistantActions(app(), await hidden(), isRefused);
       if (!input.clarification && !activeSpecialist) {
         const instant = matchInstant(input.text);
         const instantAction = instant

@@ -102,7 +102,7 @@ import type { RemoteSearch } from './core/search-router.ts';
 import type { RemoteBar } from './core/bar-router.ts';
 import { listActionCapabilities } from './core/remote-policy.ts';
 import { resolveNodeTokenPath } from './core/node-token-file.ts';
-import { createAppRouter, createHiddenRemoteModules, type AppRouter } from './router.ts';
+import { createAppRouter, createHiddenRemoteModules, createRefusedRemoteAction, type AppRouter } from './router.ts';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const pkgVersionSchema = z.object({ version: z.string() });
@@ -906,6 +906,7 @@ export function buildServer({
         },
         createHiddenRemoteModules(states, nodeHub),
         hostToken,
+        createRefusedRemoteAction(states, nodeHub),
       );
     scope.register(
       async (trpcScope) => {

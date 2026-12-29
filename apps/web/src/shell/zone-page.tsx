@@ -54,6 +54,7 @@ export function ZonePage({ zone, own }: { zone: string; own: PageTab[] }) {
         always={always}
         fill={ownScroll}
         float={float}
+        reserveIsland={activeTabDef?.reserveIsland}
         tabs={tabs.map(({ id, label, component: Content }) => ({
           id,
           label: label(),

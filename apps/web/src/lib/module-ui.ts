@@ -20,6 +20,8 @@ export type PageTab = {
   float?: boolean;
   dayLine?: ComponentType;
   fallback?: boolean;
+  /** Keep the desktop island clearance before a single-tab page portals its `TabBarActions`. */
+  reserveIsland?: boolean;
 };
 /** A tab a module adds to a zone page, after the page's own tabs. */
 export type ModuleSection = PageTab & { zone: string };
@@ -141,7 +143,15 @@ export type ModuleUI = {
   /** Read-only items for the Calendario page, in module order while the module is on. Not named `use...` by the caller (see `activities`). */
   calendarItems?: CalendarItemsHook | CalendarItemsHook[];
   /** A page of its own in the rail. It lays itself out, and uses `ZoneTabs` when it needs tabs. */
-  zone?: { id: string; label: () => string; icon: Icon; page: ComponentType; fill?: boolean; ownTabs?: boolean };
+  zone?: {
+    id: string;
+    label: () => string;
+    icon: Icon;
+    page: ComponentType;
+    fill?: boolean;
+    ownTabs?: boolean;
+    reserveIsland?: boolean;
+  };
   /**
    * Hooks that return what the module has running (a collection, a backfill), or null when nothing runs. The shell calls
    * them while the module is on; each non-null result is a row in the "Attività in corso" panel and counts in the ball.

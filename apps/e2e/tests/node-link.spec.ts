@@ -187,11 +187,11 @@ test.describe('node-link UI degradation', () => {
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per sospendere il PC' })).toBeEnabled();
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per riavviare il PC' })).toBeEnabled();
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per spegnere il PC' })).toBeEnabled();
-      await expect(systemPage.getByRole('button', { name: /^Monitor verticale:/ })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: /^Monitor secondario:/ })).toBeEnabled();
 
       await setNode(pc, { online: false });
       await expect(nowPlaying).toHaveCount(0);
-      const pcTiles = systemPage.getByRole('button', { name: /Monitor verticale|sospendere|riavviare|spegnere/ });
+      const pcTiles = systemPage.getByRole('button', { name: /Monitor secondario|sospendere|riavviare|spegnere/ });
       for (const open of ['while the deck is open', 'from the start']) {
         if (open === 'from the start') await page.reload();
         await expect(systemPage, open).toBeVisible();
@@ -206,7 +206,7 @@ test.describe('node-link UI degradation', () => {
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per sospendere il PC' })).toBeEnabled();
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per riavviare il PC' })).toBeEnabled();
       await expect(systemPage.getByRole('button', { name: 'Tieni premuto per spegnere il PC' })).toBeEnabled();
-      await expect(systemPage.getByRole('button', { name: /^Monitor verticale:/ })).toBeEnabled();
+      await expect(systemPage.getByRole('button', { name: /^Monitor secondario:/ })).toBeEnabled();
     } finally {
       await context.close();
     }
@@ -356,7 +356,7 @@ test.describe('node-link UI degradation', () => {
     await expect(serverPanel.getByRole('group', { name: 'Nodo primario', exact: true })).toBeVisible();
     await expect(pcRow).toContainText(/^PC.*Acceso|Acceso/);
     await expect(pcRow.getByRole('status')).toHaveCount(0);
-    await expect(pcPanel.getByRole('group', { name: 'Monitor verticale' })).toBeVisible();
+    await expect(pcPanel.getByRole('group', { name: 'Monitor secondario' })).toBeVisible();
 
     // Skew +10 s triggers warning badge; +1 s clears it.
     await setNode(pc, { skewMs: 10_000 });

@@ -28,3 +28,17 @@ export function shouldToastQueryError(
   if (error.data.code === 'NOT_FOUND' && !context.isOn(error.data.path?.split('.')[0] ?? '')) return false;
   return !QUIET_CODES.has(error.data.code);
 }
+
+/** Decides whether a failed mutation should raise the shared fallback error toast. */
+export function shouldToastMutationError(
+  error: unknown,
+  context: {
+    meta: QueryErrorMeta | undefined;
+    hasOnError: boolean;
+  },
+): boolean {
+  if (context.meta?.inlineError || context.hasOnError) return false;
+  if (isPeerOfflineError(error)) return false;
+  if (isTRPCClientError<AppRouter>(error) && error.data?.code && QUIET_CODES.has(error.data.code)) return false;
+  return true;
+}

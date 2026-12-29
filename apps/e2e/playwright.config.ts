@@ -60,6 +60,8 @@ const deskUse = {
 
 export default defineConfig<Options>({
   testDir: './tests',
+  // Set per job by `scripts/test-e2e.ts`: Playwright empties this folder at its start.
+  outputDir: `./test-results/${process.env.HUB_E2E_ARTIFACTS ?? ''}`,
   // The fake desktop is one shared state: tests that change it put it back, and run one at a time.
   workers: 1,
   fullyParallel: false,
@@ -123,6 +125,7 @@ export default defineConfig<Options>({
               'assistant-panel.spec.ts',
               'assistant-history.spec.ts',
               'inbox-replies.spec.ts',
+              'inbox-slide.spec.ts',
               'voice.spec.ts',
               'voice.visual.spec.ts',
               'extraction.spec.ts',
@@ -133,6 +136,7 @@ export default defineConfig<Options>({
               'desk.spec.ts',
               'shortcuts.spec.ts',
               'devices.spec.ts',
+              'layout-stability.spec.ts',
               'mcp.spec.ts',
               'desk.visual.spec.ts',
               'pomodoro.spec.ts',

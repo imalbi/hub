@@ -6,6 +6,18 @@ import { listActions, validateActionInput } from './registry.ts';
 import { recordAgentCall } from './agent-audit.ts';
 import { assertOpenToAgents } from './agent-privacy.ts';
 
+export type ListedAction = ReturnType<typeof listActions>[number];
+export type ActionRefused = (action: ListedAction) => boolean;
+
+/** Lists actions visible to agents and the assistant, dropping modules that are offline and actions refused by a peer. */
+export function listAgentActions(
+  router: AnyRouter,
+  hidden?: ReadonlySet<string>,
+  isRefused?: ActionRefused,
+): ListedAction[] {
+  return listActions(router, hidden).filter((action) => !isRefused?.(action));
+}
+
 export async function callAgentAction(
   router: AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,

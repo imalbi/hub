@@ -135,7 +135,7 @@ export function JobsPage() {
   const jobs = data ?? [];
   const trpc = useTRPC();
   const registry = useQuery(trpc.registry.list.queryOptions());
-  const cancel = useMutation(trpc.jobs.cancel.mutationOptions());
+  const cancel = useMutation(trpc.jobs.cancel.mutationOptions({ meta: { inlineError: true } }));
   const [selected, setSelected] = useState<string | null>(null);
   const now = useNow(jobs.some((job) => job.status === 'running') ? 'clock' : null);
   const narrow = useNarrow();

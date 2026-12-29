@@ -27,9 +27,9 @@ function useMediaSource() {
     staleTime: Infinity,
     retry: 2,
   });
-  const playPause = useMutation(trpc.media.playPause.mutationOptions());
-  const next = useMutation(trpc.media.next.mutationOptions());
-  const previous = useMutation(trpc.media.previous.mutationOptions());
+  const playPause = useMutation(trpc.media.playPause.mutationOptions({ meta: { inlineError: true } }));
+  const next = useMutation(trpc.media.next.mutationOptions({ meta: { inlineError: true } }));
+  const previous = useMutation(trpc.media.previous.mutationOptions({ meta: { inlineError: true } }));
   const seek = useMutation(trpc.media.seek.mutationOptions());
   const connectionLost = useConnectionLost();
   return {

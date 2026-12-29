@@ -741,7 +741,6 @@
   "inbox_unread_one": "1 non letto",
   "inbox_unread_many": "{count} non letti",
   "chat_title": "Hub",
-  "chat_menu_label": "Menu Hub",
   "chat_new_conversation": "Nuova conversazione",
   "chat_deck_forbidden_title": "Questo dispositivo ha solo i comandi del Deck",
   "chat_deck_forbidden_description": "La chat richiede un codice per la scrivania dal PC Hub. Da qui puoi comunque usare il Deck.",

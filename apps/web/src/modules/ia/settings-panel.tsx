@@ -6,7 +6,7 @@ import { ActionButton } from '../../components/ui/action-button.tsx';
 import { Badge } from '../../components/ui/badge.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { Input } from '../../components/ui/input.tsx';
-import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
+import { Bone, LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { Select } from '../../components/ui/select.tsx';
 import { StepperInput } from '../../components/ui/stepper-input.tsx';
 import { createDraftStore, useDraft } from '../../lib/drafts.ts';
@@ -138,7 +138,26 @@ function StatusPanel({
   return (
     <Panel title={m.ia_status_title()} subtitle={m.ia_privacy_note()}>
       {statusPending ? (
-        <LoadingSkeleton label={m.tile_loading()} rows={2} />
+        <output
+          aria-label={m.tile_loading()}
+          className="grid max-w-dialog-lg grid-cols-1 gap-sm motion-safe:animate-loading-in sm:grid-cols-2"
+        >
+          <div className="flex flex-col gap-2xs rounded-md border border-border p-md">
+            <span className="text-label text-muted-foreground">{m.ia_status_local()}</span>
+            <span aria-hidden="true" className="flex h-lh items-center text-body">
+              <Bone className="h-md w-2xl rounded-sm" />
+            </span>
+          </div>
+          <div className="flex flex-col gap-2xs rounded-md border border-border p-md">
+            <span className="text-label text-muted-foreground">{m.ia_status_cloud()}</span>
+            <span className="flex min-w-0 flex-col gap-2xs text-body">
+              <span>{activeReady ? m.ia_status_on() : m.ia_status_off()}</span>
+              <span aria-hidden="true" className="flex h-lh items-center text-label">
+                <Bone className="h-sm w-3xl rounded-sm" />
+              </span>
+            </span>
+          </div>
+        </output>
       ) : statusError ? (
         <p className="text-body text-muted-foreground">{m.tile_unavailable()}</p>
       ) : (
@@ -681,7 +700,7 @@ export function IaSettingsPanel() {
   const queryClient = useQueryClient();
   const configQuery = useQuery(trpc.settings.config.queryOptions({ module: 'ia' }, { meta: { inlineError: true } }));
   const statusQuery = useQuery(trpc.ia.status.queryOptions(undefined, { meta: { inlineError: true } }));
-  const save = useMutation(trpc.settings.save.mutationOptions());
+  const save = useMutation(trpc.settings.save.mutationOptions({ meta: { inlineError: true } }));
 
   async function saveIaValue(value: Record<string, unknown>): Promise<string | null> {
     try {

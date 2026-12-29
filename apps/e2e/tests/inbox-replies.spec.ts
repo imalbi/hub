@@ -182,13 +182,15 @@ test('desk drawer: answers from the list, drops unread by one, hides non-undoabl
 
   // Opening the thread shows the same outcome and Annulla button.
   await openNotesBtn.click();
-  await expect(panel.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
-  await expect(panel.getByText(/^Post-it staccato alle /)).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Annulla', exact: true })).toBeVisible();
+  const threadLayer = panel.locator('[data-inbox-layer="thread"]');
+  const listLayer = panel.locator('[data-inbox-layer="list"]');
+  await expect(threadLayer.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
+  await expect(threadLayer.getByText(/^Post-it staccato alle /)).toBeVisible();
+  await expect(threadLayer.getByRole('button', { name: 'Annulla', exact: true })).toBeVisible();
 
-  // Going back to the list remounts it: inline Annulla no longer shows on the resolved row.
-  await panel.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
-  await expect(panel.getByRole('button', { name: 'Annulla', exact: true })).toHaveCount(0);
+  // Plan 299 A keeps the list mounted: returning preserves inline Annulla on the resolved row.
+  await threadLayer.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
+  await expect(listLayer.getByRole('button', { name: 'Annulla', exact: true })).toBeVisible();
 });
 
 test('desk assistant page: answers, undoes, and shows failure from the list', async ({ page, pc }) => {

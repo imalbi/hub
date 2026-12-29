@@ -46,7 +46,14 @@ export const moduleUIs: ModuleUI[] = [
     // `contacts`, `withPeople` and the Brief stay out: they are about other people, or written from many sources.
     keeps: { range: true, people: true },
     settingsPanel: PeoplePanel,
-    zone: { id: 'calendar', label: m.calendar_title, icon: CalendarDotsIcon, page: CalendarZone, fill: true },
+    zone: {
+      id: 'calendar',
+      label: m.calendar_title,
+      icon: CalendarDotsIcon,
+      page: CalendarZone,
+      fill: true,
+      reserveIsland: true,
+    },
     widgets: [
       { id: 'calendar', label: m.calendar_title, sizes: ['small', 'medium', 'large'], component: CalendarWidgetSlot },
     ],

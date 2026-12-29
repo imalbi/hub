@@ -32,16 +32,16 @@ export interface Job {
   command: string;
   args: string[];
   env: Record<string, string>;
-  /** Likely to fail (screenshots): it starts before the others, since a red job stops the queue. */
+  /** Likely to fail (screenshots): it starts before the others, so its red shows early. */
   first?: boolean;
 }
 
-/** Runs `jobs` in order with at most `slots` at once; a failing job stops new ones, running ones finish. Exit code. */
+/** Runs every job in order with at most `slots` at once: one run finds all the reds. Exit code 1 if any job failed. */
 export async function runQueue(jobs: Job[], slots: number, runJob: (job: Job) => Promise<number>) {
   let next = 0;
   let failed = false;
   async function slot() {
-    while (!failed && next < jobs.length) {
+    while (next < jobs.length) {
       const job = jobs[next++];
       if (job && (await runJob(job)) !== 0) failed = true;
     }
@@ -89,12 +89,12 @@ export function fileStats(report: Report) {
   return stats;
 }
 
-/** `<file>: <title>` of every test that failed and then passed on its retry. */
-export function flakyTests(report: Report) {
+/** `<file>: <title>` of every test that ended `flaky` (it passed on its retry) or `unexpected` (it failed). */
+export function testsWithStatus(report: Report, status: 'flaky' | 'unexpected') {
   const names: string[] = [];
   function walk(suite: ReportSuite, file: string) {
     for (const spec of suite.specs ?? [])
-      if (spec.tests.some((test) => test.status === 'flaky')) names.push(`${file}: ${spec.title ?? ''}`);
+      if (spec.tests.some((test) => test.status === status)) names.push(`${file}: ${spec.title ?? ''}`);
     for (const child of suite.suites ?? []) walk(child, file);
   }
   for (const suite of report.suites ?? []) if (suite.file) walk(suite, suite.file);
@@ -322,7 +322,8 @@ function run(job: Job, quiet = false) {
   return new Promise<number>((resolveRun) => {
     // Its own process group, so a signal to the runner reaches pnpm, Playwright, Vite and the fake server.
     const child = spawn(job.command, job.args, {
-      env: { ...process.env, ...job.env },
+      // Its own failure pictures: Playwright empties the folder it writes to, and a later job would delete an earlier red's.
+      env: { ...process.env, HUB_E2E_ARTIFACTS: job.label.replace(/\W+/g, '-'), ...job.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });
@@ -361,18 +362,24 @@ function recordDurations(path: string, reportOf: Record<string, string>, elapsed
   writeFileSync(path, JSON.stringify(durations));
 }
 
-/** Closes the run with how many tests really ran and which ones needed a retry. */
-function printSummary(reportOf: Record<string, string>) {
+/** Closes the run with how many tests really ran, which ones needed a retry and every red. */
+function printSummary(reportOf: Record<string, string>, redJobs: string[]) {
   let tests = 0;
   const flaky: string[] = [];
+  const failed: string[] = [];
   for (const [label, path] of Object.entries(reportOf)) {
     if (!existsSync(path)) continue;
     const report = readReport(path);
     for (const { tests: count } of fileStats(report).values()) tests += count;
-    for (const name of flakyTests(report)) flaky.push(`${label} ${name}`);
+    for (const name of testsWithStatus(report, 'flaky')) flaky.push(`${label} ${name}`);
+    for (const name of testsWithStatus(report, 'unexpected')) failed.push(`${label} ${name}`);
   }
-  process.stdout.write(`e2e: ${tests} tests ran, ${flaky.length} flaky\n`);
+  // A job can fail without a failed test (a server that did not start, no report): its name still has to show.
+  for (const label of redJobs)
+    if (!failed.some((name) => name.startsWith(`${label} `))) failed.push(`${label} (no failed test: read its log)`);
+  process.stdout.write(`e2e: ${tests} tests ran, ${flaky.length} flaky, ${failed.length} failed\n`);
   for (const name of flaky) process.stdout.write(`e2e: flaky: ${name}\n`);
+  for (const name of failed) process.stdout.write(`e2e: failed: ${name}\n`);
 }
 
 /** Labels are `<variant>` or `<variant> <part>`, so the first word says whose job it is. */
@@ -463,7 +470,10 @@ export async function runVariants(
   });
   process.stdout.write(`e2e: queue done in ${Math.round((Date.now() - started) / 1000)}s\n`);
   recordDurations(durationsPath, reportOf, elapsed);
-  printSummary(reportOf);
+  printSummary(
+    reportOf,
+    jobs.filter((job) => !passed.has(job)).map((job) => job.label),
+  );
   if (stamps) {
     // A red job costs only its own variant the stamp: the others are not run again.
     for (const v of all.filter((entry) => jobsOf(entry, jobs).every((job) => passed.has(job)))) {
@@ -487,6 +497,7 @@ async function main() {
   });
   const durationsPath = gitPath('hub-e2e-durations.json');
   try {
+    rmSync(join(root, 'apps/e2e/test-results'), { recursive: true, force: true });
     return await runVariants(variants(), reports, durationsPath);
   } finally {
     releaseLock();

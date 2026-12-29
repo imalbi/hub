@@ -292,11 +292,11 @@ function InstrumentTimer({
           disabled={disabled}
         />
       </div>
-      <p className="text-caps text-muted-foreground">
+      <p className="w-full max-w-popover-sm text-center text-caps text-muted-foreground">
         {timer.state ? (
           m.pomodoro_today({ count: timer.state.completedFocusToday })
         ) : (
-          <LoadingSkeleton label={m.tile_loading()} rows={1} className="w-2xl" />
+          <LoadingSkeleton label={m.tile_loading()} rows={1} className="w-full" />
         )}
       </p>
       {footer && <p className="text-caps text-muted-foreground">{footer}</p>}

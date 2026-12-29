@@ -4,6 +4,7 @@ import { LiquidTabs } from '../components/ui/liquid-tabs.tsx';
 import * as m from '../paraglide/messages.js';
 import { useOptionalAssistantState } from './assistant-state.tsx';
 import { ChatView } from './chat-view.tsx';
+import { InboxStage } from './inbox-stage.tsx';
 import { InboxThread } from './inbox-thread.tsx';
 import { InboxView, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
 
@@ -50,6 +51,7 @@ export function DeskAssistantPanel({
   const [tab, setTab] = useState<'chat' | 'inbox'>('chat');
   const [tabDirection, setTabDirection] = useState<1 | -1>(1);
   const [selectedWriter, setSelectedWriter] = useState<string | null>(null);
+  const [sliding, setSliding] = useState(false);
   const barAsks = useOptionalAssistantState()?.barAsks ?? 0;
   const [seenBarAsks, setSeenBarAsks] = useState(barAsks);
   if (barAsks !== seenBarAsks) {
@@ -57,6 +59,7 @@ export function DeskAssistantPanel({
     setTabDirection(-1);
     setTab('chat');
     setSelectedWriter(null);
+    setSliding(false);
   }
 
   useEffect(() => {
@@ -70,7 +73,10 @@ export function DeskAssistantPanel({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const showingThread = tab === 'inbox' && selectedWriter !== null;
+  function selectWriter(writer: string | null) {
+    setSliding(true);
+    setSelectedWriter(writer);
+  }
 
   return (
     <aside
@@ -89,55 +95,71 @@ export function DeskAssistantPanel({
       <PanelResizeHandle {...resize.handleProps} />
 
       {contentReady ? (
-        showingThread ? (
-          <InboxThread
-            writer={selectedWriter}
-            items={inboxItems}
-            unreadByWriter={inboxUnreadByWriter}
-            specialists={inboxSpecialists}
-            mode="panel"
-            onBack={() => setSelectedWriter(null)}
-            onClose={onClose}
-          />
-        ) : (
-          <ChatView
-            mode="panel"
-            autoFocusReady={openSettled}
-            animateEntrance={!openSettled}
-            tabKey={tab}
-            tabDirection={tabDirection}
-            onClose={onClose}
-            headerSlot={
-              <LiquidTabs
-                label={m.assistant_title()}
-                size="md"
-                value={tab}
-                onValueChange={(next) => {
-                  const target = next === 'inbox' ? 'inbox' : 'chat';
-                  if (target !== tab) setTabDirection(target === 'inbox' ? 1 : -1);
-                  setTab(target);
-                  if (target !== 'inbox') setSelectedWriter(null);
-                }}
-                tabs={[
-                  { value: 'chat', label: m.chat_tab() },
-                  { value: 'inbox', label: m.inbox_tab(), count: inboxUnreadCount > 0 ? inboxUnreadCount : undefined },
-                ]}
-              />
-            }
-            hideNewConversation={tab === 'inbox'}
-            contentSlot={
-              tab === 'inbox' ? (
-                <InboxView
-                  items={inboxItems}
-                  unreadByWriter={inboxUnreadByWriter}
-                  isLoading={inboxLoading}
-                  onSelectWriter={setSelectedWriter}
-                  specialists={inboxSpecialists}
+        <InboxStage
+          mode="panel"
+          writer={tab === 'inbox' ? selectedWriter : null}
+          keepThread={tab === 'inbox'}
+          sliding={sliding}
+          onSlideEnd={() => setSliding(false)}
+          list={
+            <ChatView
+              mode="panel"
+              autoFocusReady={openSettled}
+              animateEntrance={!openSettled}
+              tabKey={tab}
+              tabDirection={tabDirection}
+              onClose={onClose}
+              headerSlot={
+                <LiquidTabs
+                  label={m.assistant_title()}
+                  size="md"
+                  value={tab}
+                  onValueChange={(next) => {
+                    const target = next === 'inbox' ? 'inbox' : 'chat';
+                    if (target !== tab) setTabDirection(target === 'inbox' ? 1 : -1);
+                    setTab(target);
+                    if (target !== 'inbox') {
+                      setSelectedWriter(null);
+                      setSliding(false);
+                    }
+                  }}
+                  tabs={[
+                    { value: 'chat', label: m.chat_tab() },
+                    {
+                      value: 'inbox',
+                      label: m.inbox_tab(),
+                      count: inboxUnreadCount > 0 ? inboxUnreadCount : undefined,
+                    },
+                  ]}
                 />
-              ) : undefined
-            }
-          />
-        )
+              }
+              hideNewConversation={tab === 'inbox'}
+              contentSlot={
+                tab === 'inbox' ? (
+                  <InboxView
+                    items={inboxItems}
+                    unreadByWriter={inboxUnreadByWriter}
+                    isLoading={inboxLoading}
+                    onSelectWriter={selectWriter}
+                    specialists={inboxSpecialists}
+                  />
+                ) : undefined
+              }
+            />
+          }
+          renderThread={(writer, active) => (
+            <InboxThread
+              writer={writer}
+              items={inboxItems}
+              unreadByWriter={inboxUnreadByWriter}
+              specialists={inboxSpecialists}
+              mode="panel"
+              active={active}
+              onBack={() => selectWriter(null)}
+              onClose={onClose}
+            />
+          )}
+        />
       ) : null}
     </aside>
   );

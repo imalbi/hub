@@ -17,6 +17,8 @@ import { createRegistryRouter, listActions, validateActionInput } from './core/r
 import { createScheduler, invokeScheduledAction, type Scheduler } from './core/scheduler.ts';
 import { createSchedulesRouter } from './core/schedules-router.ts';
 import { createAssistantRouter } from './core/assistant.ts';
+import type { ActionRefused } from './core/agent-action.ts';
+import { isDeniedByRemotePolicy } from './core/remote-policy.ts';
 import { buildCoreContextLines } from './modules/calendar/context.ts';
 import { createInbox, createInboxRouter, scopeInboxWriter, type Inbox } from './core/inbox.ts';
 import { createPush, createPushRouter, resolveVapidSubject, type PushService } from './core/push.ts';
@@ -73,6 +75,21 @@ export function createHiddenRemoteModules(states: ModuleStates, nodeHub: NodeHub
         return entry !== undefined && !entry.online;
       }),
     );
+  };
+}
+
+/** Returns true when a remote module or capability action would be refused by the online peer's announced policy. */
+export function createRefusedRemoteAction(states: ModuleStates, nodeHub: NodeHub): ActionRefused {
+  return (action) => {
+    const moduleName = action.path.split('.')[0] ?? '';
+    const isRemoteModule = Boolean(states.get(moduleName)?.remote);
+    const capability =
+      !isRemoteModule && action.runsOn?.startsWith('capability:')
+        ? action.runsOn.slice('capability:'.length)
+        : undefined;
+    if (!isRemoteModule && !capability) return false;
+    const policy = nodeHub.peerPolicyFor(moduleName, capability);
+    return policy !== undefined && isDeniedByRemotePolicy(policy, action);
   };
 }
 
@@ -393,6 +410,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
   }
   const history = createAssistantHistory(deps.db, deps.log);
   const hiddenRemote = createHiddenRemoteModules(states, effectiveNodeHub);
+  const refusedRemote = createRefusedRemoteAction(states, effectiveNodeHub);
   const effectiveScheduler =
     scheduler ??
     createScheduler({
@@ -451,6 +469,7 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
     llm,
     buildCoreContextLines,
     (name) => states.get(name)?.personalData,
+    refusedRemote,
   );
   effectiveInbox.setSpecialists(
     [...effectiveSpecialists.values()].map(({ name, description, label, chat }) => ({

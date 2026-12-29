@@ -1,5 +1,6 @@
 import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import { z } from 'zod';
+import { maskSecrets } from './assistant-secrets.ts';
 import type { Context } from './trpc.ts';
 
 // Room for the ids too: about 45 characters on each line.
@@ -29,9 +30,11 @@ const mailTodosSchema = z.array(
 );
 
 export function capLines(lines: readonly string[], maxChars: number): string {
+  // Mask joined text before capping so multi-line private keys and edge secrets never leak partially.
+  const maskedLines = maskSecrets(lines.join('\n')).split('\n');
   const kept: string[] = [];
   let length = 0;
-  for (const line of lines) {
+  for (const line of maskedLines) {
     const clean = line.replace(/\s+/g, ' ').trim();
     if (!clean) continue;
     const cost = clean.length + (kept.length > 0 ? 1 : 0);

@@ -27,6 +27,7 @@ import {
   type ForwardedCaller,
   type HelloFrame,
   type PeerModuleInfo,
+  type PeerRemotePolicy,
   type SearchBarRow,
 } from './node-protocol.ts';
 
@@ -105,6 +106,7 @@ type PeerRuntimeMeta = {
   skew: ClockSkew;
   capabilities: string[];
   modules: PeerModuleInfo[];
+  remotePolicy?: PeerRemotePolicy;
 };
 
 type PendingRequest = {
@@ -528,6 +530,15 @@ export function createNodeHub({
         skew,
         capabilities: [...frame.capabilities],
         modules: [...frame.modules],
+        ...(frame.remotePolicy !== undefined && {
+          remotePolicy: {
+            allowDanger: frame.remotePolicy.allowDanger,
+            denyActions: [...frame.remotePolicy.denyActions],
+            ...(frame.remotePolicy.allowModules !== undefined && {
+              allowModules: [...frame.remotePolicy.allowModules],
+            }),
+          },
+        }),
       };
       metaByNode.set(peer.nodeId, liveMeta);
 
@@ -1039,6 +1050,11 @@ export function createNodeHub({
     return null;
   }
 
+  function peerPolicyFor(moduleName: string, capability?: string): PeerRemotePolicy | undefined {
+    const conn = findOnlinePeer(moduleName, capability);
+    return conn ? metaByNode.get(conn.nodeId)?.remotePolicy : undefined;
+  }
+
   function findCapabilityPeer(capability: string): ActiveConnection | null {
     for (const conn of active.values()) {
       if (conn.socket.readyState !== WS_OPEN) continue;
@@ -1281,6 +1297,7 @@ export function createNodeHub({
     subscribe,
     revoke,
     setBuildId,
+    peerPolicyFor,
     request,
     openSubscription,
     notifyDesktop,

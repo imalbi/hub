@@ -18,8 +18,8 @@ export function AudioControlTile() {
   const stale = useConnectionLost();
   const narrow = useNarrow();
   const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
-  const volume = useMutation(trpc.audio.setVolume.mutationOptions());
-  const mute = useMutation(trpc.audio.toggleMute.mutationOptions());
+  const volume = useMutation(trpc.audio.setVolume.mutationOptions({ meta: { inlineError: true } }));
+  const mute = useMutation(trpc.audio.toggleMute.mutationOptions({ meta: { inlineError: true } }));
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<number | null>(null);
   // Cancel an interrupted gesture so recovery shows the fresh reading, not an uncommitted draft.
@@ -110,7 +110,7 @@ export function AudioControlTile() {
 export function MicMuteTile() {
   const trpc = useTRPC();
   const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
-  const mute = useMutation(trpc.audio.toggleMicMute.mutationOptions());
+  const mute = useMutation(trpc.audio.toggleMicMute.mutationOptions({ meta: { inlineError: true } }));
   const stale = useConnectionLost();
   return (
     <Tile

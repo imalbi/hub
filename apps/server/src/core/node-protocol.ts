@@ -45,6 +45,15 @@ export const peerModuleSchema = z.strictObject({
 
 export type PeerModuleInfo = z.infer<typeof peerModuleSchema>;
 
+// No length caps: a policy the PC's own config accepts must never make the server refuse its hello.
+export const peerRemotePolicySchema = z.strictObject({
+  allowDanger: z.boolean(),
+  denyActions: z.array(z.string().min(1)),
+  allowModules: z.array(z.string().min(1)).optional(),
+});
+
+export type PeerRemotePolicy = z.infer<typeof peerRemotePolicySchema>;
+
 export const helloFrameSchema = z.strictObject({
   t: z.literal('hello'),
   nodeId: z.string().regex(NODE_ID_PATTERN),
@@ -55,6 +64,7 @@ export const helloFrameSchema = z.strictObject({
   role: z.literal('secondary'),
   capabilities: z.array(z.string().min(1).max(32)).max(16),
   modules: z.array(peerModuleSchema),
+  remotePolicy: peerRemotePolicySchema.optional(),
 });
 
 export type HelloFrame = z.infer<typeof helloFrameSchema>;

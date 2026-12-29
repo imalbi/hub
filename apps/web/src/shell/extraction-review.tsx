@@ -57,9 +57,18 @@ export function ExtractionReview({
           ? 'title'
           : 'reason';
   const [value, setValue] = useState(typeof review.input[field] === 'string' ? review.input[field] : '');
-  const edit = useMutation(trpc.extraction.edit.mutationOptions({ onSuccess: (next) => replace(review.id, next.id) }));
-  const reject = useMutation(trpc.extraction.reject.mutationOptions({ onSuccess: refresh }));
-  const request = useMutation(trpc.extraction.request.mutationOptions({ onSuccess: refresh }));
+  const edit = useMutation(
+    trpc.extraction.edit.mutationOptions({
+      meta: { inlineError: true },
+      onSuccess: (next) => replace(review.id, next.id),
+    }),
+  );
+  const reject = useMutation(
+    trpc.extraction.reject.mutationOptions({ meta: { inlineError: true }, onSuccess: refresh }),
+  );
+  const request = useMutation(
+    trpc.extraction.request.mutationOptions({ meta: { inlineError: true }, onSuccess: refresh }),
+  );
   const busy = edit.isPending || reject.isPending || request.isPending;
   const compactError = reject.error ?? request.error;
   const actionError = edit.error ?? reject.error ?? request.error;

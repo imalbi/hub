@@ -21,13 +21,13 @@ export function CatalogPage() {
     ...trpc.jobs.onUpdate.subscriptionOptions(),
     onData: () => void queries.invalidateQueries({ queryKey: trpc.catalog.state.queryKey() }),
   });
-  const add = useMutation(trpc.catalog.addSource.mutationOptions());
-  const sync = useMutation(trpc.catalog.syncSource.mutationOptions());
-  const dropSource = useMutation(trpc.catalog.removeSource.mutationOptions());
-  const install = useMutation(trpc.catalog.install.mutationOptions());
-  const update = useMutation(trpc.catalog.update.mutationOptions());
-  const remove = useMutation(trpc.catalog.remove.mutationOptions());
-  const apply = useMutation(trpc.catalog.applyChanges.mutationOptions());
+  const add = useMutation(trpc.catalog.addSource.mutationOptions({ meta: { inlineError: true } }));
+  const sync = useMutation(trpc.catalog.syncSource.mutationOptions({ meta: { inlineError: true } }));
+  const dropSource = useMutation(trpc.catalog.removeSource.mutationOptions({ meta: { inlineError: true } }));
+  const install = useMutation(trpc.catalog.install.mutationOptions({ meta: { inlineError: true } }));
+  const update = useMutation(trpc.catalog.update.mutationOptions({ meta: { inlineError: true } }));
+  const remove = useMutation(trpc.catalog.remove.mutationOptions({ meta: { inlineError: true } }));
+  const apply = useMutation(trpc.catalog.applyChanges.mutationOptions({ meta: { inlineError: true } }));
   const [url, setUrl] = useState('');
   const [urlError, setUrlError] = useState(false);
   const [error, setError] = useState(false);

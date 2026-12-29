@@ -15,8 +15,8 @@ const MAC_ADDRESS =
   /(?<![\w:-])(?:[a-f\d]{2}:){5}[a-f\d]{2}(?![\w:])|(?<![\w-])(?:[a-f\d]{2}-){5}[a-f\d]{2}(?![\w-])|(?<![\w])dev_[a-f\d]{2}(?:_[a-f\d]{2}){5}(?![\w])|(?<![\w.])(?:[a-f\d]{4}\.){2}[a-f\d]{4}(?![\w.])/gi;
 const EMAIL = /(?<![\w.+-])[\w.+-]+@(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?![\w-]|\.[a-z\d-])/gi;
 const TOKEN = /(?<![a-z\d_+/-])[a-z\d_+/-]{32,}={0,2}(?![a-z\d_+/-])/gi;
-const HINT_FREE_TOKEN =
-  /AIza[0-9A-Za-z_-]{35}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?<![\w-])sk-(?:proj-|live-|test-|ant-api\d*-)?[A-Za-z0-9_-]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|(?<![\w:])\d{8,10}:[A-Za-z0-9_-]{35}(?![\w-])|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?<![\w])Bearer\s+[A-Za-z0-9._~+/-]{20,}=*(?![\w-])/g;
+export const HINT_FREE_TOKEN =
+  /AIza[0-9A-Za-z_-]{35}|gh[opusr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|(?<![\w-])sk-(?:proj-|live-|test-|ant-api\d*-)?[A-Za-z0-9_-]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?<![\w:])\d{8,10}:[A-Za-z0-9_-]{35}(?![\w-])|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?<![\w])Bearer\s+[A-Za-z0-9._~+/-]{20,}=*(?![\w-])/g;
 const TOKEN_HINT = /token|key|secret|password|passwd|bearer|auth/i;
 const PHONE_IT = /(?<![\w+])\+39[\s.-]?3\d{2}[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)/g;
 const IBAN_IT = /(?<![A-Za-z0-9])IT\d{2}[\s-]?[A-Za-z](?:[\s-]?[A-Za-z0-9]){22}(?![A-Za-z0-9])/g;

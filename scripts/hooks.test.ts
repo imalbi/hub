@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -154,4 +155,172 @@ void test('G5: pre-commit rejects unstaged tracked edits or untracked files and 
   rmSync(join(repo.dir, 'scratch.tmp'));
   const clean = repo.git(['commit', '-m', 'clean code change'], { allowFail: true });
   assert.equal(clean.status, 0, `${clean.stdout}${clean.stderr}`);
+});
+
+void test('A1: private word added in a middle commit and removed later stops push in both range forms', (t) => {
+  const repo = setupHookRepo(t, true);
+  const word = 'CobaltHarbor';
+  writeFileSync(join(repo.dir, '.private-words'), `${word}\n`);
+
+  writeFileSync(join(repo.dir, 'notes.txt'), `meeting with ${word}\n`);
+  repo.git(['add', 'notes.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: add draft notes']);
+
+  writeFileSync(join(repo.dir, 'notes.txt'), 'clean draft notes\n');
+  repo.git(['add', 'notes.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: scrub draft notes']);
+
+  writeFileSync(join(repo.dir, 'extra.txt'), 'clean extra\n');
+  repo.git(['add', 'extra.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: add extra note']);
+
+  for (const revArgs of [['origin/main..HEAD'], ['HEAD', '--not', '--remotes']]) {
+    const findings = scanCommitRange(repo.dir, revArgs, [word]);
+    assert.equal(findings.length, 1, revArgs.join(' '));
+    assert.equal(findings[0]?.rule, 'private-word');
+    assert.match(findings[0]?.file ?? '', /^commit:[0-9a-f]{7}:notes\.txt$/);
+    assert.equal(findings[0]?.masked, 'co***');
+    assert.equal(JSON.stringify(findings).toLowerCase().includes(word.toLowerCase()), false);
+  }
+
+  const push = repo.git(['push', 'origin', 'main'], { allowFail: true });
+  assert.notEqual(push.status, 0);
+  assert.match(push.stdout, /private-word/);
+  assert.equal((push.stdout + push.stderr).toLowerCase().includes(word.toLowerCase()), false);
+});
+
+void test('A1: renamed files check forbidden names and private-word filenames even when blob is unchanged', (t) => {
+  const repo = setupHookRepo(t, true);
+  const word = 'AmberQuarry';
+
+  writeFileSync(join(repo.dir, 'draft.txt'), 'plain clean body\n');
+  repo.git(['add', 'draft.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: add draft']);
+
+  repo.git(['mv', 'draft.txt', 'docs-note.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: move draft']);
+
+  mkdirSync(join(repo.dir, 'docs'), { recursive: true });
+  repo.git(['mv', 'docs-note.txt', `docs/${word}.txt`]);
+  repo.git(['commit', '--no-verify', '-m', 'docs: categorize note']);
+
+  repo.git(['mv', `docs/${word}.txt`, '.env.local']);
+  repo.git(['commit', '--no-verify', '-m', 'chore: accidental env name']);
+
+  repo.git(['rm', '.env.local']);
+  repo.git(['commit', '--no-verify', '-m', 'chore: remove env file']);
+
+  const findings = scanCommitRange(repo.dir, ['origin/main..HEAD'], [word]);
+  assert.ok(findings.some((f) => f.rule === 'private-word' && f.file.endsWith(`:docs/${word}.txt`)));
+  assert.ok(findings.some((f) => f.rule === 'forbidden-file' && f.file.endsWith(':.env.local') && f.masked === '**'));
+});
+
+void test('A1: merge commit introducing a leak in conflict resolution is caught; clean merge passes', (t) => {
+  const repo = setupHookRepo(t, true);
+  const word = 'SilverPine';
+
+  writeFileSync(join(repo.dir, 'shared.txt'), 'base\n');
+  repo.git(['add', 'shared.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: base shared']);
+  repo.git(['push', '--no-verify', 'origin', 'main']);
+
+  repo.git(['checkout', '--quiet', '-b', 'side']);
+  writeFileSync(join(repo.dir, 'side.txt'), 'clean side\n');
+  writeFileSync(join(repo.dir, 'shared.txt'), 'side\n');
+  repo.git(['add', '-A']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: side edit']);
+
+  repo.git(['checkout', '--quiet', 'main']);
+  writeFileSync(join(repo.dir, 'main.txt'), 'clean main\n');
+  repo.git(['add', 'main.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: main edit']);
+
+  repo.git(['merge', '--no-edit', 'side']);
+  assert.deepEqual(scanCommitRange(repo.dir, ['origin/main..HEAD'], [word]), []);
+
+  repo.git(['reset', '--hard', 'HEAD~1']);
+  writeFileSync(join(repo.dir, 'shared.txt'), 'main conflict\n');
+  repo.git(['add', 'shared.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: conflicting main edit']);
+
+  repo.git(['merge', '--no-commit', 'side'], { allowFail: true });
+  writeFileSync(join(repo.dir, 'shared.txt'), `resolved with ${word}\n`);
+  repo.git(['add', 'shared.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'merge: resolve conflict']);
+
+  const findings = scanCommitRange(repo.dir, ['origin/main..HEAD'], [word]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, 'private-word');
+  assert.match(findings[0]?.file ?? '', /^commit:[0-9a-f]{7}:shared\.txt$/);
+  assert.equal(JSON.stringify(findings).toLowerCase().includes(word.toLowerCase()), false);
+});
+
+void test('A1: deleted files, binaries, allow comments and clean ranges behave like guard-private', (t) => {
+  const repo = setupHookRepo(t, true);
+  const word = 'VelvetBridge';
+  const privatePath = ['', 'home', 'exampleuser', 'secret'].join('/');
+
+  writeFileSync(join(repo.dir, 'remove-me.txt'), 'old clean text\n');
+  repo.git(['add', 'remove-me.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: add removable file']);
+  repo.git(['push', '--no-verify', 'origin', 'main']);
+
+  repo.git(['rm', 'remove-me.txt']);
+  writeFileSync(join(repo.dir, 'blob.bin'), Buffer.concat([Buffer.from(word), Buffer.from([0, 1, 2])]));
+  writeFileSync(join(repo.dir, 'allowed.ts'), `const p = '${privatePath}'; // guard-private: allow Test fixture\n`);
+  repo.git(['add', '-A']);
+  repo.git(['commit', '--no-verify', '-m', 'chore: delete, add binary and allowed fixture']);
+  assert.deepEqual(scanCommitRange(repo.dir, ['origin/main..HEAD'], [word]), []);
+
+  writeFileSync(join(repo.dir, 'leak.txt'), `${privatePath}\n`);
+  repo.git(['add', 'leak.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: add temp path']);
+  repo.git(['rm', 'leak.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: remove temp path']);
+
+  const findings = scanCommitRange(repo.dir, ['origin/main..HEAD'], [word]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, 'home-path');
+  assert.equal(findings[0]?.masked, '/h***');
+  assert.equal(JSON.stringify(findings).includes(privatePath), false);
+
+  symlinkSync(word, join(repo.dir, 'bad-link'));
+  repo.git(['add', 'bad-link']);
+  repo.git(['commit', '--no-verify', '-m', 'chore: add link']);
+  const withLink = scanCommitRange(repo.dir, ['origin/main..HEAD'], [word]);
+  assert.ok(withLink.some((f) => f.rule === 'private-word' && f.file.endsWith(':bad-link')));
+});
+
+void test('A1: SHA --not --remotes scans the root commit on first push and git errors fail closed', (t) => {
+  const repo = setupHookRepo(t);
+  const word = 'CedarLantern';
+  const remoteDir = mkdtempSync(join(tmpdir(), 'hub-hooks-empty-remote-'));
+  t.after(() => rmSync(remoteDir, { recursive: true, force: true }));
+  execFileSync('git', ['init', '--bare', '--quiet', remoteDir], { env: repo.env });
+  repo.git(['remote', 'add', 'origin', remoteDir]);
+
+  writeFileSync(join(repo.dir, '.private-words'), `${word}\n`);
+  writeFileSync(join(repo.dir, 'mid.txt'), `${word}\n`);
+  repo.git(['add', 'mid.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: add word']);
+
+  writeFileSync(join(repo.dir, 'mid.txt'), 'clean\n');
+  repo.git(['add', 'mid.txt']);
+  repo.git(['commit', '--no-verify', '-m', 'docs: remove word']);
+
+  const push = repo.git(['push', 'origin', 'main'], { allowFail: true });
+  assert.notEqual(push.status, 0);
+  assert.match(push.stdout, /private-word/);
+
+  const badRef = spawnSync(
+    process.execPath,
+    [join(repo.dir, 'scripts/guard-commits.ts'), '--range', 'missing-ref..HEAD'],
+    {
+      cwd: repo.dir,
+      env: repo.env,
+      encoding: 'utf8',
+    },
+  );
+  assert.notEqual(badRef.status, 0);
+  assert.match(badRef.stderr, /guard-commits:/);
 });

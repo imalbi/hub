@@ -21,12 +21,14 @@ export function ZoneTabs({
   always = false,
   fill = false,
   float = false,
+  reserveIsland = false,
   dayLine,
 }: {
   tabs: ZoneTab[];
   always?: boolean;
   fill?: boolean;
   float?: boolean;
+  reserveIsland?: boolean;
   dayLine?: ReactNode;
 }) {
   const id = useId();
@@ -60,6 +62,7 @@ export function ZoneTabs({
           />
         }
         islandEmpty={!hasSlot}
+        reserveIsland={reserveIsland}
         barVisible={hasRow}
         bar={<div ref={setRow} className="empty:hidden" />}
       >

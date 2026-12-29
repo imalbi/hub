@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TRPCClientError } from '@trpc/client';
-import { shouldToastQueryError } from './query-error.ts';
+import { shouldToastMutationError, shouldToastQueryError } from './query-error.ts';
 
 const answered = (code: string, httpStatus: number, reason?: string, path?: string) =>
   new TRPCClientError('server text', {
@@ -41,4 +41,25 @@ void test('a procedure missing because its module is off is not an error, any ot
   assert.equal(shouldToastQueryError(answered('NOT_FOUND', 404, undefined, 'hello.getRecord'), off), false);
   assert.equal(shouldToastQueryError(answered('NOT_FOUND', 404, undefined, 'files.get'), off), true);
   assert.equal(shouldToastQueryError(answered('INTERNAL_SERVER_ERROR', 500, undefined, 'hello.getRecord'), off), true);
+});
+
+const silentMutation = { meta: undefined, hasOnError: false };
+
+void test('a failed mutation nobody handles gets the toast, including a transport error', () => {
+  assert.equal(shouldToastMutationError(failure, silentMutation), true);
+  assert.equal(shouldToastMutationError(answered('BAD_REQUEST', 400), silentMutation), true);
+  assert.equal(shouldToastMutationError(answered('NOT_FOUND', 404), silentMutation), true);
+  assert.equal(shouldToastMutationError(new TRPCClientError('fetch failed'), silentMutation), true);
+  assert.equal(shouldToastMutationError(failure, { ...silentMutation, meta: { inlineError: false } }), true);
+});
+
+void test('a mutation that opts out or passes onError stays quiet', () => {
+  assert.equal(shouldToastMutationError(failure, { ...silentMutation, meta: { inlineError: true } }), false);
+  assert.equal(shouldToastMutationError(failure, { ...silentMutation, hasOnError: true }), false);
+});
+
+void test('the PC being off and a device without rights stay quiet for mutations too', () => {
+  assert.equal(shouldToastMutationError(answered('PRECONDITION_FAILED', 412, 'peer_offline'), silentMutation), false);
+  assert.equal(shouldToastMutationError(answered('UNAUTHORIZED', 401), silentMutation), false);
+  assert.equal(shouldToastMutationError(answered('FORBIDDEN', 403), silentMutation), false);
 });

@@ -117,8 +117,12 @@ export function AssistantHistory() {
     meta: { inlineError: true },
   });
   const refresh = () => client.invalidateQueries({ queryKey: trpc.assistant.history.queryKey() });
-  const remove = useMutation(trpc.assistant.removeHistory.mutationOptions({ onSuccess: refresh }));
-  const clear = useMutation(trpc.assistant.clearHistory.mutationOptions({ onSuccess: refresh }));
+  const remove = useMutation(
+    trpc.assistant.removeHistory.mutationOptions({ meta: { inlineError: true }, onSuccess: refresh }),
+  );
+  const clear = useMutation(
+    trpc.assistant.clearHistory.mutationOptions({ meta: { inlineError: true }, onSuccess: refresh }),
+  );
   return (
     <details
       className="border-t border-dashed border-border py-sm"

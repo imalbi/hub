@@ -136,7 +136,7 @@ for (const zone of [
       await document.fonts.ready;
     });
     if (zone.name === 'Sistema')
-      await expect(page.getByRole('group', { name: 'Monitor verticale' })).toContainText('Spento');
+      await expect(page.getByRole('group', { name: 'Monitor secondario' })).toContainText('Spento');
     if (zone.name === 'Dispositivi') await expect(page.getByText('Ultimo accesso: 5 min fa')).toBeVisible();
     if (zone.name === 'Media') {
       await expect(dockOf(page).getByRole('img', { name: 'Copertina di Title' }).first()).toBeVisible();
@@ -168,7 +168,7 @@ test('Sistema at 4K matches the baseline', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await page.goto('/desk/system');
   await expect(page.getByRole('region', { name: 'Questo PC' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Monitor verticale' })).toContainText('Spento');
+  await expect(page.getByRole('group', { name: 'Monitor secondario' })).toContainText('Spento');
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
@@ -181,7 +181,7 @@ test('Sistema in paper matches the baseline', async ({ page }) => {
   await chooseTheme(page, 'Chiaro');
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Sistema', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Questo PC' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Monitor verticale' })).toContainText('Spento');
+  await expect(page.getByRole('group', { name: 'Monitor secondario' })).toContainText('Spento');
   await page.evaluate(async () => {
     await document.fonts.ready;
   });

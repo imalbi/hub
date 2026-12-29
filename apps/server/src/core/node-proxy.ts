@@ -7,6 +7,7 @@ import { createCapabilityRegistry } from './capabilities.ts';
 import { noopInbox, noopSeedSchedule, noopTrackJob, type ModuleDefinition, type ModuleDeps } from './module.ts';
 import type { NodeHub } from './node-hub.ts';
 import type { ForwardedCaller } from './node-protocol.ts';
+import { capabilityRunsOnSchema } from './remote-policy.ts';
 import { protectedProcedure, router, type ActionMeta } from './trpc.ts';
 
 const FAST_TIMEOUT_MS = 4_000;
@@ -22,10 +23,7 @@ const actionMetaSchema = z.object({
   palette: z.boolean().optional(),
   assistantRead: z.boolean().optional(),
   schedulable: z.boolean().optional(),
-  runsOn: z
-    .string()
-    .regex(/^capability:[a-z][a-z\d-]{0,39}$/)
-    .optional(),
+  runsOn: capabilityRunsOnSchema.optional(),
   job: z.boolean().optional(),
   timeoutMs: z.number().int().positive().optional(),
 });
@@ -59,8 +57,19 @@ function isProxyTree(value: AnyProcedure | ProxyTree | undefined): value is Prox
 export function applyMeta(rawMeta: unknown) {
   const parsed = actionMetaSchema.safeParse(rawMeta);
   if (!parsed.success) return { proc: protectedProcedure, timeoutMs: undefined, deviceForbidden: false };
-  const { label, description, danger, deviceForbidden, pageOnly, palette, assistantRead, schedulable, job, timeoutMs } =
-    parsed.data;
+  const {
+    label,
+    description,
+    danger,
+    deviceForbidden,
+    pageOnly,
+    palette,
+    assistantRead,
+    schedulable,
+    runsOn,
+    job,
+    timeoutMs,
+  } = parsed.data;
   const shared: Omit<ActionMeta, 'label' | 'description'> & { label?: never; description?: never } = {
     ...(danger !== undefined && { danger }),
     ...(deviceForbidden !== undefined && { deviceForbidden }),
@@ -68,6 +77,7 @@ export function applyMeta(rawMeta: unknown) {
     ...(palette !== undefined && { palette }),
     ...(assistantRead !== undefined && { assistantRead }),
     ...(schedulable !== undefined && { schedulable }),
+    ...(runsOn !== undefined && { runsOn }),
     ...(job !== undefined && { job }),
     ...(timeoutMs !== undefined && { timeoutMs }),
   };

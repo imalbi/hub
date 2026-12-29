@@ -52,6 +52,7 @@ export function WidgetBoard() {
   const saved = useQuery(trpc.layout.get.queryOptions({ zone }));
   const save = useMutation(
     trpc.layout.save.mutationOptions({
+      meta: { inlineError: true },
       scope: { id: 'overview-layout' },
       onSettled: () => {
         // Queued edits keep their optimistic board until the last request has settled.

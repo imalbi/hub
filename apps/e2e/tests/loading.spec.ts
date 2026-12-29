@@ -256,7 +256,10 @@ for (const entry of [
           ? page.getByRole('region', { name: 'Telefoni e tablet' }).getByRole('status', { name: entry.label })
           : page.getByRole('status', { name: entry.label });
       await expect(loading).toBeVisible();
-      await expect(loading.locator('[aria-hidden="true"]')).toHaveCount(3);
+      // Dispositivi draws one row as tall as a real one; the catalog has the house skeleton's three lines.
+      const bones = loading.locator('[aria-hidden="true"]');
+      if (entry.name === 'devices') await expect(bones).not.toHaveCount(0);
+      else await expect(bones).toHaveCount(3);
       await expect(page.getByText(entry.empty, { exact: true })).toHaveCount(0);
       release();
       await expect(loading).toHaveCount(0);

@@ -6,7 +6,7 @@
 - `ZoneTabs` restores tab focus after selection: switching between a plain and a multi-pane tab replaces the band subtree, which would otherwise drop keyboard focus.
 - NumberRoll stacks every digit 0 to 9 in an absolutely placed strip (about 5000 px at hero size): its container must clip (`.instrument-dial` has `overflow: clip`) or a page scroller grows to the strip's height.
 - `ContentBoundary` isolates each module zone/tab/widget and each Deck tile/extra; retry remounts the failed child while the shell and sibling controls stay usable. Keep successful renders wrapper-free so grid geometry stays unchanged. Panoramica layout saves share a mutation scope; only the last settled save invalidates the optimistic board, restoring persisted state after failure without overwriting queued edits.
-- Single-tab `ZoneTabs` pages mount a hidden island holding only the `TabBarActions` slot (`islandEmpty`); it shows when a page portals controls into it. The calendar header (`modules/calendar/header.tsx`, Agenda's switch) lives there, which gives the month grid the room the island reserves.
+- Single-tab `ZoneTabs` pages mount a hidden island holding only the `TabBarActions` slot (`islandEmpty`); it shows when a page portals controls into it. The calendar header (`modules/calendar/header.tsx`, Agenda's switch) lives there, which gives the month grid the room the island reserves. Pages that portal into the island asynchronously set `reserveIsland: true` on their zone/section (`PageTab`), so `PageSurface` reserves desk `pt-frame-clear` and `scroll-padding-top` from the first frame while `hasIsland` stays tied to `!islandEmpty`.
 
 ## Command palette and voice
 

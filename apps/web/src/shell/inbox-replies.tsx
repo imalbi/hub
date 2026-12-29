@@ -56,6 +56,7 @@ export function InboxReplies({
 
   const replyMutation = useMutation(
     trpc.inbox.reply.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => {
         void refreshAfterAction(queryClient);
       },
@@ -64,6 +65,7 @@ export function InboxReplies({
 
   const undoMutation = useMutation(
     trpc.inbox.undo.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => {
         void refreshAfterAction(queryClient);
       },

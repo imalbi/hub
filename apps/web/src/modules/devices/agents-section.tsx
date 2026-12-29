@@ -14,6 +14,7 @@ import { AssistantHistory } from './assistant-history.tsx';
 import { lastSeen } from '../../lib/last-seen.ts';
 import { Input } from '../../components/ui/input.tsx';
 import { Button } from '../../components/ui/button.tsx';
+import { Bone } from '../../components/ui/loading-skeleton.tsx';
 
 const coreClientSchema = z.object({ mcp: z.object({ client: z.enum(['claude', 'codex']) }) });
 
@@ -139,11 +140,13 @@ export function useTokenAgent(id: number) {
   const calls = useQuery(trpc.agents.calls.queryOptions({ id }, { staleTime: 0 }));
   const revoke = useMutation(
     trpc.agents.revoke.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() }),
     }),
   );
   const setPcAccess = useMutation(
     trpc.agents.setPcAccess.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() }),
     }),
   );
@@ -244,17 +247,23 @@ export function AgentsSection({ enabled }: { enabled: boolean }) {
   return (
     <section className="flex flex-col gap-md" aria-label={m.agents_title()}>
       <h3 className="text-label text-muted-foreground">{m.agents_title()}</h3>
-      {command && (
-        <div className="flex items-center gap-md">
-          <code aria-label={m.agents_command_label()} className="min-w-0 flex-1 truncate text-code text-label">
-            {command}
-          </code>
-          <RegistryButton
-            label={m.agents_copy()}
-            icon={<CopyIcon className="size-icon" aria-hidden />}
-            action={() => navigator.clipboard.writeText(command)}
-          />
+      {core.isPending ? (
+        <div aria-hidden="true" className="flex min-h-touch items-center">
+          <Bone className="h-md w-full rounded-sm" />
         </div>
+      ) : (
+        command && (
+          <div className="flex items-center gap-md">
+            <code aria-label={m.agents_command_label()} className="min-w-0 flex-1 truncate text-code text-label">
+              {command}
+            </code>
+            <RegistryButton
+              label={m.agents_copy()}
+              icon={<CopyIcon className="size-icon" aria-hidden />}
+              action={() => navigator.clipboard.writeText(command)}
+            />
+          </div>
+        )
       )}
       <ul className="flex flex-col">
         <LocalAgentRow />

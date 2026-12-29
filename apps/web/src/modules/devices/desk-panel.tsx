@@ -4,7 +4,7 @@ import { DesktopIcon, DeviceMobileIcon } from '@phosphor-icons/react';
 import { Panel } from '../../components/panel.tsx';
 import { m } from '../../paraglide/messages.js';
 import { useTRPC } from '../../lib/trpc.ts';
-import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
+import { Bone } from '../../components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
 import { HoldButton } from '../../components/hold-button.tsx';
@@ -19,7 +19,7 @@ import { ServicesPanel } from './services-panel.tsx';
 export function usePairing() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const createCode = useMutation(trpc.pairing.createCode.mutationOptions());
+  const createCode = useMutation(trpc.pairing.createCode.mutationOptions({ meta: { inlineError: true } }));
   // Ticks on the code's own seconds while one is shown, on the clock's otherwise (for "last seen").
   const now = useNow(createCode.data?.expiresAt ?? 'clock');
   const remaining = createCode.data ? Math.max(0, Math.ceil((createCode.data.expiresAt - now) / 1000)) : 0;
@@ -32,11 +32,13 @@ export function usePairing() {
   });
   const revoke = useMutation(
     trpc.devices.revoke.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.devices.list.queryKey() }),
     }),
   );
   const setPcAccess = useMutation(
     trpc.devices.setPcAccess.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: trpc.devices.list.queryKey() }),
@@ -77,7 +79,19 @@ function ConnectPanel({ pairing: { createCode, remaining } }: { pairing: Pairing
     <Panel title={m.devices_connect_title()}>
       <ol className="flex flex-col gap-lg">
         <Step n={1}>
-          {deckUrl.isSuccess && !deckUrl.data ? (
+          {deckUrl.isPending ? (
+            <output
+              aria-label={m.tile_loading()}
+              className="flex w-full flex-col text-body motion-safe:animate-loading-in"
+            >
+              <span aria-hidden="true" className="flex h-lh items-center">
+                <Bone className="h-md w-full rounded-sm" />
+              </span>
+              <span aria-hidden="true" className="flex h-lh items-center">
+                <Bone className="h-md w-2/3 rounded-sm" />
+              </span>
+            </output>
+          ) : deckUrl.isSuccess && !deckUrl.data ? (
             <span className="text-body text-muted-foreground">{m.devices_step_open_lan()}</span>
           ) : (
             <>
@@ -140,7 +154,33 @@ export function PhonesList({
       aria-label={m.devices_phones_title()}
     >
       <h3 className="text-label text-muted-foreground">{m.devices_phones_title()}</h3>
-      {devices.isPending && <LoadingSkeleton label={m.tile_loading()} />}
+      {devices.isPending && (
+        <output
+          aria-label={m.tile_loading()}
+          className={`flex items-center gap-md border-t border-dashed border-border motion-safe:animate-loading-in ${maxRows === undefined ? 'py-md' : 'py-sm'}`}
+        >
+          <Bone className="size-icon-lg shrink-0 rounded-sm" />
+          <span aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
+            <span className="flex h-lh items-center text-label">
+              <Bone className="h-md w-3xl rounded-sm" />
+            </span>
+            <span className="flex h-lh items-center text-caption">
+              <Bone className="h-sm w-2xl rounded-sm" />
+            </span>
+            {maxRows === undefined && (
+              <>
+                <span className="flex h-lh items-center text-caption">
+                  <Bone className="h-sm w-3xl rounded-sm" />
+                </span>
+                <span className="flex h-lh items-center text-caption">
+                  <Bone className="h-sm w-3xl rounded-sm" />
+                </span>
+              </>
+            )}
+          </span>
+          <Bone className="h-touch w-3xl shrink-0 rounded-full" />
+        </output>
+      )}
       {devices.isError && (
         <p role="alert" className="text-caption text-danger">
           {formatPeerError(devices.error, m.pc_off(), m.devices_list_error())}
@@ -154,60 +194,62 @@ export function PhonesList({
           description={m.devices_empty_hint()}
         />
       )}
-      <ul className="flex flex-col">
-        {devices.data?.slice(0, maxRows).map((device) => (
-          <li
-            key={device.id}
-            className={`flex items-center gap-md border-t border-dashed border-border ${maxRows === undefined ? 'py-md' : 'py-sm'}`}
-          >
-            {device.scope === 'owner-desk' ? (
-              <DesktopIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
-            ) : (
-              <DeviceMobileIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
-            )}
-            <div className="flex min-w-0 flex-1 flex-col">
-              <div className="flex items-baseline gap-sm">
-                <span className="truncate text-label" title={device.name}>
-                  {device.name}
-                </span>
-                <span className="shrink-0 text-caption text-muted-foreground">{scopeLabel(device.scope)}</span>
-              </div>
-              <span className="text-caption text-muted-foreground">
-                {m.device_last_seen({ when: lastSeen(device.lastSeenAt, now) })}
-              </span>
-              {maxRows === undefined && device.scope === 'owner-desk' && (
-                <Switch
-                  size="sm"
-                  checked={device.pcAccess}
-                  onCheckedChange={(pcAccess) => setPcAccess.mutateAsync({ id: device.id, pcAccess })}
-                  label={m.device_pc_access()}
-                  description={m.device_pc_access_note()}
-                  className="mt-2xs"
-                />
+      {devices.data && devices.data.length > 0 && (
+        <ul className="flex flex-col">
+          {devices.data.slice(0, maxRows).map((device) => (
+            <li
+              key={device.id}
+              className={`flex items-center gap-md border-t border-dashed border-border ${maxRows === undefined ? 'py-md' : 'py-sm'}`}
+            >
+              {device.scope === 'owner-desk' ? (
+                <DesktopIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                <DeviceMobileIcon className="size-icon-lg shrink-0 text-muted-foreground" aria-hidden />
               )}
-              {maxRows === undefined && device.lastSeenIp && (
-                <span className="text-caption break-all text-muted-foreground">
-                  {m.device_last_ip({ ip: device.lastSeenIp })}
-                </span>
-              )}
-              {maxRows === undefined && device.expiresAt && (
+              <div className="flex min-w-0 flex-1 flex-col">
+                <div className="flex items-baseline gap-sm">
+                  <span className="truncate text-label" title={device.name}>
+                    {device.name}
+                  </span>
+                  <span className="shrink-0 text-caption text-muted-foreground">{scopeLabel(device.scope)}</span>
+                </div>
                 <span className="text-caption text-muted-foreground">
-                  {device.expiresAt <= now
-                    ? m.device_token_expired()
-                    : m.device_token_expires({ date: new Date(device.expiresAt).toLocaleDateString('it-IT') })}
+                  {m.device_last_seen({ when: lastSeen(device.lastSeenAt, now) })}
                 </span>
-              )}
-            </div>
-            <HoldButton
-              label={m.device_revoke_hold({ name: device.name })}
-              idle={m.device_revoke()}
-              done={m.device_revoked()}
-              outline
-              onConfirm={() => revoke.mutateAsync({ id: device.id, confirmed: true })}
-            />
-          </li>
-        ))}
-      </ul>
+                {maxRows === undefined && device.scope === 'owner-desk' && (
+                  <Switch
+                    size="sm"
+                    checked={device.pcAccess}
+                    onCheckedChange={(pcAccess) => setPcAccess.mutateAsync({ id: device.id, pcAccess })}
+                    label={m.device_pc_access()}
+                    description={m.device_pc_access_note()}
+                    className="mt-2xs"
+                  />
+                )}
+                {maxRows === undefined && device.lastSeenIp && (
+                  <span className="text-caption break-all text-muted-foreground">
+                    {m.device_last_ip({ ip: device.lastSeenIp })}
+                  </span>
+                )}
+                {maxRows === undefined && device.expiresAt && (
+                  <span className="text-caption text-muted-foreground">
+                    {device.expiresAt <= now
+                      ? m.device_token_expired()
+                      : m.device_token_expires({ date: new Date(device.expiresAt).toLocaleDateString('it-IT') })}
+                  </span>
+                )}
+              </div>
+              <HoldButton
+                label={m.device_revoke_hold({ name: device.name })}
+                idle={m.device_revoke()}
+                done={m.device_revoked()}
+                outline
+                onConfirm={() => revoke.mutateAsync({ id: device.id, confirmed: true })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

@@ -48,7 +48,7 @@ export function NoteCapture() {
 // Its own component so its view state starts fresh every time the dialog mounts.
 function CaptureForm() {
   const trpc = useTRPC();
-  const add = useMutation(trpc.notes.add.mutationOptions());
+  const add = useMutation(trpc.notes.add.mutationOptions({ meta: { inlineError: true } }));
   const [today] = useState(() => localDay(new Date()));
   const [hour] = useState(() => new Date().getHours());
   const { day: preset, about: initialAbout, forDay } = useNotesUi();

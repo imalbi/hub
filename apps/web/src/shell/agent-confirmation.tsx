@@ -9,7 +9,7 @@ import { Button } from '../components/ui/button.tsx';
 export function AgentConfirmation({ deck = false }: { deck?: boolean }) {
   const trpc = useTRPC();
   const pending = useSubscription(trpc.confirmations.onPending.subscriptionOptions()).data;
-  const confirm = useMutation(trpc.confirmations.confirm.mutationOptions());
+  const confirm = useMutation(trpc.confirmations.confirm.mutationOptions({ meta: { inlineError: true } }));
   const deny = useMutation(trpc.confirmations.deny.mutationOptions());
   // Proposals (step 195) have their own card in the assistant chat, where the owner can edit them.
   const item = pending?.find((entry) => !entry.proposal);

@@ -184,6 +184,8 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
     const pc = page.getByRole('region', { name: 'Questo PC' });
     const rows = pc.getByRole('group');
     await expect(rows.last()).toHaveAccessibleName('Alimentazione');
+    // The rows that depend on queries appear together, after their placeholder.
+    await expect(pc.getByRole('group', { name: 'Esempio' })).toBeVisible();
     const names = await rows.evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('aria-label') ?? node.tagName),
     );

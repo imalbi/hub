@@ -9,7 +9,7 @@ import { m } from '../../paraglide/messages.js';
 export function OutputSwitch({ className = '' }: { className?: string }) {
   const trpc = useTRPC();
   const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
-  const setOutput = useMutation(trpc.audio.setOutput.mutationOptions());
+  const setOutput = useMutation(trpc.audio.setOutput.mutationOptions({ meta: { inlineError: true } }));
   const stale = useConnectionLost();
   if (!audio.data && !stale)
     return (

@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { HoldButton } from '../components/hold-button.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
 import { EmptyState } from '../components/ui/empty-state.tsx';
+import { LoadingSkeleton } from '../components/ui/loading-skeleton.tsx';
 import { Switch } from '../components/ui/switch.tsx';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
@@ -30,8 +31,8 @@ export function ModulePage({ name }: { name: string }) {
   const queryClient = useQueryClient();
   const modules = useQuery(trpc.settings.modules.queryOptions());
   const config = useQuery(trpc.settings.config.queryOptions({ module: name }));
-  const save = useMutation(trpc.settings.save.mutationOptions());
-  const restore = useMutation(trpc.settings.restore.mutationOptions());
+  const save = useMutation(trpc.settings.save.mutationOptions({ meta: { inlineError: true } }));
+  const restore = useMutation(trpc.settings.restore.mutationOptions({ meta: { inlineError: true } }));
   // Untouched, the page shows what the server holds without copying it; edits wait here until saved or dropped.
   const edit = useConfigDraft(drafts, name, config.data?.schema, config.data?.value);
   const enabledDraft = useDraft(switchDrafts, name, null);
@@ -109,6 +110,57 @@ export function ModulePage({ name }: { name: string }) {
   const ownForm = ui?.settingsOwnForm === true;
   const showAside = dirty || form.blocks.length > 0;
 
+  const formGrid = schema && !ownForm && (
+    <div className="grid grid-cols-12 items-start gap-lg">
+      <ModuleForm
+        form={form}
+        value={value}
+        stored={stored}
+        resetCount={resetCount}
+        issueText={issueText}
+        onEdit={edited}
+        onBlock={block}
+      >
+        {SettingsHeader && serverEnabled && enabled && <SettingsHeader key={resetCount} onSelect={edit.set} />}
+      </ModuleForm>
+      {showAside && (
+        <aside className="sticky top-4xl col-span-5 flex flex-col gap-lg">
+          {dirty && (
+            <ChangesPanel
+              draft={value}
+              saved={stored}
+              enabledChange={enabledEdit !== null && enabledEdit !== serverEnabled ? enabled : null}
+            />
+          )}
+          {form.blocks.length > 0 && (
+            <AdvancedPanel
+              blocks={form.blocks}
+              value={value}
+              issues={issues}
+              resetCount={resetCount}
+              idKey={key}
+              onChange={(blockItem, next, error) => {
+                block(blockItem.path, error);
+                if (error === null) edited(blockItem.path, next);
+              }}
+            />
+          )}
+        </aside>
+      )}
+    </div>
+  );
+  const restoreRow = hasBackup && (
+    <div className="flex items-center justify-between gap-md">
+      <HoldButton
+        outline
+        label={m.settings_restore_hold()}
+        idle={m.settings_restore()}
+        done={m.settings_restore_done()}
+        onConfirm={restoreBackup}
+      />
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-lg">
       <header className="sticky top-0 z-10 -mb-sm flex flex-col gap-xs bg-surface pt-lg pb-sm">
@@ -179,63 +231,19 @@ export function ModulePage({ name }: { name: string }) {
       </header>
 
       {!schema && !SettingsPanel && <p className="text-body text-muted-foreground">{m.settings_no_form()}</p>}
-      {SettingsPanel && (
-        <ContentBoundary key={`${name}/settings`}>
-          <Suspense fallback={null}>
+      {SettingsPanel ? (
+        <Suspense fallback={<LoadingSkeleton label={m.settings_loading()} rows={4} />}>
+          <ContentBoundary key={`${name}/settings`}>
             <SettingsPanel />
-          </Suspense>
-        </ContentBoundary>
-      )}
-      {schema && !ownForm && (
-        <div className="grid grid-cols-12 items-start gap-lg">
-          <ModuleForm
-            form={form}
-            value={value}
-            stored={stored}
-            resetCount={resetCount}
-            issueText={issueText}
-            onEdit={edited}
-            onBlock={block}
-          >
-            {SettingsHeader && serverEnabled && enabled && <SettingsHeader key={resetCount} onSelect={edit.set} />}
-          </ModuleForm>
-          {showAside && (
-            <aside className="sticky top-4xl col-span-5 flex flex-col gap-lg">
-              {dirty && (
-                <ChangesPanel
-                  draft={value}
-                  saved={stored}
-                  enabledChange={enabledEdit !== null && enabledEdit !== serverEnabled ? enabled : null}
-                />
-              )}
-              {form.blocks.length > 0 && (
-                <AdvancedPanel
-                  blocks={form.blocks}
-                  value={value}
-                  issues={issues}
-                  resetCount={resetCount}
-                  idKey={key}
-                  onChange={(blockItem, next, error) => {
-                    block(blockItem.path, error);
-                    if (error === null) edited(blockItem.path, next);
-                  }}
-                />
-              )}
-            </aside>
-          )}
-        </div>
-      )}
-
-      {hasBackup && (
-        <div className="flex items-center justify-between gap-md">
-          <HoldButton
-            outline
-            label={m.settings_restore_hold()}
-            idle={m.settings_restore()}
-            done={m.settings_restore_done()}
-            onConfirm={restoreBackup}
-          />
-        </div>
+          </ContentBoundary>
+          {formGrid}
+          {restoreRow}
+        </Suspense>
+      ) : (
+        <>
+          {formGrid}
+          {restoreRow}
+        </>
       )}
     </div>
   );

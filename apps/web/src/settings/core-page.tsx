@@ -19,7 +19,7 @@ export function CoreSettings() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const config = useQuery(trpc.settings.core.queryOptions());
-  const save = useMutation(trpc.settings.saveCore.mutationOptions());
+  const save = useMutation(trpc.settings.saveCore.mutationOptions({ meta: { inlineError: true } }));
   const draft = useConfigDraft(drafts, 'core', config.data?.schema, config.data?.value);
   const [issues, setIssues] = useState<{ path: string[]; message: string }[]>([]);
   const [note, setNote] = useState(false);

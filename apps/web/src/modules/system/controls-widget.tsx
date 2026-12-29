@@ -12,11 +12,11 @@ import { m } from '../../paraglide/messages.js';
 export function ControlsWidget({ size }: { size: WidgetSize }) {
   const offline = useModuleOffline('system');
   const trpc = useTRPC();
-  const lock = useMutation(trpc.system.lock.mutationOptions());
-  const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions());
-  const suspend = useMutation(trpc.system.suspend.mutationOptions());
-  const reboot = useMutation(trpc.system.reboot.mutationOptions());
-  const powerOff = useMutation(trpc.system.powerOff.mutationOptions());
+  const lock = useMutation(trpc.system.lock.mutationOptions({ meta: { inlineError: true } }));
+  const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions({ meta: { inlineError: true } }));
+  const suspend = useMutation(trpc.system.suspend.mutationOptions({ meta: { inlineError: true } }));
+  const reboot = useMutation(trpc.system.reboot.mutationOptions({ meta: { inlineError: true } }));
+  const powerOff = useMutation(trpc.system.powerOff.mutationOptions({ meta: { inlineError: true } }));
   if (offline) {
     return (
       <Panel title={m.system_controls()} className="h-full">

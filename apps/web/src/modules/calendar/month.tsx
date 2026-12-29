@@ -175,41 +175,43 @@ export function MonthView({
       >
         <h3 className="text-title">{dayTitle(selected)}</h3>
         <div className="-mr-md flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto pr-md">
-          <ul className="flex flex-col gap-xs">
-            {chosen
-              .filter((entry) => entry.kind !== 'note')
-              .map((entry) => {
-                const withText = entry.kind !== 'shift' ? formatWith(entry.people ?? []) : null;
-                const place = entry.kind !== 'shift' ? entry.own?.place : null;
-                const lines = (
-                  <>
-                    <span className="text-caption text-muted-foreground">{metaLine(entry)}</span>
-                    <span className="text-body">{entry.title}</span>
-                    {place && <span className="text-caption text-muted-foreground">{place}</span>}
-                    {withText && <span className="text-caption text-muted-foreground">{withText}</span>}
-                    {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
-                  </>
-                );
-                const card = `flex w-full flex-col gap-3xs rounded-md px-md py-sm text-left ${isOther(entry) ? 'border border-dashed border-foreground/25 text-muted-foreground' : 'bg-foreground/10'}`;
-                return (
-                  <li key={entry.id}>
-                    {entry.own || entry.href ? (
-                      <button type="button" onClick={() => open(entry)} className={`${card} cursor-pointer`}>
-                        {lines}
-                      </button>
-                    ) : (
-                      <div className={card}>{lines}</div>
-                    )}
-                  </li>
-                );
-              })}
-          </ul>
           {events.isPending ? (
             <LoadingSkeleton label={m.tile_loading()} />
-          ) : chosen.length === 0 ? (
-            <EmptyState scene="calendar" title={m.calendar_empty()} />
-          ) : null}
-          <DayNotes key={selected} day={selected} />
+          ) : (
+            <>
+              <ul className="flex flex-col gap-xs">
+                {chosen
+                  .filter((entry) => entry.kind !== 'note')
+                  .map((entry) => {
+                    const withText = entry.kind !== 'shift' ? formatWith(entry.people ?? []) : null;
+                    const place = entry.kind !== 'shift' ? entry.own?.place : null;
+                    const lines = (
+                      <>
+                        <span className="text-caption text-muted-foreground">{metaLine(entry)}</span>
+                        <span className="text-body">{entry.title}</span>
+                        {place && <span className="text-caption text-muted-foreground">{place}</span>}
+                        {withText && <span className="text-caption text-muted-foreground">{withText}</span>}
+                        {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
+                      </>
+                    );
+                    const card = `flex w-full flex-col gap-3xs rounded-md px-md py-sm text-left ${isOther(entry) ? 'border border-dashed border-foreground/25 text-muted-foreground' : 'bg-foreground/10'}`;
+                    return (
+                      <li key={entry.id}>
+                        {entry.own || entry.href ? (
+                          <button type="button" onClick={() => open(entry)} className={`${card} cursor-pointer`}>
+                            {lines}
+                          </button>
+                        ) : (
+                          <div className={card}>{lines}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+              </ul>
+              {chosen.length === 0 && <EmptyState scene="calendar" title={m.calendar_empty()} />}
+              <DayNotes key={selected} day={selected} />
+            </>
+          )}
         </div>
         <p className="text-caption text-muted-foreground">{m.calendar_note()}</p>
       </aside>

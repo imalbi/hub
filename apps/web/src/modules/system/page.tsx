@@ -7,6 +7,7 @@ import { Panel } from '../../components/panel.tsx';
 import { PcOffNote } from '../../components/pc-off-note.tsx';
 import { Readout } from '../../components/readout.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
+import { Bone } from '../../components/ui/loading-skeleton.tsx';
 import { useIsOn, useLiveModuleUIs } from '../../lib/enabled-modules.ts';
 import { useModuleOffline, useNodeState } from '../../lib/node-state.ts';
 import { useConnectionLost, useTRPC } from '../../lib/trpc.ts';
@@ -35,7 +36,7 @@ const phoneRows = [
 
 function LockRow() {
   const trpc = useTRPC();
-  const lock = useMutation(trpc.system.lock.mutationOptions());
+  const lock = useMutation(trpc.system.lock.mutationOptions({ meta: { inlineError: true } }));
   return (
     <DeviceRow label={m.system_lock_row()} state={m.system_lock_detail()}>
       <RegistryButton secondary label={m.system_lock()} action={() => lock.mutateAsync()} />
@@ -45,7 +46,7 @@ function LockRow() {
 
 function WorkspaceRow({ name }: { name: 'communication' | 'music' }) {
   const trpc = useTRPC();
-  const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions());
+  const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions({ meta: { inlineError: true } }));
   const chat = name === 'communication';
   const label = chat ? m.system_communication() : m.system_music_app();
   return (
@@ -92,9 +93,9 @@ function MissingToolsRows() {
 /** The three power actions, each only by holding; equal widths on one line. */
 function PowerHolds() {
   const trpc = useTRPC();
-  const suspend = useMutation(trpc.system.suspend.mutationOptions());
-  const reboot = useMutation(trpc.system.reboot.mutationOptions());
-  const powerOff = useMutation(trpc.system.powerOff.mutationOptions());
+  const suspend = useMutation(trpc.system.suspend.mutationOptions({ meta: { inlineError: true } }));
+  const reboot = useMutation(trpc.system.reboot.mutationOptions({ meta: { inlineError: true } }));
+  const powerOff = useMutation(trpc.system.powerOff.mutationOptions({ meta: { inlineError: true } }));
   return (
     <fieldset className="mt-auto flex flex-col gap-sm border-t border-dashed border-border pt-md">
       <legend className="sr-only">{m.system_power_group()}</legend>
@@ -145,11 +146,17 @@ function Amounts({ text }: { text: string }) {
 }
 
 /** `value` changes and is set in the figure face; `note` is the words shown when there is none. */
-function Figure(props: { label: string; caption?: string; value: string | null; note?: string }) {
+function Figure(props: { label: string; caption?: string; value: string | null; note?: string; pending?: boolean }) {
   return (
     <section aria-label={props.label} className="flex min-w-0 flex-col gap-3xs">
       <p className="text-caption text-muted-foreground tabular-nums">{props.caption ?? props.label}</p>
-      <p className="text-display">{props.value === null ? props.note : <Amounts text={props.value} />}</p>
+      {props.pending ? (
+        <output aria-label={m.tile_loading()} className="flex h-lh items-center text-display">
+          <Bone className="h-xl w-3xl rounded-sm" />
+        </output>
+      ) : (
+        <p className="text-display">{props.value === null ? props.note : <Amounts text={props.value} />}</p>
+      )}
     </section>
   );
 }
@@ -177,6 +184,7 @@ function Readings({ powerOn, showServer = true }: { powerOn: boolean; showServer
           caption={m.power_label_today({ today })}
           value={figure}
           note={m.power_not_measured()}
+          pending={power.data === undefined && !power.error}
         />
       )}
       {showServer && (
@@ -184,9 +192,76 @@ function Readings({ powerOn, showServer = true }: { powerOn: boolean; showServer
           label={m.server_panel_title()}
           value={uptime}
           note={health.error ? m.server_unreachable() : m.server_connecting()}
+          pending={health.isPending}
         />
       )}
     </div>
+  );
+}
+
+/** The place of a row still loading, as tall as the row. Only one of them speaks: without `label` it is silent. */
+function RowBone({ label, pills, note = false }: { label: string | undefined; pills: number; note?: boolean }) {
+  return (
+    <output aria-label={label} aria-hidden={label === undefined || undefined} className="flex min-w-0 flex-col gap-sm">
+      <div aria-hidden="true" className="flex flex-wrap items-center justify-between gap-md">
+        <div className={`flex min-w-0 flex-col ${pills > 1 ? 'max-md:grow max-md:basis-1/2' : ''}`}>
+          <span className="flex h-lh items-center text-label">
+            <Bone className="h-md w-3xl rounded-sm" />
+          </span>
+          <span className="flex h-lh items-center text-caption">
+            <Bone className="h-sm w-2xl rounded-sm" />
+          </span>
+        </div>
+        <div
+          className={`flex items-center gap-md ${pills > 1 ? 'max-md:basis-full max-md:flex-wrap max-md:gap-xs' : ''}`}
+        >
+          {Array.from({ length: pills }, (_, index) => (
+            <Bone key={index} className={`h-touch w-3xl rounded-full ${pills > 1 ? 'max-md:grow' : ''}`} />
+          ))}
+        </div>
+      </div>
+      {note && (
+        <span aria-hidden="true" className="flex h-lh items-center text-caption">
+          <Bone className="h-sm w-3xl rounded-sm" />
+        </span>
+      )}
+    </output>
+  );
+}
+
+function DynamicRows({ includePc = false, includeServer = true }: { includePc?: boolean; includeServer?: boolean }) {
+  const trpc = useTRPC();
+  const monitors = useSubscription(trpc.system.onMonitors.subscriptionOptions(undefined, { enabled: includePc }));
+  const backup = useQuery(trpc.backup.state.queryOptions(undefined, { enabled: includeServer, staleTime: 0 }));
+  const health = useQuery(trpc.health.queryOptions(undefined, { enabled: includeServer, staleTime: 0 }));
+  const modules = useQuery(trpc.settings.modules.queryOptions(undefined, { enabled: includeServer, retry: false }));
+  const pcPending = includePc && !monitors.error && monitors.data === undefined;
+  const serverPending = includeServer && (backup.isPending || health.isPending || modules.isPending);
+  if (pcPending || serverPending) {
+    return (
+      <>
+        {includePc && <RowBone label={m.tile_loading()} pills={3} />}
+        {includeServer && <RowBone label={includePc ? undefined : m.tile_loading()} pills={1} note />}
+      </>
+    );
+  }
+  return (
+    <>
+      {includePc && (
+        <>
+          <MonitorRows monitors={monitors.data ?? []} />
+          <LocalEngineRow />
+        </>
+      )}
+      {includeServer && (
+        <>
+          <MissingToolsRows />
+          <ModuleRows />
+          <BackupRow />
+          <NodeRows />
+        </>
+      )}
+    </>
   );
 }
 
@@ -199,10 +274,7 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
       <div className="flex min-w-0 flex-col gap-lg max-md:gap-md">
         <Panel title={m.server_panel_title()} className="gap-sm">
           <div className={`${rows} ${phoneRows}`}>
-            <MissingToolsRows />
-            <ModuleRows />
-            <BackupRow />
-            <NodeRows />
+            <DynamicRows />
           </div>
         </Panel>
         {!audioOffline && (
@@ -226,8 +298,7 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
               <WorkspaceRow name="communication" />
               <WorkspaceRow name="music" />
               <WebcamRow />
-              <MonitorRows />
-              <LocalEngineRow />
+              <DynamicRows includePc includeServer={false} />
             </div>
             <PowerHolds />
           </>
@@ -251,10 +322,7 @@ export function SystemTab() {
       <div className="grid flex-1 grid-cols-1 gap-lg">
         <Panel title={m.server_panel_title()} className="gap-sm">
           <div className={`${rows} ${phoneRows}`}>
-            <MissingToolsRows />
-            <ModuleRows />
-            <BackupRow />
-            <NodeRows />
+            <DynamicRows />
           </div>
           <Readings powerOn={false} />
         </Panel>
@@ -272,12 +340,7 @@ export function SystemTab() {
             <WorkspaceRow name="communication" />
             <WorkspaceRow name="music" />
             <WebcamRow />
-            <MonitorRows />
-            <LocalEngineRow />
-            <MissingToolsRows />
-            <ModuleRows />
-            <BackupRow />
-            <NodeRows />
+            <DynamicRows includePc />
           </div>
           <PowerHolds />
         </Panel>
@@ -285,10 +348,7 @@ export function SystemTab() {
       {audioOn ? (
         <Panel title={m.audio_panel_title()} className="gap-sm">
           <div className={`${rows} ${phoneRows}`}>
-            {!systemOn && <MissingToolsRows />}
-            {!systemOn && <ModuleRows />}
-            {!systemOn && <BackupRow />}
-            {!systemOn && <NodeRows />}
+            {!systemOn && <DynamicRows />}
             <AudioRows />
           </div>
           <Readings powerOn={systemOn} />

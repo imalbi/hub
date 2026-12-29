@@ -14,6 +14,7 @@ export function PairingScreen({ variant = 'deck' }: { variant?: 'deck' | 'desk' 
   // Storing the token is what swaps this screen for the tiles (or the desk).
   const redeem = useMutation(
     trpc.pairing.redeem.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: async ({ token, scope }) => {
         await replaceToken(token, scope === 'guest');
         await queryClient.invalidateQueries();

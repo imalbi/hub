@@ -14,7 +14,7 @@ import { isAllowedOrigin } from './origin.ts';
 import { extractToken, hasAgentPcAccess, isHostTokenPeer, resolveAgent, type IsLoopback } from './auth.ts';
 import type { Db } from '../db/index.ts';
 import { listActions } from './registry.ts';
-import { callAgentAction } from './agent-action.ts';
+import { callAgentAction, listAgentActions, type ActionRefused } from './agent-action.ts';
 import { isClosedToAgents } from './agent-privacy.ts';
 import type { Context } from './trpc.ts';
 import type { createConfirmations } from './confirmations.ts';
@@ -33,6 +33,7 @@ export function registerMcp(
   baseContext: Omit<Context, 'client' | 'remoteAddress'>,
   hidden: () => ReadonlySet<string> | Promise<ReadonlySet<string>> = () => new Set(),
   hostToken?: string,
+  isRefused?: ActionRefused,
 ) {
   app.all('/mcp', async (req, reply) => {
     if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, origins))
@@ -93,7 +94,7 @@ export function registerMcp(
       // A tool the agent would be refused for policy reasons is not offered (tools/call still refuses it).
       const launchers = await hasAgentPcAccess(db, client);
       return {
-        tools: listActions(router, await hidden())
+        tools: listAgentActions(router, await hidden(), isRefused)
           .filter(
             (action) =>
               !action.pageOnly &&

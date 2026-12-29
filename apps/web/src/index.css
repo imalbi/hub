@@ -1578,6 +1578,79 @@ html {
   cursor: pointer;
 }
 
+/* Inbox list/thread horizontal stack slide (board interactions-20261228-b). */
+.inbox-stage {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.inbox-stage[data-inbox-mode='phone'] {
+  margin: 0 calc(-1 * var(--spacing-md));
+}
+.inbox-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  /* Explicitly drop transform from transition-property when sliding ends or browser back cancels it. */
+  transition: none;
+}
+.inbox-stage[data-inbox-mode='phone'] .inbox-layer {
+  padding: 0 var(--spacing-md);
+  background: var(--background);
+}
+.inbox-stage[data-inbox-mode='desk-page'] .inbox-layer {
+  background: var(--surface);
+}
+.inbox-stage[data-inbox-mode='panel'] .inbox-layer {
+  background: transparent;
+}
+.inbox-layer[data-inbox-layer='thread'] {
+  box-shadow: -1px 0 0 var(--border);
+}
+.inbox-layer[data-state='under'] {
+  transform: translateX(-30%);
+  visibility: hidden;
+}
+.inbox-layer[data-state='over'] {
+  transform: translateX(100%);
+  visibility: hidden;
+}
+/* Keep the panel's frosted glass visible instead of painting opaque layer backgrounds. */
+.inbox-stage[data-inbox-mode='panel'] .inbox-layer[data-state='under'],
+.inbox-stage[data-inbox-mode='panel'] .inbox-layer[data-state='over'] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-stage[data-sliding='true'] .inbox-layer {
+    transition:
+      transform 260ms var(--ease-out),
+      visibility 0s linear 0s;
+  }
+  .inbox-stage[data-sliding='true'] .inbox-layer[data-state='under'],
+  .inbox-stage[data-sliding='true'] .inbox-layer[data-state='over'] {
+    transition:
+      transform 260ms var(--ease-out),
+      visibility 0s linear 260ms;
+  }
+  .inbox-stage[data-inbox-mode='panel'][data-sliding='true'] .inbox-layer {
+    transition:
+      transform 260ms var(--ease-out),
+      opacity 260ms var(--ease-out),
+      visibility 0s linear 0s;
+  }
+  .inbox-stage[data-inbox-mode='panel'][data-sliding='true'] .inbox-layer[data-state='under'],
+  .inbox-stage[data-inbox-mode='panel'][data-sliding='true'] .inbox-layer[data-state='over'] {
+    transition:
+      transform 260ms var(--ease-out),
+      opacity 260ms var(--ease-out),
+      visibility 0s linear 260ms;
+  }
+}
+
 /* A notice above a phone page takes over the room under the status bar, so the page must not leave it twice. */
 @media (width < 48rem) {
   .desk-notice {

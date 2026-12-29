@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
 import { useTRPC } from '../../lib/trpc.ts';
 import { visibleEvents, type Where } from './days.ts';
@@ -49,10 +49,11 @@ export function useEventPeople(range: Range, enabled = true) {
 export function useCalendarPeople() {
   const trpc = useTRPC();
   const cache = useQueryClient();
-  const people = useQuery(trpc.calendar.people.queryOptions(undefined, { meta: { inlineError: true } }));
+  const people = useSuspenseQuery(trpc.calendar.people.queryOptions(undefined, { meta: { inlineError: true } }));
   const update = useMutation(
     // Returned, so a Switch waits for the fresh list before it settles.
     trpc.calendar.updatePerson.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => cache.invalidateQueries({ queryKey: trpc.calendar.people.queryKey() }),
     }),
   );
@@ -73,16 +74,18 @@ export function useEventActions() {
     ]);
   const options = { onSuccess: refresh };
   return {
-    addSeries: useMutation(trpc.calendar.addSeries.mutationOptions(options)),
-    updateSeries: useMutation(trpc.calendar.updateSeries.mutationOptions(options)),
-    removeSeries: useMutation(trpc.calendar.removeSeries.mutationOptions(options)),
+    addSeries: useMutation(trpc.calendar.addSeries.mutationOptions({ ...options, meta: { inlineError: true } })),
+    updateSeries: useMutation(trpc.calendar.updateSeries.mutationOptions({ ...options, meta: { inlineError: true } })),
+    removeSeries: useMutation(trpc.calendar.removeSeries.mutationOptions({ ...options, meta: { inlineError: true } })),
     restoreSeries: useMutation(trpc.calendar.restoreSeries.mutationOptions(options)),
-    editOccurrence: useMutation(trpc.calendar.editOccurrence.mutationOptions(options)),
+    editOccurrence: useMutation(
+      trpc.calendar.editOccurrence.mutationOptions({ ...options, meta: { inlineError: true } }),
+    ),
     restoreOccurrence: useMutation(trpc.calendar.restoreOccurrence.mutationOptions(options)),
-    add: useMutation(trpc.calendar.add.mutationOptions(options)),
-    update: useMutation(trpc.calendar.update.mutationOptions(options)),
-    setWith: useMutation(trpc.calendar.setWith.mutationOptions(options)),
-    remove: useMutation(trpc.calendar.remove.mutationOptions(options)),
+    add: useMutation(trpc.calendar.add.mutationOptions({ ...options, meta: { inlineError: true } })),
+    update: useMutation(trpc.calendar.update.mutationOptions({ ...options, meta: { inlineError: true } })),
+    setWith: useMutation(trpc.calendar.setWith.mutationOptions({ ...options, meta: { inlineError: true } })),
+    remove: useMutation(trpc.calendar.remove.mutationOptions({ ...options, meta: { inlineError: true } })),
     restore: useMutation(trpc.calendar.restore.mutationOptions(options)),
   };
 }

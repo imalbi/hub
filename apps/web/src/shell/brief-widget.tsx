@@ -25,9 +25,10 @@ export function BriefWidget() {
     isError: prepareFailed,
     error: prepareError,
     reset: resetPreparation,
-  } = useMutation(trpc.calendar.brief.ensureToday.mutationOptions(options));
+  } = useMutation(trpc.calendar.brief.ensureToday.mutationOptions({ ...options, meta: { inlineError: true } }));
   const refresh = useMutation(
     trpc.calendar.brief.refresh.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: async (data) => {
         await options.onSuccess(data);
         resetPreparation();

@@ -273,7 +273,7 @@ function ThemeRow({
   onDeleted: () => void;
 }) {
   const trpc = useTRPC();
-  const remove = useMutation(trpc.theme.delete.mutationOptions());
+  const remove = useMutation(trpc.theme.delete.mutationOptions({ meta: { inlineError: true } }));
   const noteId = useId();
   return (
     <li className="border-t border-dashed border-border py-xs first:border-t-0">

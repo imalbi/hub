@@ -57,7 +57,7 @@ export function ThemeEditor({
 }) {
   const trpc = useTRPC();
   const { setDraft } = useTheme();
-  const save = useMutation(trpc.theme.save.mutationOptions());
+  const save = useMutation(trpc.theme.save.mutationOptions({ meta: { inlineError: true } }));
   const form = useFieldDraft(nameDrafts, `${draft.id ?? 'new'}-${draft.base}`, { name: draft.name });
   const { name } = form.fields;
   // The stored values as they are until the colour or the mode moves, so saving a new name changes nothing else.

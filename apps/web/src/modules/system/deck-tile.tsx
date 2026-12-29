@@ -19,7 +19,7 @@ import { powerText } from './power-text.ts';
 export function LockTile() {
   const trpc = useTRPC();
   const stale = useConnectionLost();
-  const lock = useMutation(trpc.system.lock.mutationOptions());
+  const lock = useMutation(trpc.system.lock.mutationOptions({ meta: { inlineError: true } }));
   return (
     <Tile
       icon={LockIcon}
@@ -36,7 +36,7 @@ export function LockTile() {
 function WorkspaceTile({ name }: { name: 'communication' | 'music' | 'hub' }) {
   const trpc = useTRPC();
   const stale = useConnectionLost();
-  const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions());
+  const toggle = useMutation(trpc.system.toggleWorkspace.mutationOptions({ meta: { inlineError: true } }));
   return (
     <Tile
       icon={name === 'hub' ? SquaresFourIcon : name === 'music' ? MusicNotesIcon : ChatCircleIcon}
@@ -76,7 +76,7 @@ export function PowerTile() {
 
 export function SuspendTile() {
   const trpc = useTRPC();
-  const suspend = useMutation(trpc.system.suspend.mutationOptions());
+  const suspend = useMutation(trpc.system.suspend.mutationOptions({ meta: { inlineError: true } }));
   return (
     <HoldTile
       startRow
@@ -90,7 +90,7 @@ export function SuspendTile() {
 
 export function RebootTile() {
   const trpc = useTRPC();
-  const reboot = useMutation(trpc.system.reboot.mutationOptions());
+  const reboot = useMutation(trpc.system.reboot.mutationOptions({ meta: { inlineError: true } }));
   return (
     <HoldTile
       icon={ArrowCounterClockwiseIcon}
@@ -103,7 +103,7 @@ export function RebootTile() {
 
 export function PowerOffTile() {
   const trpc = useTRPC();
-  const powerOff = useMutation(trpc.system.powerOff.mutationOptions());
+  const powerOff = useMutation(trpc.system.powerOff.mutationOptions({ meta: { inlineError: true } }));
   return (
     <HoldTile
       icon={PowerIcon}

@@ -3,6 +3,7 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { HeadphonesIcon } from '@phosphor-icons/react';
 import { Popover } from '../../components/ui/popover.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
+import { toast } from '../../components/ui/toast-stack.tsx';
 import { useTRPC } from '../../lib/trpc.ts';
 import { m } from '../../paraglide/messages.js';
 import { OutputSwitch } from '../audio/output-switch.tsx';
@@ -26,7 +27,10 @@ function VolumeSlider({ volume, onVolume }: MusicVolume) {
         disabled={volume === null}
         onValueChange={([next]) => setDraft(next ?? null)}
         onValueCommit={([next]) => {
-          if (next !== undefined) void onVolume(next).finally(() => setDraft(null));
+          if (next === undefined) return;
+          void onVolume(next)
+            .catch(() => toast.error(m.tile_error()))
+            .finally(() => setDraft(null));
         }}
       />
       <span className="text-caption text-muted-foreground">{m.media_volume_note()}</span>

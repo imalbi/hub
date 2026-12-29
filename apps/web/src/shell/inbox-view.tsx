@@ -75,7 +75,7 @@ export function InboxView({
   const openButtonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const markWriterRead = useMutation(trpc.inbox.markWriterRead.mutationOptions());
 
-  const padClass = insetBottom ? '' : 'px-md';
+  const padClass = insetBottom ? '-mx-md px-md' : 'px-md';
 
   if (isLoading && items.length === 0) {
     return (
@@ -142,6 +142,7 @@ export function InboxView({
                 if (el) openButtonsRef.current.set(group.writer, el);
                 else openButtonsRef.current.delete(group.writer);
               }}
+              data-inbox-open={group.writer}
               type="button"
               className="inbox-th"
               aria-label={`${label}, ${snippet}`}
@@ -198,6 +199,7 @@ export function InboxView({
         return (
           <div key={name} className="inbox-row">
             <button
+              data-inbox-open={name}
               type="button"
               className="inbox-th"
               aria-label={`${label}, ${description}`}

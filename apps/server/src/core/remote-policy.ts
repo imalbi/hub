@@ -33,7 +33,10 @@ export const DEFAULT_REMOTE_POLICY: RemotePolicy = {
   denyActions: ['system.powerOff', 'system.reboot'],
 };
 
-const capabilityRunsOnSchema = z.string().regex(/^capability:[a-z][a-z\d-]{0,39}$/);
+export const capabilityRunsOnSchema = z
+  .string()
+  .regex(/^capability:[a-z][a-z\d-]{0,39}$/)
+  .refine((value): value is `capability:${string}` => value.startsWith('capability:'));
 
 const remoteMetaSchema = z.object({
   danger: z.boolean().optional(),
@@ -108,6 +111,20 @@ export function checkRemotePolicy({
     return { allowed: false, reason: 'Device-forbidden subscription denied remotely' };
   }
   return { allowed: true };
+}
+
+/** Mirrors the subset of `checkRemotePolicy` expressible from a peer's announced policy and action metadata. */
+export function isDeniedByRemotePolicy(
+  policy: RemotePolicy,
+  action: { path: string; danger?: boolean; pageOnly?: boolean; job?: boolean },
+): boolean {
+  const firstSegment = action.path.split('.')[0] ?? '';
+  if (policy.allowModules !== undefined && !policy.allowModules.includes(firstSegment)) return true;
+  if (policy.denyActions.includes(action.path)) return true;
+  if (action.pageOnly) return true;
+  if (action.job) return true;
+  if (action.danger && !policy.allowDanger) return true;
+  return false;
 }
 
 /** Collects `capability:<name>` values declared on enabled per-action procedures so secondary advertises them in hello. */

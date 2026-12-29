@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkRemotePolicy, DEFAULT_REMOTE_POLICY, HARD_DENIED_PREFIXES } from './remote-policy.ts';
+import {
+  checkRemotePolicy,
+  DEFAULT_REMOTE_POLICY,
+  HARD_DENIED_PREFIXES,
+  isDeniedByRemotePolicy,
+} from './remote-policy.ts';
 import { ownerProcedure, protectedProcedure, router } from './trpc.ts';
 
 void test('B10: HARD_DENIED_PREFIXES blocks all 15 reserved core modules even when allowModules includes them', () => {
@@ -286,4 +291,23 @@ void test('B1: primary-placed modules expose only capability:* actions over the 
       .allowed,
     false,
   );
+});
+
+void test('isDeniedByRemotePolicy matches allowModules, denyActions, pageOnly, job, and danger/allowDanger', () => {
+  assert.equal(isDeniedByRemotePolicy(DEFAULT_REMOTE_POLICY, { path: 'system.powerOff', danger: true }), true);
+  assert.equal(isDeniedByRemotePolicy(DEFAULT_REMOTE_POLICY, { path: 'system.reboot', danger: true }), true);
+  assert.equal(isDeniedByRemotePolicy(DEFAULT_REMOTE_POLICY, { path: 'system.suspend', danger: true }), true);
+  assert.equal(isDeniedByRemotePolicy(DEFAULT_REMOTE_POLICY, { path: 'system.lock' }), false);
+
+  const allowDangerPolicy = { allowDanger: true, denyActions: ['system.powerOff'] };
+  assert.equal(isDeniedByRemotePolicy(allowDangerPolicy, { path: 'system.powerOff', danger: true }), true);
+  assert.equal(isDeniedByRemotePolicy(allowDangerPolicy, { path: 'system.reboot', danger: true }), false);
+  assert.equal(isDeniedByRemotePolicy(allowDangerPolicy, { path: 'system.suspend', danger: true }), false);
+
+  const allowModulesPolicy = { allowDanger: true, denyActions: [], allowModules: ['audio'] };
+  assert.equal(isDeniedByRemotePolicy(allowModulesPolicy, { path: 'audio.setVolume' }), false);
+  assert.equal(isDeniedByRemotePolicy(allowModulesPolicy, { path: 'media.next' }), true);
+
+  assert.equal(isDeniedByRemotePolicy(allowDangerPolicy, { path: 'system.pageAct', pageOnly: true }), true);
+  assert.equal(isDeniedByRemotePolicy(allowDangerPolicy, { path: 'system.jobAct', job: true }), true);
 });

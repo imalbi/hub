@@ -109,7 +109,7 @@ const config: Config = {
     monitors: [
       {
         output: extraMonitor,
-        label: 'Monitor verticale',
+        label: 'Monitor secondario',
         command: `fake-monitor-${extraMonitor}`,
         horizontalCommand: `fake-horizontal-${extraMonitor}`,
         verticalCommand: `fake-vertical-${extraMonitor}`,

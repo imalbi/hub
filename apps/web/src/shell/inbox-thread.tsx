@@ -77,10 +77,21 @@ export type InboxThreadProps = {
   mode: 'panel' | 'desk-page' | 'phone';
   onBack: () => void;
   onClose?: () => void;
+  /** False while it waits, mounted, behind the list: it must not mark messages read. */
+  active: boolean;
 };
 
 /** Thread view combining a writer's inbox items with specialist assistant turns oldest-to-newest. */
-export function InboxThread({ writer, items, unreadByWriter, specialists, mode, onBack, onClose }: InboxThreadProps) {
+export function InboxThread({
+  writer,
+  items,
+  unreadByWriter,
+  specialists,
+  mode,
+  onBack,
+  onClose,
+  active,
+}: InboxThreadProps) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const specialistInfo = specialists.find((s) => s.name === writer) ?? null;
@@ -100,14 +111,14 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
 
   const { mutate: markRead } = useMutation(trpc.inbox.markWriterRead.mutationOptions());
   useEffect(() => {
-    if (unreadCount > 0) {
+    if (active && unreadCount > 0) {
       markRead({ writer });
     }
-  }, [writer, unreadCount, markRead]);
+  }, [active, writer, unreadCount, markRead]);
 
   const threadQuery = useQuery({
     ...trpc.assistant.thread.queryOptions({ writer }),
-    enabled: isSpecialist,
+    enabled: isSpecialist && active,
   });
 
   const newThreadMutation = useMutation(
@@ -121,6 +132,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
 
   const currentTurnCount = threadQuery.data?.currentTurns.length ?? 0;
   useEffect(() => {
+    if (!active) return;
     const el = scrollRef.current;
     if (
       !el ||
@@ -129,7 +141,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
       return;
     }
     el.scrollTop = el.scrollHeight;
-  }, [writer, writerItems.length, currentTurnCount, pending.streamedText, pending.busy]);
+  }, [active, writer, writerItems.length, currentTurnCount, pending.streamedText, pending.busy]);
 
   const label = writerDisplayName(writer, specialists);
   const previousGroups = threadQuery.data?.previousGroups ?? [];

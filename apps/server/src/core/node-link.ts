@@ -406,6 +406,7 @@ export function createNodeLink({
       const advertisedCapabilities = probedLocalLlm
         ? [...new Set([...resolvedCapabilities, 'local-llm'])]
         : [...resolvedCapabilities];
+      const effectivePolicy = remotePolicy ?? baseContext?.config.server.remotePolicy;
       const hello: HelloFrame = {
         t: 'hello',
         nodeId,
@@ -416,6 +417,13 @@ export function createNodeLink({
         role: 'secondary',
         capabilities: advertisedCapabilities,
         modules: [...modules],
+        ...(effectivePolicy !== undefined && {
+          remotePolicy: {
+            allowDanger: effectivePolicy.allowDanger,
+            denyActions: [...effectivePolicy.denyActions],
+            ...(effectivePolicy.allowModules !== undefined && { allowModules: [...effectivePolicy.allowModules] }),
+          },
+        }),
       };
       ws.send(JSON.stringify(hello));
       setConnected(true);

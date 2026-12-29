@@ -98,7 +98,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   const registryQuery = useQuery(trpc.registry.list.queryOptions());
   const pendingConfirmations = useSubscription(trpc.confirmations.onPending.subscriptionOptions());
 
-  const confirmMutation = useMutation(trpc.confirmations.confirm.mutationOptions());
+  const confirmMutation = useMutation(trpc.confirmations.confirm.mutationOptions({ meta: { inlineError: true } }));
   const denyMutation = useMutation(trpc.confirmations.deny.mutationOptions());
 
   const [draft, setDraft] = useState('');

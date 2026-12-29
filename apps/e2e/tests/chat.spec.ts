@@ -423,7 +423,9 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
     await expect(page.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nuova conversazione' })).toHaveCount(0);
     await expect(page.locator('nav[aria-label="Zone"]').getByPlaceholder(/^Chiedi a /)).toHaveCount(0);
-    await expect(page.getByText('Tre riunioni oggi e una risposta attesa su Lavoro.')).toBeVisible();
+    await expect(
+      page.locator('[data-inbox-layer="thread"]').getByText('Tre riunioni oggi e una risposta attesa su Lavoro.'),
+    ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Apri pagina' })).toBeVisible();
 
     await page.getByRole('button', { name: "Torna all'inbox", exact: true }).click();
@@ -447,7 +449,7 @@ test('B3: /chat Inbox tab shows unread count, opening marks read and shows empty
   }
 });
 
-test('C3: push toggle is off by default on paired /chat and /chat-sw.js serves as push-only JS', async ({
+test('C3: /chat header is plain text without notification menu, and push switch lives in Impostazioni', async ({
   browser,
   pc,
 }) => {
@@ -479,37 +481,25 @@ test('C3: push toggle is off by default on paired /chat and /chat-sw.js serves a
     await page.getByLabel('Nome del dispositivo').fill(deviceName);
     await page.getByRole('button', { name: 'Abbina' }).click();
 
+    await expect(page.getByRole('heading', { level: 1, name: 'Hub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hub' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Menu Hub' })).toHaveCount(0);
     await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
 
-    const hubTrigger = page.getByRole('button', { name: 'Hub' });
-    await expect(hubTrigger).toBeVisible();
-    await hubTrigger.click();
-
-    const menu = page.getByRole('dialog', { name: 'Menu Hub' });
-    await expect(menu).toBeVisible();
-    const pushSwitch = menu.getByRole('switch', { name: 'Notifiche' });
+    await page.goto('/desk/settings');
+    const pushSwitch = page.getByRole('switch', { name: 'Notifiche' });
     await expect(pushSwitch).toBeVisible();
     await expect(pushSwitch).not.toBeChecked();
     await expect(
-      menu.getByText('Avvisa su questo telefono quando arriva qualcosa in Inbox o serve una conferma.'),
+      page.getByText('Avvisa su questo telefono quando arriva qualcosa in Inbox o serve una conferma.'),
     ).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
-    await expect(hubTrigger).toBeFocused();
-
-    await page.keyboard.press('ArrowDown');
-    await expect(menu).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
-    await expect(hubTrigger).toBeFocused();
   } finally {
     await revokeDevices(pc, deviceName);
     await context.close();
   }
 });
 
-test('C3: /chat shows home-screen note when browser lacks Push support', async ({ browser, pc }) => {
+test('C3: Impostazioni shows home-screen note when browser lacks Push support', async ({ browser, pc }) => {
   const deviceName = `e2e-chat-c3-nosupp-${Date.now()}`;
   const context = await browser.newContext({
     baseURL: PHONE_URL,
@@ -536,23 +526,20 @@ test('C3: /chat shows home-screen note when browser lacks Push support', async (
     await page.getByLabel('Nome del dispositivo').fill(deviceName);
     await page.getByRole('button', { name: 'Abbina' }).click();
 
+    await expect(page.getByRole('heading', { level: 1, name: 'Hub' })).toBeVisible();
     await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Hub' }).click();
+    await expect(page.getByRole('button', { name: 'Hub' })).toHaveCount(0);
 
-    const menu = page.getByRole('dialog', { name: 'Menu Hub' });
-    await expect(menu).toBeVisible();
-    await expect(menu.getByText("Per ricevere le notifiche apri Hub dall'icona sulla schermata Home.")).toBeVisible();
-    await expect(menu.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
+    await page.goto('/desk/settings');
+    await expect(page.getByText("Per ricevere le notifiche apri Hub dall'icona sulla schermata Home.")).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
   } finally {
     await revokeDevices(pc, deviceName);
     await context.close();
   }
 });
 
-test('C3: /chat Hub menu shows an error, not a lasting loading line, when push.status fails', async ({
-  browser,
-  pc,
-}) => {
+test('C3: Impostazioni shows an error, not a lasting loading line, when push.status fails', async ({ browser, pc }) => {
   const deviceName = `e2e-chat-c3-err-${Date.now()}`;
   const context = await browser.newContext({
     baseURL: PHONE_URL,
@@ -590,13 +577,13 @@ test('C3: /chat Hub menu shows an error, not a lasting loading line, when push.s
     await page.getByLabel('Codice').fill(code);
     await page.getByLabel('Nome del dispositivo').fill(deviceName);
     await page.getByRole('button', { name: 'Abbina' }).click();
-    await page.getByRole('button', { name: 'Hub' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Hub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hub' })).toHaveCount(0);
 
-    const menu = page.getByRole('dialog', { name: 'Menu Hub' });
-    await expect(menu).toBeVisible();
-    await expect(menu.getByText('Stato delle notifiche non disponibile.')).toBeVisible({ timeout: 20_000 });
-    await expect(menu.getByText('Caricamento conversazione')).toHaveCount(0);
-    await expect(menu.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
+    await page.goto('/desk/settings');
+    await expect(page.getByText('Stato delle notifiche non disponibile.')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Caricamento conversazione')).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: 'Notifiche' })).toHaveCount(0);
   } finally {
     await revokeDevices(pc, deviceName);
     await context.close();

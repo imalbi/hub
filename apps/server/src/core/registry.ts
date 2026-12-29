@@ -1,6 +1,7 @@
 /* oxlint-disable no-underscore-dangle -- tRPC exposes procedures, inputs and metadata through _def. */
 import type { AnyProcedure, AnyRouter } from '@trpc/server';
 import { z } from 'zod';
+import { capabilityRunsOnSchema } from './remote-policy.ts';
 import { protectedProcedure, router } from './trpc.ts';
 
 const metadata = z.object({
@@ -18,6 +19,7 @@ const metadata = z.object({
   corrects: z.custom<(old: unknown, next: unknown) => boolean>((value) => typeof value === 'function').optional(),
   supersedes: z.custom<(old: unknown, next: unknown) => boolean>((value) => typeof value === 'function').optional(),
   schedulable: z.boolean().default(false),
+  runsOn: capabilityRunsOnSchema.optional(),
   job: z.boolean().default(false),
   timeoutMs: z.number().int().positive().optional(),
 });

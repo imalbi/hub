@@ -7,13 +7,13 @@ import {
   acquireLock,
   balance,
   fileStats,
-  flakyTests,
   listedFiles,
   planJobs,
   publicParts,
   resolveWorkers,
   runQueue,
   runVariants,
+  testsWithStatus,
   variantStampKey,
   type Variant,
   type Job,
@@ -59,7 +59,7 @@ void test('the queue starts jobs in order, never more than the slots at once, an
   assert.ok(WORKERS <= 5, 'never more than the 5 processes the owner approved');
 });
 
-void test('a failing job stops new jobs, lets the running ones finish and the exit code is 1', async () => {
+void test('a failing job does not stop the others, and the exit code is 1', async () => {
   const finished: string[] = [];
   const code = await runQueue(['a', 'b', 'c', 'd'].map(job), 2, async (j) => {
     await tick();
@@ -67,7 +67,7 @@ void test('a failing job stops new jobs, lets the running ones finish and the ex
     return j.label === 'a' ? 1 : 0;
   });
   assert.equal(code, 1);
-  assert.deepEqual(finished, ['a', 'b']);
+  assert.deepEqual(finished, ['a', 'b', 'c', 'd']);
 });
 
 void test('balance puts the heaviest file in the lightest bin', () => {
@@ -292,34 +292,22 @@ void test('a red job keeps the stamps of the variants whose jobs all passed', as
     examples: false,
     shards: 1,
   }));
-  // Four slots, whatever the cap: the first four jobs run, the second one fails, `private-a` and `private-b 2/2` never start.
-  const configured = process.env.HUB_E2E_WORKERS;
-  process.env.HUB_E2E_WORKERS = '4';
-  t.after(() => {
-    if (configured === undefined) delete process.env.HUB_E2E_WORKERS;
-    else process.env.HUB_E2E_WORKERS = configured;
-  });
   const labels = ['public 1/1', 'example 1/2', 'example 2/2', 'private-b 1/2', 'private-a', 'private-b 2/2'];
-  let release = () => {};
-  const gate = new Promise<void>((done) => (release = done));
   const code = await runVariants(all, dir, join(dir, 'durations'), {
     stamps,
     inputHash: () => 'same',
-    runJob: async (j) => {
-      if (j.label === 'example 1/2') {
-        setImmediate(release);
-        return 1;
-      }
-      if (!j.label.startsWith('build ')) await gate;
-      return 0;
-    },
+    runJob: async (j) => (j.label === 'example 1/2' ? 1 : 0),
     jobsFor: () => ({ jobs: labels.map(job), reportOf: {} }),
   });
   assert.equal(code, 1);
-  assert.deepEqual(readPassStamps(stamps), { 'e2e:public': 'same' });
+  assert.deepEqual(readPassStamps(stamps), {
+    'e2e:public': 'same',
+    'e2e:private-a': 'same',
+    'e2e:private-b': 'same',
+  });
 });
 
-void test('flakyTests names the tests that passed only on a retry, nested describes included', () => {
+void test('testsWithStatus names the flaky tests and the failed ones, nested describes included', () => {
   const entry = (title: string, status: string) => ({ title, tests: [{ status, results: [] }] });
   const report = {
     suites: [
@@ -330,28 +318,38 @@ void test('flakyTests names the tests that passed only on a retry, nested descri
       },
     ],
   };
-  assert.deepEqual(flakyTests(report), ['a.spec.ts: wobbly', 'a.spec.ts: inner']);
+  assert.deepEqual(testsWithStatus(report, 'flaky'), ['a.spec.ts: wobbly', 'a.spec.ts: inner']);
+  assert.deepEqual(testsWithStatus(report, 'unexpected'), ['a.spec.ts: red']);
 });
 
-void test('the run ends by counting its tests and naming the flaky ones', async (t) => {
+void test('the run ends by counting its tests and naming the flaky ones and every red', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-flaky-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const report = join(dir, 'public-1.json');
   const spec = (title: string, status: string) => ({ title, tests: [{ status, results: [{ duration: 5 }] }] });
   writeFileSync(
     report,
-    JSON.stringify({ suites: [{ file: 'a.spec.ts', specs: [spec('steady', 'expected'), spec('wobbly', 'flaky')] }] }),
+    JSON.stringify({
+      suites: [
+        {
+          file: 'a.spec.ts',
+          specs: [spec('steady', 'expected'), spec('wobbly', 'flaky'), spec('broken', 'unexpected')],
+        },
+      ],
+    }),
   );
   const write = t.mock.method(process.stdout, 'write', () => true);
   await runVariants([{ name: 'public', moduleRoot: dir, examples: false, shards: 1 }], dir, join(dir, 'durations'), {
     stamps: join(dir, 'passes'),
     inputHash: () => 'same',
-    runJob: async () => 0,
-    jobsFor: () => ({ jobs: [job('public 1/1')], reportOf: { 'public 1/1': report } }),
+    runJob: async ({ command }) => (command === 'x' ? 1 : 0),
+    jobsFor: () => ({ jobs: [job('public 1/1'), job('public dev')], reportOf: { 'public 1/1': report } }),
   });
   const printed = write.mock.calls.map((call) => String(call.arguments[0])).join('');
   write.mock.restore();
-  assert.match(printed, /e2e: 2 tests ran, 1 flaky\n/);
+  assert.match(printed, /e2e: 3 tests ran, 1 flaky, 2 failed\n/);
+  assert.match(printed, /e2e: failed: public 1\/1 a\.spec\.ts: broken\n/);
+  assert.match(printed, /e2e: failed: public dev \(no failed test: read its log\)\n/);
   assert.match(printed, /e2e: flaky: public 1\/1 a\.spec\.ts: wobbly\n/);
 });
 

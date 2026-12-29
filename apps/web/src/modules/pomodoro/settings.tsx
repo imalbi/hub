@@ -29,7 +29,7 @@ function describe(preset: (typeof presets)[number]) {
 /** A gear in the Pomodoro panel opening a popover anchored to it: presets, custom durations and the sound switch. */
 export function PomodoroSettings({ settings }: { settings: Settings | undefined }) {
   const trpc = useTRPC();
-  const configure = useMutation(trpc.pomodoro.configure.mutationOptions());
+  const configure = useMutation(trpc.pomodoro.configure.mutationOptions({ meta: { inlineError: true } }));
   const form = useRef<HTMLFormElement>(null);
   const current = presets.find(
     (preset) =>

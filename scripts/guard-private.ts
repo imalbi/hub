@@ -12,7 +12,7 @@ function isMissing(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
-function isForbiddenFile(file: string) {
+export function isForbiddenFile(file: string) {
   const name = basename(file);
   return name === 'config.local.json' || name === '.private-words' || name.startsWith('.env');
 }

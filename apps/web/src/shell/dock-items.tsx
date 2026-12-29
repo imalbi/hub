@@ -97,7 +97,7 @@ function Probe({
 function useItems(reported: Record<string, ModuleActivity | null>) {
   const trpc = useTRPC();
   const registry = useQuery(trpc.registry.list.queryOptions());
-  const cancel = useMutation(trpc.jobs.cancel.mutationOptions());
+  const cancel = useMutation(trpc.jobs.cancel.mutationOptions({ meta: { inlineError: true } }));
   const timer = usePomodoro();
   const runningJobs = useJobs().filter((job) => job.status === 'running');
   const jobs = runningJobs.filter(

@@ -303,27 +303,27 @@ test('the monitor tile opens controls without toggling and supports both orienta
   const calls = async () => (await (await pc.get(`${SERVER_URL}/__fake/system`)).json()).calls;
   const before = (await calls()).length;
   try {
-    const tile = page.getByRole('region', { name: 'Sistema' }).getByRole('button', { name: /^Monitor verticale:/ });
-    await expect(tile).toHaveAccessibleName('Monitor verticale: Spento');
+    const tile = page.getByRole('region', { name: 'Sistema' }).getByRole('button', { name: /^Monitor secondario:/ });
+    await expect(tile).toHaveAccessibleName('Monitor secondario: Spento');
     await expect(tile.locator('svg')).toHaveAttribute('data-weight', 'regular');
     await tile.click();
-    const dialog = page.getByRole('dialog', { name: 'Monitor verticale', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Monitor secondario', exact: true });
     await expect(dialog).toBeVisible();
-    await expect(tile).toHaveAccessibleName('Monitor verticale: Spento');
+    await expect(tile).toHaveAccessibleName('Monitor secondario: Spento');
     expect((await calls()).slice(before)).toEqual([]);
-    const horizontal = dialog.getByRole('button', { name: 'Orizzontale Monitor verticale', exact: true });
-    const vertical = dialog.getByRole('button', { name: 'Verticale Monitor verticale', exact: true });
+    const horizontal = dialog.getByRole('button', { name: 'Orizzontale Monitor secondario', exact: true });
+    const vertical = dialog.getByRole('button', { name: 'Verticale Monitor secondario', exact: true });
     await horizontal.click();
-    await expect(tile).toHaveAccessibleName('Monitor verticale: Acceso (orizzontale)');
+    await expect(tile).toHaveAccessibleName('Monitor secondario: Acceso (orizzontale)');
     await expect(tile.locator('svg')).toHaveAttribute('data-weight', 'fill');
     await expect(horizontal).toBeDisabled();
     await vertical.click();
-    await expect(tile).toHaveAccessibleName('Monitor verticale: Acceso (verticale)');
+    await expect(tile).toHaveAccessibleName('Monitor secondario: Acceso (verticale)');
     await expect(vertical).toBeDisabled();
-    await dialog.getByRole('button', { name: 'Spegni Monitor verticale', exact: true }).click();
-    await expect(tile).toHaveAccessibleName('Monitor verticale: Spento');
-    await dialog.getByRole('button', { name: 'Accendi Monitor verticale', exact: true }).click();
-    await expect(tile).toHaveAccessibleName('Monitor verticale: Acceso (verticale)');
+    await dialog.getByRole('button', { name: 'Spegni Monitor secondario', exact: true }).click();
+    await expect(tile).toHaveAccessibleName('Monitor secondario: Spento');
+    await dialog.getByRole('button', { name: 'Accendi Monitor secondario', exact: true }).click();
+    await expect(tile).toHaveAccessibleName('Monitor secondario: Acceso (verticale)');
     expect((await calls()).slice(before)).toEqual([
       [`fake-horizontal-${output}`],
       [`fake-vertical-${output}`],
@@ -409,7 +409,7 @@ test('two monitors precede the module tiles and the holds start a new row', asyn
   await page.getByRole('button', { name: 'Vai a Sistema' }).click();
   const system = page.getByRole('region', { name: 'Sistema', exact: true });
   await expect(system.getByRole('button', { name: /^Monitor TV:/ })).toBeVisible();
-  const first = await system.getByRole('button', { name: /^Monitor verticale:/ }).boundingBox();
+  const first = await system.getByRole('button', { name: /^Monitor secondario:/ }).boundingBox();
   const second = await system.getByRole('button', { name: /^Monitor TV:/ }).boundingBox();
   const hold = await system.getByRole('button', { name: 'Tieni premuto per sospendere il PC' }).boundingBox();
   expect(first).not.toBeNull();

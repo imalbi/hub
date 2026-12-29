@@ -17,13 +17,13 @@ export function usePomodoro(tag?: string) {
     onData: (data) => setOffset(data.serverNow - Date.now()),
   });
   const mutations = {
-    start: useMutation(trpc.pomodoro.start.mutationOptions()),
-    pause: useMutation(trpc.pomodoro.pause.mutationOptions()),
-    resume: useMutation(trpc.pomodoro.resume.mutationOptions()),
-    skip: useMutation(trpc.pomodoro.skip.mutationOptions()),
-    stop: useMutation(trpc.pomodoro.stop.mutationOptions()),
-    startTagged: useMutation(trpc.pomodoro.startTagged.mutationOptions()),
-    startFor: useMutation(trpc.pomodoro.startFor.mutationOptions()),
+    start: useMutation(trpc.pomodoro.start.mutationOptions({ meta: { inlineError: true } })),
+    pause: useMutation(trpc.pomodoro.pause.mutationOptions({ meta: { inlineError: true } })),
+    resume: useMutation(trpc.pomodoro.resume.mutationOptions({ meta: { inlineError: true } })),
+    skip: useMutation(trpc.pomodoro.skip.mutationOptions({ meta: { inlineError: true } })),
+    stop: useMutation(trpc.pomodoro.stop.mutationOptions({ meta: { inlineError: true } })),
+    startTagged: useMutation(trpc.pomodoro.startTagged.mutationOptions({ meta: { inlineError: true } })),
+    startFor: useMutation(trpc.pomodoro.startFor.mutationOptions({ meta: { inlineError: true } })),
   };
   const state = subscription.data;
   const endsAt = state?.endsAt ?? null;

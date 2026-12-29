@@ -1,7 +1,7 @@
 import { ModuleAvailabilityProvider } from './lib/enabled-modules.ts';
 import { NodeStateProvider } from './lib/node-state.ts';
 import { HotkeysProvider, type HotkeysProviderOptions } from '@tanstack/react-hotkeys';
-import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTRPCClient, httpBatchLink, httpLink, splitLink, wsLink } from '@trpc/client';
 import type { AppRouter } from '@hub/server';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
@@ -15,7 +15,7 @@ import { moduleUIs } from './lib/modules.ts';
 import { isStillStored, keepOnDevice } from './lib/persist.ts';
 import { routeTree } from './routeTree.gen.ts';
 import { toast } from './components/ui/toast-stack.tsx';
-import { shouldToastQueryError, type QueryErrorMeta } from './lib/query-error.ts';
+import { shouldToastMutationError, shouldToastQueryError, type QueryErrorMeta } from './lib/query-error.ts';
 import {
   DEFAULT_STALE_TIME_MS,
   REGISTRY_LIST_QUERY_KEY,
@@ -30,10 +30,12 @@ import { trackStandaloneGap } from './lib/standalone-gap.ts';
 declare module '@tanstack/react-query' {
   interface Register {
     queryMeta: QueryErrorMeta;
+    mutationMeta: QueryErrorMeta;
   }
 }
 
 const QUERY_ERROR_TOAST_ID = 'query-error';
+const MUTATION_ERROR_TOAST_ID = 'mutation-error';
 
 trackStandaloneGap();
 trackKeyboardInset();
@@ -61,6 +63,18 @@ const queryClient = new QueryClient({
         })
       ) {
         toast.error(m.query_load_error(), { id: QUERY_ERROR_TOAST_ID });
+      }
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      if (
+        shouldToastMutationError(error, {
+          meta: mutation.meta,
+          hasOnError: Boolean(mutation.options.onError),
+        })
+      ) {
+        toast.error(m.palette_error(), { id: MUTATION_ERROR_TOAST_ID });
       }
     },
   }),

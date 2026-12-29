@@ -18,9 +18,9 @@ export function AudioRows() {
   const audio = useSubscription(trpc.audio.onState.subscriptionOptions());
   const stale = useConnectionLost();
   const narrow = useNarrow();
-  const volume = useMutation(trpc.audio.setVolume.mutationOptions());
-  const mute = useMutation(trpc.audio.toggleMute.mutationOptions());
-  const micMute = useMutation(trpc.audio.toggleMicMute.mutationOptions());
+  const volume = useMutation(trpc.audio.setVolume.mutationOptions({ meta: { inlineError: true } }));
+  const mute = useMutation(trpc.audio.toggleMute.mutationOptions({ meta: { inlineError: true } }));
+  const micMute = useMutation(trpc.audio.toggleMicMute.mutationOptions({ meta: { inlineError: true } }));
   // The value under the thumb while dragging; one write on release, as the Luci slider does, so parallel wpctl calls
   // cannot land out of order and leave a value the user did not pick.
   const [draft, setDraft] = useState<number | null>(null);
