@@ -4,7 +4,7 @@ import { dirname, relative, resolve } from 'node:path';
 export type TokenViolation = {
   file: string;
   line: number;
-  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width' | 'raw-button' | 'raw-field' | 'uppercase';
+  rule: 'arbitrary-value' | 'font-mono' | 'numeric-width' | 'raw-button' | 'raw-field' | 'raw-title' | 'uppercase';
   text: string;
 };
 
@@ -78,12 +78,20 @@ function namesIn(expression: string): string[] {
   return code.match(/(?<![\w$.-])[A-Za-z_$][\w$]*/gu) ?? [];
 }
 
+const SCALE_CLASS =
+  /(?:^|[\s"'`])(?:text-(?:caption|label|body|title|heading|display|hero|caps)|sr-only)(?=$|[\s"'`}])/u;
+
 /**
- * Names in a file that hold a pill class: its own constants and the ones it imports by relative path.
+ * Names in a file whose constant value satisfies `matches`, following relative imports in file order.
  * Regex only, so the limit: string, template or expression constants. Functions, object maps, re-exports,
  * default or namespace imports and path aliases are not followed, and scopes are ignored.
  */
-function pillNames(file: string, source: string, seen: Map<string, Set<string>>): Set<string> {
+function collectNames(
+  file: string,
+  source: string,
+  seen: Map<string, Set<string>>,
+  matches: (value: string, names: Set<string>) => boolean,
+): Set<string> {
   const known = seen.get(file);
   if (known) return known;
   const names = new Set<string>();
@@ -93,7 +101,7 @@ function pillNames(file: string, source: string, seen: Map<string, Set<string>>)
       .map((end) => resolve(dirname(file), path + end))
       .find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
     if (!target) continue;
-    const imported = pillNames(target, readFileSync(target, 'utf8'), seen);
+    const imported = collectNames(target, readFileSync(target, 'utf8'), seen, matches);
     for (const item of list.split(',')) {
       const [from = '', to = from] = item.trim().split(/\s+as\s+/u);
       if (imported.has(from)) names.add(to);
@@ -102,9 +110,48 @@ function pillNames(file: string, source: string, seen: Map<string, Set<string>>)
   // In file order: a constant built from another one comes after it.
   for (const [, name = '', value = ''] of source.matchAll(CONSTANT)) {
     if (/^\s*[({[<]|=>/u.test(value)) continue;
-    if (value.includes('rounded-full') || namesIn(value).some((used) => names.has(used))) names.add(name);
+    if (matches(value, names)) names.add(name);
   }
   return names;
+}
+
+function pillNames(file: string, source: string, seen: Map<string, Set<string>>): Set<string> {
+  return collectNames(
+    file,
+    source,
+    seen,
+    (value, names) => value.includes('rounded-full') || namesIn(value).some((used) => names.has(used)),
+  );
+}
+
+function scaleNames(file: string, source: string, seen: Map<string, Set<string>>): Set<string> {
+  return collectNames(
+    file,
+    source,
+    seen,
+    (value, names) => SCALE_CLASS.test(value) || namesIn(value).some((used) => names.has(used)),
+  );
+}
+
+/**
+ * Headings h1 to h3 need a type-scale class or sr-only. `raw-title: <reason>` above or inside allows one.
+ * The limit: one branch of a condition with a scale class is enough.
+ */
+function rawTitles(source: string, scales: Set<string>): { line: number; text: string }[] {
+  const lines = source.split('\n');
+  return [...source.matchAll(/<(h[1-3])(?=[\s/>])/gu)].flatMap((match) => {
+    const tag = openingTag(source, match.index);
+    const line = source.slice(0, match.index).split('\n').length;
+    if (/^\s*(?:\/\/|\*|\/\*)/u.test(lines[line - 1] ?? '')) return [];
+    if (/raw-title: \S/u.test(`${lines[line - 2] ?? ''}\n${tag}`)) return [];
+    const at = tag.indexOf('className=');
+    const value = at === -1 ? '' : tag.slice(at + 'className='.length);
+    if (SCALE_CLASS.test(value)) return [];
+    if (value.startsWith('{') && namesIn(bracedExpression(value, 0)).some((used) => scales.has(used))) return [];
+    return [
+      { line, text: `<${match[1] ?? ''}>: use a text-* size of the scale, or say why with "raw-title: <reason>"` },
+    ];
+  });
 }
 
 /** Pills drawn by hand. `raw-button: <reason>` above or inside allows one. */
@@ -128,6 +175,7 @@ export function lintTokens(rootDir: string): TokenViolation[] {
   const files = globSync('**/*.tsx', { cwd: base }).toSorted();
   const violations: TokenViolation[] = [];
   const pills = new Map<string, Set<string>>();
+  const scales = new Map<string, Set<string>>();
 
   for (const rawRel of files) {
     const posix = rawRel.replaceAll('\\', '/');
@@ -146,6 +194,13 @@ export function lintTokens(rootDir: string): TokenViolation[] {
         line: field.line,
         rule: 'raw-field',
         text: field.text,
+      });
+    for (const title of rawTitles(source, scaleNames(full, source, scales)))
+      violations.push({
+        file: relative(process.cwd(), full).replaceAll('\\', '/') || posix,
+        line: title.line,
+        rule: 'raw-title',
+        text: title.text,
       });
     for (const { line, from } of rawButtons(source, pillNames(full, source, pills)))
       violations.push({

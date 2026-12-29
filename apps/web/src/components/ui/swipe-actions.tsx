@@ -262,6 +262,7 @@ export function SwipeActions({
           </button>
           <div
             ref={attachFront}
+            data-swipe-face=""
             className={`relative z-30 will-change-transform ${surfaceClassName} ${disabled ? 'opacity-60' : ''}`}
           >
             <div ref={body} className="min-w-0 flex-1">

@@ -1,7 +1,5 @@
 import { expect, test } from './fixtures.ts';
 
-test.use({ cleanServer: true });
-
 for (const width of [375, 390]) {
   test(`Sistema fits a ${width}px phone: one column, nothing leaves its panel`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });

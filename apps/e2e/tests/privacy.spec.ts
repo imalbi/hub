@@ -4,7 +4,6 @@ import { expect, test } from './fixtures.ts';
 import { SERVER_PORT, SERVER_URL } from './hosts.ts';
 
 // Every test here saves the config: each gets its own server, so nothing has to be put back.
-test.use({ cleanServer: true });
 const RESTARTED = { timeout: 30_000 };
 
 async function openNotes(pc: APIRequestContext) {

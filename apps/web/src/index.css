@@ -1691,3 +1691,36 @@ html {
     box-shadow: 0 0 0 2px var(--accent);
   }
 }
+
+/* Long-press row state: iOS selection/callout off on the row only, never on the sheet rendered as a sibling. */
+.hold-row {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.hold-row [data-swipe-face]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  background-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out);
+}
+.hold-row[data-down] [data-swipe-face] {
+  transform: scale(0.985) !important;
+  transition: transform 380ms var(--ease-out);
+}
+.hold-row[data-down] [data-swipe-face]::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold-row[data-down] [data-swipe-face] {
+    transform: none !important;
+    transition: none;
+  }
+  .hold-row [data-swipe-face]::after {
+    transition: opacity 160ms linear;
+  }
+}

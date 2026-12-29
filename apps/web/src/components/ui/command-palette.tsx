@@ -999,7 +999,7 @@ export function CommandPalette({
       <div
         onKeyDownCapture={onKeyDownCapture}
         onKeyDown={onKeyDown}
-        className={`flex min-w-0 flex-1 flex-col gap-xs py-2xs ${className}`}
+        className={`flex min-w-0 flex-1 flex-col gap-xs ${className}`}
       >
         {header}
         {showResults ? (

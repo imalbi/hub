@@ -101,8 +101,6 @@ async function leaveAndReturn(page: Page, name: string) {
 }
 
 test.describe('unsaved edits', () => {
-  test.use({ cleanServer: true });
-
   test('they wait on their page until Annulla', async ({ page }) => {
     for (const [name, control, field] of [
       ['Pomodoro', 'Aumenta Durata del focus', 'Durata del focus'],

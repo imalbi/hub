@@ -4,7 +4,6 @@ import { expect, test } from './fixtures.ts';
 // Sunday 15 November 2026, 10:00.
 const NOW = new Date(2026, 10, 15, 10, 0);
 
-test.use({ cleanServer: true });
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: NOW });
 });

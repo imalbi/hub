@@ -105,6 +105,8 @@
   "deck_page_go": "Vai a {page}",
   "deck_player": "In riproduzione",
   "hold_short": "Tieni premuto",
+  "hold_actions": "Azioni",
+  "hold_actions_named": "Azioni: {label}",
   "palette_title": "Comandi",
   "palette_search": "Cerca azioni",
   "palette_empty": "Nessun risultato per “{query}”",

@@ -4,8 +4,6 @@ import { dockOf } from './dock.ts';
 import { expect, test } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
 
-test.use({ cleanServer: true });
-
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 const PHONE = { width: 375, height: 812 };
 const json = { 'content-type': 'application/json' };

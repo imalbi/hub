@@ -18,8 +18,25 @@ export function useNoteActions() {
   const remove = useMutation(trpc.notes.remove.mutationOptions());
   const restore = useMutation(trpc.notes.restore.mutationOptions());
   const edit = useMutation(trpc.notes.edit.mutationOptions());
+  const moveEdit = useMutation(trpc.notes.edit.mutationOptions({ meta: { inlineError: true } }));
   return {
     edit: (note: Note, text: string) => edit.mutateAsync({ id: note.id, text }),
+    moveToDay: async (note: Note, forDay: string, message: string) => {
+      const previousDay = note.forDay;
+      await moveEdit.mutateAsync({ id: note.id, text: note.text, forDay });
+      toast(message, {
+        id: 'notes-move-undo',
+        duration: UNDO_MS,
+        action: {
+          label: m.notes_undo(),
+          ariaLabel: m.notes_undo_named({ text: note.text }),
+          onClick: () =>
+            void moveEdit.mutateAsync({ id: note.id, text: note.text, forDay: previousDay }).catch(() => {
+              toast.error(m.notes_error());
+            }),
+        },
+      });
+    },
     remove: async (note: Note) => {
       await remove.mutateAsync({ id: note.id });
       toast(m.notes_removed(), {

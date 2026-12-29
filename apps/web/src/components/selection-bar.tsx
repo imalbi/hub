@@ -1,12 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { NoteIcon, SparkleIcon } from '@phosphor-icons/react';
 import { useHotkeys, type LetterKey } from '@tanstack/react-hotkeys';
+import type { CurrentRecord } from '../lib/current-record.ts';
+import { useIsOn } from '../lib/enabled-modules.ts';
 import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
+import { openCapture } from '../modules/notes/store.ts';
 import { m } from '../paraglide/messages.js';
+import { useOptionalAssistantState } from '../shell/assistant-state.tsx';
 import {
   placeSelectionBar,
   selectionLines,
+  truncateNoteText,
   type SelectionBarPlacement,
   type SelectionRect,
 } from './selection-bar-layout.ts';
@@ -77,6 +83,48 @@ function isBehindAnotherDialog(ownerDialog: HTMLDialogElement | null): boolean {
   const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
   const topmost = dialogs[dialogs.length - 1] ?? null;
   return topmost !== null && topmost !== ownerDialog;
+}
+
+/** Shared "Chiedi a Hub" (H) and "Salva nota" (N) actions for SelectionBar. */
+export function useSelectionActions({
+  about = null,
+  onAsk,
+}: {
+  about?: CurrentRecord | null;
+  /** Runs right before opening the assistant composer (e.g. closing a modal). */
+  onAsk?: () => void;
+} = {}): SelectionAction[] {
+  const assistant = useOptionalAssistantState();
+  const notesOn = useIsOn()('notes');
+  return [
+    ...(assistant
+      ? [
+          {
+            id: 'ask',
+            label: m.selection_ask_hub(),
+            icon: <SparkleIcon className="size-icon-sm" aria-hidden="true" />,
+            kbd: 'H' as const,
+            onSelect: (text: string) => {
+              onAsk?.();
+              assistant.openWithQuote(text);
+            },
+          },
+        ]
+      : []),
+    ...(notesOn
+      ? [
+          {
+            id: 'note',
+            label: m.selection_save_note(),
+            icon: <NoteIcon className="size-icon-sm" aria-hidden="true" />,
+            kbd: 'N' as const,
+            onSelect: (text: string) => {
+              openCapture(undefined, about, undefined, truncateNoteText(text));
+            },
+          },
+        ]
+      : []),
+  ];
 }
 
 /** Floating action bar above text selected inside its wrapped area. Desk only. */
@@ -259,9 +307,10 @@ export function SelectionBar({
           dismiss();
         },
         // Scope to the owning <dialog> so @tanstack/hotkeys does not yield Escape to the dialog itself.
+        // Omit `target` when outside a dialog: passing `target: undefined` resolves to `null` and skips registration.
         options: {
           enabled: barVisible,
-          target: portalDialog ?? undefined,
+          ...(portalDialog ? { target: portalDialog } : {}),
           ignoreInputs: false,
           preventDefault: true,
           stopPropagation: true,
@@ -280,7 +329,7 @@ export function SelectionBar({
                 },
                 options: {
                   enabled: barVisible,
-                  target: portalDialog ?? undefined,
+                  ...(portalDialog ? { target: portalDialog } : {}),
                   preventDefault: true,
                   stopPropagation: true,
                   meta: { name: action.label, group: cardGroup },

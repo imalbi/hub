@@ -42,6 +42,14 @@ function restoreFocus(target: HTMLElement | null, fallback: { current: HTMLButto
   });
 }
 
+function DockSeparator({ spaced = false }: { spaced?: boolean }) {
+  return (
+    <div className={`flex h-touch shrink-0 items-center ${spaced ? 'mx-2xs' : ''}`}>
+      <span aria-hidden className="h-lg border-l border-border" />
+    </div>
+  );
+}
+
 function AssistantDockChip({
   assistantOpen,
   assistantStatus,
@@ -425,7 +433,7 @@ export function DeskDock({
               onToggle={onToggleAssistant}
             />
           )}
-          {expanded && <span aria-hidden className="self-stretch border-l border-dashed border-border" />}
+          {expanded && <DockSeparator />}
           <div data-dock-palette className={searchOpen ? 'flex min-w-0 flex-1' : 'contents'}>
             <DeskCommandPalette
               open={searchOpen}
@@ -492,7 +500,7 @@ export function DeskDock({
               )}
             </div>
           )}
-          <span aria-hidden className="mx-2xs h-lg border-l border-border" />
+          <DockSeparator spaced={!expanded} />
           <button
             // raw-button: a folding dock chip with its own look
             ref={restore}

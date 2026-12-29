@@ -2,8 +2,6 @@ import { dockOf } from './dock.ts';
 import { expect, test, type APIRequestContext } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
 
-test.use({ cleanServer: true });
-
 const PHONE = { width: 375, height: 812 };
 const DESK = { width: 1920, height: 1080 };
 

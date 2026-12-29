@@ -4,7 +4,6 @@ import { SERVER_URL } from './hosts.ts';
 import { proposalCard } from './proposal.ts';
 
 // Each test starts from a known calendar and leaves nothing: Nives has a usual weekly shift, the owner nothing.
-test.use({ cleanServer: true });
 
 const json = { 'content-type': 'application/json' };
 const ONE = 'Nives: il 31 lavoro dalle 8 alle 15';

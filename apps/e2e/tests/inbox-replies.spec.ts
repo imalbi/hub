@@ -2,8 +2,6 @@ import { dockOf } from './dock.ts';
 import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
 import { SERVER_URL } from './hosts.ts';
 
-test.use({ cleanServer: true });
-
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 async function createNote(pc: APIRequestContext, text: string): Promise<string> {

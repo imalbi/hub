@@ -1,6 +1,7 @@
 import { CalendarBlankIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Button } from '../../components/ui/button.tsx';
 import { ButtonGroup } from '../../components/ui/button-group.tsx';
 import { Calendar } from '../../components/ui/calendar.tsx';
 import { Chip } from '../../components/chip.tsx';
@@ -27,16 +28,16 @@ const drafts = createDraftStore<Kept<Fields>>();
 
 /** The card to type a post-it in: Invio saves, Esc closes. Mounted once by the desk shell. */
 export function NoteCapture() {
-  const { capturing, text } = useNotesUi();
+  const { capturing, text, editing } = useNotesUi();
   return (
     <Dialog
       open={capturing}
       onOpenChange={(next) => {
         if (next) return;
-        if (text === undefined) dropEmptied(drafts, 'new', ['text']);
+        if (text === undefined && !editing) dropEmptied(drafts, 'new', ['text']);
         closeCapture();
       }}
-      title={m.notes_new()}
+      title={editing ? m.notes_edit_title() : m.notes_new()}
       size="sm"
       className="bg-surface"
     >
@@ -49,20 +50,31 @@ export function NoteCapture() {
 function CaptureForm() {
   const trpc = useTRPC();
   const add = useMutation(trpc.notes.add.mutationOptions({ meta: { inlineError: true } }));
+  const edit = useMutation(trpc.notes.edit.mutationOptions({ meta: { inlineError: true } }));
   const [today] = useState(() => localDay(new Date()));
   const [hour] = useState(() => new Date().getHours());
-  const { day: preset, about: initialAbout, forDay, text: initialText } = useNotesUi();
+  const { day: preset, about: initialAbout, forDay, text: initialText, editing } = useNotesUi();
+  const tomorrow = addDays(today, 1);
+  const initialWhen: When = editing
+    ? editing.forDay === today
+      ? 'today'
+      : editing.forDay === tomorrow
+        ? 'tomorrow'
+        : 'other'
+    : forDay
+      ? 'other'
+      : (preset ?? (hour >= EVENING_HOUR ? 'tomorrow' : 'today'));
   const defaults: Fields = {
-    text: initialText ?? '',
-    when: forDay ? 'other' : (preset ?? (hour >= EVENING_HOUR ? 'tomorrow' : 'today')),
-    picked: forDay ?? addDays(today, 2),
-    about: initialAbout ?? null,
+    text: editing ? editing.text : (initialText ?? ''),
+    when: initialWhen,
+    picked: editing ? editing.forDay : (forDay ?? addDays(today, 2)),
+    about: editing ? (editing.about ?? null) : (initialAbout ?? null),
   };
   const draftForm = useFieldDraft<Fields>(drafts, 'new', defaults);
-  // Keep quoted captures in local state so an unsaved manual draft in `drafts` is never overwritten or dropped.
+  // Keep quoted/edited captures in local state so an unsaved manual draft in `drafts` is never overwritten or dropped.
   const [localFields, setLocalFields] = useState<Fields>(defaults);
   const form =
-    initialText === undefined
+    initialText === undefined && !editing
       ? draftForm
       : {
           fields: localFields,
@@ -84,17 +96,29 @@ function CaptureForm() {
     if (next && next >= today) pick(next);
     else setUnknownDay(true);
   }
-  const day = when === 'today' ? today : when === 'tomorrow' ? addDays(today, 1) : picked;
+  const day = when === 'today' ? today : when === 'tomorrow' ? tomorrow : picked;
   const ready = text.trim().length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(day);
+  const saving = editing ? edit.isPending : add.isPending;
+  const saveFailed = editing ? edit.isError : add.isError;
 
   async function save() {
-    if (!ready || add.isPending) return;
+    if (!ready || saving) return;
     try {
-      await add.mutateAsync({
-        text,
-        forDay: day,
-        about: about ? { ...about, title: about.title.slice(0, 200) } : undefined,
-      });
+      const nextAbout = about ? { ...about, title: about.title.slice(0, 200) } : undefined;
+      if (editing) {
+        await edit.mutateAsync({
+          id: editing.id,
+          text,
+          forDay: day,
+          about: about ? nextAbout : null,
+        });
+      } else {
+        await add.mutateAsync({
+          text,
+          forDay: day,
+          about: nextAbout,
+        });
+      }
       closeCapture();
       form.clear();
     } catch {
@@ -154,7 +178,13 @@ function CaptureForm() {
                 },
           ]}
         />
-        <p className="text-caption text-muted-foreground">{m.notes_save_hint()}</p>
+        {editing ? (
+          <Button size="md" disabled={!ready || saving} onClick={() => void save()}>
+            {m.notes_save()}
+          </Button>
+        ) : (
+          <p className="text-caption text-muted-foreground">{m.notes_save_hint()}</p>
+        )}
       </div>
       {choosing && (
         <div className="flex flex-col gap-sm rounded-md border border-border p-sm">
@@ -190,7 +220,7 @@ function CaptureForm() {
           />
         </div>
       )}
-      {add.isError && (
+      {saveFailed && (
         <p role="alert" className="text-caption text-danger">
           {m.notes_error()}
         </p>

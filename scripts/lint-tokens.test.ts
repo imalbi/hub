@@ -87,8 +87,8 @@ void test('a hand-written uppercase class is refused, the word in text is not', 
   assert.deepEqual(lintTokens(dir), []);
   for (const line of [
     '<h2 className="text-caption uppercase" />;',
-    '<h2 className="uppercase" />;',
-    '<h2 className="flex md:uppercase" />;',
+    '<span className="uppercase" />;',
+    '<span className="flex md:uppercase" />;',
     "const tone = sr ? 'sr-only' : 'text-caption uppercase';",
     '<span className={`w-xl uppercase ${tone}`} />;',
   ]) {
@@ -215,5 +215,72 @@ void test('a pill class that comes from a constant, local or imported, is refuse
   ]) {
     writeFileSync(file, `${allowed}\n`);
     assert.deepEqual(lintTokens(dir), [], allowed);
+  }
+});
+
+void test('a heading h1 to h3 needs a scale class or sr-only, following constants and expressions', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-lint-titles-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'components/ui'), { recursive: true });
+  writeFileSync(join(dir, 'components/ui/Heading.tsx'), '<h2>No scale inside ui</h2>;\n');
+  writeFileSync(
+    join(dir, 'styles.ts'),
+    [
+      "const base = 'm-0 text-label';",
+      'export const heading: string = `${base} text-muted-foreground`;',
+      "export const plain = 'text-muted-foreground';",
+      '',
+    ].join('\n'),
+  );
+  const file = join(dir, 'Page.tsx');
+  for (const allowed of [
+    '<h1 className="text-hero">Title</h1>',
+    '<h2 className="text-display">Title</h2>',
+    '<h2 className="text-heading">Title</h2>',
+    '<h2 className="text-title">Title</h2>',
+    '<h3 className="text-body">Title</h3>',
+    '<h3 className="text-label">Title</h3>',
+    '<h3 className="text-caption">Title</h3>',
+    '<h3 className="text-caps">Title</h3>',
+    '<h2 className="sr-only">Title</h2>',
+    '<h4>Minor</h4>',
+    "<h2 className={widget ? 'text-caps text-muted-foreground' : 'text-title'}>Title</h2>",
+    "<h2 className={`font-medium ${narrow ? 'text-title' : 'text-heading'}`}>Title</h2>",
+    "<h3 className={`text-title ${on ? 'text-foreground' : 'text-muted-foreground'}`}>Title</h3>",
+    '<h2 onClick={() => go()} className="text-title">Title</h2>',
+    "const h = 'm-0 text-label text-muted-foreground';\n<h3 className={h}>Title</h3>",
+    "const h = 'm-0 text-label';\nconst sub = `${h} mt-md`;\n<h3 className={sub}>Title</h3>",
+    "const h = 'text-title';\n<h2 className={on ? h : 'text-heading'}>Title</h2>",
+    "const h = on ? 'text-title' : 'text-heading';\n<h2 className={h}>Title</h2>",
+    "import { heading } from './styles';\n<h3 className={heading}>Title</h3>",
+    "import { plain, heading as h } from './styles.ts';\n<h3 className={`${h} ${plain}`}>Title</h3>",
+    '// raw-title: styled by parent\n<h2>Title</h2>',
+    '<h3\n  // raw-title: inherits text-label from section\n  className="font-semibold"\n>Title</h3>',
+    '// never a bare <h2> here',
+  ]) {
+    writeFileSync(file, `${allowed}\n`);
+    assert.deepEqual(lintTokens(dir), [], allowed);
+  }
+  for (const [refused, tag] of [
+    ['<h2>Title</h2>', '<h2>'],
+    ['<h1 className="font-semibold">Title</h1>', '<h1>'],
+    ['<h3 className="text-muted-foreground">Title</h3>', '<h3>'],
+    ['<h2 className="text-title-extra">Title</h2>', '<h2>'],
+    ['<h2 className="md:text-title">Title</h2>', '<h2>'],
+    ['<h2 className="text-readout">42</h2>', '<h2>'],
+    ["const plain = 'text-muted-foreground';\n<h3 className={plain}>Title</h3>", '<h3>'],
+    ['const h = \'text-title\';\n<h2 className="h">Title</h2>', '<h2>'],
+    ["import { plain } from './styles';\n<h2 className={plain}>Title</h2>", '<h2>'],
+    ['// raw-title:\n<h2>Title</h2>', '<h2>'],
+    ['<h2 onClick={() => go()}\n  className="font-semibold"\n>Title</h2>', '<h2>'],
+  ] as const) {
+    writeFileSync(file, `${refused}\n`);
+    const found = lintTokens(dir);
+    assert.deepEqual(
+      found.map((v) => v.rule),
+      ['raw-title'],
+      refused,
+    );
+    assert.ok(found[0]?.text.includes(tag), refused);
   }
 });
