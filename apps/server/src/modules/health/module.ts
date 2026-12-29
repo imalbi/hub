@@ -16,6 +16,7 @@ export async function readFreeDiskBytes(): Promise<number | undefined> {
 
 export const healthModule = defineModule({
   name: 'health',
+  benefit: 'lo stato del server: se risponde, da quanto, disco e batteria',
   runsOn: 'any',
   create: () => ({
     router: protectedProcedure.query(async ({ ctx }) => {

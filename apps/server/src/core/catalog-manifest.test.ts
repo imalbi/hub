@@ -150,7 +150,7 @@ void test('manifest accepts dependency metadata and semver ranges while rejectin
     assert.throws(() => parseCatalogManifest({ ...manifest, modules: [{ ...entry, minHubVersion }] }));
 });
 
-void test('catalog module source rejects node_modules and package.json without a regular lockfile', async (t) => {
+void test('catalog module source never copies node_modules and rejects package.json without a regular lockfile', async (t) => {
   const root = await scratch(t);
   const module = join(root, 'sample');
   await mkdir(module);
@@ -160,7 +160,11 @@ void test('catalog module source rejects node_modules and package.json without a
   await writeFile(join(module, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0');
   assert.equal(await resolveSafeModulePath(root, 'sample'), module);
   await mkdir(join(module, 'node_modules'));
-  await assert.rejects(() => resolveSafeModulePath(root, 'sample'), /node_modules/);
+  await writeFile(join(module, 'node_modules', 'left.js'), '');
+  assert.equal(await resolveSafeModulePath(root, 'sample'), module);
+  const installed = join(root, 'installed');
+  await copyModuleAtomically(module, installed, 'sample');
+  await assert.rejects(() => lstat(join(installed, 'sample', 'node_modules')), { code: 'ENOENT' });
 });
 
 void test('catalog updates preserve nested local files while incoming defaults win', async (t) => {

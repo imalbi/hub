@@ -222,6 +222,7 @@ export type ModuleDefinition = {
   tools?: readonly string[];
   runsOn?: ModuleRunsOn;
   setupNote?: (config: unknown) => string | undefined;
+  benefit?: string;
   personalData?: PersonalData;
   specialist?: ModuleSpecialistSpec;
   migrations?: string;
@@ -257,6 +258,8 @@ export function defineModule<
   runsOn?: ModuleRunsOn;
   /** Impostazioni shows this note in the module's row while it is on and still unusable (Italian text, like a schema `title`). */
   setupNote?: (config: unknown) => string | undefined;
+  /** Short Italian noun phrase describing what the module gives, no final full stop. */
+  benefit?: string;
   /** The owner's data this module keeps, for Impostazioni > Privacy (Italian). Fields marked `privacy: true` go there too. */
   personalData?: PersonalData;
   specialist?: ModuleSpecialistSpec<

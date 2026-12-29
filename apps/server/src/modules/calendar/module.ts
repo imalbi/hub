@@ -18,6 +18,7 @@ const CALENDAR_SPECIALIST_PROMPT = [
 
 export const calendarModule = defineModule({
   name: 'calendar',
+  benefit: "l'agenda, i turni e il brief della giornata",
   coreDb: true,
   provides: ['calendar', 'people'],
   personalData: { label: 'Calendario', holds: 'Impegni, turni, persone e luoghi' },

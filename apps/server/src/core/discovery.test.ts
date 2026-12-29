@@ -174,7 +174,13 @@ void test('an off discovered module is not created and its database file is left
   const listed = (await off.inject('/trpc/settings.modules')).json().result.data;
   assert.deepEqual(
     listed.find((m: { name: string }) => m.name === 'hello'),
-    { name: 'hello', kind: 'private', status: 'off', hasConfig: true },
+    {
+      name: 'hello',
+      kind: 'private',
+      status: 'off',
+      hasConfig: true,
+      benefit: 'un saluto di esempio, utile per scrivere un modulo nuovo',
+    },
   );
   await off.close();
   assert.deepEqual(await readFile(moduleDb), before.bytes);

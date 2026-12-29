@@ -368,13 +368,22 @@ void test('B13: settings.modules marks remote modules without schema; a node mod
         remote: z.literal(true).optional(),
         hasConfig: z.boolean(),
         note: z.string().optional(),
+        benefit: z.string().optional(),
+        usedBy: z.array(z.string()).optional(),
       }),
     )
     .parse(envelope.parse(res.json()).result.data);
 
   assert.deepEqual(
     rows.find((row) => row.name === 'audio'),
-    { name: 'audio', kind: 'public', status: 'on', remote: true, hasConfig: false },
+    {
+      name: 'audio',
+      kind: 'public',
+      status: 'on',
+      remote: true,
+      hasConfig: false,
+      benefit: 'volume, uscita audio e microfono del PC',
+    },
   );
   assert.deepEqual(
     rows.find((row) => row.name === 'desktop-mod'),

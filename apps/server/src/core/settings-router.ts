@@ -327,16 +327,44 @@ export function createSettingsRouter({
           configPath && list.some(({ setupNote }) => setupNote)
             ? await readConfigJson(configPath).catch(() => ({}))
             : {};
-        return list.map(({ name, kind, status, reason, schema, setupNote, configPath: at, remote, missingTools }) => ({
-          name,
-          kind,
-          status,
-          reason: status === 'off' ? reason : undefined,
-          ...(remote ? { remote: true } : {}),
-          hasConfig: schema !== undefined && !remote,
-          note: status === 'on' ? noteOf(setupNote, getAt(file, at)) : undefined,
-          ...(status === 'on' && missingTools && missingTools.length > 0 ? { missingTools: [...missingTools] } : {}),
-        }));
+        return list.map(
+          ({
+            name,
+            kind,
+            status,
+            reason,
+            schema,
+            setupNote,
+            configPath: at,
+            remote,
+            missingTools,
+            benefit,
+            provides,
+          }) => {
+            const targets = new Set([name, ...(provides ?? [])]);
+            const usedBy = list
+              .filter(
+                (other) =>
+                  other.name !== name &&
+                  [...(other.requires ?? []), ...Object.keys(other.optional ?? {})].some((dep) => targets.has(dep)),
+              )
+              .map((other) => other.name);
+            return {
+              name,
+              kind,
+              status,
+              reason: status === 'off' ? reason : undefined,
+              ...(remote ? { remote: true } : {}),
+              hasConfig: schema !== undefined && !remote,
+              note: status === 'on' ? noteOf(setupNote, getAt(file, at)) : undefined,
+              ...(status === 'on' && missingTools && missingTools.length > 0
+                ? { missingTools: [...missingTools] }
+                : {}),
+              ...(benefit !== undefined ? { benefit } : {}),
+              ...(usedBy.length > 0 ? { usedBy } : {}),
+            };
+          },
+        );
       }),
 
     /** One module's JSON Schema and its stored value, with every secret replaced by `{ set: true }` (or absent). */

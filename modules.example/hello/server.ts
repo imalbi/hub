@@ -19,6 +19,7 @@ const PHRASES = [
 
 export default defineModule({
   name: 'hello',
+  benefit: 'un saluto di esempio, utile per scrivere un modulo nuovo',
   zones: ['hello'],
   // Declaring the folder gives the module its own SQLite file, `deps.db`, migrated before `create` runs.
   migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),

@@ -110,7 +110,7 @@ void test('modulesOff leaves a public module uncreated: its calls are NOT_FOUND 
   const modules = (await app.inject('/trpc/settings.modules')).json().result.data;
   assert.deepEqual(
     modules.find((m: { name: string }) => m.name === 'pomodoro'),
-    { name: 'pomodoro', kind: 'public', status: 'off', hasConfig: true },
+    { name: 'pomodoro', kind: 'public', status: 'off', hasConfig: true, benefit: 'il timer di concentrazione a fasi' },
   );
   assert.equal(modules.find((m: { name: string }) => m.name === 'audio').status, 'on');
   // The protected list a phone may read carries names only, and not the module that is off.

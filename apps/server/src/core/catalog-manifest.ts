@@ -151,7 +151,8 @@ export function deriveSourceId(url: string, existingIds: ReadonlySet<string>): s
 export async function assertNoSymlinks(dir: string): Promise<void> {
   const entries = await readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
-    if (entry.name === 'node_modules') throw new Error('Committed node_modules is not allowed in module');
+    // Local installs of whoever writes the module: never read, never copied.
+    if (entry.name === 'node_modules') continue;
     if (entry.name === '.git') throw new Error('Nested .git directory is not allowed in module');
     const full = join(dir, entry.name);
     const info = await lstat(full);
@@ -203,7 +204,7 @@ async function copyTreeNoSymlinks(sourceDir: string, targetDir: string): Promise
   await mkdir(targetDir, { recursive: true });
   const entries = await readdir(sourceDir);
   for (const name of entries) {
-    if (name === 'node_modules') throw new Error('Committed node_modules is not allowed in module');
+    if (name === 'node_modules') continue;
     if (name === '.git') throw new Error('Nested .git directory is not allowed in module');
     const src = join(sourceDir, name);
     const dst = join(targetDir, name);

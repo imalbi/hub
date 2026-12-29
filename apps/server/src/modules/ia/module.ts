@@ -6,6 +6,7 @@ import { createIaService } from './service.ts';
 
 export const iaModule = defineModule({
   name: 'ia',
+  benefit: "il modello che risponde all'assistente e scrive i pareri",
   coreDb: true,
   provides: ['llm'],
   runsOn: 'any',

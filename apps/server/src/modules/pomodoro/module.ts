@@ -4,6 +4,7 @@ import { createPomodoro } from './live.ts';
 import { configSchema } from './config.ts';
 export const pomodoroModule = defineModule({
   name: 'pomodoro',
+  benefit: 'il timer di concentrazione a fasi',
   provides: ['pomodoro-durations'],
   coreDb: true,
   config: configSchema,

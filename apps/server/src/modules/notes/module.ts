@@ -5,6 +5,7 @@ import { notesSearchSource } from './search.ts';
 
 export const notesModule = defineModule({
   name: 'notes',
+  benefit: 'i post-it e i promemoria con la data',
   coreDb: true,
   personalData: { label: 'Post-it', holds: 'Note e promemoria' },
   create({ db, capabilities }) {

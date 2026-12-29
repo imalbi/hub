@@ -142,6 +142,18 @@ export function ModulePage({ name }: { name: string }) {
             </ActionButton>
           </div>
         </div>
+        {info.benefit && (
+          <p className="text-label text-muted-foreground">
+            {enabled
+              ? m.settings_benefit_on({ benefit: info.benefit })
+              : m.settings_benefit_off({ benefit: info.benefit })}
+          </p>
+        )}
+        {info.usedBy && info.usedBy.length > 0 && (
+          <p className="text-label text-muted-foreground">
+            {m.settings_used_by({ modules: info.usedBy.map(moduleLabel).join(', ') })}
+          </p>
+        )}
         {(info.status === 'off' || info.remote) && enabledEdit === null && (
           <p className="text-label text-muted-foreground">
             {info.reason === 'other-node' || info.remote

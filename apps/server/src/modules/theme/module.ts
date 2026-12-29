@@ -6,6 +6,7 @@ import { createCustomThemesLive } from './router.ts';
 import { configSchema } from './config.ts';
 export const themeModule = defineModule({
   name: 'theme',
+  benefit: 'i tuoi temi salvati e la scelta del tema del PC',
   runsOn: 'any',
   coreDb: true,
   config: configSchema,

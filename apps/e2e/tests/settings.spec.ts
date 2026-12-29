@@ -415,6 +415,9 @@ if (example) {
     page,
   }) => {
     await page.goto('/desk/settings/hello');
+    await expect(
+      page.getByText('Se lo spegni perdi: un saluto di esempio, utile per scrivere un modulo nuovo.', { exact: true }),
+    ).toBeVisible();
     const greeting = page.getByRole('textbox', { name: 'Saluto', exact: true });
     await expect(greeting).toHaveAccessibleDescription(/La frase che il modulo mostra\./);
     const interval = page.getByRole('group', { name: 'Intervallo', exact: true });

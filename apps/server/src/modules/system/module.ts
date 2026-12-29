@@ -6,6 +6,7 @@ import { configSchema } from './config.ts';
 import { caelestiaReplaced } from './shell.ts';
 const definition = defineModule({
   name: 'system',
+  benefit: 'blocco, sospensione, spegnimento e monitor del PC',
   runsOn: 'capability:desktop',
   config: configSchema,
   create({ config, run, localEngineMemory }) {

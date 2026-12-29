@@ -4,6 +4,7 @@ import { createAudioLive } from './live.ts';
 import { configSchema } from './config.ts';
 export const audioModule = defineModule({
   name: 'audio',
+  benefit: 'volume, uscita audio e microfono del PC',
   runsOn: 'capability:desktop',
   tools: ['pw-dump', 'wpctl'],
   config: configSchema,

@@ -21,6 +21,11 @@ export type ModuleInfo = {
   configPath: readonly string[];
   /** A short Italian note when the module is on but its config leaves it unusable; `undefined` when nothing is missing. */
   setupNote?: (config: unknown) => string | undefined;
+  /** Short Italian noun phrase describing what the module gives, no final full stop. */
+  benefit?: string;
+  provides?: readonly string[];
+  requires?: readonly string[];
+  optional?: Record<string, string>;
   /** What the module keeps about the owner, in Italian; absent when the module declares nothing. */
   personalData?: PersonalData;
   /** Declared program names absent from PATH on the node running this module. */

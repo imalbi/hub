@@ -211,6 +211,10 @@ export function createAppRouter<const T extends readonly ModuleDefinition[]>(
       schema: configSchemaOf(definition.settingsSchema ?? definition.config),
       configPath: definition.name === 'ia' ? ['assistant'] : [definition.name],
       setupNote: definition.setupNote,
+      benefit: definition.benefit,
+      provides: definition.provides,
+      requires: definition.requires,
+      optional: definition.optional,
       personalData: definition.personalData,
     } as const;
     // A module that is off is not created: no router, no timers. tRPC answers NOT_FOUND for its paths, and

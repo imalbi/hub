@@ -198,6 +198,14 @@ void test('catalog service enforces hardened git args, manages sources, and pres
   const failedSync = await catalog.syncSource({ id: added.id });
   assert.equal(failedSync.ok, false);
   assert.equal((await catalog.state()).sources[0]?.syncError, 'Git fetch failed');
+
+  // A missing clone (database moved to another machine) is cloned again, even if the fetch after it fails.
+  await rm(join(reposDir, added.id), { recursive: true });
+  assert.ok((await catalog.state()).sources[0]?.manifestError);
+  const restarted = createCatalogService({ db, run, jobs, reposDir, installedDir, localDir });
+  t.after(() => restarted.close());
+  await restarted.syncSource({ id: added.id });
+  assert.equal((await restarted.state()).sources[0]?.manifestError, null);
   failFetch = false;
 
   // Invalid upstream manifest rolls back to previous commit.

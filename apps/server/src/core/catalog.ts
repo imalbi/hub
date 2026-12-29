@@ -328,6 +328,33 @@ export function createCatalogService({
     };
   }
 
+  /**
+   * A database that moved to another machine (the deploy never ships the clones) keeps its sources but not their
+   * folders: clone them again, or every module of the catalog reads as gone.
+   */
+  async function restoreClone(source: typeof moduleSources.$inferSelect) {
+    if (existsSync(source.localPath)) return source;
+    const localPath = join(reposDir, source.id);
+    if (!existsSync(localPath)) {
+      await mkdir(reposDir, { recursive: true });
+      const cloned = await git(['clone', '--depth', '1', '--', source.url, localPath]);
+      if (cloned.code !== 0) {
+        await rm(localPath, { recursive: true, force: true });
+        return source;
+      }
+    }
+    const restored = { localPath, commitSha: await readHeadSha(localPath), syncError: null };
+    await db.update(moduleSources).set(restored).where(eq(moduleSources.id, source.id));
+    return { ...source, ...restored };
+  }
+
+  void queue
+    .add(async () => {
+      for (const source of await db.select().from(moduleSources)) await restoreClone(source);
+    })
+    // Offline or shutting down: "Aggiorna catalogo" tries again.
+    .catch(() => undefined);
+
   function addSource({ url }: { url: string }) {
     return queue.add(async () => {
       if (!isAllowedGitUrl(url)) {
@@ -378,8 +405,9 @@ export function createCatalogService({
 
   function syncSource({ id }: { id: string }) {
     return queue.add(async () => {
-      const [source] = await db.select().from(moduleSources).where(eq(moduleSources.id, id));
-      if (!source) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
+      const [stored] = await db.select().from(moduleSources).where(eq(moduleSources.id, id));
+      if (!stored) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
+      const source = await restoreClone(stored);
 
       async function refuse(error: string) {
         await db.update(moduleSources).set({ syncError: error }).where(eq(moduleSources.id, id));

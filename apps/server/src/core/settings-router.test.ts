@@ -868,3 +868,71 @@ void test('IA settings include assistant.parallel and both ia save and saveCore 
   assert.equal(notifiedParallel, 2);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).assistant.parallel, 2);
 });
+
+void test(
+  'modules returns benefit and usedBy matched by name or provides, omitting usedBy when empty',
+  { timeout: 10_000 },
+  async (t) => {
+    const db = openDb(':memory:');
+    const files = createFiles();
+    const jobs = createJobRunner(db, streamSpawn, 2);
+    t.after(async () => {
+      jobs.close();
+      await files.close();
+      db.$client.close();
+    });
+    const states = createModuleStates();
+    states.set({
+      name: 'provider',
+      kind: 'public',
+      status: 'on',
+      configPath: ['provider'],
+      benefit: 'le previsioni del tempo in Oggi',
+      provides: ['forecast'],
+    });
+    states.set({
+      name: 'req-by-cap',
+      kind: 'private',
+      status: 'on',
+      configPath: ['modules', 'req-by-cap'],
+      requires: ['forecast'],
+    });
+    states.set({
+      name: 'opt-by-name',
+      kind: 'private',
+      status: 'off',
+      configPath: ['modules', 'opt-by-name'],
+      optional: { provider: 'Integrazione opzionale' },
+    });
+    states.set({
+      name: 'opt-by-cap',
+      kind: 'public',
+      status: 'on',
+      configPath: ['opt-by-cap'],
+      optional: { forecast: 'Mostra le previsioni' },
+      requires: ['opt-by-cap'],
+    });
+    const caller = createSettingsRouter({ states }).createCaller({
+      db,
+      files,
+      jobs,
+      run: createFakeDesktop(),
+      config: emptyConfig,
+      client: { kind: 'loopback' },
+      remoteAddress: '',
+      sockets: createDeviceSockets(),
+      restart: () => false,
+    });
+    const byName = new Map((await caller.modules()).map((entry) => [entry.name, entry]));
+    const provider = byName.get('provider');
+    assert.equal(provider?.benefit, 'le previsioni del tempo in Oggi');
+    assert.deepEqual(provider?.usedBy, ['opt-by-cap', 'opt-by-name', 'req-by-cap']);
+
+    const reqByCap = byName.get('req-by-cap');
+    assert.equal(reqByCap?.benefit, undefined);
+    assert.equal('usedBy' in (reqByCap ?? {}), false);
+
+    const optByCap = byName.get('opt-by-cap');
+    assert.equal('usedBy' in (optByCap ?? {}), false);
+  },
+);
