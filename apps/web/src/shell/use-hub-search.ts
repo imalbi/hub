@@ -1,7 +1,7 @@
+import { useDebouncedValue } from '@mantine/hooks';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTRPC } from '../lib/trpc.ts';
-import { useDebouncedValue } from '../lib/use-debounced-value.ts';
 import { moduleLabel } from '../settings/module-label.ts';
 
 const MIN = 2;
@@ -14,7 +14,7 @@ export const hubDay = (day: string | null) => day?.split('-').toReversed().join(
 export function useHubSearch(query: string, { limit, enabled }: { limit: number; enabled: boolean }) {
   const trpc = useTRPC();
   const trimmed = query.trim();
-  const asked = useDebouncedValue(trimmed, trimmed.length < MIN ? 0 : DELAY);
+  const [asked] = useDebouncedValue(trimmed, trimmed.length < MIN ? 0 : DELAY);
   const answer = useQuery(
     trpc.search.all.queryOptions(
       { query: asked, limit },

@@ -347,7 +347,7 @@ test('Angoli scales the surface and panel radius, leaves pills alone and persist
 test('Vetro off removes the blur from the rail and dock, and persists', async ({ page }) => {
   await page.goto('/desk/media');
   const rail = page.getByRole('navigation', { name: 'Zone' });
-  await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+  await expect(page.locator('main').getByRole('region', { name: 'Media', exact: true })).toBeVisible();
   await expect(dockOf(page).locator(':scope > div').first()).toBeVisible();
   const blurred = async () => [await blurOf(rail), await blurOf(dockOf(page).locator(':scope > div').first())];
   expect((await blurred()).every((filter) => filter.startsWith('blur('))).toBe(true);
@@ -358,7 +358,7 @@ test('Vetro off removes the blur from the rail and dock, and persists', async ({
   await page.reload();
   await expect(page.getByRole('switch', { name: 'Vetro' })).toHaveAttribute('aria-checked', 'false');
   await page.goto('/desk/media');
-  await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+  await expect(page.locator('main').getByRole('region', { name: 'Media', exact: true })).toBeVisible();
   expect(await blurred()).toEqual(['none', 'none']);
   await page.keyboard.press('Escape');
   expect(await blurOf(dockOf(page).locator(':scope > div').first())).toBe('none');
@@ -391,7 +391,7 @@ async function openMedia(page: Page, theme: string) {
   await page.goto('/desk/settings/appearance');
   await chooseTheme(page, theme);
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Media', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+  await expect(page.locator('main').getByRole('region', { name: 'Media', exact: true })).toBeVisible();
 }
 
 test('Vetro frosts the rail and dock on dark and light themes alike, and off removes it', async ({ page, pc }) => {

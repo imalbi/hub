@@ -9,7 +9,7 @@ const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
 // Each page with a landmark that proves it has rendered, so "nothing here" below cannot pass on an empty screen.
 const pages = [
-  { path: '/desk/media', landmark: { role: 'region', name: 'Player musicale' } },
+  { path: '/desk/media', landmark: { role: 'region', name: 'Media' } },
   { path: '/desk/system', landmark: { role: 'region', name: 'Questo PC' } },
   { path: '/desk/devices', landmark: { role: 'region', name: 'Chi ha accesso' } },
   { path: '/desk/settings', landmark: { role: 'navigation', name: 'Sezioni' } },
@@ -18,7 +18,7 @@ const pages = [
 // Zone pages and Panoramica share one surface.
 const surfacePages = [
   { path: '/desk', landmark: { role: 'region', name: 'Widget' } },
-  { path: '/desk/media', landmark: { role: 'region', name: 'Player musicale' } },
+  { path: '/desk/media', landmark: { role: 'region', name: 'Media' } },
   { path: '/desk/system', landmark: { role: 'region', name: 'Questo PC' } },
   { path: '/desk/devices', landmark: { role: 'region', name: 'Chi ha accesso' } },
 ] as const;

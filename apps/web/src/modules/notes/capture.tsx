@@ -27,13 +27,13 @@ const drafts = createDraftStore<Kept<Fields>>();
 
 /** The card to type a post-it in: Invio saves, Esc closes. Mounted once by the desk shell. */
 export function NoteCapture() {
-  const { capturing } = useNotesUi();
+  const { capturing, text } = useNotesUi();
   return (
     <Dialog
       open={capturing}
       onOpenChange={(next) => {
         if (next) return;
-        dropEmptied(drafts, 'new', ['text']);
+        if (text === undefined) dropEmptied(drafts, 'new', ['text']);
         closeCapture();
       }}
       title={m.notes_new()}
@@ -51,13 +51,24 @@ function CaptureForm() {
   const add = useMutation(trpc.notes.add.mutationOptions({ meta: { inlineError: true } }));
   const [today] = useState(() => localDay(new Date()));
   const [hour] = useState(() => new Date().getHours());
-  const { day: preset, about: initialAbout, forDay } = useNotesUi();
-  const form = useFieldDraft<Fields>(drafts, 'new', {
-    text: '',
+  const { day: preset, about: initialAbout, forDay, text: initialText } = useNotesUi();
+  const defaults: Fields = {
+    text: initialText ?? '',
     when: forDay ? 'other' : (preset ?? (hour >= EVENING_HOUR ? 'tomorrow' : 'today')),
     picked: forDay ?? addDays(today, 2),
     about: initialAbout ?? null,
-  });
+  };
+  const draftForm = useFieldDraft<Fields>(drafts, 'new', defaults);
+  // Keep quoted captures in local state so an unsaved manual draft in `drafts` is never overwritten or dropped.
+  const [localFields, setLocalFields] = useState<Fields>(defaults);
+  const form =
+    initialText === undefined
+      ? draftForm
+      : {
+          fields: localFields,
+          change: (changes: Partial<Fields>) => setLocalFields((prev) => ({ ...prev, ...changes })),
+          clear: () => setLocalFields(defaults),
+        };
   const { text, when, picked, about } = form.fields;
   const [choosing, setChoosing] = useState(false);
   const [typedDay, setTypedDay] = useState('');

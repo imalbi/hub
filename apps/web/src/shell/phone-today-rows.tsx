@@ -1,6 +1,10 @@
+import { NoteIcon } from '@phosphor-icons/react';
 import { TodayLineAction, TodayLineLink } from '../components/today-row.tsx';
+import { SwipeActions } from '../components/ui/swipe-actions.tsx';
 import type { TodayLine } from '../lib/module-ui.ts';
 import type { Note } from '../modules/notes/days.ts';
+import { useNoteActions } from '../modules/notes/use-notes.ts';
+import { m } from '../paraglide/messages.js';
 
 /** The rows the phone Oggi's day cards share beside `PhoneEntryRow`; the spacer keeps them on the entries' column. */
 function Spacer() {
@@ -34,15 +38,35 @@ export function PhoneLineRow({ line }: { line: TodayLine }) {
 }
 
 export function PhoneNoteRow({ note, caption }: { note: Note; caption: string }) {
+  const actions = useNoteActions();
   return (
     <li className="min-w-0">
-      <div className="flex min-h-touch min-w-0 items-center gap-sm py-xs">
-        <Spacer />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-label font-medium text-foreground">{note.text}</span>
-          <span className="block truncate text-caption text-muted-foreground">{caption}</span>
-        </span>
-      </div>
+      <SwipeActions
+        label={note.text}
+        className="-mx-md"
+        surfaceClassName="bg-surface"
+        action={{
+          id: 'remove',
+          label: m.notes_remove(),
+          ariaLabel: m.notes_remove_named({ text: note.text }),
+          icon: <NoteIcon aria-hidden="true" />,
+          tone: 'neutral',
+          removes: true,
+          onAction: () => actions.remove(note),
+        }}
+        statusText={{
+          done: () => m.notes_removed(),
+          failed: () => m.palette_error(),
+        }}
+      >
+        <div className="flex min-h-touch min-w-0 items-center gap-sm px-md py-xs">
+          <Spacer />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-label font-medium text-foreground">{note.text}</span>
+            <span className="block truncate text-caption text-muted-foreground">{caption}</span>
+          </span>
+        </div>
+      </SwipeActions>
     </li>
   );
 }

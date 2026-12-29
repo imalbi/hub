@@ -8,6 +8,7 @@ import { useNodeState } from '../lib/node-state.ts';
 import { isPeerOfflineError } from '../lib/peer-error.ts';
 import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
+import { appendQuotedDraft } from '../components/selection-bar-layout.ts';
 import { openQuestion } from './chat-days.ts';
 import {
   type AssistantAnswer,
@@ -71,6 +72,8 @@ export interface AssistantStateValue {
   submitAsk: (text: string, clarification?: { question: string; reply: string; historyId: number | null }) => void;
   /** A question typed in the desk bar: sent, or left in the draft while the chat cannot take it. */
   askFromBar: (text: string) => void;
+  /** Opens the assistant panel and appends a quoted selection to the composer without sending. */
+  openWithQuote: (text: string) => void;
   barAsks: number;
   /** True once per askFromBar, for the chat view that takes the focus. */
   claimBarFocus: () => boolean;
@@ -85,7 +88,13 @@ export interface AssistantStateValue {
 
 const AssistantStateContext = createContext<AssistantStateValue | null>(null);
 
-function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean }): AssistantStateValue {
+function useAssistantController({
+  onAssistantPage,
+  onOpenPanel,
+}: {
+  onAssistantPage: boolean;
+  onOpenPanel?: () => void;
+}): AssistantStateValue {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
@@ -323,6 +332,12 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     else submitAsk(text, undefined, true);
   }
 
+  function openWithQuote(text: string) {
+    setDraft((current) => appendQuotedDraft(current, text));
+    setBarAsks((count) => count + 1);
+    onOpenPanel?.();
+  }
+
   // The chat that takes the focus may mount after the question (Inbox on the Assistente page), so a count is claimed.
   function claimBarFocus() {
     if (claimedBarAsksRef.current === barAsks) return false;
@@ -363,12 +378,18 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
   }
 
   // `edited` is a proposal's input after the owner's edit: the collapsed row shows what was really saved.
-  function markApproval(item: TrackedApproval['item'], status: ApprovalStatus, edited?: Record<string, unknown>) {
+  function markApproval(
+    item: TrackedApproval['item'],
+    status: ApprovalStatus,
+    edited?: Record<string, unknown>,
+    createdId?: string,
+  ) {
     setResolvedApprovals((prev) => ({
       ...prev,
       [item.id]: {
         item: edited ? { ...item, input: edited } : item,
         status,
+        ...(createdId ? { createdId } : {}),
       },
     }));
   }
@@ -382,8 +403,12 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     // The live list drops the item before the answer arrives: held here, the card stays mounted and keeps its state.
     markApproval(item, 'pending');
     try {
-      await confirmMutation.mutateAsync({ id: item.id, confirmed: true, ...(edited ? { input: edited } : {}) });
-      markApproval(item, 'approved', edited);
+      const answer = await confirmMutation.mutateAsync({
+        id: item.id,
+        confirmed: true,
+        ...(edited ? { input: edited } : {}),
+      });
+      markApproval(item, 'approved', edited, answer.id);
       await refreshAfterAction(queryClient);
     } catch (error) {
       if (isPeerOfflineError(error)) {
@@ -459,6 +484,7 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
     beginBackgroundRun: () => beginBackgroundRun(),
     submitAsk,
     askFromBar,
+    openWithQuote,
     barAsks,
     claimBarFocus,
     handleComposerSubmit,
@@ -475,13 +501,16 @@ function useAssistantController({ onAssistantPage }: { onAssistantPage: boolean 
 export function AssistantStateProvider({
   children,
   assistantOpen = false,
+  onOpenPanel,
 }: {
   children: ReactNode;
   assistantOpen?: boolean;
+  onOpenPanel?: () => void;
 }) {
   const { pathname } = useLocation();
   const value = useAssistantController({
     onAssistantPage: pathname.replace(/\/$/, '') === '/desk/assistant' || assistantOpen,
+    onOpenPanel,
   });
   return <AssistantStateContext.Provider value={value}>{children}</AssistantStateContext.Provider>;
 }

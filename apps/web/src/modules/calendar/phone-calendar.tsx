@@ -1,4 +1,5 @@
 import { CaretLeftIcon, CaretRightIcon, PlusIcon } from '@phosphor-icons/react';
+import { useEffect } from 'react';
 import { EmptyState } from '../../components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
 import { addDays } from '../../lib/day.ts';
@@ -20,6 +21,7 @@ import {
   type DayEntry,
   type Show,
 } from './days.ts';
+import { matchesHighlight, useCalendarHighlight } from './highlight.ts';
 import { PhoneEntryRow } from './phone-entry-row.tsx';
 import { useEvents } from './use-calendar.tsx';
 import { PhonePage } from '../../components/phone-page.tsx';
@@ -78,6 +80,11 @@ export function PhoneCalendar({
   const byDay = entriesByDay(events.data ?? [], items);
   const shown = new Map([...byDay].map(([day, entries]) => [day, filterEntries(entries, show)] as const));
   const list = agendaDays(shown, selected, AGENDA_LOOKAHEAD_DAYS);
+  const litId = useCalendarHighlight(list.flatMap(({ entries }) => entries));
+  useEffect(() => {
+    if (!litId) return;
+    document.querySelector('[data-calendar-lit="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [litId]);
 
   return (
     <PhonePage
@@ -163,11 +170,18 @@ export function PhoneCalendar({
               <h2 className="px-2xs text-caps text-muted-foreground">{daySectionHeading(day, today)}</h2>
               <div className="rounded-lg border border-border bg-surface px-md py-2xs">
                 <ul className="flex flex-col divide-y divide-dashed divide-border">
-                  {entries.map((entry) => (
-                    <li key={entry.id} className="min-w-0">
-                      <PhoneEntryRow entry={entry} lead={entry.time ?? ''} onOpen={open} />
-                    </li>
-                  ))}
+                  {entries.map((entry) => {
+                    const lit = matchesHighlight(entry, litId);
+                    return (
+                      <li
+                        key={entry.id}
+                        data-calendar-lit={lit || undefined}
+                        className={`min-w-0 ${lit ? 'calendar-highlight -mx-xs rounded-md px-xs' : ''}`}
+                      >
+                        <PhoneEntryRow entry={entry} lead={entry.time ?? ''} onOpen={open} />
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             </section>

@@ -380,61 +380,75 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
                               },
                             },
                           ]
-                        : text === 'mi sono svegliato tardi, ho un’ora'
-                          ? [{ name: 'study_redoDay', arguments: { minutes: 60 } }]
-                          : text?.startsWith('Nives: ')
-                            ? [
-                                {
-                                  name: 'calendar_addShifts',
-                                  arguments: {
-                                    person: 'Nives',
-                                    days: text.includes('settimana')
-                                      ? [
-                                          { day: '2027-01-04', start: '08:00', end: '14:00' },
-                                          { day: '2027-01-05', start: '08:00', end: '14:00' },
-                                          { day: '2027-01-06', start: null, end: null },
-                                          { day: '2027-01-07', start: '08:00', end: '15:00' },
-                                          { day: '2027-01-08', start: '15:00', end: '19:00' },
-                                          { day: '2027-01-09', start: '09:00', end: '13:00' },
-                                        ]
-                                      : [{ day: '2026-12-31', start: '08:00', end: '15:00' }],
-                                  },
+                        : text?.startsWith('ripeti il corso')
+                          ? [
+                              {
+                                name: 'calendar_addSeries',
+                                arguments: {
+                                  title: 'Corso di nuoto',
+                                  kind: 'event',
+                                  person: null,
+                                  days: [{ weekday: 3, start: '18:00', end: '19:00' }],
+                                  fromDay: '2026-12-14',
+                                  untilDay: null,
                                 },
-                              ]
-                            : text?.startsWith('segna ')
-                              ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
-                              : text === 'prepara la scrivania'
-                                ? [
-                                    {
-                                      name: 'hub_askClarification',
-                                      arguments: { question: 'Quale uscita audio vuoi usare?' },
+                              },
+                            ]
+                          : text === 'mi sono svegliato tardi, ho un’ora'
+                            ? [{ name: 'study_redoDay', arguments: { minutes: 60 } }]
+                            : text?.startsWith('Nives: ')
+                              ? [
+                                  {
+                                    name: 'calendar_addShifts',
+                                    arguments: {
+                                      person: 'Nives',
+                                      days: text.includes('settimana')
+                                        ? [
+                                            { day: '2027-01-04', start: '08:00', end: '14:00' },
+                                            { day: '2027-01-05', start: '08:00', end: '14:00' },
+                                            { day: '2027-01-06', start: null, end: null },
+                                            { day: '2027-01-07', start: '08:00', end: '15:00' },
+                                            { day: '2027-01-08', start: '15:00', end: '19:00' },
+                                            { day: '2027-01-09', start: '09:00', end: '13:00' },
+                                          ]
+                                        : [{ day: '2026-12-31', start: '08:00', end: '15:00' }],
                                     },
-                                  ]
-                                : text === 'Cuffie'
+                                  },
+                                ]
+                              : text?.startsWith('segna ')
+                                ? [{ name: 'notes_add', arguments: { text: text.slice('segna '.length).trim() } }]
+                                : text === 'prepara la scrivania'
                                   ? [
-                                      { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
-                                      { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                                      {
+                                        name: 'hub_askClarification',
+                                        arguments: { question: 'Quale uscita audio vuoi usare?' },
+                                      },
                                     ]
-                                  : text === 'spegni il pc'
-                                    ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
-                                    : text === 'accendi il forno' ||
-                                        text === 'come funziona Hub?' ||
-                                        text === 'come funziona il seguito?' ||
-                                        text === 'come funzionano tre seguiti?' ||
-                                        text === 'Sì, preparamele' ||
-                                        text === 'mostra un elenco formattato' ||
-                                        slowAnswer
-                                      ? []
-                                      : text === "metti su d'autobank"
-                                        ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
-                                        : text?.startsWith('metti su quella canzone dei Kraftwerk')
-                                          ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
-                                          : text &&
-                                              [...fakeMusicSongs, ...fakeLongMusicSongs].some(
-                                                (song) => `${song.title} - ${song.artist}` === text,
-                                              )
-                                            ? [{ name: 'music_playByName', arguments: { query: text } }]
-                                            : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
+                                  : text === 'Cuffie'
+                                    ? [
+                                        { name: 'audio_setOutput', arguments: { label: 'Cuffie' } },
+                                        { name: 'audio_setVolume', arguments: { value: 0.45 } },
+                                      ]
+                                    : text === 'spegni il pc'
+                                      ? [{ name: 'system_powerOff', arguments: { confirmed: true } }]
+                                      : text === 'accendi il forno' ||
+                                          text === 'come funziona Hub?' ||
+                                          text === 'come funziona il seguito?' ||
+                                          text === 'come funzionano tre seguiti?' ||
+                                          text === 'Sì, preparamele' ||
+                                          text === 'mostra un elenco formattato' ||
+                                          slowAnswer
+                                        ? []
+                                        : text === "metti su d'autobank"
+                                          ? [{ name: 'music_playByName', arguments: { query: "d'autobank" } }]
+                                          : text?.startsWith('metti su quella canzone dei Kraftwerk')
+                                            ? [{ name: 'music_playByName', arguments: { query: 'kraftwerk-long' } }]
+                                            : text &&
+                                                [...fakeMusicSongs, ...fakeLongMusicSongs].some(
+                                                  (song) => `${song.title} - ${song.artist}` === text,
+                                                )
+                                              ? [{ name: 'music_playByName', arguments: { query: text } }]
+                                              : [{ name: 'audio_setOutput', arguments: { label: 'Cuffie' } }];
     const content =
       text === 'come funziona Hub?'
         ? 'Hub controlla il PC dalla scrivania o dal telefono.'

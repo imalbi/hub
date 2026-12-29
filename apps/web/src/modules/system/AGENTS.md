@@ -4,5 +4,6 @@
 - Sistema phone layout is CSS only (`max-md:` in `page.tsx` `phoneRows` and `audio/system-rows.tsx`), so the desk stays pixel equal; `phoneRows` reaches into `DeviceRow`: a single control stays beside the name, two or more take their own line.
 
 - Monitor rows show only configured orientation actions; stale, absent and unknown states disable them, and the active orientation is disabled. Off monitors can be oriented to turn them on. Deck tiles open a dialog with the same configured controls and live state; opening it sends no monitor command.
+- `ModuleUI.pcRows` puts server-hosted PC hardware rows right after the configured monitors (inside `DynamicRows`, kept mounted across the `pending` transition so queries fire once) and above `PcOffNote` when the PC peer is offline (`LinkedSystemTab`), never drawn twice across the three layouts; `systemRows` stays in the Server list.
 
 - `WebcamDialog` also opens from the palette's local target, after its native modal closes; it never calls a registry action. Shell navigation closes the preview. Missing-device/audio constraint failures retry video-only once, with no microphone meter for a video-only stream; permission denial is not retried.

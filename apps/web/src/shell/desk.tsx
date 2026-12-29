@@ -91,7 +91,7 @@ export function DeskShell() {
     <RecordSourcesContext.Provider value={recordSources}>
       <ThemeProvider remote>
         <MediaProvider>
-          <AssistantStateProvider assistantOpen={drop.open}>
+          <AssistantStateProvider assistantOpen={drop.open} onOpenPanel={drop.openAssistant}>
             <SpecialistThreadProvider>
               <MediaDockSlot value={mediaSlot}>
                 <RestartScreen />

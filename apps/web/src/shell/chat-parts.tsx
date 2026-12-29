@@ -60,6 +60,7 @@ export interface TrackedApproval {
     writer: string | null;
   };
   status: ApprovalStatus;
+  createdId?: string;
 }
 
 export function getThinkingTraceLabels(): ThinkingTraceLabels {
@@ -198,6 +199,8 @@ export function ChatApprovalItem({
         item={{ input: approval.item.input, label: actionMeta?.label ?? approval.item.label ?? approval.item.action }}
         status={approval.status}
         action={actionMeta}
+        actionName={approval.item.action}
+        createdId={approval.createdId}
         onApprove={(edited) => onApprove(approval.item, edited)}
         onDeny={() => onDeny(approval.item)}
         onExpire={expire}

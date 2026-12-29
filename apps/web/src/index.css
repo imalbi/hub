@@ -1667,3 +1667,27 @@ html {
     --spacing-phone-top: calc(env(safe-area-inset-top) + 1.75rem);
   }
 }
+
+/* One-shot accent border after clicking "Vedi" on a calendar proposal: 160 ms in, 900 ms stay, 380 ms out. */
+@keyframes calendar-highlight-pulse {
+  0% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  11.11% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  73.61% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.calendar-highlight {
+  animation: calendar-highlight-pulse 1440ms linear 1 both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-highlight {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+}

@@ -58,7 +58,9 @@ export function PlayerBar({
       className={`flex min-w-0 flex-1 items-center gap-lg ${embedded ? '' : 'desk-glass shrink-0 rounded-full border px-lg py-sm'} ${className}`}
     >
       <Transport compact />
-      <Cover named className="size-2xl rounded-full" />
+      <span data-cover-target="" className="contents">
+        <Cover named className="size-2xl rounded-full" />
+      </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-sm">
           <p className="min-w-0 text-label font-semibold">

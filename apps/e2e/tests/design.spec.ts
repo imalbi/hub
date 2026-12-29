@@ -1,4 +1,5 @@
 import type { Locator } from '@playwright/test';
+import { openPlayerBar } from './dock.ts';
 import { expect, test } from './fixtures.ts';
 import { answerQueries, restoreDesktop } from './desktop.ts';
 import { controlSockets } from './sockets.ts';
@@ -60,12 +61,11 @@ test('the empty devices list uses an accessible empty state', async ({ page }) =
 test('Media exposes the cover and floating player controls drive the fake track', async ({ page }) => {
   await page.goto('/desk/media');
   await expect(page.getByRole('img', { name: 'Copertina di Title', exact: true })).toBeVisible();
-  const player = page.getByRole('region', { name: 'Player musicale' });
-  await expect(player).toBeVisible();
+  const player = await openPlayerBar(page);
   await player.getByRole('button', { name: 'Brano successivo' }).click();
-  await expect(page.getByRole('img', { name: 'Copertina di Second Title', exact: true })).toBeVisible();
+  await expect(player.getByRole('img', { name: 'Copertina di Second Title', exact: true })).toBeVisible();
   await player.getByRole('button', { name: 'Brano precedente' }).click();
-  await expect(page.getByRole('img', { name: 'Copertina di Title', exact: true })).toBeVisible();
+  await expect(player.getByRole('img', { name: 'Copertina di Title', exact: true })).toBeVisible();
   await player.getByRole('button', { name: 'Metti in pausa la musica' }).click();
   await expect(player.getByRole('button', { name: 'Riproduci musica' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Panoramica' }).click();
@@ -117,7 +117,6 @@ test('rail selection moves, glass stays on in a light theme and reduced motion s
   await expect(indicator).toBeVisible();
   const before = await indicator.evaluate((element) => getComputedStyle(element).transform);
   await expect(rail).not.toHaveCSS('backdrop-filter', 'none');
-  const player = page.getByRole('region', { name: 'Player musicale' });
   const dockGlass = page.locator('[data-desk-dock] > div').first();
   await expect(dockGlass).not.toHaveCSS('backdrop-filter', 'none');
   await rail.getByRole('link', { name: 'Impostazioni' }).click();
@@ -129,6 +128,7 @@ test('rail selection moves, glass stays on in a light theme and reduced motion s
   await rail.getByRole('link', { name: 'Media', exact: true }).click();
   await expect(dockGlass).toHaveCSS('backdrop-filter', /^blur\(/);
   await expect(indicator).toHaveCSS('transition-duration', '0s');
+  const player = await openPlayerBar(page);
   await player.getByRole('button', { name: 'Metti in pausa la musica' }).click();
   await expect(player.getByRole('button', { name: 'Riproduci musica' })).toBeVisible();
   expect(

@@ -3,6 +3,14 @@ import { expect } from './fixtures.ts';
 
 export const dockOf = (page: Page) => page.getByRole('complementary', { name: /^Dock: / });
 
+/** Opens the player bar from the dock's cover chip: on a Media page without Musica the dock rests until then. */
+export async function openPlayerBar(page: Page) {
+  await dockOf(page).getByRole('button', { name: 'Title', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Player musicale' });
+  await expect(player).toBeVisible();
+  return player;
+}
+
 export const paletteField = (dock: Locator) => dock.getByRole('combobox', { name: 'Chiedi o esegui' });
 
 export async function openPalette(page: Page) {

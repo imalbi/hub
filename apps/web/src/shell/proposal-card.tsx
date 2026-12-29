@@ -1,4 +1,8 @@
+import { useRouter } from '@tanstack/react-router';
 import { daysRuleLabel } from '../modules/calendar/rule-label.ts';
+import { requestCalendarHighlight } from '../modules/calendar/highlight.ts';
+import { firstSeriesDay } from '../modules/calendar/series-rule.ts';
+import { z } from '../lib/zod-csp.ts';
 import { TRPCClientError } from '@trpc/client';
 import { useState } from 'react';
 import { ApprovalCard, type ApprovalStatus } from '../components/ui/approval-card.tsx';
@@ -145,11 +149,36 @@ function summarize(input: Record<string, unknown>, fields: ReadonlyMap<string, P
   return [typeof text === 'string' ? text : fallback, when].filter(Boolean).join(': ');
 }
 
+const seriesDaySchema = z.object({
+  fromDay: z.iso.date(),
+  untilDay: z.iso.date().nullish(),
+  every: z.number().int().min(2).max(28).nullish(),
+  days: z.array(
+    z.object({
+      weekday: z.number().int().min(1).max(7).optional(),
+      offset: z.number().int().min(0).max(27).optional(),
+      monthDay: z.number().int().min(1).max(31).optional(),
+      month: z.number().int().min(1).max(12).optional(),
+    }),
+  ),
+});
+
+function calendarTargetDay(actionName: string | undefined, input: Record<string, unknown>): string | null {
+  if (actionName === 'calendar.add') return typeof input.day === 'string' ? input.day : null;
+  if (actionName === 'calendar.addSeries') {
+    const parsed = seriesDaySchema.safeParse(input);
+    return parsed.success ? firstSeriesDay(parsed.data) : null;
+  }
+  return null;
+}
+
 /** An assistant proposal: nothing is saved until Aggiungi. Modifica opens the fields of the action's own input schema. */
 export function ProposalCard({
   item,
   status,
   action,
+  actionName,
+  createdId,
   onApprove,
   onDeny,
   onExpire,
@@ -157,11 +186,14 @@ export function ProposalCard({
   item: Pick<PendingConfirmation, 'input' | 'label'>;
   status: ApprovalStatus;
   action: RegistryAction | undefined;
+  actionName?: string | undefined;
+  createdId?: string | undefined;
   /** Rejects when the server refuses the edited input, so the form can say so. */
   onApprove: (edited?: Record<string, unknown>) => Promise<void>;
   onDeny: () => void;
   onExpire: () => void;
 }) {
+  const router = useRouter();
   const input = asRecord(item.input);
   const fields = editableFields(proposalFields(action?.schema ?? null), input);
   const [editing, setEditing] = useState(false);
@@ -201,12 +233,27 @@ export function ProposalCard({
   if (rule) details.push({ label: m.calendar_repeat(), value: rule });
 
   const title = status === 'pending' ? item.label : summarize(input, fieldByName, item.label);
+  const targetDay = status === 'approved' && createdId ? calendarTargetDay(actionName, input) : null;
+  const seeButton =
+    targetDay && createdId ? (
+      <Button
+        variant="outline"
+        className="-my-2xs shrink-0"
+        onClick={() => {
+          requestCalendarHighlight(createdId, targetDay);
+          router.history.push(`/desk/calendar?day=${targetDay}`);
+        }}
+      >
+        {m.proposal_see()}
+      </Button>
+    ) : undefined;
 
   return (
     <ApprovalCard
       title={title}
       details={details}
       status={status}
+      decidedAction={seeButton}
       labels={{
         pending: m.proposal_title(),
         approved: m.proposal_added(),

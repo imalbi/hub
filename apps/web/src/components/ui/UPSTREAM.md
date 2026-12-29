@@ -10,6 +10,8 @@ The original imports were vendored by hand or copied from a CLI scratch director
 
 `prompt-composer.tsx`, `clarifying-question.tsx`, `approval-card.tsx` and `chat-notice.tsx` were imported from `https://hairlineui.com/r/<name>.json` on 2026-12-10, mapped to Hub tokens and Phosphor icons, with `approval-card.tsx` wired to the house `HoldButton`. `thinking-trace.tsx` replaced `tool-call.tsx` from `https://hairlineui.com/r/thinking-trace.json` on 2026-12-14.
 
+`swipe-actions.tsx` and `use-swipe-row.ts` were imported from `https://hairlineui.com/r/swipe-actions.json` on 2026-12-29, mapped to Hub tokens (trailing side only, 24 px left-edge guard, focus-only accessible action button, `ui-interaction-motion.ts` reused unchanged).
+
 ## Hub originals
 
 `crossfade.tsx`, `fading-line.tsx` and `loading-skeleton.tsx` were added in Hub commit `71fa8b2` on 2026-11-18 as application components. They have no Hairline copyright header because they are not vendored Hairline files. Their headers point here to distinguish this provenance from the adjacent vendored components. `list-end.tsx` is a Hub original as well (2026-12-23). `button.tsx` and `button-styles.ts` are Hub originals too (2026-12-26); the looks in `button-styles.ts` were moved out of the Hairline `action-button.tsx`. Tests in this directory are Hub originals too.

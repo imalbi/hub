@@ -94,14 +94,14 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     // 4. Open from a second desk page (/desk/media), verify 420px width at 1440, and continue conversation.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/desk/media');
-    await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Media', exact: true })).toBeVisible();
     await settled(page);
     const dockBox1440Before = (await dock.boundingBox())!;
     const dockPill1440Before = (await dock.locator('> div').boundingBox())!;
     await chip.click();
     await expect(panel).toBeVisible();
     await expect(panel.getByText('Ho preparato la proposta.')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Media', exact: true })).toBeVisible();
 
     await settled(page);
     const panelBox1440 = (await panel.boundingBox())!;

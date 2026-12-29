@@ -135,6 +135,7 @@ export function weekTitle(days: readonly string[]) {
 const weekdayShort = new Intl.DateTimeFormat('it-IT', { weekday: 'short' });
 const weekdayLong = new Intl.DateTimeFormat('it-IT', { weekday: 'long' });
 export const weekdayName = (day: string) => weekdayShort.format(dayDate(day));
+export const weekdayLongName = (day: string) => weekdayLong.format(dayDate(day));
 /** "lun 24" for the "Poi:" line. */
 export const shortDay = (day: string) => `${weekdayShort.format(dayDate(day))} ${Number(day.slice(8))}`;
 

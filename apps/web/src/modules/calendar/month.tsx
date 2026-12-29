@@ -6,6 +6,7 @@ import { m } from '../../paraglide/messages.js';
 import { dayTitle, entriesByDay, isOther, monthDays, monthOf, monthTitle, shiftMonth, type DayEntry } from './days.ts';
 import { NavHeader, type Controls } from './header.tsx';
 import { useContributions } from './contributions.tsx';
+import { matchesHighlight, useCalendarHighlight } from './highlight.ts';
 import { metaLine } from './kinds.ts';
 import { formatWith, peopleByEvent } from './participants.ts';
 import { useEventPeople, useEvents } from './use-calendar.tsx';
@@ -79,6 +80,11 @@ export function MonthView({
   const attach = (entry: DayEntry): DayEntry =>
     entry.own && eventPeople.isSuccess ? { ...entry, people: byEvent.get(entry.own.id) ?? [] } : entry;
   const chosen = (byDay.get(selected) ?? []).map(attach);
+  const litId = useCalendarHighlight(chosen);
+  useEffect(() => {
+    if (!litId) return;
+    document.querySelector('[data-calendar-lit="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [litId]);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 gap-lg">
       {sources}
@@ -139,7 +145,8 @@ export function MonthView({
                     const look = isOther(entry)
                       ? 'border border-dashed border-foreground/25 text-muted-foreground'
                       : chipStyle[entry.kind];
-                    const style = `relative block max-w-full truncate rounded-sm px-xs text-caption ${look}`;
+                    const lit = matchesHighlight(entry, litId);
+                    const style = `relative block max-w-full truncate rounded-sm px-xs text-caption ${look} ${lit ? 'calendar-highlight' : ''}`;
                     return entry.own || entry.href ? (
                       <button
                         key={entry.id}
@@ -194,15 +201,23 @@ export function MonthView({
                         {entry.origin && <span className="text-caption text-muted-foreground">{entry.origin}</span>}
                       </>
                     );
-                    const card = `flex w-full flex-col gap-3xs rounded-md px-md py-sm text-left ${isOther(entry) ? 'border border-dashed border-foreground/25 text-muted-foreground' : 'bg-foreground/10'}`;
+                    const lit = matchesHighlight(entry, litId);
+                    const card = `flex w-full flex-col gap-3xs rounded-md px-md py-sm text-left ${isOther(entry) ? 'border border-dashed border-foreground/25 text-muted-foreground' : 'bg-foreground/10'} ${lit ? 'calendar-highlight' : ''}`;
                     return (
                       <li key={entry.id}>
                         {entry.own || entry.href ? (
-                          <button type="button" onClick={() => open(entry)} className={`${card} cursor-pointer`}>
+                          <button
+                            type="button"
+                            data-calendar-lit={lit || undefined}
+                            onClick={() => open(entry)}
+                            className={`${card} cursor-pointer`}
+                          >
                             {lines}
                           </button>
                         ) : (
-                          <div className={card}>{lines}</div>
+                          <div data-calendar-lit={lit || undefined} className={card}>
+                            {lines}
+                          </div>
                         )}
                       </li>
                     );

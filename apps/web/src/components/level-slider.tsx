@@ -135,10 +135,10 @@ export function LevelRow(level: LevelProps) {
         aria-label={`${label}: ${percent(value)}`}
         disabled={disabled || value === null}
         onClick={() => setOpen(true)}
-        className="flex min-h-touch w-full min-w-0 items-center gap-sm text-label disabled:opacity-50"
+        className="group flex min-h-touch w-full min-w-0 items-center gap-sm text-label disabled:cursor-default"
       >
-        <LevelIcon className="size-icon shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+        <LevelIcon className="size-icon shrink-0 group-disabled:opacity-50" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left group-disabled:text-muted-foreground">{label}</span>
         <span className="text-muted-foreground tabular-nums">{percent(value)}</span>
       </button>
       <LevelSlider {...level} open={open} onClose={() => setOpen(false)} />

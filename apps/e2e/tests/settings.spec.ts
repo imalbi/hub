@@ -1,3 +1,4 @@
+import { openPlayerBar } from './dock.ts';
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { SERVER_PORT, SERVER_URL } from './hosts.ts';
@@ -381,7 +382,8 @@ if (!example) {
 if (!example) {
   test('Media without a catalog module keeps the player and audio control', async ({ page }) => {
     await page.goto('/desk/media');
-    await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+    await expect(page.locator('main').getByRole('region', { name: 'Media', exact: true })).toBeVisible();
+    await openPlayerBar(page);
     await expect(page.getByRole('button', { name: 'Audio: Cuffie', exact: true })).toBeVisible();
     await expect(page.getByRole('searchbox', { name: 'Cerca musica' })).toHaveCount(0);
   });

@@ -139,8 +139,7 @@ for (const zone of [
       await expect(page.getByRole('group', { name: 'Monitor secondario' })).toContainText('Spento');
     if (zone.name === 'Dispositivi') await expect(page.getByText('Ultimo accesso: 5 min fa')).toBeVisible();
     if (zone.name === 'Media') {
-      await expect(dockOf(page).getByRole('img', { name: 'Copertina di Title' }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Audio: Cuffie' })).toBeVisible();
+      await expect(page.locator('main').getByRole('img', { name: 'Copertina di Title' })).toBeVisible();
     }
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot(zone.file, { animations: 'disabled', mask: exampleCounter(page) });
@@ -193,7 +192,7 @@ test('Media in paper frosts the floating controls and matches the baseline', asy
   await page.goto('/desk/settings/appearance');
   await chooseTheme(page, 'Chiaro');
   await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Media', exact: true }).click();
-  await expect(dockOf(page).getByRole('img', { name: 'Copertina di Title' }).first()).toBeVisible();
+  await expect(page.locator('main').getByRole('img', { name: 'Copertina di Title' })).toBeVisible();
   await expect(dockOf(page).locator(':scope > div').first()).toHaveCSS('backdrop-filter', /^blur\(/);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot('desk-media-paper.png', { animations: 'disabled' });

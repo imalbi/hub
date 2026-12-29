@@ -20,7 +20,7 @@ import { Kbd } from '../components/ui/kbd.tsx';
 import { NumberRoll } from '../components/ui/number-roll.tsx';
 import { INTERACTION_PRESS, useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { useOptionalAssistantState, type AssistantBackgroundStatus } from './assistant-state.tsx';
-import { useIsOn } from '../lib/enabled-modules.ts';
+import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { useModuleOffline } from '../lib/node-state.ts';
 import { PlayerBar } from '../modules/media/player-bar.tsx';
 import { AudioButton } from '../modules/media/audio-button.tsx';
@@ -139,8 +139,10 @@ export function DeskDock({
   const { pathname } = useLocation();
   const router = useRouter();
   const isOn = useIsOn();
+  const hasMediaSection = useLiveModuleUIs().some((ui) => ui.sections?.some((s) => s.zone === 'media'));
   const mediaOffline = useModuleOffline('media');
-  const mediaPage = pathname === '/desk/media' && isOn('media') && !mediaOffline;
+  // Without a media zone module the page itself hosts the large player, so the dock stays resting until clicked.
+  const mediaPage = pathname === '/desk/media' && isOn('media') && !mediaOffline && hasMediaSection;
   const { items, probes } = useDockItems();
   const { pending } = usePendingProposals();
   const filled = useSlotContent(mediaSlot);

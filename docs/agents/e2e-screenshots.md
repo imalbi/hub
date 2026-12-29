@@ -3,6 +3,7 @@
 From `apps/e2e/AGENTS.md`; read it before adding or updating screenshot baselines.
 
 - The visual specs fulfil `/trpc/health` with a fixed uptime and wait for `document.fonts.ready`. The desk visual specs also pin `page.clock.setFixedTime`, `devices.list` and `pairing.createCode` (the code is random, the countdown and "last seen" depend on the clock): fix whatever moves, or mask it.
+- Take public baselines on the production build (`pnpm test:e2e:update`, or `HUB_E2E_DIST`): on the dev server a centred block can land half a pixel away, and verify then fails by a hundred pixels.
 - A failure writes `test-results/` (actual, expected, diff; gitignored). Look at the diff. Update with `pnpm test:e2e:update` only when the visual change is intended, review the new PNGs by eye, and say so in the plan's Progress notes.
 - Calendar fixtures added through `pc.post` do not invalidate an already open page's query cache. In `today.spec.ts`, prepare linked events before navigation when testing keyboard order; client mutations invalidate through `useEventActions`.
 - `pomodoro-visual.ts` forwards the real fake-server WebSocket and replaces only Pomodoro state for screenshots, so history and wall time cannot leak between specs. Idle and half-completed paused fixtures are explicit; functional specs never pin the subscription.

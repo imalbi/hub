@@ -67,6 +67,12 @@ function ModuleRows() {
   );
 }
 
+function PcModuleRows() {
+  return useLiveModuleUIs().flatMap((module) =>
+    [module.pcRows ?? []].flat().map((Row, index) => <Row key={`${module.name}-${index}`} />),
+  );
+}
+
 function LocalEngineRow() {
   const trpc = useTRPC();
   const localEngine = useSubscription(trpc.system.onLocalEngine.subscriptionOptions());
@@ -229,7 +235,15 @@ function RowBone({ label, pills, note = false }: { label: string | undefined; pi
   );
 }
 
-function DynamicRows({ includePc = false, includeServer = true }: { includePc?: boolean; includeServer?: boolean }) {
+function DynamicRows({
+  includePc = false,
+  includeServer = true,
+  includePcRows = false,
+}: {
+  includePc?: boolean;
+  includeServer?: boolean;
+  includePcRows?: boolean;
+}) {
   const trpc = useTRPC();
   const monitors = useSubscription(trpc.system.onMonitors.subscriptionOptions(undefined, { enabled: includePc }));
   const backup = useQuery(trpc.backup.state.queryOptions(undefined, { enabled: includeServer, staleTime: 0 }));
@@ -237,30 +251,25 @@ function DynamicRows({ includePc = false, includeServer = true }: { includePc?: 
   const modules = useQuery(trpc.settings.modules.queryOptions(undefined, { enabled: includeServer, retry: false }));
   const pcPending = includePc && !monitors.error && monitors.data === undefined;
   const serverPending = includeServer && (backup.isPending || health.isPending || modules.isPending);
-  if (pcPending || serverPending) {
-    return (
-      <>
-        {includePc && <RowBone label={m.tile_loading()} pills={3} />}
-        {includeServer && <RowBone label={includePc ? undefined : m.tile_loading()} pills={1} note />}
-      </>
-    );
-  }
+  const pending = pcPending || serverPending;
+  const showPcRows = includePc || includePcRows;
   return (
     <>
-      {includePc && (
-        <>
-          <MonitorRows monitors={monitors.data ?? []} />
-          <LocalEngineRow />
-        </>
-      )}
-      {includeServer && (
-        <>
-          <MissingToolsRows />
-          <ModuleRows />
-          <BackupRow />
-          <NodeRows />
-        </>
-      )}
+      {includePc &&
+        (pending ? <RowBone label={m.tile_loading()} pills={3} /> : <MonitorRows monitors={monitors.data ?? []} />)}
+      {showPcRows && <PcModuleRows />}
+      {includePc && !pending && <LocalEngineRow />}
+      {includeServer &&
+        (pending ? (
+          <RowBone label={includePc ? undefined : m.tile_loading()} pills={1} note />
+        ) : (
+          <>
+            <MissingToolsRows />
+            <ModuleRows />
+            <BackupRow />
+            <NodeRows />
+          </>
+        ))}
     </>
   );
 }
@@ -288,9 +297,14 @@ function LinkedSystemTab({ systemOn, audioOn }: { systemOn: boolean; audioOn: bo
       </div>
       <Panel title={m.system_pc_panel()} className="gap-sm">
         {pcOffline ? (
-          <div className="flex flex-1 items-center justify-center">
-            <PcOffNote />
-          </div>
+          <>
+            <div className={`${rows} ${phoneRows} empty:hidden`}>
+              <PcModuleRows />
+            </div>
+            <div className="flex flex-1 items-center justify-center">
+              <PcOffNote />
+            </div>
+          </>
         ) : (
           <>
             <div className={`${rows} ${phoneRows}`}>
@@ -322,7 +336,7 @@ export function SystemTab() {
       <div className="grid flex-1 grid-cols-1 gap-lg">
         <Panel title={m.server_panel_title()} className="gap-sm">
           <div className={`${rows} ${phoneRows}`}>
-            <DynamicRows />
+            <DynamicRows includePcRows />
           </div>
           <Readings powerOn={false} />
         </Panel>
@@ -348,7 +362,7 @@ export function SystemTab() {
       {audioOn ? (
         <Panel title={m.audio_panel_title()} className="gap-sm">
           <div className={`${rows} ${phoneRows}`}>
-            {!systemOn && <DynamicRows />}
+            {!systemOn && <DynamicRows includePcRows />}
             <AudioRows />
           </div>
           <Readings powerOn={systemOn} />

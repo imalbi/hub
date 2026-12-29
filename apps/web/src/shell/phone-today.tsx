@@ -89,7 +89,7 @@ export function PhoneToday() {
     >
       {contributions.sources}
       {probes}
-      <section className="rounded-lg border border-border bg-surface px-md py-sm">
+      <section className="overflow-hidden rounded-lg border border-border bg-surface px-md py-sm">
         <h2 className="mb-2xs text-caps text-muted-foreground">{m.phone_today_scheduled()}</h2>
         {eventsQuery.isPending ? (
           <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />
@@ -114,7 +114,7 @@ export function PhoneToday() {
       </section>
 
       {evening && (
-        <section className="rounded-lg border border-border bg-surface px-md py-sm">
+        <section className="overflow-hidden rounded-lg border border-border bg-surface px-md py-sm">
           <h2 className="mb-2xs text-caps text-muted-foreground">{m.today_tomorrow({ day: dayTitle(tomorrow) })}</h2>
           {eventsQuery.isPending || (tomorrowEmpty && firstLoads > 0) ? (
             <LoadingSkeleton label={m.tile_loading()} variant="list" rows={3} />

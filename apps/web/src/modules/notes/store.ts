@@ -6,6 +6,7 @@ type State = {
   day?: 'today' | 'tomorrow';
   forDay?: string;
   about?: CurrentRecord | null;
+  text?: string;
 };
 
 // Capture opens from the shortcut and the widget: one small store, outside React.
@@ -17,9 +18,9 @@ function set(next: State) {
   for (const listener of listeners) listener();
 }
 
-/** `day` preselects the day (Oggi's Aggiungi under Domani); without it the capture picks by the hour. */
-export const openCapture = (day?: 'today' | 'tomorrow', about = getCurrentRecord(), forDay?: string) =>
-  set({ ...state, capturing: true, day, about, forDay });
+/** `day` preselects the day (Oggi's Aggiungi under Domani); `text` prefills a quote without touching the manual draft. */
+export const openCapture = (day?: 'today' | 'tomorrow', about = getCurrentRecord(), forDay?: string, text?: string) =>
+  set({ ...state, capturing: true, day, about, forDay, text });
 export const closeCapture = () => set({ ...state, capturing: false });
 
 export function useNotesUi() {

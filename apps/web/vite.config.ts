@@ -78,6 +78,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@mantine/hooks': fileURLToPath(new URL('./node_modules/@mantine/hooks', import.meta.url)),
       '@phosphor-icons/react': fileURLToPath(new URL('./node_modules/@phosphor-icons/react', import.meta.url)),
       'motion/react': fileURLToPath(new URL('./node_modules/motion/react', import.meta.url)),
       '@tanstack/react-hotkeys': fileURLToPath(new URL('./node_modules/@tanstack/react-hotkeys', import.meta.url)),

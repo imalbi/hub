@@ -7,6 +7,7 @@ import { useNow } from '../../lib/use-now.ts';
 import { AgendaView } from './agenda.tsx';
 import { monthOf } from './days.ts';
 import { EventDialog, type EventDraft } from './event-dialog.tsx';
+import { peekCalendarHighlight, subscribeCalendarHighlight } from './highlight.ts';
 import { MonthView } from './month.tsx';
 import { PhoneCalendar } from './phone-calendar.tsx';
 import { useEventUndo, useOpenEntry } from './entry-actions.ts';
@@ -20,7 +21,7 @@ export function CalendarPage() {
   const narrow = useNarrow();
   const today = localDay(new Date(useNow('clock')));
   const requestedDay = daySearch.parse(useSearch({ strict: false })).day;
-  const initialDay = requestedDay ?? today;
+  const initialDay = peekCalendarHighlight()?.day ?? requestedDay ?? today;
   const { view, setView, show, setShow } = useViewState();
   const [month, setMonth] = useState(() => monthOf(initialDay));
   const [selected, setSelected] = useState(initialDay);
@@ -37,6 +38,17 @@ export function CalendarPage() {
     setSelected(requestedDay);
     setView('month');
   }, [requestedDay, setView]);
+
+  useEffect(() => {
+    return subscribeCalendarHighlight(() => {
+      const pending = peekCalendarHighlight();
+      if (!pending) return;
+      setMonth(monthOf(pending.day));
+      setSelected(pending.day);
+      setAnchor(pending.day);
+      setView('month');
+    });
+  }, [setView]);
 
   function select(day: string) {
     setSelected(day);

@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { PcOffNote } from '../components/pc-off-note.tsx';
 import { useModuleOffline } from '../lib/node-state.ts';
 import { zoneSearch } from '../lib/zone-search.ts';
+import { MediaWidget } from '../modules/media/widget.tsx';
 import { m } from '../paraglide/messages.js';
 import { ZonePage } from '../shell/zone-page.tsx';
 
@@ -16,8 +17,11 @@ function MediaTab() {
     );
   }
   return (
-    // The player lives in the dock (Media mode, plan 162 A.4); the catalog Music zone fills the page.
-    <div className="flex min-h-0 flex-1 flex-col" />
+    <div className="flex min-h-0 flex-1 items-center justify-center p-lg max-md:p-sm">
+      <div className="w-full max-w-dialog-lg">
+        <MediaWidget size="large" />
+      </div>
+    </div>
   );
 }
 

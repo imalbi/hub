@@ -50,6 +50,8 @@ export interface ApprovalCardProps extends Omit<React.FieldsetHTMLAttributes<HTM
   tapApprove?: boolean;
   /** Hub addition: why the last approval was refused, above the buttons. */
   error?: string;
+  /** Hub addition: optional action shown in the decided header row (e.g. "Vedi" after adding a calendar event). */
+  decidedAction?: React.ReactNode;
   expiresAt?: number;
   onExpire?: () => void;
   labels?: ApprovalCardLabels;
@@ -104,6 +106,7 @@ export function ApprovalCard({
   editor,
   tapApprove = false,
   error,
+  decidedAction,
   expiresAt,
   onExpire,
   labels,
@@ -245,6 +248,7 @@ export function ApprovalCard({
         >
           <span className="min-w-0 truncate font-normal text-muted-foreground">{title}</span>
         </span>
+        {decided && decidedAction}
         {expiresAt !== undefined && (
           <span
             aria-hidden={decided || undefined}

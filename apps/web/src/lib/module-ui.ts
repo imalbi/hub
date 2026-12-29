@@ -171,6 +171,11 @@ export type ModuleUI = {
    */
   systemRows?: ComponentType | ComponentType[];
   /**
+   * One row in the PC panel of Sistema (after the configured monitors), kept above `PcOffNote` when the PC peer is
+   * offline so server-hosted hardware stays reachable. Rendered once in every Sistema layout while the module is on.
+   */
+  pcRows?: ComponentType | ComponentType[];
+  /**
    * `page` names an existing deck page to add the tiles to, instead of a page of their own. Without `at`, tiles go
    * together to the last shared page with room (skipping pages another module opened for itself). With `at` and a
    * matching `page` they are inserted at that index (`page: 'desk'` means Scrivania itself); with `at` and no matching

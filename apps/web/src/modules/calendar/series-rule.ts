@@ -1,5 +1,17 @@
+import { addDays, dayDate } from '../../lib/day.ts';
+
 /** One time pair of a series day. `key` is the ISO weekday (weekly) or the 0-based cycle offset (cycle). */
 export type RuleRow = { key: number; start: string | null; end: string | null };
+
+/** One entry from a series `days` rule payload. */
+export type SeriesDayInput = {
+  weekday?: number;
+  offset?: number;
+  monthDay?: number;
+  month?: number;
+  start?: string | null;
+  end?: string | null;
+};
 
 /** Monthly (`month` null) or yearly; null for a weekly or cycle series. */
 export type DateRule = { month: number | null; monthDay: number } | null;
@@ -58,4 +70,74 @@ export function cyclePreview(rows: readonly RuleRow[], every: number, count: num
     const key = index % every;
     return { index, key, rows: rows.filter((row) => row.key === key) };
   });
+}
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const isoWeekday = (day: string) => {
+  const dow = dayDate(day).getDay();
+  return dow === 0 ? 7 : dow;
+};
+
+/** Earliest `YYYY-MM-DD` occurrence on or after `fromDay` (and within `untilDay`, if set), or null if none exists. */
+export function firstSeriesDay(input: {
+  fromDay: string;
+  untilDay?: string | null;
+  every?: number | null;
+  days: readonly SeriesDayInput[];
+}): string | null {
+  const { fromDay, untilDay, every, days } = input;
+  if (days.length === 0) return null;
+  if (untilDay && untilDay < fromDay) return null;
+  const within = (candidate: string | null) =>
+    candidate !== null && candidate >= fromDay && (!untilDay || candidate <= untilDay) ? candidate : null;
+
+  if (typeof every === 'number' && every >= 2) {
+    const offsets = days.flatMap((entry) => (typeof entry.offset === 'number' ? [entry.offset] : []));
+    if (offsets.length === 0) return null;
+    return within(addDays(fromDay, Math.min(...offsets)));
+  }
+
+  const [startYear = 0, startMonth = 1] = fromDay.split('-').map(Number);
+
+  const yearly = days.filter((entry) => typeof entry.month === 'number' && typeof entry.monthDay === 'number');
+  if (yearly.length > 0) {
+    let best: string | null = null;
+    for (let y = startYear; y <= startYear + 4; y += 1) {
+      for (const entry of yearly) {
+        const month = entry.month ?? 1;
+        const dayNum = Math.min(entry.monthDay ?? 1, daysInMonth(y, month));
+        const candidate = `${y}-${pad2(month)}-${pad2(dayNum)}`;
+        if (candidate >= fromDay && (!best || candidate < best)) best = candidate;
+      }
+      if (best) return within(best);
+    }
+    return null;
+  }
+
+  const monthly = days.filter((entry) => typeof entry.monthDay === 'number');
+  if (monthly.length > 0) {
+    let best: string | null = null;
+    for (let offset = 0; offset <= 2; offset += 1) {
+      const totalMonth = startMonth - 1 + offset;
+      const y = startYear + Math.floor(totalMonth / 12);
+      const month = (totalMonth % 12) + 1;
+      for (const entry of monthly) {
+        const dayNum = Math.min(entry.monthDay ?? 1, daysInMonth(y, month));
+        const candidate = `${y}-${pad2(month)}-${pad2(dayNum)}`;
+        if (candidate >= fromDay && (!best || candidate < best)) best = candidate;
+      }
+      if (best) return within(best);
+    }
+    return null;
+  }
+
+  const weekdays = new Set(days.flatMap((entry) => (typeof entry.weekday === 'number' ? [entry.weekday] : [])));
+  if (weekdays.size > 0) {
+    for (let offset = 0; offset < 7; offset += 1) {
+      const candidate = addDays(fromDay, offset);
+      if (weekdays.has(isoWeekday(candidate))) return within(candidate);
+    }
+  }
+  return null;
 }

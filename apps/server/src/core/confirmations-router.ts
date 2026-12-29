@@ -53,8 +53,14 @@ export function createConfirmationsRouter(confirmations: ReturnType<typeof creat
         }),
       )
       .mutation(async ({ ctx, input }) => {
-        await confirmations.confirm(input.id, ctx.client, input.input);
-        return { ok: true };
+        const result = await confirmations.confirm(input.id, ctx.client, input.input);
+        const id =
+          typeof result === 'object' && result !== null && 'id' in result && typeof result.id === 'string'
+            ? result.id
+            : undefined;
+        const response: { ok: true; id?: string } = { ok: true };
+        if (id) response.id = id;
+        return response;
       }),
     deny: humanProcedure
       .meta({ label: 'Rifiuta richiesta', description: 'Deny a pending request on a human client' })

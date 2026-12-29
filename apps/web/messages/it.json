@@ -789,6 +789,7 @@
   "chat_approval_deny": "Annulla",
   "proposal_title": "Proposta, non ancora salvata",
   "proposal_added": "Aggiunto",
+  "proposal_see": "Vedi",
   "proposal_denied": "Annullata",
   "proposal_expired": "Scaduta",
   "proposal_add": "Aggiungi",
@@ -1029,5 +1030,8 @@
   "shortcuts_open": "Mostra le scorciatoie",
   "shortcuts_space": "Spazio",
   "shortcut_note": "Nuovo post-it",
+  "selection_bar_label": "Testo selezionato",
+  "selection_ask_hub": "Chiedi a Hub",
+  "selection_save_note": "Salva nota",
   "voice_shortcut_name": "Parla con l'assistente"
 }

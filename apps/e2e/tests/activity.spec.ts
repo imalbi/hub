@@ -142,7 +142,7 @@ for (const name of ['chromium.instance123', 'firefox', 'brave']) {
     await expect(dockOf(page)).toHaveAccessibleName('Dock: Nessuna attività in corso');
     await expect(dockOf(page).getByRole('button', { name: 'Title', exact: true })).toHaveCount(0);
     await page.goto('/desk/media');
-    await expect(dockOf(page).getByRole('button', { name: 'Brano successivo' })).toBeVisible();
+    await expect(page.locator('main').getByRole('button', { name: 'Brano successivo' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Brano successivo' })).toHaveCount(1);
   });
 }

@@ -1,10 +1,11 @@
 import { expect, test } from './fixtures.ts';
 import { restoreDesktop } from './desktop.ts';
+import { openPlayerBar } from './dock.ts';
 test.afterEach(async ({ pc }) => restoreDesktop(pc));
 
 test('player exposes position and seeks with the keyboard', async ({ page }) => {
   await page.goto('/desk/media');
-  const player = page.getByRole('region', { name: 'Player musicale' });
+  const player = await openPlayerBar(page);
   const slider = player.getByRole('slider', { name: 'Posizione del brano' });
   await expect(slider).toHaveAttribute('aria-valuetext', '0:12');
   await slider.focus();
@@ -22,9 +23,7 @@ test('seek bar keeps keyboard focus after a click while the seek is slow', async
     await route.continue();
   });
   await page.goto('/desk/media');
-  const slider = page
-    .getByRole('region', { name: 'Player musicale' })
-    .getByRole('slider', { name: 'Posizione del brano' });
+  const slider = (await openPlayerBar(page)).getByRole('slider', { name: 'Posizione del brano' });
   await expect(slider).toBeVisible();
   const box = await slider.boundingBox();
   if (!box) throw new Error('slider not laid out');

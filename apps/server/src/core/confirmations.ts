@@ -224,9 +224,10 @@ export function createConfirmations(
         throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Confirmation is no longer pending' });
       entry.status = { state: 'running' };
       emit();
+      let outcome: unknown;
       try {
-        const result = await entry.run(edited);
-        entry.status = { state: 'confirmed', result };
+        outcome = await entry.run(edited);
+        entry.status = { state: 'confirmed', result: outcome };
         if (entry.proposal && store) store.delete(id);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Action failed';
@@ -243,6 +244,7 @@ export function createConfirmations(
       }
       entry.finishedAt = now();
       emit();
+      return outcome;
     },
     deny(id: string, client: Client = { kind: 'loopback' }) {
       const entry = requirePending(id);

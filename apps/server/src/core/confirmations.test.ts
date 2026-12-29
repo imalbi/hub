@@ -118,7 +118,12 @@ void test('a proposal runs with the edited input after validation; a bad edit le
   assert.ok(id);
   await assert.rejects(pending.confirm(id, { kind: 'loopback' }, { start: 'bad' }), { code: 'BAD_REQUEST' });
   assert.equal(seen.length, 0);
-  await pending.confirm(id, { kind: 'loopback' }, { title: 'Colloquio', day: '2026-12-14', start: '12:00' });
+  const outcome = await pending.confirm(
+    id,
+    { kind: 'loopback' },
+    { title: 'Colloquio', day: '2026-12-14', start: '12:00' },
+  );
+  assert.equal(outcome, 'ok');
   assert.deepEqual(seen, [{ title: 'Colloquio', day: '2026-12-14', start: '12:00' }]);
   assert.deepEqual(pending.status(id, 0), { state: 'confirmed', result: 'ok' });
 
