@@ -34,7 +34,7 @@ void test('registry lists all public mutations with labels, descriptions and the
   assert.equal(actions.find((a: { path: string }) => a.path === 'settings.restore')?.kind, 'mutation');
   assert.equal(actions.find((a: { path: string }) => a.path === 'search.records')?.kind, 'query');
   assert.ok(!actions.some((a: { path: string }) => a.path === 'search.all'));
-  assert.equal(actions.length, 69);
+  assert.equal(actions.length, 70);
   assert.deepEqual(actions.find((a: { path: string }) => a.path === 'settings.save').schema.required, ['module']);
   assert.ok(!actions.some((a: { path: string }) => /^(study|music)\./.test(a.path)));
   // The palette runs an input-less action at once: a tag field here would turn "Avvia Pomodoro" into a form.
@@ -75,13 +75,15 @@ void test('registry is protected and automatically includes optional module acti
   const response = await app.inject('/trpc/registry.list');
   assert.equal(response.statusCode, 200);
   const actions = response.json().result.data;
-  assert.equal(actions.length, 69);
+  assert.equal(actions.length, 70);
   assert.ok(!actions.some((a: { path: string }) => a.path.startsWith('system.monitor.')));
   const configure = actions.find((a: { path: string }) => a.path === 'pomodoro.configure');
   assert.equal(configure.schema.properties.longBreakEvery.minimum, 0);
   assert.equal(configure.schema.properties.longBreakEvery.maximum, 100);
   assert.equal(configure.schema.properties.longBreakEvery.type, 'integer');
   assert.equal(configure.schema.properties.sound.type, 'boolean');
+  const outOfPalette = actions.filter((a: { palette: boolean }) => !a.palette).map((a: { path: string }) => a.path);
+  assert.deepEqual(outOfPalette, ['pomodoro.startTagged', 'pomodoro.startFor']);
   assert.ok(actions.some((a: { path: string }) => a.path === 'hello.greet'));
   assert.ok(actions.some((a: { path: string }) => a.path === 'hello.copyFile'));
   assert.ok(!actions.some((a: { path: string }) => a.path.startsWith('hue.') || a.path.startsWith('airplay.')));

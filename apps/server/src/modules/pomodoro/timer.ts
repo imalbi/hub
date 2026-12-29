@@ -59,6 +59,7 @@ export function transition(
   action: TimerAction,
   config: Durations,
   now: number,
+  minutes?: number,
 ): { timer: Timer; ended: EndedPhase | null } | null {
   const today = timerState(timer, now).completedFocusToday;
   const current = { ...timer, completedFocusToday: today, dayStartedAt: localMidnight(now) };
@@ -67,7 +68,7 @@ export function transition(
     return { ...current, phase, startedAt: now, endsAt: now + durationMs, durationMs, pausedRemainingMs: null };
   }
   if (action === 'start')
-    return current.phase === 'idle' ? { timer: active('focus', config.focusMinutes), ended: null } : null;
+    return current.phase === 'idle' ? { timer: active('focus', minutes ?? config.focusMinutes), ended: null } : null;
   if (current.phase === 'idle') return null;
   if (action === 'pause') {
     return current.endsAt !== null && current.endsAt > now

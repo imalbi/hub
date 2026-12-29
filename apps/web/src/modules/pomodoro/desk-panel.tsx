@@ -1,8 +1,19 @@
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton.tsx';
-import type { ReactNode } from 'react';
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useInWidget } from '../../shell/widget-context.ts';
 import { Panel } from '../../components/panel.tsx';
 import { m } from '../../paraglide/messages.js';
+import {
+  DIAL_MAX_MINUTES,
+  DIAL_MIN_MINUTES,
+  clampDialMinutes,
+  dialKeyMinutes,
+  dialProgress,
+  pointerAngle,
+  snapDialMinutes,
+  startDialDrag,
+  stepDialDrag,
+} from './dial.ts';
 import { usePomodoro } from './use-pomodoro.ts';
 import { NumberRoll } from '../../components/ui/number-roll.tsx';
 import { RegistryButton } from '../../components/registry-button.tsx';
@@ -113,6 +124,130 @@ function InstrumentTimer({
   tag?: string;
   footer?: ReactNode;
 }) {
+  const dialRef = useRef<HTMLDivElement>(null);
+  const hitRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ raw: number; lastAngle: number } | null>(null);
+  const [draft, setDraft] = useState<{ baseFocus: number; minutes: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const idle = timer.state?.phase === 'idle';
+  const setting = idle && timer.state !== undefined;
+  const baseFocus = timer.state?.settings.focusMinutes ?? 0;
+  const chosen = setting && draft && draft.baseFocus === baseFocus ? draft.minutes : null;
+  const displayMinutes = chosen ?? baseFocus;
+  const custom = chosen !== null && chosen !== baseFocus;
+  const part = setting ? dialProgress(displayMinutes) : timer.progress;
+  const knobAngle = part * 2 * Math.PI;
+  const knobStyle = {
+    left: `${50 + 46 * Math.sin(knobAngle)}%`,
+    top: `${50 - 46 * Math.cos(knobAngle)}%`,
+  };
+
+  useEffect(() => {
+    const dial = dialRef.current;
+    const hit = hitRef.current;
+    if (!setting || !dial || !hit) return;
+    // Only the ring band takes pointer events so the middle of the dial lets the page scroll.
+    const updateClip = () => {
+      const c = hit.offsetWidth / 2;
+      const r = dial.offsetWidth * 0.46;
+      const circle = (rad: number) =>
+        `M ${c - rad} ${c} a ${rad} ${rad} 0 1 0 ${2 * rad} 0 a ${rad} ${rad} 0 1 0 ${-2 * rad} 0 Z`;
+      if (c > 0 && r > 24) hit.style.clipPath = `path(evenodd, "${circle(r + 24)} ${circle(r - 24)}")`;
+    };
+    updateClip();
+    const observer = new ResizeObserver(updateClip);
+    observer.observe(dial);
+    observer.observe(hit);
+    return () => observer.disconnect();
+  }, [setting]);
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || disabled || !setting || !dialRef.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    const angle = pointerAngle(event.clientX, event.clientY, dialRef.current.getBoundingClientRect());
+    const raw = startDialDrag(displayMinutes, angle);
+    dragRef.current = { raw, lastAngle: angle };
+    setDraft({ baseFocus, minutes: snapDialMinutes(raw) });
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current || !dialRef.current || !setting) return;
+    const angle = pointerAngle(event.clientX, event.clientY, dialRef.current.getBoundingClientRect());
+    const raw = stepDialDrag(dragRef.current.raw, dragRef.current.lastAngle, angle);
+    dragRef.current = { raw, lastAngle: angle };
+    setDraft({ baseFocus, minutes: snapDialMinutes(raw) });
+  }
+
+  function endDrag() {
+    dragRef.current = null;
+    setDragging(false);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!setting || disabled) return;
+    const next = dialKeyMinutes(displayMinutes, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    setDraft({ baseFocus, minutes: next });
+  }
+
+  async function handlePrimary() {
+    if (setting && custom) {
+      await timer.startFor(chosen);
+      setDraft(null);
+      return;
+    }
+    await timer.act(timer.primaryAction);
+    if (timer.primaryAction === 'start') setDraft(null);
+  }
+
+  const caption = setting
+    ? custom
+      ? m.pomodoro_only_this_session({ usual: baseFocus })
+      : m.pomodoro_next_session()
+    : m.pomodoro_instrument_remaining({
+        duration: clock(timer.state?.durationMs || baseFocus * 60_000),
+      });
+
+  const dialContent = (
+    <>
+      <svg viewBox="0 0 100 100" aria-hidden className="pomodoro-ring pointer-events-none size-full">
+        <circle cx="50" cy="50" r="46" className="stroke-border" />
+        {setting && <circle cx="50" cy="50" r="42" pathLength="100" className="instrument-dial-ticks" />}
+        {setting && displayMinutes > 60 && <circle cx="50" cy="50" r="46" className="instrument-dial-lap" />}
+        <circle
+          cx="50"
+          cy="50"
+          r="46"
+          pathLength="100"
+          strokeDasharray="100"
+          strokeDashoffset={100 - part * 100}
+          className="stroke-foreground"
+        />
+      </svg>
+      <div className="instrument-dial-center pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-xs">
+        <TimerDigits timer={timer} readout overrideMs={setting ? displayMinutes * 60_000 : undefined} />
+        <span className="text-caps text-muted-foreground">{caption}</span>
+      </div>
+      {setting && (
+        <>
+          <div
+            ref={hitRef}
+            role="presentation"
+            className={`instrument-dial-hit ${dragging ? 'dragging' : ''}`}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+          />
+          <span aria-hidden className="instrument-dial-knob" style={knobStyle} />
+        </>
+      )}
+    </>
+  );
+
   return (
     <section aria-label={m.pomodoro_title()} className="flex flex-col items-center gap-lg">
       <div className="flex w-full items-center justify-between gap-sm">
@@ -123,28 +258,27 @@ function InstrumentTimer({
         </span>
       </div>
       <progress aria-label={m.pomodoro_progress()} value={timer.progress} max={1} className="sr-only" />
-      <div className="instrument-dial">
-        <svg viewBox="0 0 100 100" aria-hidden className="pomodoro-ring size-full -rotate-90">
-          <circle cx="50" cy="50" r="46" className="stroke-border" />
-          <circle
-            cx="50"
-            cy="50"
-            r="46"
-            pathLength="100"
-            strokeDasharray="100"
-            strokeDashoffset={100 - timer.progress * 100}
-            className="stroke-foreground"
-          />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-xs">
-          <TimerDigits timer={timer} readout />
-          <span className="text-caps text-muted-foreground">
-            {m.pomodoro_instrument_remaining({
-              duration: clock(timer.state?.durationMs || (timer.state?.settings.focusMinutes ?? 0) * 60_000),
-            })}
-          </span>
+      {setting ? (
+        <div
+          ref={dialRef}
+          className="instrument-dial rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a circular dial wraps across twelve and spans multiple hours, which <input type="range"> cannot model
+          role="slider"
+          tabIndex={0}
+          aria-label={m.pomodoro_dial_label()}
+          aria-valuemin={DIAL_MIN_MINUTES}
+          aria-valuemax={DIAL_MAX_MINUTES}
+          aria-valuenow={clampDialMinutes(Math.round(displayMinutes))}
+          aria-valuetext={m.pomodoro_dial_minutes({ minutes: displayMinutes })}
+          onKeyDown={onKeyDown}
+        >
+          {dialContent}
         </div>
-      </div>
+      ) : (
+        <div ref={dialRef} className="instrument-dial rounded-full">
+          {dialContent}
+        </div>
+      )}
       <div className="flex flex-wrap justify-center gap-xs">
         {timer.state?.phase !== 'idle' && timer.state && (
           <>
@@ -154,7 +288,7 @@ function InstrumentTimer({
         )}
         <RegistryButton
           label={tag && timer.primaryAction === 'start' ? m.pomodoro_start_tagged() : timer.primaryLabel}
-          action={() => timer.act(timer.primaryAction)}
+          action={handlePrimary}
           disabled={disabled}
         />
       </div>
@@ -180,11 +314,17 @@ export function TimerDigits({
   timer,
   readout = false,
   dataReadout = false,
+  overrideMs,
 }: {
   timer: ReturnType<typeof usePomodoro>;
   readout?: boolean;
   dataReadout?: boolean;
+  overrideMs?: number;
 }) {
+  const overrideSeconds = overrideMs !== undefined ? Math.round(overrideMs / 1000) : undefined;
+  const minutes = overrideSeconds !== undefined ? Math.floor(overrideSeconds / 60) : timer.minutes;
+  const seconds = overrideSeconds !== undefined ? overrideSeconds % 60 : timer.seconds;
+  const time = overrideMs !== undefined ? clock(overrideMs) : timer.time;
   return (
     <p
       role="timer"
@@ -192,27 +332,27 @@ export function TimerDigits({
       data-readout={dataReadout ? '' : undefined}
       className={readout ? 'text-readout' : 'text-display tabular-nums'}
     >
-      <span className="sr-only">{timer.time}</span>
+      <span className="sr-only">{time}</span>
       <span aria-hidden className="select-none">
         {/* Digits mount with the first real value, so arriving at the page is not a change they roll for. */}
         {timer.state ? (
           <>
             <NumberRoll
-              value={timer.minutes}
+              value={minutes}
               format={{ minimumIntegerDigits: 2, useGrouping: false }}
               locales="it"
               direction="down"
             />
             :
             <NumberRoll
-              value={timer.seconds}
+              value={seconds}
               format={{ minimumIntegerDigits: 2, useGrouping: false }}
               locales="it"
               direction="down"
             />
           </>
         ) : (
-          <span className="invisible">{timer.time}</span>
+          <span className="invisible">{time}</span>
         )}
       </span>
     </p>

@@ -41,6 +41,7 @@ test('the palette on the 4K desk matches the baseline', async ({ page }) => {
   const dock = dockOf(page);
   await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('Pomodoro');
   await expect(dock.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+  await expect(dock.getByRole('option', { name: /Avvia concentrazione/ })).toHaveCount(0);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot('desk-palette-4k.png', { animations: 'disabled' });
 });

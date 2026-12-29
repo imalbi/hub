@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DeviceRow } from '../../components/device-row.tsx';
 import { Dialog, type DialogProps } from '../../components/ui/dialog.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
+import { openMicLevel } from '../../lib/mic-level.ts';
 import { m } from '../../paraglide/messages.js';
 
 type Camera = { stream: MediaStream } | { error: string } | null;
@@ -64,18 +65,11 @@ function LevelBar({ stream }: { stream: MediaStream }) {
   const bar = useRef<HTMLDivElement>(null);
   const meter = useRef<HTMLMeterElement>(null);
   useEffect(() => {
-    if (stream.getAudioTracks().length === 0) return undefined;
-    const context = new AudioContext();
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 256;
-    context.createMediaStreamSource(stream).connect(analyser);
-    const samples = new Uint8Array(analyser.fftSize);
+    const level = openMicLevel(stream);
+    if (!level) return undefined;
     let frame = 0;
     const draw = () => {
-      analyser.getByteTimeDomainData(samples);
-      // Samples sit around 128; the peak distance from it is the level, 0 to 1.
-      const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value - 128)), 0) / 128;
-      const percent = Math.min(100, Math.round(peak * 200));
+      const percent = Math.min(100, Math.round(level.read() * 200));
       if (bar.current) bar.current.style.width = `${percent}%`;
       if (meter.current) meter.current.value = percent;
       frame = requestAnimationFrame(draw);
@@ -83,7 +77,7 @@ function LevelBar({ stream }: { stream: MediaStream }) {
     draw();
     return () => {
       cancelAnimationFrame(frame);
-      void context.close();
+      level.close();
     };
   }, [stream]);
   return (

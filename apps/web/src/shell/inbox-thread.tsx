@@ -1,36 +1,19 @@
-import {
-  ArrowLeftIcon,
-  ArrowSquareOutIcon,
-  CaretUpIcon,
-  CheckIcon,
-  PencilSimpleIcon,
-  XIcon,
-} from '@phosphor-icons/react';
+import { ArrowLeftIcon, ArrowSquareOutIcon, CaretUpIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { IconButton } from '../components/ui/button.tsx';
 import { PromptComposer } from '../components/ui/prompt-composer.tsx';
 import { ThinkingTrace } from '../components/ui/thinking-trace.tsx';
-import { refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
 import { useAssistantState } from './assistant-state.tsx';
 import { ChatTurnItem, getThinkingTraceLabels, UserBubble, type ConversationTurn } from './chat-parts.tsx';
 import { writerUnreadCount } from './inbox-groups.ts';
+import { InboxReplies, linkPill, safeExternalLink } from './inbox-replies.tsx';
 import { WriterAvatar, writerDisplayName, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
-import { useStickToBottom } from './use-stick-to-bottom.ts';
 import { useSpecialistThread } from './specialist-thread-state.tsx';
-import { Button, IconButton } from '../components/ui/button.tsx';
-import { BUTTON_BASE, BUTTON_SIZES, BUTTON_VARIANTS, type ButtonVariant } from '../components/ui/button-styles.ts';
-import { INTERACTION_FOCUS, INTERACTION_PRESS } from '../components/ui/ui-interaction-motion.ts';
-
-// The board's reply pill: 2rem tall and bolder than a compact button.
-const REPLY_PILL = 'min-h-xl font-semibold!';
-
-// A reply that opens a link is an anchor, so it takes the house button classes by hand.
-function linkPill(variant: ButtonVariant) {
-  return `gap-xs no-underline ${BUTTON_BASE} ${BUTTON_SIZES.compact} ${BUTTON_VARIANTS[variant]} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${REPLY_PILL}`;
-}
+import { useStickToBottom } from './use-stick-to-bottom.ts';
 
 const timeFormatter = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 const dateTimeFormatter = new Intl.DateTimeFormat('it-IT', {
@@ -39,17 +22,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat('it-IT', {
   hour: '2-digit',
   minute: '2-digit',
 });
-
-function safeExternalLink(url: string | null | undefined): string | null {
-  if (!url) return null;
-  if (url.startsWith('/') && !url.startsWith('//')) return url;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-}
 
 function isCardItem(item: InboxItem): boolean {
   return (item.replies !== null && item.replies.length > 0) || item.outcome !== null || item.source !== null;
@@ -120,9 +92,6 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   const [now] = useState(() => new Date());
   const [draft, setDraft] = useState('');
   const [previousOpen, setPreviousOpen] = useState(false);
-  const [replyingKey, setReplyingKey] = useState<string | null>(null);
-  const [undoingId, setUndoingId] = useState<number | null>(null);
-  const [actionErrors, setActionErrors] = useState<Record<number, string>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useStickToBottom(scrollRef);
 
@@ -146,22 +115,6 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
       onSuccess: () => {
         setPreviousOpen(false);
         void queryClient.invalidateQueries({ queryKey: trpc.assistant.thread.queryKey({ writer }) });
-      },
-    }),
-  );
-
-  const replyMutation = useMutation(
-    trpc.inbox.reply.mutationOptions({
-      onSuccess: () => {
-        void refreshAfterAction(queryClient);
-      },
-    }),
-  );
-
-  const undoMutation = useMutation(
-    trpc.inbox.undo.mutationOptions({
-      onSuccess: () => {
-        void refreshAfterAction(queryClient);
       },
     }),
   );
@@ -211,39 +164,6 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
   const openAboveEntries = mergeChronological(openAboveDivider, []);
   const currentEntries = mergeChronological(currentItems, currentTurns);
 
-  function handleReply(itemId: number, replyIndex: number) {
-    const key = `${itemId}:${replyIndex}`;
-    setReplyingKey(key);
-    setActionErrors((prev) => {
-      const next = { ...prev };
-      delete next[itemId];
-      return next;
-    });
-    replyMutation.mutate(
-      { id: itemId, replyIndex },
-      {
-        onSettled: () => setReplyingKey((curr) => (curr === key ? null : curr)),
-        onError: () => setActionErrors((prev) => ({ ...prev, [itemId]: m.inbox_reply_error() })),
-      },
-    );
-  }
-
-  function handleUndo(itemId: number) {
-    setUndoingId(itemId);
-    setActionErrors((prev) => {
-      const next = { ...prev };
-      delete next[itemId];
-      return next;
-    });
-    undoMutation.mutate(
-      { id: itemId },
-      {
-        onSettled: () => setUndoingId((curr) => (curr === itemId ? null : curr)),
-        onError: () => setActionErrors((prev) => ({ ...prev, [itemId]: m.inbox_undo_error() })),
-      },
-    );
-  }
-
   function handleSend() {
     if (!isSpecialist || pending.busy) return;
     const text = draft.trim();
@@ -279,8 +199,6 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
       );
     }
 
-    const err = actionErrors[item.id];
-
     return (
       <div key={`inbox-${item.id}`} className="flex flex-col gap-xs">
         {/* A card dates itself in its source line (board TelefonoThreadLavoro); only cards without one keep the time row. */}
@@ -296,65 +214,7 @@ export function InboxThread({ writer, items, unreadByWriter, specialists, mode, 
             text={item.summary || item.title}
             className="text-label leading-snug font-normal text-foreground"
           />
-          {item.outcome !== null ? (
-            <div className="inbox-done-row">
-              <span className="inbox-done">
-                <CheckIcon size={14} aria-hidden="true" />
-                <span>{item.outcome}</span>
-              </span>
-              {item.undo ? (
-                <button
-                  type="button"
-                  className="inbox-un"
-                  disabled={undoingId === item.id}
-                  onClick={() => handleUndo(item.id)}
-                >
-                  {m.inbox_undo()}
-                </button>
-              ) : null}
-            </div>
-          ) : item.replies && item.replies.length > 0 ? (
-            <div className="inbox-rp">
-              {item.replies.map((reply, idx) => {
-                const url = safeExternalLink(reply.link);
-                const variant = reply.primary ? 'primary' : 'secondary';
-                if (url) {
-                  return (
-                    <a
-                      key={`${item.id}-reply-${idx}-${reply.label}`}
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={linkPill(variant)}
-                      onClick={() => {
-                        if (reply.action) handleReply(item.id, idx);
-                      }}
-                    >
-                      <span>{reply.label}</span>
-                      <ArrowSquareOutIcon size={13} aria-hidden="true" />
-                    </a>
-                  );
-                }
-                return (
-                  <Button
-                    key={`${item.id}-reply-${idx}-${reply.label}`}
-                    variant={variant}
-                    size="compact"
-                    className={REPLY_PILL}
-                    disabled={!reply.action || replyingKey === `${item.id}:${idx}`}
-                    onClick={() => handleReply(item.id, idx)}
-                  >
-                    {reply.label}
-                  </Button>
-                );
-              })}
-            </div>
-          ) : null}
-          {err ? (
-            <p role="alert" className="m-0 text-caption text-danger">
-              {err}
-            </p>
-          ) : null}
+          <InboxReplies item={item} />
         </div>
       </div>
     );

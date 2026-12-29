@@ -355,3 +355,37 @@ void test('completed phase delegates to desktopNotify with current sound setting
   ]);
   assert.equal(timer.state().phase, 'idle');
 });
+
+void test('start with minutes keeps tag, calls onFocus, leaves settings unchanged, and reverts on the next session', (t) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 4, 10) });
+  const db = openDb(':memory:');
+  const focused: string[] = [];
+  const base = { ...emptyConfig.pomodoro, focusMinutes: 50, shortBreakMinutes: 10 };
+  const timer = createPomodoro(db, noopNotify, base, undefined, (tag) => focused.push(tag));
+  t.after(() => {
+    timer.close();
+    db.$client.close();
+  });
+  timer.act('start', 'study/alpha/b1', 40);
+  assert.equal(timer.state().durationMs, 40 * 60_000);
+  assert.equal(timer.state().tag, 'study/alpha/b1');
+  assert.equal(timer.state().settings.focusMinutes, 50);
+  assert.throws(() => timer.act('start', 'study/other', 15), /Invalid Pomodoro transition/);
+  assert.equal(timer.state().tag, 'study/alpha/b1');
+  assert.equal(timer.state().durationMs, 40 * 60_000);
+
+  mock.timers.tick(40 * 60_000);
+  assert.equal(timer.state().phase, 'break');
+  assert.equal(timer.state().durationMs, 10 * 60_000);
+  assert.deepEqual(focused, ['study/alpha/b1']);
+  const rows = timer.today();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.tag, 'study/alpha/b1');
+  assert.equal(rows[0] ? rows[0].endedAt - rows[0].startedAt : 0, 40 * 60_000);
+
+  timer.act('stop');
+  timer.act('start');
+  assert.equal(timer.state().durationMs, 50 * 60_000);
+  assert.equal(timer.state().tag, null);
+  assert.equal(timer.state().settings.focusMinutes, 50);
+});

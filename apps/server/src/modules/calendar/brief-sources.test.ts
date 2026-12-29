@@ -16,7 +16,7 @@ const requestSchema = z.object({ messages: z.array(z.object({ content: z.string(
 const sentSchema = z.object({ day: z.string(), items: z.array(z.object({ source: z.string(), text: z.string() })) });
 const reply = () => Response.json({ choices: [{ message: { content: JSON.stringify({ bullets: ['ok'] }) } }] });
 
-type Source = { items: (day: string) => { text: string; time: string | null }[] };
+type Source = { items: (day: string) => { text: string; time: string | null }[]; reads?: readonly string[] };
 
 /** Runs one Brief for 2026-01-05 with one Post-it and returns what the model was sent. */
 async function briefFor(setup: (registry: CapabilityRegistry) => void, isClosed?: (module: string) => boolean) {
@@ -150,4 +150,30 @@ void test('closing Posta keeps the requests found in the mail from the model, an
   );
   assert.deepEqual(sent?.items, [{ source: 'notes', text: 'Post-it' }]);
   assert.match(JSON.stringify(state), /Manda il modulo/);
+});
+
+void test('a source declaring reads is kept out of the model when any declared module or itself is closed', async () => {
+  const register = (registry: CapabilityRegistry) => {
+    registry.register('brief:meetings', {
+      reads: ['garden'],
+      items: () => [{ text: 'Orazio: il libro sul balcone', time: null }],
+    } satisfies Source);
+  };
+
+  // Neither closed: item reaches the model.
+  const open = await briefFor(register, () => false);
+  assert.deepEqual(open.sent?.items, [
+    { source: 'notes', text: 'Post-it' },
+    { source: 'brief:meetings', text: 'Orazio: il libro sul balcone' },
+  ]);
+
+  // Only the declared dependency (`garden`) closed: excluded from model, kept verbatim in state.
+  const depClosed = await briefFor(register, (mod) => mod === 'garden');
+  assert.deepEqual(depClosed.sent?.items, [{ source: 'notes', text: 'Post-it' }]);
+  assert.match(JSON.stringify(depClosed.state), /Orazio: il libro sul balcone/);
+
+  // Only the source's own module (`meetings`) closed: excluded from model, kept verbatim in state.
+  const selfClosed = await briefFor(register, (mod) => mod === 'meetings');
+  assert.deepEqual(selfClosed.sent?.items, [{ source: 'notes', text: 'Post-it' }]);
+  assert.match(JSON.stringify(selfClosed.state), /Orazio: il libro sul balcone/);
 });

@@ -196,3 +196,68 @@ void test('today returns completed focus sessions ending today in start order wi
   ]);
   assert.equal((await app.inject({ url: '/trpc/pomodoro.today', remoteAddress: '192.0.2.20' })).statusCode, 401);
 });
+
+void test('startFor validates bounds, requires idle, keeps tag and minutes, and leaves settings unchanged', async (t) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 4, 10) });
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, pomodoro: { ...emptyConfig.pomodoro, focusMinutes: 50, shortBreakMinutes: 10 } },
+  });
+  t.after(async () => {
+    await app.close();
+    mock.timers.reset();
+  });
+  const startFor = (input: object) =>
+    app.inject({
+      method: 'POST',
+      url: '/trpc/pomodoro.startFor',
+      headers: { 'content-type': 'application/json' },
+      payload: input,
+    });
+  for (const invalid of [{}, { minutes: 0 }, { minutes: -5 }, { minutes: 1441 }, { minutes: 40, tag: '' }]) {
+    assert.equal((await startFor(invalid)).statusCode, 400, JSON.stringify(invalid));
+  }
+  assert.equal((await startFor({ minutes: 40, tag: 'study/beta/b2' })).statusCode, 200);
+  const running = (await app.inject('/trpc/pomodoro.state')).json().result.data;
+  assert.equal(running.phase, 'focus');
+  assert.equal(running.durationMs, 40 * 60_000);
+  assert.equal(running.tag, 'study/beta/b2');
+  assert.equal(running.settings.focusMinutes, 50);
+
+  assert.equal((await startFor({ minutes: 20 })).statusCode, 412);
+  const stillRunning = (await app.inject('/trpc/pomodoro.state')).json().result.data;
+  assert.equal(stillRunning.tag, 'study/beta/b2');
+  assert.equal(stillRunning.durationMs, 40 * 60_000);
+
+  mock.timers.tick(40 * 60_000);
+  await flush();
+  const after = (await app.inject('/trpc/pomodoro.state')).json().result.data;
+  assert.equal(after.phase, 'break');
+  assert.equal(after.durationMs, 10 * 60_000);
+  assert.equal(after.settings.focusMinutes, 50);
+  const today = (await app.inject('/trpc/pomodoro.today')).json().result.data;
+  assert.equal(today.length, 1);
+  assert.equal(today[0].tag, 'study/beta/b2');
+  assert.equal(today[0].endedAt - today[0].startedAt, 40 * 60_000);
+
+  await app.inject({
+    method: 'POST',
+    url: '/trpc/pomodoro.stop',
+    headers: { 'content-type': 'application/json' },
+    payload: '{}',
+  });
+  assert.equal(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/trpc/pomodoro.start',
+        headers: { 'content-type': 'application/json' },
+        payload: '{}',
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal((await app.inject('/trpc/pomodoro.state')).json().result.data.durationMs, 50 * 60_000);
+  assert.equal((await app.inject('/trpc/pomodoro.state')).json().result.data.settings.focusMinutes, 50);
+});

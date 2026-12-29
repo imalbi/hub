@@ -1132,3 +1132,219 @@ test('the last message stays above the phone prompt while it grows', async ({ br
     await context.close();
   }
 });
+
+test('298 A: copy button copies raw reply without sources, skips empty turns, and announces errors', async ({
+  context,
+  page,
+  pc,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const added = await pc.post('/trpc/calendar.add', {
+    data: { title: 'Dentista Verdi', day: '2027-01-08', start: '15:30' },
+  });
+  expect(added.ok()).toBe(true);
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.goto('/chat');
+    const composer = page.getByPlaceholder('Chiedi a Hub');
+    const send = page.getByRole('button', { name: 'Invia', exact: true });
+
+    // 1. Formatted markdown reply: copies the raw text as written.
+    await composer.fill('mostra un elenco formattato');
+    await send.click();
+    await expect(page.locator('strong', { hasText: 'Riepilogo rapido' })).toBeVisible();
+
+    const copyButtons = page.getByRole('button', { name: 'Copia la risposta', exact: true });
+    await expect(copyButtons).toHaveCount(1);
+    await copyButtons.first().click();
+
+    await expect(page.getByRole('status').filter({ hasText: 'Copiata' })).toBeVisible();
+    const expectedMarkdown =
+      '**Riepilogo rapido**\nPrima riga\nSeconda riga\n\n1. Primo passo in **grassetto**\n2. Secondo passo\n\n- Voce con [esempio](https://example.com)\n- Testo sicuro: <script>alert(1)</script>';
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expectedMarkdown);
+
+    // 2. Reply with sources: copies only turn.outcome, never the sources section.
+    await composer.fill('quando ho il dentista?');
+    await send.click();
+    await expect(page.getByText('Trovato in Hub')).toBeVisible();
+    await expect(copyButtons).toHaveCount(2);
+
+    const convRes = await pc.get('/trpc/assistant.conversation');
+    expect(convRes.ok()).toBe(true);
+    const convBody: unknown = await convRes.json();
+    const turns =
+      isRecord(convBody) &&
+      isRecord(convBody.result) &&
+      isRecord(convBody.result.data) &&
+      Array.isArray(convBody.result.data.turns)
+        ? convBody.result.data.turns
+        : [];
+    const secondOutcome =
+      turns.length >= 2 && isRecord(turns[1]) && typeof turns[1].outcome === 'string' ? turns[1].outcome : '';
+    expect(secondOutcome.length).toBeGreaterThan(0);
+
+    await copyButtons.nth(1).click();
+    const copiedWithSources = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedWithSources).toBe(secondOutcome);
+    expect(copiedWithSources).not.toContain('Trovato in Hub');
+
+    // 3. Turn with no reply text (clarification): no copy button is rendered under it.
+    await composer.fill('prepara la scrivania');
+    await send.click();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Quale uscita audio vuoi usare?' })).toBeVisible();
+    await expect(copyButtons).toHaveCount(2);
+
+    // Decision 6: copy only, no regenerate / thumbs / read aloud buttons.
+    for (const forbidden of [/rigenera/i, /pollice|mi piace|non mi piace/i, /ascolta|leggi/i]) {
+      await expect(page.getByRole('button', { name: forbidden })).toHaveCount(0);
+    }
+
+    // 4. Clipboard refusal is announced to screen readers.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('Permission denied')) },
+        configurable: true,
+      });
+    });
+    await copyButtons.first().click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Non riesco a copiare. Seleziona il testo a mano.' }),
+    ).toBeVisible();
+
+    // 5. Missing navigator.clipboard is also announced to screen readers.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: undefined,
+        configurable: true,
+      });
+    });
+    await copyButtons.nth(1).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Non riesco a copiare. Seleziona il testo a mano.' }),
+    ).toHaveCount(2);
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
+
+test('298 A: copy button reveals on hover/focus without shifting layout on desk and stays visible on touch', async ({
+  browser,
+  context,
+  page,
+  pc,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  const deviceName = `iPhone Copy ${Date.now()}`;
+  const phoneContext = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+  });
+  await phoneContext.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const phonePage = await phoneContext.newPage();
+  try {
+    // Seed a two-turn conversation on desktop first.
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    const composer = panel.getByPlaceholder('Chiedi a Hub');
+    const send = panel.getByRole('button', { name: 'Invia', exact: true });
+
+    await composer.fill('come funziona Hub?');
+    await send.click();
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+    await composer.fill('Sì, preparamele');
+    await send.click();
+    await expect(panel.getByText('Bozze pronte.')).toBeVisible();
+
+    const firstCopy = panel.getByRole('button', { name: 'Copia la risposta', exact: true }).first();
+    const secondAnswer = panel.getByText('Bozze pronte.');
+    await expect(firstCopy).toBeAttached();
+
+    // Move pointer away from the turn so rest state is unhovered and unfocused.
+    await page.mouse.move(10, 10);
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+
+    await expect.poll(() => firstCopy.evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
+    const copyBoxRest = await firstCopy.boundingBox();
+    const secondBoxRest = await secondAnswer.boundingBox();
+    expect(copyBoxRest).not.toBeNull();
+    expect(secondBoxRest).not.toBeNull();
+
+    // Hover over the first reply reveals the button without moving anything.
+    await panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.').hover();
+    await expect.poll(() => firstCopy.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    const copyBoxHover = await firstCopy.boundingBox();
+    const secondBoxHover = await secondAnswer.boundingBox();
+    expect(copyBoxHover).toEqual(copyBoxRest);
+    expect(secondBoxHover).toEqual(secondBoxRest);
+
+    const shotsDir = process.env.HUB_E2E_SHOTS;
+    if (shotsDir) {
+      await settled(page);
+      await page.screenshot({ path: `${shotsDir}/desk-dark-hover.png` });
+    }
+
+    // Leaving hover hides it again.
+    await page.mouse.move(10, 10);
+    await expect.poll(() => firstCopy.evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
+
+    // Keyboard focus reveals the button and Enter copies the reply.
+    await firstCopy.focus();
+    await expect(firstCopy).toBeFocused();
+    await expect.poll(() => firstCopy.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('status').filter({ hasText: 'Copiata' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'Hub controlla il PC dalla scrivania o dal telefono.',
+    );
+
+    if (shotsDir) {
+      // Capture desk light theme too.
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-theme', 'paper');
+        document.documentElement.setAttribute('data-theme-mode', 'light');
+      });
+      await settled(page);
+      await page.screenshot({ path: `${shotsDir}/desk-light-copied.png` });
+    }
+
+    // Touch (phone): always visible without hover or focus.
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+    await phonePage.goto('/chat');
+    await phonePage.getByLabel('Codice').fill(code);
+    await phonePage.getByLabel('Nome del dispositivo').fill(deviceName);
+    await phonePage.getByRole('button', { name: 'Abbina' }).click();
+    await expect(phonePage.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+
+    const phoneCopy = phonePage.getByRole('button', { name: 'Copia la risposta', exact: true }).first();
+    await expect(phoneCopy).toBeVisible();
+    await expect.poll(() => phoneCopy.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    const phoneCopyBox = await phoneCopy.boundingBox();
+    expect(phoneCopyBox?.width).toBeGreaterThanOrEqual(44);
+    expect(phoneCopyBox?.height).toBeGreaterThanOrEqual(44);
+
+    if (shotsDir) {
+      await phonePage.screenshot({ path: `${shotsDir}/phone-dark.png` });
+      await phonePage.evaluate(() => {
+        document.documentElement.setAttribute('data-theme', 'paper');
+        document.documentElement.setAttribute('data-theme-mode', 'light');
+      });
+      await phonePage.waitForTimeout(250);
+      await phonePage.screenshot({ path: `${shotsDir}/phone-light.png` });
+    }
+  } finally {
+    await revokeDevices(pc, deviceName).catch(() => {});
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await phoneContext.close();
+  }
+});

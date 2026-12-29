@@ -19,6 +19,7 @@ const actionMetaSchema = z.object({
   danger: z.boolean().optional(),
   deviceForbidden: z.boolean().optional(),
   pageOnly: z.boolean().optional(),
+  palette: z.boolean().optional(),
   assistantRead: z.boolean().optional(),
   schedulable: z.boolean().optional(),
   runsOn: z
@@ -58,12 +59,13 @@ function isProxyTree(value: AnyProcedure | ProxyTree | undefined): value is Prox
 export function applyMeta(rawMeta: unknown) {
   const parsed = actionMetaSchema.safeParse(rawMeta);
   if (!parsed.success) return { proc: protectedProcedure, timeoutMs: undefined, deviceForbidden: false };
-  const { label, description, danger, deviceForbidden, pageOnly, assistantRead, schedulable, job, timeoutMs } =
+  const { label, description, danger, deviceForbidden, pageOnly, palette, assistantRead, schedulable, job, timeoutMs } =
     parsed.data;
   const shared: Omit<ActionMeta, 'label' | 'description'> & { label?: never; description?: never } = {
     ...(danger !== undefined && { danger }),
     ...(deviceForbidden !== undefined && { deviceForbidden }),
     ...(pageOnly !== undefined && { pageOnly }),
+    ...(palette !== undefined && { palette }),
     ...(assistantRead !== undefined && { assistantRead }),
     ...(schedulable !== undefined && { schedulable }),
     ...(job !== undefined && { job }),

@@ -45,5 +45,9 @@
   ],
   "pomodoro_on_what": "Su cosa",
   "pomodoro_untagged": "Sessione libera",
-  "pomodoro_study_today": "Studio oggi: {minutes} min"
+  "pomodoro_study_today": "Studio oggi: {minutes} min",
+  "pomodoro_dial_label": "Durata della prossima sessione",
+  "pomodoro_dial_minutes": "{minutes} minuti",
+  "pomodoro_next_session": "prossima sessione",
+  "pomodoro_only_this_session": "solo questa, di solito {usual}"
 }

@@ -3,7 +3,7 @@ import { ArrowUpIcon, CaretUpIcon, SparkleIcon, SquareIcon } from '@phosphor-ico
 import { IconButton } from '../components/ui/button.tsx';
 import { interactionIcon, useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { m } from '../paraglide/messages.js';
-import { PhoneVoiceButton } from './phone-voice.tsx';
+import { PhoneVoiceBar, PhoneVoiceButton, usePhoneVoice } from './phone-voice.tsx';
 
 /** How much taller than one row the pill is: the pages under it leave the same room (`--spacing-phone-clear`). */
 const EXTRA = '--phone-pill-extra';
@@ -41,13 +41,27 @@ export function PhoneComposer({
   const slideRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const textLeft = useRef<number | null>(null);
+  const focusFieldAfterVoiceRef = useRef(false);
   const [focused, setFocused] = useState(false);
-  const [voiceActive, setVoiceActive] = useState(false);
+
+  const voice = usePhoneVoice({
+    onTranscript: (text) => {
+      const existing = value.trimEnd();
+      onChange((existing ? `${existing} ${text}` : text).slice(0, 300));
+      focusFieldAfterVoiceRef.current = true;
+    },
+  });
 
   const hasText = value.trim().length > 0;
   // The chip comes back when the keyboard closes: a draft left in the field must not lock the owner on this page.
   const showsChip = !(focused && hasText);
-  const showsMic = voiceActive || (!busy && !hasText);
+  const showsMic = !busy && !hasText;
+
+  useEffect(() => {
+    if (voice.active || !focusFieldAfterVoiceRef.current) return;
+    focusFieldAfterVoiceRef.current = false;
+    fieldRef.current?.focus({ preventScroll: true });
+  }, [voice.active]);
 
   // Sizes are written on the elements: the text wraps at its final width at once, and only the box and the slide move.
   useLayoutEffect(() => {
@@ -96,12 +110,6 @@ export function PhoneComposer({
     onSubmit();
   }
 
-  function handleTranscript(text: string) {
-    const existing = value.trimEnd();
-    onChange((existing ? `${existing} ${text}` : text).slice(0, 300));
-    fieldRef.current?.focus();
-  }
-
   return (
     <form
       className="min-w-0 flex-1"
@@ -111,83 +119,81 @@ export function PhoneComposer({
       }}
     >
       <div ref={boxRef} data-phone-composer className="phone-composer relative h-touch">
-        <div className="absolute inset-0 overflow-clip">
-          <div ref={slideRef}>
-            <div className="relative">
-              {/* raw-field: one bare field inside the pill, with its own placeholder */}
-              <textarea
-                ref={fieldRef}
-                rows={1}
-                value={value}
-                disabled={disabled}
-                maxLength={300}
-                placeholder={placeholder}
-                aria-label={placeholder}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                onChange={(event) => onChange(event.target.value)}
-                onKeyDown={handleKeyDown}
-                className="phone-composer-field peer block max-h-phone-composer min-h-touch w-full resize-none overflow-y-auto bg-transparent px-sm text-body text-foreground placeholder:whitespace-nowrap placeholder:text-transparent focus:outline-none disabled:opacity-50"
-              />
-              {/* Drawn here because a textarea wraps its placeholder, and iOS Safari puts no ellipsis on it. */}
-              {!value && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 truncate px-sm text-body text-muted-foreground peer-disabled:opacity-50"
-                >
-                  {placeholder}
-                </span>
-              )}
+        <div inert={voice.active} className={voice.active ? 'invisible' : undefined}>
+          <div className="absolute inset-0 overflow-clip">
+            <div ref={slideRef}>
+              <div className="relative">
+                {/* raw-field: one bare field inside the pill, with its own placeholder */}
+                <textarea
+                  ref={fieldRef}
+                  rows={1}
+                  value={value}
+                  disabled={disabled}
+                  maxLength={300}
+                  placeholder={placeholder}
+                  aria-label={placeholder}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  onChange={(event) => onChange(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  className="phone-composer-field peer block max-h-phone-composer min-h-touch w-full resize-none overflow-y-auto bg-transparent px-sm text-body text-foreground placeholder:whitespace-nowrap placeholder:text-transparent focus:outline-none disabled:opacity-50"
+                />
+                {/* Drawn here because a textarea wraps its placeholder, and iOS Safari puts no ellipsis on it. */}
+                {!value && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 truncate px-sm text-body text-muted-foreground peer-disabled:opacity-50"
+                  >
+                    {placeholder}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        <button
-          // raw-button: a tab chip inside the phone pill, shaped like the dock chips
-          ref={chipRef}
-          type="button"
-          inert={!showsChip}
-          onClick={onOpenPages}
-          aria-label={pagesLabel}
-          className="phone-composer-control absolute bottom-0 left-0 flex h-touch cursor-pointer items-center gap-xs rounded-full bg-muted px-sm text-label text-foreground hover:bg-muted/80 focus-visible:outline focus-visible:outline-accent"
-        >
-          <SparkleIcon aria-hidden="true" className="size-icon" />
-          <CaretUpIcon aria-hidden="true" className="size-icon-sm text-muted-foreground" />
-        </button>
-
-        <span inert={!showsMic} className="phone-composer-control absolute right-0 bottom-0 flex">
-          <PhoneVoiceButton
-            pcOffline={pcOffline}
-            disabled={disabled}
-            onTranscript={handleTranscript}
-            onActiveChange={setVoiceActive}
-          />
-        </span>
-        <span inert={showsMic} className="phone-composer-control absolute right-0 bottom-0 flex">
-          {/* The field keeps the focus on a tap: losing it would bring the chip back and move the text under the finger. */}
-          <IconButton
-            variant="primary"
-            type={busy ? 'button' : 'submit'}
-            disabled={!busy && (disabled || !hasText)}
-            onClick={busy ? onStop : undefined}
-            onPointerDown={(event) => event.preventDefault()}
-            onMouseDown={(event) => event.preventDefault()}
-            label={busy ? m.chat_stop() : m.chat_send()}
-            className="disabled:pointer-events-none"
+          <button
+            // raw-button: a tab chip inside the phone pill, shaped like the dock chips
+            ref={chipRef}
+            type="button"
+            inert={!showsChip}
+            onClick={onOpenPages}
+            aria-label={pagesLabel}
+            className="phone-composer-control absolute bottom-0 left-0 flex h-touch cursor-pointer items-center gap-xs rounded-full bg-muted px-sm text-label text-foreground hover:bg-muted/80 focus-visible:outline focus-visible:outline-accent"
           >
-            <span className="relative size-icon" aria-hidden="true">
-              <span className="absolute inset-0" style={interactionIcon(!busy, reduced)}>
-                <ArrowUpIcon className="size-icon" />
+            <SparkleIcon aria-hidden="true" className="size-icon" />
+            <CaretUpIcon aria-hidden="true" className="size-icon-sm text-muted-foreground" />
+          </button>
+
+          <span inert={!showsMic} className="phone-composer-control absolute right-0 bottom-0 flex">
+            <PhoneVoiceButton voice={voice} pcOffline={pcOffline} disabled={disabled} />
+          </span>
+          <span inert={showsMic} className="phone-composer-control absolute right-0 bottom-0 flex">
+            {/* The field keeps the focus on a tap: losing it would bring the chip back and move the text under the finger. */}
+            <IconButton
+              variant="primary"
+              type={busy ? 'button' : 'submit'}
+              disabled={!busy && (disabled || !hasText)}
+              onClick={busy ? onStop : undefined}
+              onPointerDown={(event) => event.preventDefault()}
+              onMouseDown={(event) => event.preventDefault()}
+              label={busy ? m.chat_stop() : m.chat_send()}
+              className="disabled:pointer-events-none"
+            >
+              <span className="relative size-icon" aria-hidden="true">
+                <span className="absolute inset-0" style={interactionIcon(!busy, reduced)}>
+                  <ArrowUpIcon className="size-icon" />
+                </span>
+                <span
+                  className="absolute inset-0 flex items-center justify-center"
+                  style={interactionIcon(busy, reduced)}
+                >
+                  <SquareIcon weight="fill" className="size-icon-sm" />
+                </span>
               </span>
-              <span
-                className="absolute inset-0 flex items-center justify-center"
-                style={interactionIcon(busy, reduced)}
-              >
-                <SquareIcon weight="fill" className="size-icon-sm" />
-              </span>
-            </span>
-          </IconButton>
-        </span>
+            </IconButton>
+          </span>
+        </div>
+        <PhoneVoiceBar voice={voice} />
       </div>
     </form>
   );

@@ -118,8 +118,8 @@ export function createPomodoro(
     deadline.unref();
   }
 
-  function apply(action: TimerAction, at = Date.now()) {
-    const result = transition(timer, action, settings, at);
+  function apply(action: TimerAction, at = Date.now(), minutes?: number) {
+    const result = transition(timer, action, settings, at, minutes);
     if (!result) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Invalid Pomodoro transition' });
     if (result.ended) {
       db.insert(pomodoroSessions)
@@ -177,12 +177,12 @@ export function createPomodoro(
       );
   }
 
-  function act(action: Exclude<TimerAction, 'complete'>, nextTag?: string) {
+  function act(action: Exclude<TimerAction, 'complete'>, nextTag?: string, minutes?: number) {
     settle();
     const previous = tag;
     if (action === 'start') tag = nextTag;
     try {
-      apply(action);
+      apply(action, undefined, minutes);
     } catch (error) {
       tag = previous;
       throw error;

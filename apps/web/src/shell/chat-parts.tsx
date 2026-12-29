@@ -1,9 +1,10 @@
-import { ArrowUpIcon } from '@phosphor-icons/react';
+import { ArrowUpIcon, CopyIcon } from '@phosphor-icons/react';
 import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { ApprovalCard, type ApprovalCardLabels, type ApprovalStatus } from '../components/ui/approval-card.tsx';
+import { ActionButton } from '../components/ui/action-button.tsx';
 import type { ChatNoticeLabels } from '../components/ui/chat-notice.tsx';
 import {
   ClarifyingQuestion,
@@ -226,6 +227,34 @@ export function ChatApprovalItem({
   );
 }
 
+/** Under an assistant reply: copies its text, without the sources. */
+function CopyReplyButton({ text }: { text: string }) {
+  const [status, setStatus] = useState<'idle' | 'error'>('idle');
+  return (
+    <div className="-mt-xs -ml-sm flex min-h-touch items-center gap-2xs">
+      <ActionButton
+        variant="ghost"
+        // Rejects where the browser offers no clipboard, so the failure is told like any other.
+        action={async () => navigator.clipboard.writeText(text)}
+        onError={() => setStatus('error')}
+        onReset={() => setStatus('idle')}
+        resetAfter={status === 'error' ? 5000 : 2000}
+        icon={<CopyIcon aria-hidden="true" className="size-icon-sm" />}
+        labels={{ idle: m.chat_copy_reply(), success: m.chat_copied(), error: m.chat_copy_failed() }}
+        aria-label={m.chat_copy_reply()}
+        title={m.chat_copy()}
+        className="media-transport min-h-touch min-w-touch pointer-fine:opacity-0 pointer-fine:group-focus-within/turn:opacity-100 pointer-fine:group-hover/turn:opacity-100"
+      />
+      {/* The button announces it; this is the same sentence for the eye. */}
+      {status === 'error' && (
+        <span aria-hidden="true" className="text-caption text-danger">
+          {m.chat_copy_failed()}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** One ready follow-up reply, rendered below the latest assistant answer. */
 export function FollowUpRow({
   text,
@@ -360,7 +389,7 @@ export function ChatTurnItem({
   }
 
   return (
-    <div className="flex flex-col gap-sm">
+    <div className="group/turn flex flex-col gap-sm">
       {turn.request ? <UserBubble text={turn.request} /> : null}
       {traceSteps.length > 0 && (
         <ThinkingTrace
@@ -398,6 +427,7 @@ export function ChatTurnItem({
       {outcome ? (
         <AssistantText text={outcome} className="text-label leading-relaxed font-normal text-foreground" />
       ) : null}
+      {turn.outcome?.trim() ? <CopyReplyButton text={turn.outcome} /> : null}
       {turn.sources?.length ? (
         <div className="flex flex-col gap-2xs">
           <p className="m-0 text-caption text-muted-foreground">{m.chat_sources()}</p>

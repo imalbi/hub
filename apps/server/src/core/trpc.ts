@@ -32,6 +32,8 @@ export type ActionMeta = {
   assistantRead?: boolean;
   /** False keeps the action out of the assistant's tools; the palette and MCP still list it. */
   assistant?: boolean;
+  /** False keeps the action out of the command palette only; its page, MCP and the assistant still have it. */
+  palette?: boolean;
   /** A change to the owner's data: from the assistant it becomes a pending proposal (tap Aggiungi, edit or cancel) instead of running. MCP agents still call it directly. */
   propose?: boolean;
   /** For a proposal: whether the input `next`, said as a correction, takes the place of the waiting `old` without losing anything it holds. */

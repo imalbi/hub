@@ -1,6 +1,6 @@
 import { CalendarBlankIcon, SparkleIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { AppRouter } from '@hub/server';
 import type { inferRouterOutputs } from '@trpc/server';
 import { EmptyState } from '../components/ui/empty-state.tsx';
@@ -8,7 +8,8 @@ import { moduleUIs } from '../lib/modules.ts';
 import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { moduleLabel } from '../settings/module-label.ts';
-import { groupInboxByWriter, type WriterThreadGroup } from './inbox-groups.ts';
+import { canReplyFromRow, groupInboxByWriter, type WriterThreadGroup } from './inbox-groups.ts';
+import { InboxReplies } from './inbox-replies.tsx';
 
 export type InboxItem = inferRouterOutputs<AppRouter>['inbox']['list'][number];
 export type InboxSpecialistInfo = inferRouterOutputs<AppRouter>['inbox']['state']['specialists'][number];
@@ -69,6 +70,9 @@ export function InboxView({
 }: InboxViewProps) {
   const trpc = useTRPC();
   const [now] = useState(() => new Date());
+  const [answeredIds, setAnsweredIds] = useState<ReadonlySet<number>>(() => new Set());
+  const [statusMessage, setStatusMessage] = useState('');
+  const openButtonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const markWriterRead = useMutation(trpc.inbox.markWriterRead.mutationOptions());
 
   const padClass = insetBottom ? '' : 'px-md';
@@ -99,6 +103,24 @@ export function InboxView({
     onSelectWriter(group.writer);
   }
 
+  function markAnswered(itemId: number) {
+    setAnsweredIds((prev) => {
+      if (prev.has(itemId)) return prev;
+      const next = new Set(prev);
+      next.add(itemId);
+      return next;
+    });
+  }
+
+  function clearAnswered(itemId: number) {
+    setAnsweredIds((prev) => {
+      if (!prev.has(itemId)) return prev;
+      const next = new Set(prev);
+      next.delete(itemId);
+      return next;
+    });
+  }
+
   return (
     <div
       className={
@@ -111,63 +133,88 @@ export function InboxView({
         const label = writerDisplayName(group.writer, specialists);
         const timeLabel = formatRowTime(new Date(group.latest.createdAt), now);
         const snippet = group.latest.summary || group.latest.title;
+        const showReplies =
+          canReplyFromRow(group.latest) || (answeredIds.has(group.latest.id) && group.latest.outcome !== null);
         return (
-          <button
-            key={group.writer}
-            type="button"
-            className="inbox-th"
-            aria-label={`${label}, ${snippet}`}
-            onClick={() => openWriter(group)}
-          >
-            <div className="inbox-av" aria-hidden="true">
-              <WriterAvatar writer={group.writer} size={18} />
-            </div>
-            <div className="inbox-bd">
-              <div className="inbox-top">
-                <span className="inbox-nm">{label}</span>
-                <time className="inbox-tm" dateTime={group.latest.createdAt}>
-                  {timeLabel}
-                </time>
+          <div key={group.writer} className={showReplies ? 'inbox-row inbox-row-quick' : 'inbox-row'}>
+            <button
+              ref={(el) => {
+                if (el) openButtonsRef.current.set(group.writer, el);
+                else openButtonsRef.current.delete(group.writer);
+              }}
+              type="button"
+              className="inbox-th"
+              aria-label={`${label}, ${snippet}`}
+              onClick={() => openWriter(group)}
+            >
+              <div className="inbox-av" aria-hidden="true">
+                <WriterAvatar writer={group.writer} size={18} />
               </div>
-              <div className="inbox-ls">
-                <span className="inbox-tx" data-unread={group.unread > 0 ? 'true' : undefined}>
-                  {snippet}
-                </span>
-                {group.unread > 0 ? (
-                  <span
-                    className="inbox-ct"
-                    aria-label={
-                      group.unread === 1 ? m.inbox_unread_one() : m.inbox_unread_many({ count: String(group.unread) })
-                    }
-                  >
-                    {group.unread}
+              <div className="inbox-bd">
+                <div className="inbox-top">
+                  <span className="inbox-nm">{label}</span>
+                  <time className="inbox-tm" dateTime={group.latest.createdAt}>
+                    {timeLabel}
+                  </time>
+                </div>
+                <div className="inbox-ls">
+                  <span className="inbox-tx" data-unread={group.unread > 0 ? 'true' : undefined}>
+                    {snippet}
                   </span>
-                ) : null}
+                  {group.unread > 0 ? (
+                    <span
+                      className="inbox-ct"
+                      aria-label={
+                        group.unread === 1 ? m.inbox_unread_one() : m.inbox_unread_many({ count: String(group.unread) })
+                      }
+                    >
+                      {group.unread}
+                    </span>
+                  ) : null}
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+            {showReplies ? (
+              <fieldset
+                className="inbox-quick m-0 min-w-0 border-0"
+                aria-label={m.inbox_replies_label({ writer: label })}
+              >
+                <InboxReplies
+                  item={group.latest}
+                  writerLabel={label}
+                  onReplyStart={markAnswered}
+                  onReplyError={clearAnswered}
+                  onUndone={clearAnswered}
+                  onStatus={setStatusMessage}
+                  onFocusFallback={() => openButtonsRef.current.get(group.writer)?.focus()}
+                />
+              </fieldset>
+            ) : null}
+          </div>
         );
       })}
       {silent.map(({ name, description }) => {
         const label = writerDisplayName(name, specialists);
         return (
-          <button
-            key={name}
-            type="button"
-            className="inbox-th"
-            aria-label={`${label}, ${description}`}
-            onClick={() => onSelectWriter(name)}
-          >
-            <div className="inbox-av" aria-hidden="true">
-              <WriterAvatar writer={name} size={18} />
-            </div>
-            <div className="inbox-bd">
-              <span className="inbox-nm">{label}</span>
-              <span className="inbox-tx">{description}</span>
-            </div>
-          </button>
+          <div key={name} className="inbox-row">
+            <button
+              type="button"
+              className="inbox-th"
+              aria-label={`${label}, ${description}`}
+              onClick={() => onSelectWriter(name)}
+            >
+              <div className="inbox-av" aria-hidden="true">
+                <WriterAvatar writer={name} size={18} />
+              </div>
+              <div className="inbox-bd">
+                <span className="inbox-nm">{label}</span>
+                <span className="inbox-tx">{description}</span>
+              </div>
+            </button>
+          </div>
         );
       })}
+      <output className="sr-only">{statusMessage}</output>
     </div>
   );
 }

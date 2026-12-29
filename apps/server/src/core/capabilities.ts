@@ -124,6 +124,8 @@ export type BriefSourceItem = { text: string; time: string | null };
 /** Extra Brief content a module publishes under a `brief:` registry name. */
 export interface BriefSourceCapability {
   items(day: string): BriefSourceItem[];
+  /** Other modules whose data these items read: closing any of them closes this source too. */
+  reads?: readonly string[];
 }
 
 export type LlmLane = 'cloud-first' | 'local-first' | 'cloud' | 'local';

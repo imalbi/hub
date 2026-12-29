@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { pomodoroDurationsSchema } from './config.ts';
 import { protectedProcedure, router } from '../../core/trpc.ts';
 
+const tagSchema = z.string().min(1).max(160);
+
 export function createPomodoroRouter(pomodoro: PomodoroLive) {
   return router({
     state: protectedProcedure.meta({ fromBar: true }).query(() => pomodoro.state()),
@@ -11,15 +13,25 @@ export function createPomodoroRouter(pomodoro: PomodoroLive) {
     start: protectedProcedure
       .meta({ label: 'Avvia Pomodoro', description: 'Start a Pomodoro focus session from idle', fromBar: true })
       .mutation(() => pomodoro.act('start')),
-    // Separate from start so the palette keeps running "Avvia Pomodoro" without a form.
+    // Separate from start so "Avvia Pomodoro" runs without a form. Studio and agents call these two.
     startTagged: protectedProcedure
       .meta({
         label: 'Avvia concentrazione con etichetta',
+        palette: false,
         description:
           'Start a Pomodoro focus session from idle, counting its minutes under a tag such as study/<plan>/<day>',
       })
-      .input(z.object({ tag: z.string().min(1).max(160) }))
+      .input(z.object({ tag: tagSchema }))
       .mutation(({ input }) => pomodoro.act('start', input.tag)),
+    startFor: protectedProcedure
+      .meta({
+        label: 'Avvia concentrazione per durata',
+        palette: false,
+        description:
+          'Start a single Pomodoro focus session from idle with a chosen length in minutes without changing saved settings; optionally count its minutes under a tag',
+      })
+      .input(z.object({ minutes: pomodoroDurationsSchema.shape.focusMinutes, tag: tagSchema.optional() }))
+      .mutation(({ input }) => pomodoro.act('start', input.tag, input.minutes)),
     pause: protectedProcedure
       .meta({
         label: 'Metti in pausa Pomodoro',

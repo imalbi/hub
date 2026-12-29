@@ -5,6 +5,24 @@ export type InboxItemSummary = {
   readAt: string | null;
 };
 
+export type InboxReplySummary = {
+  action?: string;
+  link?: string;
+  undoAction?: string;
+};
+
+export type InboxRepliableItem = {
+  replies: readonly InboxReplySummary[] | null;
+  outcome: string | null;
+};
+
+/** True when an open inbox item can be answered safely from the list (every action reply has an undoAction). */
+export function canReplyFromRow(item: InboxRepliableItem): boolean {
+  if (item.outcome !== null) return false;
+  if (!item.replies || item.replies.length === 0) return false;
+  return item.replies.every((reply) => !reply.action || Boolean(reply.undoAction?.trim()));
+}
+
 export type WriterThreadGroup<T extends InboxItemSummary = InboxItemSummary> = {
   writer: string;
   latest: T;

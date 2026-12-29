@@ -170,6 +170,17 @@ export function createBrief({
 
   const sourceNames = () => (capabilities?.list() ?? []).filter((name) => name.startsWith('brief:'));
 
+  const sourceModules = (source: string): string[] => {
+    if (!source.startsWith('brief:')) return [source];
+    const own = moduleOfSource(source);
+    const capability = capabilities?.get(source);
+    const extra =
+      isBriefSource(capability) && Array.isArray(capability.reads)
+        ? capability.reads.filter((item): item is string => typeof item === 'string' && item.length > 0)
+        : [];
+    return [own, ...extra];
+  };
+
   /**
    * Items of the registered `brief:` sources, appended after calendar and notes: timed items of every source
    * sorted by time ascending first, then untimed ones in registry order.
@@ -243,7 +254,7 @@ export function createBrief({
 
   /** The model writes about the open modules only; the others follow in the plain words of their own item. */
   async function write(day: string, items: z.infer<typeof itemsSchema>) {
-    const closed = items.filter((item) => isClosed(moduleOfSource(item.source)));
+    const closed = items.filter((item) => sourceModules(item.source).some((module) => isClosed(module)));
     const open = items.filter((item) => !closed.includes(item));
     const lines = closed.map((item) => item.text.replace(/\s+/gu, ' '));
     return [...(open.length > 0 ? [await summarize(day, open)] : []), ...lines].join('\n');
@@ -423,7 +434,7 @@ export function createBrief({
   return {
     latest,
     /** Every module whose data the Brief's text may carry. */
-    modules: () => ['calendar', 'notes', ...sourceNames().map(moduleOfSource)],
+    modules: () => [...new Set(['calendar', 'notes', ...sourceNames().flatMap(sourceModules)])],
     ensureToday: () => run(false),
     refresh: () => run(true),
     /** Starts the triggers of the prepared Brief: data changes, the model coming back, the noon window. */

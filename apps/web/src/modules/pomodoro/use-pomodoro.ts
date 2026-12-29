@@ -23,6 +23,7 @@ export function usePomodoro(tag?: string) {
     skip: useMutation(trpc.pomodoro.skip.mutationOptions()),
     stop: useMutation(trpc.pomodoro.stop.mutationOptions()),
     startTagged: useMutation(trpc.pomodoro.startTagged.mutationOptions()),
+    startFor: useMutation(trpc.pomodoro.startFor.mutationOptions()),
   };
   const state = subscription.data;
   const endsAt = state?.endsAt ?? null;
@@ -51,6 +52,12 @@ export function usePomodoro(tag?: string) {
     else await mutations[action].mutateAsync();
   }
 
+  async function startFor(minutes: number) {
+    if (!state || connectionLost) throw new Error('Pomodoro unavailable');
+    for (const mutation of Object.values(mutations)) mutation.reset();
+    await mutations.startFor.mutateAsync(tag ? { minutes, tag } : { minutes });
+  }
+
   return {
     state,
     phase: state?.phase,
@@ -66,6 +73,7 @@ export function usePomodoro(tag?: string) {
     primaryAction,
     primaryLabel,
     act,
+    startFor,
     start: () => act('start'),
     pause: () => act('pause'),
     resume: () => act('resume'),

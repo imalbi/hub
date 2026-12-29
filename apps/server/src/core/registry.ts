@@ -13,6 +13,7 @@ const metadata = z.object({
   desktopLauncher: z.boolean().default(false),
   assistantRead: z.boolean().default(false),
   assistant: z.boolean().default(true),
+  palette: z.boolean().default(true),
   propose: z.boolean().default(false),
   corrects: z.custom<(old: unknown, next: unknown) => boolean>((value) => typeof value === 'function').optional(),
   supersedes: z.custom<(old: unknown, next: unknown) => boolean>((value) => typeof value === 'function').optional(),

@@ -775,3 +775,44 @@ void test('brief.latest is refused to an agent when a module the Brief gathers i
   assert.equal((await latest({ config: closed('audio') })).status, 'idle');
   assert.equal((await latest({ config: closed('notes'), client: owner })).status, 'idle');
 });
+
+void test('brief.latest is refused to an agent when a module declared in a source reads list is closed', async (t) => {
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  const capabilities = createCapabilityRegistry();
+  capabilities.register('brief:meetings', { items: () => [], reads: ['garden'] });
+  const brief = createBrief({ db, config: config.assistant, llm: null, log: quiet, capabilities });
+  const routes = createBriefRouter(brief);
+  const base = {
+    db,
+    files,
+    jobs,
+    config,
+    run: createFakeDesktop(),
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+    client: { kind: 'agent', agentId: 1, name: 'Test' } as const,
+  };
+  const chat = { kind: 'agent', agentId: 0, name: 'assistente' } as const;
+  const closed = (module: string) => ({ ...config, mcp: { ...config.mcp, closedModules: [module] } });
+  const chatClosed = (module: string) => ({ ...config, privacy: { ...config.privacy, closedToAssistant: [module] } });
+  const latest = (over: Partial<Context>) => routes.createCaller({ ...base, ...over }).latest();
+
+  await assert.rejects(latest({ config: closed('garden') }), {
+    code: 'FORBIDDEN',
+    message: /"garden" is closed to agents/u,
+  });
+  await assert.rejects(latest({ config: chatClosed('garden'), client: chat }), { code: 'FORBIDDEN' });
+  await assert.rejects(latest({ config: closed('meetings') }), {
+    code: 'FORBIDDEN',
+    message: /"meetings" is closed to agents/u,
+  });
+  assert.equal((await latest({ config: closed('audio') })).status, 'idle');
+});

@@ -135,6 +135,7 @@ void test('every mutation carries an Italian label and an English description in
     'pomodoro.resume',
     'pomodoro.skip',
     'pomodoro.start',
+    'pomodoro.startFor',
     'pomodoro.startTagged',
     'pomodoro.stop',
     'push.subscribe',

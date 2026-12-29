@@ -188,6 +188,7 @@ export function DeskCommandPalette({
     .filter(
       (action) =>
         action.kind === 'mutation' &&
+        action.palette &&
         action.path !== 'audio.stepVolume' &&
         !(wakeAwake && action.path === 'wake.send') &&
         paletteFields(action.schema, action.danger) !== null,

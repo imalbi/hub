@@ -120,3 +120,18 @@ void test('longBreakEvery 0 never schedules a long break', () => {
     timer = move(timer, 'stop', at, settings).timer;
   }
 });
+
+void test('start with an explicit duration uses it for that focus only and rejects non-idle transitions', () => {
+  const custom = transition(createTimer(now), 'start', config, now, 40);
+  assert.ok(custom);
+  assert.equal(custom.timer.phase, 'focus');
+  assert.equal(custom.timer.durationMs, 40 * 60_000);
+  assert.equal(custom.timer.endsAt, now + 40 * 60_000);
+  assert.equal(transition(custom.timer, 'start', config, now + 1000, 15), null);
+  const finished = move(custom.timer, 'complete', now + 40 * 60_000);
+  assert.equal(finished.timer.phase, 'break');
+  assert.equal(finished.timer.durationMs, config.shortBreakMinutes * 60_000);
+  const backToIdle = move(finished.timer, 'stop', now + 41 * 60_000).timer;
+  const next = move(backToIdle, 'start', now + 42 * 60_000).timer;
+  assert.equal(next.durationMs, config.focusMinutes * 60_000);
+});

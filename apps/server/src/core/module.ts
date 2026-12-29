@@ -8,6 +8,8 @@ export {
   LlmUnavailableError,
   type CapabilityMap,
   type CapabilityRegistry,
+  type BriefSourceCapability,
+  type BriefSourceItem,
   type CalendarCapability,
   type LinkedEventFields,
   type LinkedChange,
