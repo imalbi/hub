@@ -9,6 +9,6 @@
     "@phosphor-icons/react": "^2.1.10"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0"
+    "@types/react": "^19.3.4"
   }
 }
