@@ -191,8 +191,8 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.0)
       '@vitejs/plugin-react':
-        specifier: ^6.2.1
-        version: 6.2.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))
+        specifier: ^6.4.0
+        version: 6.4.0(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))
       babel-plugin-react-compiler:
         specifier: ^1.0.0
         version: 1.0.0
@@ -959,8 +959,8 @@ packages:
       vite:
         optional: true
 
-  '@rolldown/pluginutils@1.0.1':
-    resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
+  '@rolldown/pluginutils@1.1.2':
+    resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
   '@sinclair/typebox@0.31.30':
     resolution: {integrity: sha512-MGsM7bVmHg3sUKCphlu3SGQ+T+5JTbygZWYArfKQCW5anJeACHeqLhcnf+R7XlCWZ+QR3C8JTBx3kCKJTN69ow==}
@@ -1365,13 +1365,13 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@vitejs/plugin-react@6.2.1':
-    resolution: {integrity: sha512-9KyWCij3r0+qLG3Q62vBmv0VyevmYibAtxaCIVK9o0k6CXgaajZRIe8tpfchQcdZArJ5b/7OrIz4W3b2uxVRDA==}
+  '@vitejs/plugin-react@6.4.0':
+    resolution: {integrity: sha512-U2On1kEbvl6L9okr8m5FMTwYmw/FWRStnoiDDJ0LrQFX7MlwliwaauD8xlBwCRGc+GcqqNdymcKd0fdDpAnbfw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0 || ^0.3.0
       babel-plugin-react-compiler: ^1.0.0
-      oxc-transform-react: '>=0.152.0 <0.157.0'
+      oxc-transform-react: '>=0.152.0 <0.165.0'
       vite: ^8.0.0
     peerDependenciesMeta:
       '@rolldown/plugin-babel':
@@ -3462,7 +3462,7 @@ snapshots:
     optionalDependencies:
       vite: 8.3.7(@types/node@24.19.4)(jiti@2.7.0)
 
-  '@rolldown/pluginutils@1.0.1': {}
+  '@rolldown/pluginutils@1.1.2': {}
 
   '@sinclair/typebox@0.31.30': {}
 
@@ -3815,9 +3815,9 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitejs/plugin-react@6.2.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))':
+  '@vitejs/plugin-react@6.4.0(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))':
     dependencies:
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.2
       vite: 8.3.7(@types/node@24.19.4)(jiti@2.7.0)
     optionalDependencies:
       '@rolldown/plugin-babel': 0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))
@@ -4666,7 +4666,7 @@ snapshots:
   rolldown@1.2.19:
     dependencies:
       '@oxc-project/types': 0.156.0
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.2
     optionalDependencies:
       '@rolldown/binding-android-arm-eabi': 1.2.19
       '@rolldown/binding-android-arm64': 1.2.19
@@ -4892,7 +4892,7 @@ snapshots:
   unplugin@3.7.0(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.2
       picomatch: 4.0.7
       webpack-virtual-modules: 0.6.2
     optionalDependencies:
