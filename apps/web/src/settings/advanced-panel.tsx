@@ -2,11 +2,10 @@ import { CaretRightIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Panel } from '../components/panel.tsx';
 import { m } from '../paraglide/messages.js';
+import type { FieldIssueData } from './issue-text.ts';
 import { JsonBlock } from './json-block.tsx';
 import { getAt, startsWith } from './path.ts';
 import type { Block, Path } from './schema-fields.ts';
-
-type Issue = { path: Path; message: string };
 
 /** The parts with no simple control, one disclosure each; closed ones stay mounted so a half-typed text is kept. */
 export function AdvancedPanel({
@@ -19,7 +18,7 @@ export function AdvancedPanel({
 }: {
   blocks: readonly Block[];
   value: unknown;
-  issues: readonly Issue[];
+  issues: readonly FieldIssueData[];
   resetCount: number;
   idKey: (path: Path) => string;
   onChange: (block: Block, next: unknown, error: string | null) => void;
@@ -62,7 +61,7 @@ export function AdvancedPanel({
                   value={getAt(value, block.path)}
                   issues={issues
                     .filter((issue) => startsWith(issue.path, block.path))
-                    .map((issue) => ({ path: issue.path.slice(block.path.length), message: issue.message }))}
+                    .map((issue) => ({ ...issue, path: issue.path.slice(block.path.length) }))}
                   onChange={(next, error) => onChange(block, next, error)}
                 />
               </div>

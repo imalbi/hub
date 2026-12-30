@@ -28,7 +28,10 @@ async function openNewShift(page: Page) {
 
 /** Picks an option of a house Select, named by its label. */
 async function choose(scope: Locator, label: string, option: string) {
-  await scope.getByRole('button', { name: `${label}: ` }).click();
+  const trigger = scope.getByRole('button', { name: `${label}: ` });
+  await trigger.click();
+  // PillSelect mounts its listbox collapsed at opacity 0 during its two-rAF opening phase.
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await scope.page().getByRole('option', { name: option, exact: true }).click();
 }
 

@@ -49,6 +49,7 @@ export function FieldControl({
   value,
   saved,
   error,
+  cellError,
   onChange,
   onBlock,
 }: {
@@ -56,6 +57,7 @@ export function FieldControl({
   value: unknown;
   saved: unknown;
   error?: string;
+  cellError?: (rowIndex: number, columnKey: string) => string | undefined;
   onChange: (value: unknown) => void;
   /** A control that holds invalid rows tells the page, so Salva waits (like a broken JSON block). */
   onBlock: (error: string | null) => void;
@@ -201,7 +203,9 @@ export function FieldControl({
         />,
       );
     case 'rows':
-      return group(<ObjectRows name={label} columns={field.columns} value={value} onChange={onChange} />);
+      return group(
+        <ObjectRows name={label} columns={field.columns} value={value} cellError={cellError} onChange={onChange} />,
+      );
     case 'text':
     default:
       return (

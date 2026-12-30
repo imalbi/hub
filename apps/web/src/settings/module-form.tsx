@@ -1,6 +1,8 @@
 import { Panel } from '../components/panel.tsx';
 import { m } from '../paraglide/messages.js';
 import { FieldControl, isWide } from './field-control.tsx';
+import { issueCopy } from './field-copy.ts';
+import { issueTextForCell, issueTextForField, type FieldIssueData } from './issue-text.ts';
 import { getAt } from './path.ts';
 import type { Field, Form, Path } from './schema-fields.ts';
 
@@ -13,7 +15,7 @@ export function ModuleForm({
   value,
   stored,
   resetCount,
-  issueText,
+  issues,
   onEdit,
   onBlock,
   children,
@@ -22,7 +24,7 @@ export function ModuleForm({
   value: unknown;
   stored: unknown;
   resetCount: number;
-  issueText: (path: Path) => string | undefined;
+  issues: readonly FieldIssueData[];
   onEdit: (path: Path, next: unknown) => void;
   onBlock: (path: Path, error: string | null) => void;
   /** Shown first, inside the panel (a module’s additional controls). */
@@ -63,7 +65,12 @@ export function ModuleForm({
                   field={field}
                   value={getAt(value, field.path)}
                   saved={getAt(stored, field.path)}
-                  error={issueText(field.path)}
+                  error={issueTextForField(issues, field.path, field.kind === 'rows', issueCopy)}
+                  cellError={
+                    field.kind === 'rows'
+                      ? (rowIndex, columnKey) => issueTextForCell(issues, field.path, rowIndex, columnKey, issueCopy)
+                      : undefined
+                  }
                   onChange={(next) => onEdit(field.path, next)}
                   onBlock={(error) => onBlock(field.path, error)}
                 />

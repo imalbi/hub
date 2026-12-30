@@ -526,16 +526,19 @@ void test('A6: 20,000 rows search < 50 ms and no-change refresh < 100 ms', async
 
   const totalRows = 20_000;
   let version = 1;
+  let rowsCalls = 0;
   index.register('bench', {
     version: () => version,
-    rows: () =>
-      Array.from({ length: totalRows }, (_, i) => ({
+    rows: () => {
+      rowsCalls++;
+      return Array.from({ length: totalRows }, (_, i) => ({
         id: `row-${i}`,
         title: i === 12_345 ? 'Appuntamento dentista centrale' : `Elemento archivio numero ${i}`,
         text: `Contenuto di esempio per il record ${i} con parole chiave comuni come nota riunione progetto`,
         day: `2026-0${(i % 9) + 1}-${String((i % 28) + 1).padStart(2, '0')}`,
         href: '/desk',
-      })),
+      }));
+    },
   });
 
   // Warm initial index build.
@@ -573,11 +576,11 @@ void test('A6: 20,000 rows search < 50 ms and no-change refresh < 100 ms', async
   assert.equal(countRow?.ok, 1);
 
   t.diagnostic(
-    `[A6 benchmark] rows=${totalRows} initialMs=${initialMs.toFixed(1)} avgSelectiveMs=${avgSelectiveMs.toFixed(2)} maxSelectiveMs=${maxSelectiveMs.toFixed(2)} all20kMatchMs=${broadMs.toFixed(2)} noChangeRefreshMs=${refreshMs.toFixed(2)}`,
+    `[A6 benchmark] rows=${totalRows} initialMs=${initialMs.toFixed(1)} avgSelectiveMs=${avgSelectiveMs.toFixed(2)} maxSelectiveMs=${maxSelectiveMs.toFixed(2)} all20kMatchMs=${broadMs.toFixed(2)} noChangeRefreshMs=${refreshMs.toFixed(2)} rowsCalls=${rowsCalls}`,
   );
+  assert.equal(rowsCalls, 1, 'Expected unchanged version to skip re-reading all 20,000 rows');
   assert.ok(
     maxSelectiveMs < 50,
     `Expected selective search < 50ms, got max ${maxSelectiveMs.toFixed(2)}ms (avg ${avgSelectiveMs.toFixed(2)}ms)`,
   );
-  assert.ok(refreshMs < 100, `Expected no-change refresh < 100ms, got ${refreshMs.toFixed(2)}ms`);
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -170,17 +171,37 @@ void test('unauthenticated multipart body is rejected early and oversized WebSoc
   const port = Number(new URL(await app.listen({ host: '127.0.0.1', port: 0 })).port);
   t.after(() => app.close());
 
-  const big = multipartPayload('x'.repeat(2 * 1024 * 1024));
-  const started = performance.now();
-  const res = await app.inject({
-    method: 'POST',
-    url: '/trpc/pairing.redeem',
-    remoteAddress: '192.0.2.20',
-    headers: { 'content-type': 'multipart/form-data; boundary=hub' },
-    payload: big,
-  });
-  assert.ok(performance.now() - started < 200);
-  assert.equal(res.statusCode, 415);
+  const { statusCode, body } = await new Promise<{ statusCode: number | undefined; body: string }>(
+    (resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/trpc/pairing.redeem',
+          headers: {
+            'content-type': 'multipart/form-data; boundary=hub',
+            'content-length': String(2 * 1024 * 1024),
+          },
+        },
+        (res) => {
+          let raw = '';
+          res.on('data', (chunk) => {
+            raw += chunk.toString('utf8');
+          });
+          res.on('end', () => {
+            req.destroy();
+            resolve({ statusCode: res.statusCode, body: raw });
+          });
+        },
+      );
+      req.on('error', reject);
+      // Send only headers so any attempt to read the 2 MiB body before replying 415 waits until the test times out.
+      req.flushHeaders();
+    },
+  );
+  assert.equal(statusCode, 415);
+  assert.deepEqual(JSON.parse(body), { error: 'Content-Type must be application/json' });
 
   const ws = new WebSocket(`ws://127.0.0.1:${port}/trpc`, { headers: { Origin: 'http://127.0.0.1:4180' } });
   const closeCode = await new Promise<number>((resolve, reject) => {

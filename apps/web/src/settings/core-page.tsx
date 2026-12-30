@@ -8,10 +8,11 @@ import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { ChangesPanel } from './changes-panel.tsx';
 import { createConfigDrafts, useConfigDraft } from './config-draft.ts';
+import type { FieldIssueData } from './issue-text.ts';
 import { ModuleForm } from './module-form.tsx';
-import { setAt, startsWith } from './path.ts';
+import { setAt } from './path.ts';
 import { beginRestart } from './restart.ts';
-import { buildForm, type Path } from './schema-fields.ts';
+import { buildForm } from './schema-fields.ts';
 
 const drafts = createConfigDrafts();
 
@@ -22,18 +23,13 @@ export function CoreSettings() {
   const config = useQuery(trpc.settings.core.queryOptions());
   const save = useMutation(trpc.settings.saveCore.mutationOptions({ meta: { inlineError: true } }));
   const draft = useConfigDraft(drafts, 'core', config.data?.schema, config.data?.value);
-  const [issues, setIssues] = useState<{ path: string[]; message: string }[]>([]);
+  const [issues, setIssues] = useState<FieldIssueData[]>([]);
   const [note, setNote] = useState(false);
   if (!config.data) return <SettingsLoading title={m.settings_core()} />;
   const stored = config.data.value;
   const value = draft.value;
   const dirty = JSON.stringify(value) !== JSON.stringify(stored);
   const form = buildForm(config.data.schema);
-  const issueText = (path: Path) =>
-    issues
-      .filter((issue) => startsWith(issue.path, path))
-      .map((issue) => issue.message)
-      .join(' ') || undefined;
   function refused(error: unknown): never {
     setIssues(fieldIssues(error));
     throw error;
@@ -82,7 +78,7 @@ export function CoreSettings() {
           value={value}
           stored={stored}
           resetCount={0}
-          issueText={issueText}
+          issues={issues}
           onEdit={(path, next) => draft.set(setAt(value, path, next))}
           onBlock={() => {}}
         />

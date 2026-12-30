@@ -14,6 +14,7 @@ import { StatusDot, type StatusTone } from '../../components/status-dot.tsx';
 import { PhoneDetail } from '../../components/phone-detail.tsx';
 import { useNarrow } from '../../lib/use-narrow.ts';
 import { barValue, daysAgo, groupByDay, jobDuration } from './job-days.ts';
+import { createOutputBuffer, type JobOutputLine } from './job-output.ts';
 
 function useJobsSubscription() {
   const trpc = useTRPC();
@@ -54,8 +55,7 @@ function dayHeading(startedAt: number, now: number) {
   return back === 1 ? m.jobs_yesterday({ date }) : date;
 }
 
-type Line = { id: number; at: number; stream: 'stdout' | 'stderr'; message: string };
-function toLog(line: Line): LogLine {
+function toLog(line: JobOutputLine): LogLine {
   return { id: String(line.id), at: line.at, level: line.stream === 'stdout' ? 'info' : 'warn', message: line.message };
 }
 
@@ -64,37 +64,20 @@ function JobOutput({ jobId }: { jobId: string }) {
   // The socket subscription must survive unrelated parent renders.
   const subscribe = useCallback(
     (push: (lines: LogLine | LogLine[]) => void) => {
-      let ready = false;
-      let stopped = false;
-      const pending: Line[] = [];
+      const buffer = createOutputBuffer((lines) => push(lines.map(toLog)));
       const sub = client.jobs.onOutput.subscribe(
         { jobId },
         {
           onStarted() {
-            if (ready || stopped) return;
-            void client.jobs.output
-              .query({ jobId })
-              .then((lines) => {
-                if (stopped) return;
-                const merged = new Map([...lines, ...pending].map((line) => [line.id, line]));
-                push([...merged.values()].toSorted((a, b) => a.id - b.id).map(toLog));
-                ready = true;
-              })
-              .catch(() => {
-                if (!stopped) {
-                  push(pending.map(toLog));
-                  ready = true;
-                }
-              });
+            buffer.startRead(() => client.jobs.output.query({ jobId }));
           },
           onData(line) {
-            if (ready) push(toLog(line));
-            else pending.push(line);
+            buffer.receive(line);
           },
         },
       );
       return () => {
-        stopped = true;
+        buffer.stop();
         sub.unsubscribe();
       };
     },

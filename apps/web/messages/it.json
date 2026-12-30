@@ -212,6 +212,61 @@
   "settings_json_invalid": "JSON non valido: {message}",
   "settings_issue": "{path}: {message}",
   "settings_issue_root": "{message}",
+  "settings_issue_required": "Obbligatorio",
+  "settings_issue_min_number": "Almeno {value}",
+  "settings_issue_max_number": "Al massimo {value}",
+  "settings_issue_gt_number": "Maggiore di {value}",
+  "settings_issue_lt_number": "Minore di {value}",
+  "settings_issue_min_chars": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Almeno {count} carattere",
+        "countPlural=*": "Almeno {count} caratteri"
+      }
+    }
+  ],
+  "settings_issue_max_chars": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Al massimo {count} carattere",
+        "countPlural=*": "Al massimo {count} caratteri"
+      }
+    }
+  ],
+  "settings_issue_min_items": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Almeno {count} elemento",
+        "countPlural=*": "Almeno {count} elementi"
+      }
+    }
+  ],
+  "settings_issue_max_items": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Al massimo {count} elemento",
+        "countPlural=*": "Al massimo {count} elementi"
+      }
+    }
+  ],
+  "settings_issue_int": "Inserisci un numero intero",
+  "settings_issue_number": "Inserisci un numero",
+  "settings_issue_url": "Indirizzo non valido",
+  "settings_issue_email": "Indirizzo email non valido",
+  "settings_issue_choice": "Scelta non valida",
+  "settings_issue_invalid": "Valore non valido",
+  "settings_issue_dup_profile": "Profilo cloud duplicato: {id}",
+  "settings_issue_secondary_primary": "Con ruolo secondary serve l'indirizzo del server principale",
+  "settings_issue_secondary_node_id": "Un nodo secondario richiede un proprio identificativo",
+  "settings_issue_primary_only_secondary": "Il server principale vale solo con ruolo secondary",
   "settings_json_label": "Valore di {name}",
   "settings_restore": "Ripristina la versione salvata prima di questa",
   "settings_restore_hold": "Tieni premuto per ripristinare la versione precedente",
@@ -620,6 +675,7 @@
   "system_node_battery": "{level}%, {temp} °C",
   "system_node_temp_warning": "Temperatura alta",
   "module_wake": "Accensione",
+  "module_web": "Ricerca web",
   "wake_title": "Accendi PC",
   "wake_state": "Invia segnale",
   "wake_no_target": "Nessun bersaglio configurato",
@@ -1005,6 +1061,7 @@
   "search_loading": "Cerco",
   "search_empty": "Niente con queste parole",
   "chat_sources": "Trovato in Hub",
+  "chat_sources_web": "Trovato sul web",
   "chat_copy": "Copia",
   "chat_copy_reply": "Copia la risposta",
   "chat_copied": "Copiata",

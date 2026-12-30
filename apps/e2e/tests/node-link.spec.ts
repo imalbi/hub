@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from './fixtures.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL } from './hosts.ts';
+import { controlSockets } from './sockets.ts';
 
 const RESTARTED = { timeout: 30_000 };
 const TEST_TARGETS = {
@@ -381,6 +382,29 @@ test.describe('node-link UI degradation', () => {
     } finally {
       await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
     }
+  });
+
+  test('A3: a question from the bar is not sent before Hub knows whether the PC is on', async ({ page, pc }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+    await setNode(pc, { online: false });
+    // The state of the PC comes over the socket: held here, while the conversation has already been read over HTTP.
+    const sockets = await controlSockets(page);
+    await page.addInitScript(() => {
+      window.hubSockets.offline = true;
+    });
+    const conversation = page.waitForResponse((response) => response.url().includes('assistant.conversation'));
+    await page.goto('/desk');
+    await conversation;
+    const dock = page.getByRole('complementary', { name: /^Dock: / });
+    await dock.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('aggiungi nota spesa');
+    await dock.getByRole('option', { name: 'Chiedi a Hub: «aggiungi nota spesa»' }).click();
+    const composer = page.getByRole('complementary', { name: 'Assistente' }).getByPlaceholder('Chiedi a Hub');
+    await expect(composer).toHaveValue('aggiungi nota spesa');
+    await sockets.restore();
+    await expect(page.getByText('Il PC è spento: le risposte usano il suo modello.')).toBeVisible({ timeout: 15_000 });
+    await expect(composer).toHaveValue('aggiungi nota spesa');
   });
 
   test('B3/B4: Sistema shows Copia del server only on secondary and pulls primary snapshot on backup.run', async ({

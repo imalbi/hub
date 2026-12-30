@@ -339,7 +339,8 @@ function useAssistantController({
 
   function askFromBar(text: string) {
     setBarAsks((count) => count + 1);
-    if (busy || composerDisabled) setDraft((current) => (current ? `${current}\n${text}` : text));
+    // Before the first state arrives nobody knows whether the PC is off: the question waits as a draft.
+    if (busy || composerDisabled || !nodesState) setDraft((current) => (current ? `${current}\n${text}` : text));
     else submitAsk(text, undefined, true);
   }
 

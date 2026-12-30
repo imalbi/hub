@@ -7,6 +7,8 @@ import {
   ListResourcesRequestSchema,
   ReadResourceRequestSchema,
   ToolSchema,
+  ErrorCode,
+  McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 import { callTRPCProcedure, type AnyRouter } from '@trpc/server';
 import type { FastifyInstance } from 'fastify';
@@ -76,7 +78,7 @@ export function registerMcp(
     }));
     server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
       const resource = resources.find(({ uri }) => uri === params.uri);
-      if (!resource) throw new Error('Unknown resource');
+      if (!resource) throw new McpError(ErrorCode.InvalidParams, 'Unknown resource');
       const result = await callTRPCProcedure({
         router,
         path: resource.path,

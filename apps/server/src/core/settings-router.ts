@@ -4,7 +4,7 @@ import { TRPCError } from '@trpc/server';
 import PQueue from 'p-queue';
 import { z } from 'zod';
 import { configSchema, type Config } from './config.ts';
-import { invalidFields } from './errors.ts';
+import { invalidFields, type FieldIssue } from './errors.ts';
 import { coreAssistantFormSchema, coreConfigSchema } from './config-schema.ts';
 import type { ModuleInfo, ModuleStates } from './module-states.ts';
 import {
@@ -127,12 +127,28 @@ async function writeConfigSafely(path: string, text: string) {
   await rename(temporary, path);
 }
 
+function toFieldIssue(issue: z.core.$ZodIssue, path: string[], module?: string): FieldIssue {
+  const out: FieldIssue = {
+    ...(module !== undefined ? { module } : {}),
+    path,
+    message: issue.message,
+    code: issue.code,
+  };
+  if ('origin' in issue && typeof issue.origin === 'string') out.origin = issue.origin;
+  if ('minimum' in issue && typeof issue.minimum === 'number') out.minimum = issue.minimum;
+  if ('maximum' in issue && typeof issue.maximum === 'number') out.maximum = issue.maximum;
+  if ('inclusive' in issue && typeof issue.inclusive === 'boolean') out.inclusive = issue.inclusive;
+  if ('format' in issue && typeof issue.format === 'string') out.format = issue.format;
+  if ('expected' in issue && typeof issue.expected === 'string') out.expected = issue.expected;
+  return out;
+}
+
 const issueList = (error: z.ZodError, info: ModuleInfo) =>
-  error.issues.map(({ path, message }) => {
-    const full = path.map(String);
+  error.issues.map((issue) => {
+    const full = issue.path.map(String);
     // Relative to the module's own slice, which is what the form shows.
     const inside = info.configPath.every((key, index) => full[index] === key);
-    return { path: inside ? full.slice(info.configPath.length) : full, message };
+    return toFieldIssue(issue, inside ? full.slice(info.configPath.length) : full);
   });
 
 /**
@@ -247,18 +263,10 @@ export function createSettingsRouter({
           const parsed = configSchema.safeParse(next);
           const issues = [...touched].flatMap((info) => {
             const own = info.schema?.safeParse(getAt(next, info.configPath)).error;
-            return own
-              ? own.issues.map((issue) => ({ module: info.name, path: issue.path.map(String), message: issue.message }))
-              : [];
+            return own ? own.issues.map((issue) => toFieldIssue(issue, issue.path.map(String), info.name)) : [];
           });
           if (issues.length === 0 && parsed.error)
-            issues.push(
-              ...parsed.error.issues.map((issue) => ({
-                module: '',
-                path: issue.path.map(String),
-                message: issue.message,
-              })),
-            );
+            issues.push(...parsed.error.issues.map((issue) => toFieldIssue(issue, issue.path.map(String), '')));
           if (issues.length > 0 || !parsed.success) throw invalidFields(issues);
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           if (serverPrivacyPath)
@@ -302,7 +310,7 @@ export function createSettingsRouter({
             throw new TRPCError({ code: 'FORBIDDEN', message: 'These settings require a manual change' });
           const parsed = configSchema.safeParse(next);
           if (!parsed.success)
-            throw invalidFields(parsed.error.issues.map(({ path, message }) => ({ path: path.map(String), message })));
+            throw invalidFields(parsed.error.issues.map((issue) => toFieldIssue(issue, issue.path.map(String))));
           // A mistyped name would leave the module open while the page says closed. One closed earlier may be gone since.
           const before = editableCoreSchema.parse(file).mcp.closedModules;
           const unknown = unknownModules(parsed.data.mcp.closedModules, before);

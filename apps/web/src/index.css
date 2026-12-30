@@ -1620,7 +1620,7 @@ html {
   transition: none;
 }
 .inbox-stage[data-inbox-mode='phone'] .inbox-layer {
-  padding: 0 var(--spacing-md);
+  padding: var(--spacing-phone-top) var(--spacing-md) 0;
   background: var(--background);
 }
 .inbox-stage[data-inbox-mode='desk-page'] .inbox-layer {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AnyRouter } from '@trpc/server';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { openDb } from '../db/index.ts';
 import { extractionReviews } from '../db/schema.ts';
@@ -80,7 +81,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   const notes = createNotes(db);
   const calendar = createCalendar(db);
   let effects = 0;
-  let failJob = false;
+  let failJob: Error | undefined;
   let missing = false;
   let revision: string | null = 'target-r1';
   let source: ExtractionSource = {
@@ -115,7 +116,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
         )
         .mutation(() => {
           effects++;
-          if (failJob) throw new Error('Synthetic failure');
+          if (failJob) throw failJob;
           return { status: 'interviewing' };
         }),
       addInterview: agentOrLoopbackProcedure
@@ -226,8 +227,8 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     revision: (value: string | null) => {
       revision = value;
     },
-    fail: () => {
-      failJob = true;
+    fail: (error = new Error('Synthetic failure')) => {
+      failJob = error;
     },
     disable: () => {
       app = router({ calendar: router({}), notes: router({}), lavoro: router({}) });
@@ -260,7 +261,7 @@ void test('a 502 from the model is resampled once at temperature 0.3, a second 5
     [0, 0.3],
   );
   f.badGateway(2);
-  await assert.rejects(f.preview());
+  await assert.rejects(f.preview(), { code: 'BAD_GATEWAY' });
   assert.equal(f.requests.length, 4);
 });
 
@@ -284,7 +285,7 @@ void test('missing or exhausted context never persists a truncated proposal', as
     await t.test(String(count), async (t) => {
       const f = await fixture(t);
       f.setPromptTokens(count);
-      await assert.rejects(f.preview(), /context exhausted/);
+      await assert.rejects(f.preview(), { code: 'PAYLOAD_TOO_LARGE', message: /context exhausted/ });
       assert.equal(f.db.select().from(extractionReviews).all().length, 0);
       assert.deepEqual(f.count(), { events: 0, notes: 0, jobs: 0 });
     });
@@ -810,4 +811,34 @@ void test('modules closed to the assistant: a mail is not sent, a closed target 
   // The output schema keeps its fixed list of action names: what must be gone is the record and the offered action.
   assert.doesNotMatch(JSON.stringify(f.requests), /Engineer at Example|Fixture matching/);
   assert.ok(reviews.find(({ kind }) => kind === 'job')?.blocked);
+});
+
+void test('an answer of the model that cannot be used is its fault (502), never an internal error', async (t) => {
+  const f = await fixture(t);
+  const [first] = proposals();
+  for (const output of ['not an object', { proposals: [first, first] }]) {
+    f.setOutput(output);
+    await assert.rejects(f.preview(), { code: 'BAD_GATEWAY' });
+  }
+  const offline = f.make(
+    8192,
+    undefined,
+    testLlm(() => Promise.reject(new Error('refused')), { config: f.ctx.config.assistant }),
+  );
+  await assert.rejects(offline.preview(f.ctx, selection), (error: unknown) => {
+    assert.ok(error instanceof TRPCError);
+    assert.notEqual(error.code, 'INTERNAL_SERVER_ERROR');
+    return true;
+  });
+});
+
+void test('a confirmed action that is refused keeps the code of its refusal', async (t) => {
+  const f = await fixture(t);
+  f.fail(new TRPCError({ code: 'CONFLICT', message: 'Already closed' }));
+  const review = (await f.preview()).reviews[1];
+  assert.ok(review);
+  const id = await f.pending(review.id);
+  await f.confirmations.confirm(id, { kind: 'loopback' });
+  assert.equal(f.confirmations.failure(id)?.code, 'CONFLICT');
+  assert.match(f.confirmations.failure(id)?.message ?? '', /reconcile/);
 });

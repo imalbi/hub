@@ -17,6 +17,7 @@ export const SurfaceScroller = createContext<React.RefObject<HTMLDivElement | nu
 export function PageSurface({
   fill = false,
   float = false,
+  phoneTop = 'outer',
   island,
   islandEmpty = false,
   reserveIsland = false,
@@ -29,6 +30,8 @@ export function PageSurface({
 }: {
   fill?: boolean;
   float?: boolean;
+  /** `inner` skips the outer phone inset so a layer that paints its own background reaches behind the status bar. */
+  phoneTop?: 'outer' | 'inner';
   island?: ReactNode;
   /** The island is mounted (its slot must exist for portals) but has nothing to show: it stays hidden. */
   islandEmpty?: boolean;
@@ -104,7 +107,7 @@ export function PageSurface({
     return (
       <SurfaceContext value>
         <SurfaceScroller value={surface}>
-          <div className="relative flex min-h-0 flex-1 flex-col pt-phone-top">
+          <div className={`relative flex min-h-0 flex-1 flex-col ${phoneTop === 'outer' ? 'pt-phone-top' : ''}`}>
             {island && (
               <div
                 hidden={islandEmpty}

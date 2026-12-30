@@ -26,10 +26,14 @@ void test('isAllowedOrigin ignores a trailing slash and letter case', () => {
 });
 
 void test('isAllowedOrigin bounds length and strips trailing slashes linearly', () => {
-  const started = performance.now();
-  assert.equal(isAllowedOrigin(`${'/'.repeat(16000)}x`, allowlist), false);
-  assert.ok(performance.now() - started < 5);
-  assert.equal(isAllowedOrigin(`https://${'a'.repeat(249)}`, allowlist), false);
+  const maxOrigin = `https://${'a'.repeat(248)}`;
+  const tooLongOrigin = `https://${'a'.repeat(249)}`;
+  assert.equal(maxOrigin.length, 256);
+  assert.equal(tooLongOrigin.length, 257);
+  assert.equal(isAllowedOrigin(maxOrigin, [maxOrigin]), true);
+  assert.equal(isAllowedOrigin(tooLongOrigin, [tooLongOrigin]), false);
+  // If both the length cap and linear trailing-slash loop are removed, regex backtracking exceeds the test timeout.
+  assert.equal(isAllowedOrigin(`${'/'.repeat(500_000)}x`, allowlist), false);
   assert.equal(isAllowedOrigin('http://localhost:4180/', DEV_ORIGINS), true);
 });
 

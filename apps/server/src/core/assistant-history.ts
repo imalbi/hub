@@ -244,7 +244,7 @@ export function createAssistantHistory(db: Db, log: Pick<FastifyBaseLogger, 'war
             .join('\n');
         if (safe.sources)
           safe.sources = safe.sources
-            .filter(({ href }) => href.startsWith('/desk') && href.length <= 500)
+            .filter(({ href }) => /^(?:\/desk|https?:\/\/)/.test(href) && href.length <= 500)
             .slice(0, 3)
             .map((source) => ({ ...source, title: safeText(source.title, 200) ?? '[redacted]' }));
         if (safe.actions)

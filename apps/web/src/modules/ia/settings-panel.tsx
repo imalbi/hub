@@ -2,6 +2,8 @@ import { CheckIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { fieldIssues } from '../../lib/peer-error.ts';
+import { issueCopy } from '../../settings/field-copy.ts';
+import { formatIssue } from '../../settings/issue-text.ts';
 import { Panel } from '../../components/panel.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { Badge } from '../../components/ui/badge.tsx';
@@ -705,7 +707,8 @@ async function saveIaConfig(
     await invalidate();
     return null;
   } catch (error) {
-    return fieldIssues(error)[0]?.message ?? failedMessage;
+    const first = fieldIssues(error)[0];
+    return first ? formatIssue(first, issueCopy) : failedMessage;
   }
 }
 

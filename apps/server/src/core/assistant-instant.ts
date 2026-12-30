@@ -153,6 +153,7 @@ const capabilities: ReadonlyArray<{ module: string; does: string; ask: string }>
   { module: 'study', does: 'dirti cosa studiare e rifare la giornata', ask: 'Cosa devo studiare oggi?' },
   { module: 'lavoro', does: 'riassumere annunci, candidature e colloqui', ask: 'Ho colloqui in programma?' },
   { module: 'mail', does: 'cercare nella posta', ask: 'Ho mail da leggere?' },
+  { module: 'web', does: 'cercare sul web', ask: 'Cerca sul web le notizie di oggi' },
   { module: 'music', does: 'mettere musica per titolo o artista', ask: "Metti un po' di musica" },
   { module: 'pomodoro', does: 'avviare e fermare il Pomodoro', ask: 'Avvia il Pomodoro' },
   { module: 'audio', does: 'cambiare il volume del PC', ask: 'Alza il volume' },

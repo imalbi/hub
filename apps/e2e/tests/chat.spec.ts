@@ -988,6 +988,33 @@ test('an answer that searched Hub lists the records it used, and a tap opens one
   }
 });
 
+test('an answer from the web names its site and opens the page in its own window', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/chat');
+    await page.getByPlaceholder('Chiedi a Hub').fill('a che ora apre il museo di prova?');
+    await page.getByRole('button', { name: 'Invia' }).click();
+    const row = page.getByRole('link', { name: 'Museo di prova: orari e biglietti museo.example · 08/11/2026' });
+    await expect(page.getByText('Trovato sul web')).toBeVisible();
+    await expect(row).toHaveAttribute('href', 'https://museo.example/orari');
+    await expect(row).toHaveAttribute('target', '_blank');
+    await expect(row).toHaveAttribute('rel', 'noopener noreferrer');
+    await settled(page);
+    await page.screenshot({ path: test.info().outputPath('web-phone.png') });
+
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk');
+    await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+    await expect(row).toBeVisible();
+    await settled(page);
+    await page.screenshot({ path: test.info().outputPath('web-desk.png') });
+  } finally {
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
+  }
+});
+
 test('the phone prompt keeps only Send while writing, grows without cutting a line and gives the controls back', async ({
   browser,
   pc,

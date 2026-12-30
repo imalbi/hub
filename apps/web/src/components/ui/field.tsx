@@ -100,12 +100,17 @@ function Line({
 }) {
   const [kept, setKept] = React.useState(children);
   if (show && children !== kept) setKept(children);
+  const text = show ? children : reduced ? null : kept;
   return (
     <div
       className="grid"
+      aria-hidden={!show || undefined}
       style={{
         gridTemplateRows: show ? '1fr' : '0fr',
         transition: reduced ? 'none' : `grid-template-rows 320ms ${EASE_OUT}`,
+      }}
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && e.propertyName === 'grid-template-rows' && !show) setKept(null);
       }}
     >
       <div className="min-h-0 overflow-hidden">
@@ -123,7 +128,7 @@ function Line({
                 : `opacity 140ms ${EASE_OUT}, filter 140ms ${EASE_OUT}, transform 200ms ${EASE_OUT}`,
           }}
         >
-          {show ? children : kept}
+          {text}
         </p>
       </div>
     </div>

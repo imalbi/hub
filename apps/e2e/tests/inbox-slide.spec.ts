@@ -319,3 +319,27 @@ test('phone: inbox loading skeleton aligns edge-to-edge matching the loaded scro
   expect([box.x, box.width]).toEqual([0, PHONE.width]);
   gate.release();
 });
+
+test('phone: chat, inbox and thread paint behind the status bar, with their content below it', async ({ page, pc }) => {
+  await seedWriters(pc, 1, 'top', true);
+  await page.setViewportSize(PHONE);
+  for (const theme of ['ink', 'paper']) {
+    await page.goto('/desk/assistant');
+    await page.evaluate((name) => localStorage.setItem('hub.theme', name), theme);
+    await page.reload();
+    // The inset of an iPhone with a notch: this browser has none.
+    await page.evaluate(() => document.documentElement.style.setProperty('--spacing-phone-top', '87px'));
+    const check = async (layer: string, header: string) => {
+      const box = page.locator(`[data-inbox-layer="${layer}"]`);
+      await expect.poll(async () => (await box.boundingBox())?.y).toBe(0);
+      expect(await box.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+      expect((await box.locator(header).first().boundingBox())?.y).toBeGreaterThanOrEqual(87);
+    };
+    await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+    await check('list', 'header');
+    await page.getByRole('tab', { name: /Inbox/ }).click();
+    await page.getByRole('button', { name: /Top 01/ }).click();
+    await expect(page.getByRole('button', { name: "Torna all'inbox", exact: true })).toBeVisible();
+    await check('thread', '.inbox-thd');
+  }
+});

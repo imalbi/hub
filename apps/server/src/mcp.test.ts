@@ -146,6 +146,7 @@ void test('SDK client sees the registry tools and can call a safe action', async
   const inboxCall = await client.callTool({ name: 'inbox_read', arguments: {} });
   assert.notEqual(inboxCall.isError, true);
   assert.deepEqual(JSON.parse(z.array(z.object({ text: z.string() })).parse(inboxCall.content)[0]?.text ?? 'null'), []);
+  await assert.rejects(client.readResource({ uri: 'hub://invented' }), { code: -32602 });
   for (const resource of resources.resources) {
     const name = resource.uri.slice('hub://'.length);
     const query = name.includes('/') ? name.replace('/', '.') : `${name}.state`;

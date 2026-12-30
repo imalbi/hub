@@ -2,7 +2,8 @@ import { CheckIcon, WarningIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Textarea } from '../components/ui/textarea.tsx';
 import { m } from '../paraglide/messages.js';
-import type { Path } from './schema-fields.ts';
+import { issueCopy } from './field-copy.ts';
+import { formatIssue, type FieldIssueData } from './issue-text.ts';
 
 type Parsed = { ok: true; value: unknown } | { ok: false; message: string };
 
@@ -28,13 +29,23 @@ export function JsonBlock({
 }: {
   label: string;
   value: unknown;
-  /** The schema's messages for this part, as the server answered them, with their path inside the part. */
-  issues: { path: Path; message: string }[];
+  /** The schema's issues for this part, with their path inside the part. */
+  issues: readonly FieldIssueData[];
   /** `error` is set while the text is not valid JSON; the value is then left as it was. */
   onChange: (value: unknown, error: string | null) => void;
 }) {
   const [text, setText] = useState(() => (value === undefined ? '' : JSON.stringify(value, null, 2)));
   const parsed = parse(text);
+  const issueLines = [
+    ...new Set(
+      issues.map((issue) => {
+        const message = formatIssue(issue, issueCopy);
+        return issue.path.length > 0
+          ? m.settings_issue({ path: issue.path.join('.'), message })
+          : m.settings_issue_root({ message });
+      }),
+    ),
+  ];
   return (
     <div className="flex flex-col gap-sm">
       <Textarea
@@ -51,20 +62,18 @@ export function JsonBlock({
           onChange(result.ok ? result.value : undefined, result.ok ? null : result.message);
         }}
       />
-      {parsed.ok && issues.length === 0 && (
+      {parsed.ok && issueLines.length === 0 && (
         <p className="flex items-center gap-xs text-label text-success">
           <CheckIcon aria-hidden className="size-icon-sm" />
           {m.settings_json_valid()}
         </p>
       )}
-      {parsed.ok && issues.length > 0 && (
+      {parsed.ok && issueLines.length > 0 && (
         <ul className="flex flex-col gap-2xs">
-          {issues.map(({ path, message }) => (
-            <li key={`${path.join('.')}${message}`} className="flex items-start gap-xs text-label text-danger">
+          {issueLines.map((line) => (
+            <li key={line} className="flex items-start gap-xs text-label text-danger">
               <WarningIcon aria-hidden className="mt-3xs size-icon-sm shrink-0" />
-              {path.length > 0
-                ? m.settings_issue({ path: path.join('.'), message })
-                : m.settings_issue_root({ message })}
+              {line}
             </li>
           ))}
         </ul>

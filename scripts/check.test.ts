@@ -16,7 +16,7 @@ function fixture(t: TestContext) {
   for (const name of ['check.ts', 'verify-stamp.ts'])
     copyFileSync(new URL(name, import.meta.url), join(dir, 'scripts', name));
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-  writeFileSync(join(dir, '.gitignore'), 'ignored/\nbin/\ncommands\n');
+  writeFileSync(join(dir, '.gitignore'), 'node_modules/\nignored/\nbin/\ncommands\n');
   writeFileSync(join(dir, 'apps/server/src/core/discovery.ts'), "export const defaultModuleRoots = ['ignored'];\n");
   writeFileSync(
     join(dir, 'scripts/check-modules.ts'),
@@ -38,7 +38,8 @@ if (step === process.env.HANG_STEP) setInterval(() => {}, 1000);
   );
   chmodSync(pnpm, 0o755);
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !key.startsWith('HUB_')),
+    // `pnpm check` hands its own compile cache down, which hid files the fixture writes in its own folder.
+    Object.entries(process.env).filter(([key]) => !/^(?:GIT_|HUB_|NODE_COMPILE_CACHE$)/.test(key)),
   );
   execFileSync('git', ['init', '--quiet'], { cwd: dir, env });
   const run = (extra: NodeJS.ProcessEnv = {}) =>

@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
+import { openDb } from '../../db/index.ts';
+import { createDeviceSockets, createNodeSockets } from '../../core/auth.ts';
+import { emptyConfig } from '../../core/config.ts';
+import { streamSpawn } from '../../core/exec.ts';
+import { createFiles } from '../../core/files.ts';
+import { createJobRunner } from '../../core/jobs.ts';
 import { buildServer } from '../../server.ts';
 import { createFakeDesktop } from '../../testing/fake-desktop.ts';
+import { createCalendar } from './calendar.ts';
+import { createCalendarRouter } from './router.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -419,7 +427,7 @@ void test('monthly and yearly series validate their day and take the same edits 
   assert.deepEqual(await days(), ['2027-03-31']);
 });
 
-void test('range bounds reject huge spans quickly while allowing a full year', async (t) => {
+void test('range bounds reject huge spans before calling the store while allowing a full year', async (t) => {
   const { app, call, range } = open();
   t.after(() => app.close());
   await call('calendar.add', { title: 'Capodanno', day: '2026-01-01' });
@@ -427,10 +435,42 @@ void test('range bounds reject huge spans quickly while allowing a full year', a
   assert.equal(ok.status, 200);
   assert.equal(ok.events.length, 1);
 
-  const started = performance.now();
   const huge = await range('0100-01-01', '9999-12-31');
-  assert.ok(performance.now() - started < 20);
   assert.equal(huge.status, 400);
+
+  const db = openDb(':memory:');
+  const jobs = createJobRunner(db, streamSpawn, 1);
+  const files = createFiles();
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+  });
+  const store = createCalendar(db);
+  let storeCalls = 0;
+  const caller = createCalendarRouter({
+    ...store,
+    range: (from, to, who) => {
+      storeCalls++;
+      return store.range(from, to, who);
+    },
+  }).createCaller({
+    db,
+    run: () => Promise.resolve({ stdout: '', stderr: '', code: 0 }),
+    jobs,
+    config: emptyConfig,
+    files,
+    client: { kind: 'loopback' },
+    remoteAddress: '127.0.0.1',
+    sockets: createDeviceSockets(),
+    nodeSockets: createNodeSockets(),
+    restart: () => false,
+  });
+
+  await assert.rejects(() => caller.range({ from: '0100-01-01', to: '9999-12-31', who: 'all' }), /400 days/);
+  assert.equal(storeCalls, 0);
+  await caller.range({ from: '2026-01-01', to: '2026-12-31', who: 'all' });
+  assert.equal(storeCalls, 1);
 });
 
 void test('who picks the calendars: the owner by default, a person by name, all with each row marked', async (t) => {

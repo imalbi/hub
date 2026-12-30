@@ -23,6 +23,7 @@ const EXPECTED_MODULES = [
   'Media',
   'Pomodoro',
   'Post-it',
+  'Ricerca web',
   'Sistema',
   'Stato',
   'Temi',
@@ -270,7 +271,10 @@ if (!example) {
   });
 
   test('modules read in Italian alphabetical order, and Impostazioni opens on Aspetto', async ({ page }) => {
-    await withModuleNotes(page);
+    // Only the names are read here: a missing setup writes its note in the same row.
+    await withModuleNotes(page, (module) => {
+      delete module.note;
+    });
     await page.goto('/desk/settings');
     await expect(page).toHaveURL(/\/desk\/settings\/appearance$/);
     const list = page.getByRole('navigation', { name: 'Sezioni' });
@@ -344,15 +348,29 @@ if (!example) {
     await page.getByRole('button', { name: 'Annulla' }).click();
     await expect(save).toBeDisabled();
 
-    // Audio's outputs are rows of objects: an empty required cell is left for the server to refuse, next to the field.
+    // Audio's outputs are rows of objects: empty required cells are refused once under each field in Italian.
     await page.goto('/desk/settings/audio');
     await page.getByRole('button', { name: 'Aggiungi: Uscite audio' }).click();
-    await expect(page.getByRole('textbox', { name: 'Nome riga 1' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Testo da cercare riga 1' })).toBeVisible();
+    const labelCell = page.getByRole('textbox', { name: 'Nome riga 1' });
+    const matchCell = page.getByRole('textbox', { name: 'Testo da cercare riga 1' });
+    await expect(labelCell).toBeVisible();
+    await expect(matchCell).toBeVisible();
     await expect(save).toBeEnabled();
     await save.click();
-    await expect(page.getByText(/Invalid input|expected string|Too small/).first()).toBeVisible();
+    await expect(labelCell).toHaveAccessibleDescription('Obbligatorio');
+    await expect(matchCell).toHaveAccessibleDescription('Obbligatorio');
+    await expect(page.getByText('Obbligatorio', { exact: true })).toHaveCount(2);
+    await expect(
+      page.getByText(/Invalid input|expected string|Too small|Too big|Invalid option|Invalid URL/),
+    ).toHaveCount(0);
     await expect(page.getByText('Riavvio in corso')).toHaveCount(0);
+    // Typed value stays while only the remaining empty cell shows the error.
+    await labelCell.fill('Casse prova');
+    await save.click();
+    await expect(labelCell).toHaveValue('Casse prova');
+    await expect(labelCell).not.toHaveAccessibleDescription('Obbligatorio');
+    await expect(matchCell).toHaveAccessibleDescription('Obbligatorio');
+    await expect(page.getByText('Obbligatorio', { exact: true })).toHaveCount(1);
     const input = encodeURIComponent(JSON.stringify({ module: 'audio' }));
     const config = data(await (await pc.get(`/trpc/settings.config?input=${input}`)).json());
     expect(isRecord(config) && config.value).toBeFalsy();

@@ -18,14 +18,16 @@ import { useTRPC } from '../lib/trpc.ts';
 import { m } from '../paraglide/messages.js';
 import { type Edit, rebase, rebaseNames } from './config-draft.ts';
 import { FieldControl, isWide } from './field-control.tsx';
+import { issueCopy } from './field-copy.ts';
+import { formatIssue, issueTextForCell, issueTextForField, type FieldIssueData } from './issue-text.ts';
 import { moduleLabel } from './module-label.ts';
-import { getAt, samePath, setAt, startsWith } from './path.ts';
+import { getAt, samePath, setAt } from './path.ts';
 import { beginRestart } from './restart.ts';
 import { buildForm, type Path } from './schema-fields.ts';
 
 type PrivacyData = inferRouterOutputs<AppRouter>['settings']['privacy'];
 type ModuleRow = PrivacyData['modules'][number];
-type Issue = { module: string; path: Path; message: string };
+type Issue = FieldIssueData & { module: string };
 
 const time = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 const date = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long' });
@@ -151,9 +153,14 @@ export function PrivacySettings() {
   const sorted = data?.modules.toSorted((a, b) => moduleLabel(a.name).localeCompare(moduleLabel(b.name), 'it')) ?? [];
   const others = sorted.filter(({ holds }) => holds === null);
   // An issue of a field shows under it; the row may be closed, so its module is named here as well.
-  const issueLines = issues.map(({ module, message }) =>
-    module ? m.settings_issue({ path: moduleLabel(module), message }) : message,
-  );
+  const issueLines = [
+    ...new Set(
+      issues.map((issue) => {
+        const text = formatIssue(issue, issueCopy);
+        return issue.module ? m.settings_issue({ path: moduleLabel(issue.module), message: text }) : text;
+      }),
+    ),
+  ];
 
   return (
     <div className="@container flex flex-col gap-lg">
@@ -360,7 +367,12 @@ function ModuleFields({
             field={field}
             value={getAt(value, field.path)}
             saved={getAt(module.value, field.path)}
-            error={issues.find((issue) => startsWith(issue.path, field.path))?.message}
+            error={issueTextForField(issues, field.path, field.kind === 'rows', issueCopy)}
+            cellError={
+              field.kind === 'rows'
+                ? (rowIndex, columnKey) => issueTextForCell(issues, field.path, rowIndex, columnKey, issueCopy)
+                : undefined
+            }
             onChange={(next) => onEdit(setAt(value, field.path, next))}
             onBlock={(error) => onBlock(field.path, error)}
           />

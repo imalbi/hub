@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, on } from 'node:events';
 import type { Db } from '../db/index.ts';
@@ -167,7 +168,7 @@ export function createJobRunner(db: Db, spawn: StreamSpawn, maxConcurrent: numbe
     }
   }
   function register(action: string, status: 'queued' | 'running') {
-    if (closing) throw new Error('Job runner is closed');
+    if (closing) throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Job runner is closed' });
     const job: Job = {
       id: randomUUID(),
       action,

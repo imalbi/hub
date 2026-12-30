@@ -1,6 +1,6 @@
 import { ArrowUpIcon, CopyIcon } from '@phosphor-icons/react';
 import { Link } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { ApprovalCard, type ApprovalCardLabels, type ApprovalStatus } from '../components/ui/approval-card.tsx';
@@ -265,6 +265,21 @@ function CopyReplyButton({ text }: { text: string }) {
   );
 }
 
+/** A page of Hub opens in place, one of the web in its own window. */
+function SourceLink({ href, children }: { href: string; children: ReactNode }) {
+  if (href.startsWith('/'))
+    return (
+      <TodayLineLink href={href} className={hubResultClass}>
+        {children}
+      </TodayLineLink>
+    );
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={hubResultClass}>
+      {children}
+    </a>
+  );
+}
+
 /** One ready follow-up reply, rendered below the latest assistant answer. */
 export function FollowUpRow({
   text,
@@ -440,17 +455,24 @@ export function ChatTurnItem({
       {turn.outcome?.trim() ? <CopyReplyButton text={turn.outcome} /> : null}
       {turn.sources?.length ? (
         <div className="flex flex-col gap-2xs">
-          <p className="m-0 text-caption text-muted-foreground">{m.chat_sources()}</p>
+          <p className="m-0 text-caption text-muted-foreground">
+            {turn.sources.every(({ module }) => module === 'web') ? m.chat_sources_web() : m.chat_sources()}
+          </p>
           <ul className="-mx-xs flex flex-col gap-2xs">
             {turn.sources.map((source) => (
               <li key={`${source.href} ${source.title}`} className="min-w-0">
-                <TodayLineLink href={source.href} className={hubResultClass}>
+                <SourceLink href={source.href}>
                   <HubResultLines
                     title={source.title}
                     titleClassName="truncate"
-                    meta={[moduleLabel(source.module), hubDay(source.day)].filter(Boolean).join(' · ')}
+                    meta={[
+                      source.module === 'web' ? URL.parse(source.href)?.hostname : moduleLabel(source.module),
+                      hubDay(source.day),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   />
-                </TodayLineLink>
+                </SourceLink>
               </li>
             ))}
           </ul>

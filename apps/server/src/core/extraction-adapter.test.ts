@@ -107,7 +107,7 @@ void test('mail identities and revisions come from capability snapshots, never h
   entries = [];
   assert.equal(await adapter.read(selection), null);
   truncated = true;
-  await assert.rejects(adapter.read(selection), /Incomplete/);
+  await assert.rejects(adapter.read(selection), { code: 'PRECONDITION_FAILED', message: /Incomplete/ });
   assert.equal(subscriptions, 0);
   assert.equal(await adapter.read({ ...selection, source: 'lavoro-postings' }), null);
 });

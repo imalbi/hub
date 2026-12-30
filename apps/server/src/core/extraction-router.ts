@@ -34,7 +34,8 @@ export function createExtractionRouter(
         const lists = await Promise.all(
           mail.accounts().map(async ({ account }) => {
             const listed = await mail.listThreadEntries(account, mailWindowStart());
-            if (listed.truncated) throw new Error('Incomplete mail window');
+            if (listed.truncated)
+              throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Incomplete mail window' });
             return listed.entries
               .filter((entry) => entry.mailbox === 'inbox' && entry.subject.toLocaleLowerCase().includes(query))
               .map((entry) => ({

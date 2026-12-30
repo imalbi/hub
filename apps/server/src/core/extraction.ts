@@ -223,6 +223,19 @@ function validateDate(proposal: z.infer<typeof proposalSchema>, source: Extracti
     throw new BlockedProposalError('Closing date mismatch', 'invalid_date');
 }
 
+/** What the model wrote, or 502: a broken answer is the model's fault, not Hub's nor the request's. */
+function readOutput(completion: { calls: readonly unknown[]; text: string }) {
+  try {
+    if (completion.calls.length || completion.text.length > 24000) throw new Error('Unexpected shape');
+    const output = outputSchema.parse(JSON.parse(completion.text));
+    if (new Set(output.proposals.map((proposal) => proposal.kind)).size !== output.proposals.length)
+      throw new Error('Duplicate intent');
+    return output;
+  } catch (cause) {
+    throw new TRPCError({ code: 'BAD_GATEWAY', message: 'Unexpected extraction output', cause });
+  }
+}
+
 export function createExtraction(
   app: () => AnyRouter,
   confirmations: ReturnType<typeof createConfirmations>,
@@ -423,19 +436,22 @@ export function createExtraction(
         );
       // The local engine validates the schema only after generating and answers 502 structured_output_failed on broken
       // JSON (2026-12-10); one resample at a slightly higher temperature usually fixes it.
-      const completion = await chat(0).catch((error: unknown) => {
-        if (error instanceof LlmHttpError && error.status === 502) return chat(0.3);
-        throw error;
-      });
+      const completion = await chat(0)
+        .catch((error: unknown) => {
+          if (error instanceof LlmHttpError && error.status === 502) return chat(0.3);
+          throw error;
+        })
+        .catch((error: unknown) => {
+          if (error instanceof TRPCError) throw error;
+          const code = error instanceof LlmUnavailableError ? 'SERVICE_UNAVAILABLE' : 'BAD_GATEWAY';
+          throw new TRPCError({ code, message: 'The model did not answer', cause: error });
+        });
       if (
         completion.lane === 'local' &&
         (completion.promptEvalCount === undefined || completion.promptEvalCount >= numCtx - 512)
       )
-        throw new Error('Extraction context exhausted');
-      if (completion.calls.length || completion.text.length > 24000) throw new Error('Unexpected extraction output');
-      const output = outputSchema.parse(JSON.parse(completion.text));
-      if (new Set(output.proposals.map((proposal) => proposal.kind)).size !== output.proposals.length)
-        throw new Error('Duplicate intent');
+        throw new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Extraction context exhausted' });
+      const output = readOutput(completion);
       const reviews: Review[] = [];
       for (const proposal of output.proposals) {
         let blocked: string | null = null;
@@ -530,7 +546,7 @@ export function createExtraction(
                   .where(eq(extractionReviews.id, id))
                   .run();
                 return result;
-              } catch {
+              } catch (error) {
                 ctx.db
                   .update(extractionReviews)
                   .set({
@@ -539,7 +555,10 @@ export function createExtraction(
                   })
                   .where(eq(extractionReviews.id, id))
                   .run();
-                throw new Error('Action failed; reconcile before retry');
+                throw new TRPCError({
+                  code: error instanceof TRPCError ? error.code : 'INTERNAL_SERVER_ERROR',
+                  message: 'Action failed; reconcile before retry',
+                });
               }
             },
           },
@@ -580,7 +599,11 @@ export function startAutoMailExtraction(
           );
         } catch (error) {
           log?.warn(
-            { account, error: error instanceof Error ? error.message : 'failed' },
+            {
+              account,
+              error: error instanceof Error ? error.message : 'failed',
+              ...(error instanceof Error && error.cause instanceof Error ? { cause: error.cause.message } : {}),
+            },
             'Automatic mail extraction failed',
           );
         }

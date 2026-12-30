@@ -85,7 +85,7 @@ function DeskAssistantPage() {
 
   return (
     <div data-fill className={PAGE_CLASS}>
-      <PageSurface fill>
+      <PageSurface fill phoneTop="inner">
         <InboxStage
           mode={narrow ? 'phone' : 'desk-page'}
           writer={selectedWriter}

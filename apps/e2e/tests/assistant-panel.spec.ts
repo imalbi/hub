@@ -923,6 +923,8 @@ test('Plan 268 A2: question-only and query-only answers refresh conversation onl
     await expect(panel).toBeVisible();
     const composer = panel.getByPlaceholder('Chiedi a Hub');
     const send = panel.getByRole('button', { name: 'Invia' });
+    // Several widgets read `calendar.range`: the first answer is not the last, and a late one is not a refetch.
+    await page.waitForLoadState('networkidle');
 
     // 1. Question-only answer refreshes conversation only.
     seen.length = 0;

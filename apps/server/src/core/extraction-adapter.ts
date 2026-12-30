@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { createHash } from 'node:crypto';
 import type { CapabilityRegistry, ExtractionRecord } from './capabilities.ts';
 import type { ExtractionAdapter, ExtractionSource } from './extraction.ts';
@@ -49,7 +50,8 @@ export function createExtractionAdapter(
     const id = selection.id.slice(account.length + 1);
     const listing = await mail.listThreadEntries(account, mailWindowStart());
     // A bounded capability window cannot prove uniqueness after truncation.
-    if (listing.truncated) throw new Error('Incomplete mail window; select a note instead');
+    if (listing.truncated)
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Incomplete mail window; select a note instead' });
     const matches = listing.entries.filter((entry) => entry.mailbox === 'inbox' && entry.id === id);
     const entry = matches[0];
     if (matches.length !== 1 || !entry?.messageId) return null;

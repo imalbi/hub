@@ -14,6 +14,7 @@ const publicNames: Record<string, () => string> = {
   theme: m.module_theme,
   notes: m.notes_title,
   wake: m.module_wake,
+  web: m.module_web,
   backup: m.module_backup,
   news: m.module_news,
   brief: m.module_brief,

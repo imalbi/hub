@@ -229,3 +229,9 @@ void test('tracked cancellation and shutdown abort once, and restart cancels sta
   runner.close();
   db.$client.close();
 });
+
+void test('a job asked while Hub is closing is refused as unavailable', () => {
+  const { runner } = setup();
+  runner.close();
+  assert.throws(() => runner.start('fake.late', 'fake', []), { code: 'SERVICE_UNAVAILABLE' });
+});

@@ -33,7 +33,19 @@ export function toTrpcErrorCode(code: string): TRPCError['code'] {
 }
 
 /** One field a save refused, with its path inside the form. `module` only where a save covers several. */
-export type FieldIssue = { module?: string; path: string[]; message: string };
+export type FieldIssue = {
+  module?: string;
+  path: string[];
+  message: string;
+  /** Optional Zod issue details so the UI can render Italian text while keeping `message` for agents. */
+  code?: string;
+  origin?: string;
+  minimum?: number;
+  maximum?: number;
+  inclusive?: boolean;
+  format?: string;
+  expected?: string;
+};
 
 const issuesByError = new WeakMap<TRPCError, FieldIssue[]>();
 

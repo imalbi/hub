@@ -15,13 +15,14 @@ import { ContentBoundary } from '../shell/content-boundary.tsx';
 import { AdvancedPanel } from './advanced-panel.tsx';
 import { ChangesPanel } from './changes-panel.tsx';
 import { createConfigDrafts, useConfigDraft } from './config-draft.ts';
+import { issueCopy } from './field-copy.ts';
+import { formatIssue, type FieldIssueData } from './issue-text.ts';
 import { ModuleForm } from './module-form.tsx';
 import { moduleLabel } from './module-label.ts';
 import { setAt, startsWith } from './path.ts';
 import { beginRestart } from './restart.ts';
 import { buildForm, type Path } from './schema-fields.ts';
 
-type Issue = { path: Path; message: string };
 const key = (path: Path) => path.join('\u0000');
 const drafts = createConfigDrafts();
 const switchDrafts = createDraftStore<boolean | null>();
@@ -39,7 +40,7 @@ export function ModulePage({ name }: { name: string }) {
   const enabledDraft = useDraft(switchDrafts, name, null);
   const enabledEdit = enabledDraft.value;
   const [blocked, setBlocked] = useState<Record<string, string>>({});
-  const [issues, setIssues] = useState<Issue[]>([]);
+  const [issues, setIssues] = useState<FieldIssueData[]>([]);
   // Remounts controls that keep their own text when the draft is dropped.
   const [resetCount, setResetCount] = useState(0);
   const [note, setNote] = useState<string | null>(null);
@@ -63,11 +64,16 @@ export function ModulePage({ name }: { name: string }) {
     form.fields.some((field) => startsWith(path, field.path)) ||
     form.blocks.some((block) => startsWith(path, block.path));
   const unmatched = issues.filter((issue) => !matched(issue.path));
-  const issueText = (path: Path) =>
-    issues
-      .filter((issue) => startsWith(issue.path, path))
-      .map((issue) => issue.message)
-      .join(' ') || undefined;
+  const unmatchedLines = [
+    ...new Set(
+      unmatched.map((issue) => {
+        const text = formatIssue(issue, issueCopy);
+        return issue.path.length > 0
+          ? m.settings_issue({ path: issue.path.join('.'), message: text })
+          : m.settings_issue_root({ message: text });
+      }),
+    ),
+  ];
 
   const reset = () => {
     edit.clear();
@@ -124,7 +130,7 @@ export function ModulePage({ name }: { name: string }) {
         value={value}
         stored={stored}
         resetCount={resetCount}
-        issueText={issueText}
+        issues={issues}
         onEdit={edited}
         onBlock={block}
       >
@@ -224,14 +230,10 @@ export function ModulePage({ name }: { name: string }) {
         )}
         {info.status === 'failed' && <p className="text-label text-danger">{m.settings_failed_note()}</p>}
         {note && <output className="text-label text-muted-foreground">{note}</output>}
-        {unmatched.length > 0 && (
+        {unmatchedLines.length > 0 && (
           <ul className="flex flex-col gap-2xs text-label text-danger">
-            {unmatched.map(({ path, message }) => (
-              <li key={`${key(path)}${message}`}>
-                {path.length > 0
-                  ? m.settings_issue({ path: path.join('.'), message })
-                  : m.settings_issue_root({ message })}
-              </li>
+            {unmatchedLines.map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
         )}
