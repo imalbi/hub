@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
-import type { Options } from './tests/fixtures.ts';
 import { DECK_STATE, PC_URL, PHONE_URL, SERVER_PORT, SERVER_URL, WEB_PORT } from './tests/hosts.ts';
 
 // Free ports per run (see `tests/hosts.ts`), so the suite never meets `pnpm dev` or another e2e run; `reuseExistingServer:
@@ -10,21 +9,6 @@ import { DECK_STATE, PC_URL, PHONE_URL, SERVER_PORT, SERVER_URL, WEB_PORT } from
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 const privateFolder = process.env.HUB_E2E_PRIVATE;
 const skipVisual = process.env.HUB_E2E_SKIP_VISUAL === '1';
-// Every spec gets a clean fake server (`cleanServer` in `tests/fixtures.ts`); a private module only once it is listed here.
-const cleanModules = [
-  'music',
-  'weather',
-  'sites',
-  'sviluppo',
-  'hue',
-  'mail',
-  'study',
-  'lavoro',
-  'relazioni',
-  'passaggi',
-  'insieme',
-];
-const cleanServer = privateFolder === undefined || cleanModules.includes(basename(dirname(privateFolder)));
 // Example mode loads modules.example through the private-module root, the same path a private module takes
 // (a root the web glob never reached once went unnoticed because only the example-only branch was exercised).
 const moduleRoot =
@@ -58,7 +42,7 @@ const deskUse = {
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
 };
 
-export default defineConfig<Options>({
+export default defineConfig({
   testDir: './tests',
   // Set per job by `scripts/test-e2e.ts`: Playwright empties this folder at its start.
   outputDir: `./test-results/${process.env.HUB_E2E_ARTIFACTS ?? ''}`,
@@ -66,9 +50,8 @@ export default defineConfig<Options>({
   workers: 1,
   fullyParallel: false,
   forbidOnly: true,
-  // A test that fails and then passes is reported as flaky, not failed: the run lists it and the gate stays green.
-  // Fix or remove the listed flaky tests in a batch; never raise this to hide a real failure.
-  retries: 1,
+  // No second try: a test that fails now and then has a cause, in the test or in the app. Find it, never raise this.
+  retries: 0,
   // Functional specs also hold inline `toHaveScreenshot` assertions that differ slightly across Linux distros on CI.
   testIgnore: skipVisual ? '**/*.visual.spec.ts' : undefined,
   ignoreSnapshots: skipVisual,
@@ -77,7 +60,7 @@ export default defineConfig<Options>({
   // Chromium for all: Safari is the deck's real browser, but layout and logic regressions show up here too.
   // Reduced motion by default: no capture or measurement lands mid-animation. A spec about motion itself opts out with
   // page.emulateMedia({ reducedMotion: 'no-preference' }) before loading.
-  use: { browserName: 'chromium', reducedMotion: 'reduce', cleanServer },
+  use: { browserName: 'chromium', reducedMotion: 'reduce' },
   projects: [
     // Pairs a deck for real once (desk makes the code, the pairing screen redeems it); the others reuse its token.
     { name: 'setup', testMatch: 'pair.setup.ts' },

@@ -1,6 +1,6 @@
 import { useHotkeys } from '@tanstack/react-hotkeys';
 import { shortcutGroups } from '../lib/shortcut-groups.ts';
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
 import { useLocation, useRouter } from '@tanstack/react-router';
 import {
   CaretDownIcon,
@@ -25,8 +25,9 @@ import { useModuleOffline } from '../lib/node-state.ts';
 import { PlayerBar } from '../modules/media/player-bar.tsx';
 import { AudioButton } from '../modules/media/audio-button.tsx';
 import { Cover } from '../modules/media/controls.tsx';
+import { isDialogOpen, isTypingTarget } from '../lib/typing-target.ts';
 import { DeskCommandPalette } from './command-palette.tsx';
-import { DeskVoice } from './voice.tsx';
+import { DeskVoiceBar, DeskVoiceTrigger, useDeskVoice } from './voice.tsx';
 import { Ring, useDockItems } from './dock-items.tsx';
 import { DockChip, PhasePing, useDockTransition } from './dock-chip.tsx';
 import { ProposalReviews, usePendingProposals } from './extraction.tsx';
@@ -154,21 +155,44 @@ export function DeskDock({
   const { items, probes } = useDockItems();
   const { pending } = usePendingProposals();
   const filled = useSlotContent(mediaSlot);
-  const [selection, setSelection] = useState({ pathname, id: mediaPage ? 'music' : '' });
+  // Nothing chosen yet: `mediaPage` can still change while the list of active modules loads.
+  const [selection, setSelection] = useState({ pathname: '', id: '' });
   const [handle, setHandle] = useState(false);
   const assistantStatus = useOptionalAssistantState()?.backgroundStatus ?? 'idle';
   const reduced = useInteractionReducedMotion();
   const lastTrigger = useRef<HTMLElement | null>(null);
   const askedFromBar = useRef(false);
   const searchButton = useRef<HTMLButtonElement>(null);
+  const voiceButton = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const handleButton = useRef<HTMLButtonElement>(null);
-  const id = selection.pathname === pathname ? selection.id : mediaPage ? 'music' : '';
+  const id = selection.pathname === pathname || selection.id === 'voice' ? selection.id : mediaPage ? 'music' : '';
   const selected = items.find((item) => item.id === id);
   const searchOpen = id === 'search' || id === 'proposals';
-  const expanded = !!selected || (id === 'music' && mediaPage) || searchOpen;
+  const voiceSelected = id === 'voice';
+  const voice = useDeskVoice({
+    open: voiceSelected,
+    onOpen: openVoicePanel,
+    onClose: closeVoicePanel,
+    onOpenAssistant,
+  });
+  const voiceOpen = voiceSelected && voice.enabled;
+  const expanded = !!selected || (id === 'music' && mediaPage) || searchOpen || voiceOpen;
   const [jump, setJump] = useState(1);
+  function openVoicePanel() {
+    if (handle) {
+      flushSync(() => setHandle(false));
+    }
+    if (id !== 'voice') {
+      lastTrigger.current = voiceButton.current ?? lastTrigger.current;
+    }
+    setSelection({ pathname, id: 'voice' });
+  }
+  function closeVoicePanel(shouldRestoreFocus: boolean) {
+    setSelection({ pathname, id: '' });
+    if (shouldRestoreFocus) restoreFocus(lastTrigger.current, searchButton);
+  }
   function select(next: string, button: HTMLButtonElement) {
     // The highlight slides from the open chip to this one: the farther, the longer (see highlightDuration).
     const from = id ? lastTrigger.current : null;
@@ -235,15 +259,30 @@ export function DeskDock({
     ],
     { capture: true, ignoreInputs: false },
   );
+  // Motion sets visibility back on its next frame; focus() on a still hidden button is a no-op, so show it first.
+  function showAndFocus() {
+    panel.current?.style.setProperty('visibility', 'visible');
+    restore.current?.focus();
+  }
+  const focusAfterUnfold = useEffectEvent(() => {
+    requestAnimationFrame(showAndFocus);
+  });
+  const dismissVoice = useEffectEvent(() => {
+    voice.dismiss();
+  });
   useEffect(() => {
     function key(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || assistantOpen || document.querySelector('dialog[open]')) {
+      if (event.key !== 'Escape' || event.defaultPrevented || assistantOpen || isDialogOpen()) {
         return;
       }
+      if (voiceOpen && isTypingTarget(event.target)) return;
       if (handle) {
         event.preventDefault();
         setHandle(false);
-        requestAnimationFrame(showAndFocus);
+        focusAfterUnfold();
+      } else if (voiceOpen) {
+        event.preventDefault();
+        dismissVoice();
       } else if (expanded && !searchOpen) {
         event.preventDefault();
         setSelection({ pathname, id: '' });
@@ -252,18 +291,14 @@ export function DeskDock({
     }
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [assistantOpen, handle, expanded, searchOpen, pathname]);
+  }, [assistantOpen, handle, expanded, searchOpen, voiceOpen, pathname]);
   const summaries = [
     ...items.map((item) => item.summary).filter(Boolean),
+    ...(voice.busy && voice.summary ? [voice.summary] : []),
     ...(pending.length ? [m.dock_proposals({ count: pending.length })] : []),
   ];
   const name = m.dock_name({ items: summaries.join(', ') || m.dock_idle() });
   const transition = useDockTransition();
-  // Motion sets visibility back on its next frame; focus() on a still hidden button is a no-op, so show it first.
-  function showAndFocus() {
-    panel.current?.style.setProperty('visibility', 'visible');
-    restore.current?.focus();
-  }
   const music = items.find((item) => item.id === 'music');
   const others = items.filter((item) => item.id !== 'music' && item.id !== 'pomodoro');
   const chipCount =
@@ -294,7 +329,7 @@ export function DeskDock({
           }
           transition={transition}
           data-expanded={expanded ? '' : undefined}
-          className={`desk-dock desk-glass pointer-events-auto flex min-w-0 border p-xs ${searchOpen ? 'items-start' : 'items-center'} ${expanded ? 'w-5/6 gap-md' : 'w-auto gap-2xs'}`}
+          className={`desk-dock desk-glass pointer-events-auto flex min-w-0 border p-xs ${searchOpen ? 'items-start' : 'items-center'} ${expanded ? (voiceOpen ? 'w-5/6 max-w-dock-voice gap-md' : 'w-5/6 gap-md') : 'w-auto gap-2xs'}`}
         >
           <div className="flex shrink-0 items-center gap-2xs">
             {!searchOpen && (
@@ -324,7 +359,7 @@ export function DeskDock({
                 </span>
               </button>
             )}
-            <DeskVoice onOpenAssistant={onOpenAssistant} />
+            <DeskVoiceTrigger voice={voice} open={voiceOpen} triggerRef={voiceButton} />
             <AnimatePresence initial={false}>
               {mediaPage && !music && (
                 <DockChip
@@ -454,7 +489,9 @@ export function DeskDock({
           </div>
           {expanded && !searchOpen && (
             <div data-dock-detail className="flex min-w-0 flex-1 items-center">
-              {id === 'music' ? (
+              {voiceOpen ? (
+                <DeskVoiceBar voice={voice} />
+              ) : id === 'music' ? (
                 <div className="flex min-w-0 flex-1 items-center px-sm py-xs">
                   <div ref={onMediaSlot} className={filled ? 'flex min-w-0 flex-1' : 'hidden'} />
                   {!filled && <PlayerBar embedded actions={isOn('audio') ? <AudioButton /> : undefined} />}

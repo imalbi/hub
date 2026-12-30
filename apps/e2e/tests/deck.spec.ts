@@ -1,6 +1,6 @@
 import { breakHello } from './broken-module.ts';
 import type { Page, WebSocket as PageSocket } from '@playwright/test';
-import { playPause, restoreDesktop } from './desktop.ts';
+import { playPause } from './desktop.ts';
 import { expect, test } from './fixtures.ts';
 import { controlSockets } from './sockets.ts';
 import { SERVER_PORT, SERVER_URL } from './hosts.ts';
@@ -40,10 +40,6 @@ test('the deck banner confirms an agent request', async ({ page, pc }) => {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/deck');
-});
-
-test.afterEach(async ({ pc }) => {
-  await restoreDesktop(pc);
 });
 
 test('the deck has two pages and no duplicate music tiles', async ({ page }) => {
@@ -534,10 +530,13 @@ if (process.env.HUB_EXAMPLE_MODULES === '1') {
 
 test('a silent socket is detected and subscriptions recover without a reload', async ({ page, pc }) => {
   const sockets = await controlSockets(page);
+  await page.clock.install();
   await page.goto('/deck');
   await expect(player(page).getByRole('button', { name: 'Metti in pausa la musica' })).toBeVisible();
   await sockets.silence();
-  await expect(page.getByText('Connessione persa')).toBeVisible({ timeout: 20_000 });
+  // The client pings after 10 quiet seconds and gives the answer 3 more.
+  await page.clock.runFor(14_000);
+  await expect(page.getByText('Connessione persa')).toBeVisible();
   await sockets.restore();
   await expect(page.getByText('Connessione persa')).toBeHidden({ timeout: 15_000 });
   expect((await playPause(pc)).ok()).toBe(true);

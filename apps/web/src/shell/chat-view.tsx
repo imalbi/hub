@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 import { useLocation } from '@tanstack/react-router';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react';
@@ -12,6 +12,7 @@ import { useIsOn } from '../lib/module-enabled.ts';
 import { moduleUIs } from '../lib/modules.ts';
 import { formatPeerError, isPeerOfflineError } from '../lib/peer-error.ts';
 import { dayDate } from '../lib/day.ts';
+import { isTypingTarget } from '../lib/typing-target.ts';
 import { useNarrow } from '../lib/use-narrow.ts';
 import { m } from '../paraglide/messages.js';
 import { AssistantText } from './assistant-markdown.ts';
@@ -86,7 +87,7 @@ function ChatViewContent({
   mode = 'page',
   onClose,
   autoFocusReady = true,
-  animateEntrance = mode === 'panel',
+  animateEntrance,
   tabKey,
   tabDirection = 1,
   titleSlot,
@@ -139,11 +140,18 @@ function ChatViewContent({
 
   const isDeskPage = mode === 'desk-page';
   const hideInlineComposer = isDeskPage && narrow;
+  const shouldAnimateEntrance = animateEntrance ?? mode === 'panel';
+
+  // The bar can be open again by the time the chat is ready: what is being typed there must not land here.
+  const typingElsewhere = useEffectEvent(() => {
+    const active = document.activeElement;
+    return isTypingTarget(active) && !composerWrapRef.current?.contains(active);
+  });
 
   useEffect(() => {
     if (mode !== 'panel' || !autoFocusReady || composerDisabled || focusedPanelRef.current) return;
     focusedPanelRef.current = true;
-    composerWrapRef.current?.querySelector('textarea')?.focus();
+    if (!typingElsewhere()) composerWrapRef.current?.querySelector('textarea')?.focus();
   }, [mode, autoFocusReady, composerDisabled]);
 
   // An open panel leaves the focus to the Assistente page's own chat.
@@ -152,7 +160,7 @@ function ChatViewContent({
   useEffect(() => {
     if (behindPage || conversationLoading || (mode === 'panel' && !autoFocusReady)) return;
     const composer = composerWrapRef.current?.querySelector('textarea');
-    if (composer && claimBarFocus()) composer.focus();
+    if (composer && claimBarFocus() && !typingElsewhere()) composer.focus();
   });
 
   const streamedText = pendingAsk?.streamedText ?? '';
@@ -248,10 +256,12 @@ function ChatViewContent({
     <>
       <motion.div
         ref={stickRef}
-        initial={animateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
-        animate={animateEntrance ? { opacity: 1, y: 0 } : undefined}
+        initial={shouldAnimateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
+        animate={shouldAnimateEntrance ? { opacity: 1, y: 0 } : undefined}
         transition={
-          animateEntrance ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.08, ease: EASE_OUT } : undefined
+          shouldAnimateEntrance
+            ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.08, ease: EASE_OUT }
+            : undefined
         }
         className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto px-md pt-sm ${isDeskPage && narrow ? '-mx-md' : ''} ${
           mode === 'panel' || (isDeskPage && !narrow) ? '[scrollbar-gutter:stable]' : ''
@@ -399,10 +409,12 @@ function ChatViewContent({
       {!hideInlineComposer ? (
         <motion.div
           ref={composerWrapRef}
-          initial={animateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
-          animate={animateEntrance ? { opacity: 1, y: 0 } : undefined}
+          initial={shouldAnimateEntrance ? (reduced ? { opacity: 0 } : { opacity: 0, y: 6 }) : false}
+          animate={shouldAnimateEntrance ? { opacity: 1, y: 0 } : undefined}
           transition={
-            animateEntrance ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.12, ease: EASE_OUT } : undefined
+            shouldAnimateEntrance
+              ? { duration: reduced ? 0.15 : 0.22, delay: reduced ? 0 : 0.12, ease: EASE_OUT }
+              : undefined
           }
           className={`shrink-0 px-sm pt-xs ${mode === 'panel' || isDeskPage ? 'pb-md' : 'pb-chat-bottom'}`}
         >

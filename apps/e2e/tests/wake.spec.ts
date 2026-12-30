@@ -61,10 +61,6 @@ async function readPackets(pc: APIRequestContext): Promise<FakePacket[]> {
 }
 
 test.describe('Wake-on-LAN', () => {
-  test.afterAll(async ({ pc }) => {
-    await setTargets(pc, {});
-  });
-
   test('hides the Deck tile when no wake targets are configured', async ({ pc, page }) => {
     await setTargets(pc, {});
     await page.goto('/deck');

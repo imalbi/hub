@@ -64,15 +64,18 @@ export function useHoldConfirm(
       if (!held.current || !alive.current) return undefined;
       held.current = false;
       setPhase('pending');
-      try {
-        await action.current();
-        if (alive.current) setPhase('success');
-      } catch {
-        if (alive.current) setPhase('error');
-      } finally {
+      async function runAction() {
+        try {
+          await action.current();
+          if (alive.current) setPhase('success');
+        } catch {
+          if (alive.current) setPhase('error');
+        }
+      }
+      await runAction().finally(() => {
         animation.current?.cancel();
         if (alive.current && resetAfter > 0) resetTimer.current = setTimeout(() => setPhase('idle'), resetAfter);
-      }
+      });
 
       return undefined;
     }

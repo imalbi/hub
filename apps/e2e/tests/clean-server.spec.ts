@@ -3,8 +3,6 @@ import { expect, test } from './fixtures.ts';
 import { DECK_STATE, PHONE_URL, SERVER_URL, fakeStoragePath } from './hosts.ts';
 import { fixture as pristine, schemeText, writeScheme } from './themes.ts';
 
-test.use({ cleanServer: true });
-
 const NOTE = 'Lasciata da un altro test';
 const configFile = () => readFileSync(fakeStoragePath('hub-e2e-config.json'), 'utf8');
 

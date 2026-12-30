@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { WebSocket as NodeWebSocket } from 'node:http';
+import { flushCompileCache } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -309,9 +310,9 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
     // Asked by Hub to look before answering, the fake says the same again.
     const askedAgain = body.messages.at(-1)?.content?.startsWith('Non hai letto niente') === true;
     const text = body.messages.at(askedAgain ? -3 : -1)?.content;
-    const slowAnswer = text === 'risposta lenta' || text === 'risposta molto lenta';
+    const slowAnswer = text === 'risposta lenta' || Boolean(text?.startsWith('risposta molto lenta'));
     if (slowAnswer || text === 'controlla calendario e post-it') {
-      const delayMs = text === 'risposta molto lenta' ? 4000 : slowAnswer ? 700 : 600;
+      const delayMs = text?.startsWith('risposta molto lenta') ? 4000 : slowAnswer ? 700 : 600;
       await new Promise<void>((resolve, reject) => {
         if (init?.signal?.aborted) {
           reject(new DOMException('Aborted', 'AbortError'));
@@ -669,6 +670,8 @@ function hooks(server: typeof app) {
         silence: z.boolean().optional(),
         text: z.string().max(300).optional(),
         delay: z.number().min(0).max(10000).optional(),
+        level: z.number().min(0).max(1).optional(),
+        levels: z.array(z.number().min(0).max(1)).max(200).optional(),
       })
       .safeParse(request.body);
     if (!parsed.success) return reply.code(400).send();
@@ -1298,6 +1301,8 @@ if (process.env.HUB_E2E_NODE === '1') {
 
 if (preparedStorage) {
   await app.ready();
+  // Node writes the cache at exit, and the supervisor ends this server with SIGKILL.
+  flushCompileCache();
   const go = new Promise((resolve) => process.once('message', resolve));
   process.send?.('ready');
   await go;

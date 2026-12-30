@@ -66,10 +66,6 @@ test.beforeEach(async ({ page, pc }) => {
   await page.setViewportSize({ width: 375, height: 812 });
 });
 
-test.afterEach(async ({ pc }) => {
-  await clean(pc);
-});
-
 for (const [path, empty, shot] of [
   ['/desk', 'Niente in programma per oggi', 'today'],
   ['/desk/calendar', 'Niente in programma', 'calendar'],

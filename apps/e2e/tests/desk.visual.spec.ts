@@ -10,9 +10,6 @@ const NOW = new Date('2026-11-04T12:00:00Z');
 // Earlier example specs increment the greeting counter through its live subscription.
 const exampleCounter = (page: Page) =>
   process.env.HUB_EXAMPLE_MODULES === '1' ? [page.getByRole('group', { name: 'Esempio' }).locator('p')] : [];
-test.afterEach(async ({ request }) => {
-  await request.post(`${PC_URL}/trpc/layout.reset`, { data: { zone: 'overview' } });
-});
 const json = (data: unknown) => [{ result: { data } }];
 
 test.beforeEach(async ({ page }) => {

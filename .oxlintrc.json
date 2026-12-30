@@ -16,6 +16,7 @@
     "react/set-state-in-effect": "error",
     "react/no-deriving-state-in-effects": "error",
     "react/no-danger": "error",
+    "react/todo": "error",
     "no-console": [
       "warn",
       {
@@ -36,6 +37,12 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["**/lavoro/ui-page.tsx"],
+      "rules": {
+        "react/todo": "off"
+      }
+    },
     {
       "files": ["apps/web/src/components/ui/**"],
       "rules": {

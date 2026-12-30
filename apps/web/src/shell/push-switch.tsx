@@ -40,6 +40,70 @@ function arrayBufferToBase64Url(buffer: ArrayBuffer): string {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
+async function subscribePush(
+  publicKey: string | undefined,
+  fetchPublicKey: () => Promise<string>,
+  send: (input: { endpoint: string; keys: { p256dh: string; auth: string } }) => Promise<unknown>,
+  onDone: () => Promise<unknown>,
+  onDenied: () => void,
+  onGranted: () => void,
+  onError: () => void,
+) {
+  try {
+    // Request notification permission directly on the user gesture before async network/worker calls.
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      onDenied();
+      return;
+    }
+    onGranted();
+    const vapidKey = publicKey ?? (await fetchPublicKey());
+    await navigator.serviceWorker.register('/chat-sw.js', { scope: '/desk' });
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    const subscription =
+      existing ??
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      }));
+    const p256dh = subscription.getKey('p256dh');
+    const auth = subscription.getKey('auth');
+    if (!p256dh || !auth) {
+      throw new Error('Missing push subscription encryption keys');
+    }
+    await send({
+      endpoint: subscription.endpoint,
+      keys: {
+        p256dh: arrayBufferToBase64Url(p256dh),
+        auth: arrayBufferToBase64Url(auth),
+      },
+    });
+    await onDone();
+  } catch {
+    onError();
+  }
+}
+
+async function unsubscribePush(
+  send: (input: { endpoint?: string }) => Promise<unknown>,
+  onDone: () => Promise<unknown>,
+  onError: () => void,
+) {
+  try {
+    const registration = await navigator.serviceWorker.getRegistration('/desk');
+    const subscription = await registration?.pushManager.getSubscription();
+    const endpoint = subscription?.endpoint;
+    if (subscription) {
+      await subscription.unsubscribe();
+    }
+    await send(endpoint ? { endpoint } : {});
+    await onDone();
+  } catch {
+    onError();
+  }
+}
+
 /** This device's Web Push state and its switch. Call it before the switch shows: iOS asks for permission only within the tap. */
 export function usePushNotifications() {
   const trpc = useTRPC();
@@ -61,56 +125,32 @@ export function usePushNotifications() {
 
   async function handleCheckedChange(next: boolean): Promise<void> {
     if (next) {
-      try {
-        // Request notification permission directly on the user gesture before async network/worker calls.
-        const permission = await Notification.requestPermission();
-        if (permission !== 'granted') {
+      await subscribePush(
+        publicKeyQuery.data?.publicKey,
+        async () => (await client.push.publicKey.query()).publicKey,
+        (input) => subscribeMutation.mutateAsync(input),
+        () => queryClient.invalidateQueries({ queryKey: trpc.push.status.queryKey() }),
+        () => {
           setDenied(true);
           toast.error(m.push_permission_denied());
-          return;
-        }
-        setDenied(false);
-        const vapidKey = publicKeyQuery.data?.publicKey ?? (await client.push.publicKey.query()).publicKey;
-        await navigator.serviceWorker.register('/chat-sw.js', { scope: '/desk' });
-        const registration = await navigator.serviceWorker.ready;
-        const existing = await registration.pushManager.getSubscription();
-        const subscription =
-          existing ??
-          (await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapidKey),
-          }));
-        const p256dh = subscription.getKey('p256dh');
-        const auth = subscription.getKey('auth');
-        if (!p256dh || !auth) {
-          throw new Error('Missing push subscription encryption keys');
-        }
-        await subscribeMutation.mutateAsync({
-          endpoint: subscription.endpoint,
-          keys: {
-            p256dh: arrayBufferToBase64Url(p256dh),
-            auth: arrayBufferToBase64Url(auth),
-          },
-        });
-        await queryClient.invalidateQueries({ queryKey: trpc.push.status.queryKey() });
-      } catch {
-        toast.error(m.push_subscribe_error());
-      }
+        },
+        () => {
+          setDenied(false);
+        },
+        () => {
+          toast.error(m.push_subscribe_error());
+        },
+      );
       return;
     }
 
-    try {
-      const registration = await navigator.serviceWorker.getRegistration('/desk');
-      const subscription = await registration?.pushManager.getSubscription();
-      const endpoint = subscription?.endpoint;
-      if (subscription) {
-        await subscription.unsubscribe();
-      }
-      await unsubscribeMutation.mutateAsync(endpoint ? { endpoint } : {});
-      await queryClient.invalidateQueries({ queryKey: trpc.push.status.queryKey() });
-    } catch {
-      toast.error(m.push_unsubscribe_error());
-    }
+    await unsubscribePush(
+      (input) => unsubscribeMutation.mutateAsync(input),
+      () => queryClient.invalidateQueries({ queryKey: trpc.push.status.queryKey() }),
+      () => {
+        toast.error(m.push_unsubscribe_error());
+      },
+    );
   }
 
   return {

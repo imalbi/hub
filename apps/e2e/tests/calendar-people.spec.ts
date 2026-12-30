@@ -1,5 +1,4 @@
 import type { APIRequestContext } from '@playwright/test';
-import { clean } from './calendar-data.ts';
 import { expect, test } from './fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -28,14 +27,6 @@ test.beforeEach(async ({ page, pc }) => {
     data: { zone: 'overview', items: [{ widget: 'today', size: 'full', x: 0, y: 0 }] },
     headers: json,
   });
-});
-test.afterEach(async ({ pc }) => {
-  const id = await personId(pc, 'Persona A');
-  await pc.post('/trpc/calendar.updatePerson', {
-    data: { id, showCalendar: true, showToday: true, showDeck: true, showOverview: true },
-    headers: json,
-  });
-  await clean(pc);
 });
 
 test('turning off Oggi for a person hides their shift in Oggi and keeps it in the month', async ({ page }) => {

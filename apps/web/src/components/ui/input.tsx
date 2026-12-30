@@ -83,8 +83,7 @@ export function Input({
     else if (ref) ref.current = el;
   };
 
-  const describedBy =
-    [hint && !error ? ids.hint : null, error ? ids.error : null].filter(Boolean).join(' ') || undefined;
+  const describedBy = error ? ids.error : hint ? ids.hint : undefined;
 
   return (
     <Field id={ids.id} label={label} hint={hint} error={error} required={required} className={className}>

@@ -26,13 +26,6 @@ test.beforeEach(async ({ page }) => {
   await expect(cell(page, 'pomodoro')).toBeVisible();
 });
 
-test.afterEach(async ({ pc }) => {
-  await pc.post('/trpc/layout.reset', {
-    data: { zone: 'overview' },
-    headers: { 'content-type': 'application/json' },
-  });
-});
-
 test('the core widget and zone say Media without the optional Musica module', async ({ page }) => {
   await expect(cell(page, 'media').getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
   await expect(cell(page, 'media').getByText('Musica', { exact: true })).toHaveCount(0);

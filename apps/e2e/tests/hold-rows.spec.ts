@@ -15,11 +15,6 @@ async function addNote(
   await pc.post('/trpc/notes.add', { data: { text, forDay, about }, headers: json });
 }
 
-async function clearNotes(pc: APIRequestContext) {
-  const open: Array<{ id: string }> = (await (await pc.get('/trpc/notes.open')).json()).result.data;
-  for (const { id } of open) await pc.post('/trpc/notes.remove', { data: { id }, headers: json });
-}
-
 async function rowPoint(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error('row has no bounding box');
@@ -47,10 +42,6 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize(PHONE);
   // Evening local hour so both today and tomorrow cards render on phone Home.
   await page.clock.setFixedTime(new Date(2026, 10, 14, 20, 0));
-});
-
-test.afterEach(async ({ pc }) => {
-  await clearNotes(pc);
 });
 
 test.describe('phone Post-it hold motion', () => {

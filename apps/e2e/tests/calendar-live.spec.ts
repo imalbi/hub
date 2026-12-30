@@ -1,4 +1,4 @@
-import { clean, seed } from './calendar-data.ts';
+import { seed } from './calendar-data.ts';
 import { expect, test, type Page } from './fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -47,7 +47,6 @@ async function openCalendar(page: Page) {
 }
 
 test.beforeEach(async ({ pc }) => seed(pc));
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('an event added on one page appears on another left open, which reads it once', async ({ page, context }) => {
   const other = await context.newPage();

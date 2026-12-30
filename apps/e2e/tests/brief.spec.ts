@@ -2,12 +2,6 @@ import { expect, test } from './fixtures.ts';
 import { briefBullets, briefTime, mockBrief, placeBrief } from './brief-data.ts';
 import { controlSockets } from './sockets.ts';
 
-// Restore the default board before another spec uses this fake server.
-test.afterEach(async ({ page, pc }) => {
-  await page.close();
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
-});
-
 test('J5: brief refresh updates summary and generation time in every offered size', async ({ page, pc }) => {
   await mockBrief(page);
   await page.setViewportSize({ width: 3840, height: 2160 });

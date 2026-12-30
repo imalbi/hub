@@ -1,6 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { restoreDesktop } from './desktop.ts';
 import { SERVER_URL } from './hosts.ts';
 import { dockAnimations, dockOf, settled, underDock } from './dock.ts';
 import { deskRem } from './desk-scale.ts';
@@ -8,13 +7,6 @@ import { deskRem } from './desk-scale.ts';
 const player = (request: APIRequestContext, gone: boolean, name = 'spotify') =>
   request.post(`${SERVER_URL}/__fake/player`, { data: { gone, name } });
 let jobId: string | undefined;
-test.afterEach(async ({ pc, request }) => {
-  await pc.post('/trpc/pomodoro.stop', { data: {} });
-  if (jobId) await pc.post('/trpc/jobs.cancel', { data: { jobId, confirmed: true } });
-  jobId = undefined;
-  await player(request, false);
-  await restoreDesktop(pc);
-});
 async function startJob(request: APIRequestContext) {
   jobId = (await (await request.post(`${SERVER_URL}/__fake/jobs`)).json()).jobId;
 }

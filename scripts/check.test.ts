@@ -33,6 +33,7 @@ const step = process.argv[2];
 appendFileSync('commands', step + '\\n');
 if (step === 'test' && process.env.DRIFT) writeFileSync('ignored/module/server.ts', 'drift');
 if (step === process.env.FAIL_STEP) process.exit(7);
+if (step === process.env.HANG_STEP) setInterval(() => {}, 1000);
 `,
   );
   chmodSync(pnpm, 0o755);
@@ -57,7 +58,7 @@ if (step === process.env.FAIL_STEP) process.exit(7);
 void test('check runs all six gates, reuses green results and invalidates after a module edit', (t) => {
   const f = fixture(t);
   assert.equal(f.run().status, 0);
-  assert.deepEqual(f.commands(), ['guard', 'typecheck', 'check:modules', 'lint', 'format:check', 'test']);
+  assert.deepEqual(f.commands().toSorted(), ['check:modules', 'format:check', 'guard', 'lint', 'test', 'typecheck']);
   const cached = f.run();
   assert.equal(cached.status, 0);
   assert.match(cached.stdout, /skipped \(cached\)/);
@@ -77,7 +78,8 @@ void test('check rejects drift and failed gates without stamping', (t) => {
   assert.deepEqual(readPassStamps(f.stamps), {});
   assert.equal(f.run({ FAIL_STEP: 'typecheck' }).status, 7);
   assert.deepEqual(readPassStamps(f.stamps), {});
-  assert.deepEqual(f.commands().slice(-2), ['guard', 'typecheck']);
+  assert.equal(f.commands().filter((step) => step === 'typecheck').length, 2);
+  assert.equal(f.commands().filter((step) => step === 'lint').length, 1);
 });
 
 void test('custom module roots and staged guards always run the gates without caching', (t) => {
@@ -88,4 +90,12 @@ void test('custom module roots and staged guards always run the gates without ca
     assert.deepEqual(readPassStamps(f.stamps), {});
   }
   assert.equal(f.commands().length, 24);
+});
+
+void test('a failed gate stops the one running beside it', (t) => {
+  const f = fixture(t);
+  const run = f.run({ FAIL_STEP: 'typecheck', HANG_STEP: 'check:modules' });
+  assert.equal(run.status, 7);
+  assert.match(run.stdout, /check: typecheck exit 7/);
+  assert.ok(!f.commands().includes('lint'));
 });

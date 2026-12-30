@@ -7,22 +7,24 @@ import { useInteractionReducedMotion } from '../components/ui/ui-interaction-mot
 import { openMicLevel, type MicLevel } from '../lib/mic-level.ts';
 import { isPeerOfflineError } from '../lib/peer-error.ts';
 import { useTRPCClient } from '../lib/trpc.ts';
-import { time } from '../modules/media/player-bar.tsx';
 import { m } from '../paraglide/messages.js';
+import {
+  formatVoiceTime,
+  MAX_VOICE_CLIP_MS,
+  PHONE_LEVEL_BAR_COUNT,
+  VOICE_MAX_BAR_PX,
+  VOICE_MIN_BAR_PX,
+  VoiceMeter,
+} from './voice-meter.tsx';
 
 type AudioClipMime = 'audio/webm' | 'audio/mp4' | 'audio/ogg' | 'audio/wav';
 type VoicePhase = 'idle' | 'recording' | 'transcribing';
 
 const MAX_VOICE_CLIP_BYTES = 512 * 1024;
-const MAX_VOICE_CLIP_MS = 30_000;
 const NEAR_LIMIT_MS = 25_000;
 const MIN_VOICE_CLIP_BYTES = 16;
-const LEVEL_BAR_COUNT = 48;
 const LEVEL_SAMPLE_MS = 90;
 const LEVEL_REDUCED_SAMPLE_MS = 250;
-const MIN_BAR_PX = 2;
-const MAX_BAR_PX = 28;
-const LEVEL_BAR_KEYS = Array.from({ length: LEVEL_BAR_COUNT }, (_, index) => index);
 
 const RECORDER_MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
@@ -47,10 +49,6 @@ function normalizeAudioMime(raw: string): AudioClipMime | null {
   }
   return null;
 }
-
-const formatVoiceTime = (ms: number) => time(Math.min(MAX_VOICE_CLIP_MS, Math.max(0, ms)) / 1000);
-
-const MAX_VOICE_TIME_LABEL = formatVoiceTime(MAX_VOICE_CLIP_MS);
 
 function bytesToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
@@ -129,7 +127,7 @@ function releaseRecordingHandles(handles: RecordingHandles): void {
 }
 
 function readBarHeightPx(meter: MicLevel): number {
-  return Math.max(MIN_BAR_PX, Math.round(Math.min(1, meter.read() * 2) * MAX_BAR_PX));
+  return Math.max(VOICE_MIN_BAR_PX, Math.round(Math.min(1, meter.read() * 2) * VOICE_MAX_BAR_PX));
 }
 
 function stopRecorderSafely(recorder: MediaRecorder | null): void {
@@ -318,9 +316,10 @@ export function usePhoneVoice({ onTranscript }: { onTranscript: (text: string) =
     }
 
     const chosenMime = pickRecorderMime();
+    const recorderOptions = chosenMime ? { mimeType: chosenMime } : undefined;
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(stream, chosenMime ? { mimeType: chosenMime } : undefined);
+      recorder = new MediaRecorder(stream, recorderOptions);
     } catch {
       stopMediaStream(stream);
       toast.error(m.phone_voice_unavailable());
@@ -637,43 +636,14 @@ function VoiceSteps({ voice }: { voice: PhoneVoiceController }) {
       >
         <XIcon aria-hidden="true" className="size-icon" />
       </IconButton>
-      {hasLevel && (
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-3xs">
-          <span
-            ref={bindLevels}
-            data-voice-levels
-            aria-hidden="true"
-            className="flex h-xl items-center justify-end gap-3xs overflow-hidden"
-          >
-            {LEVEL_BAR_KEYS.map((key) => (
-              <span
-                key={key}
-                className={`h-3xs w-3xs shrink-0 rounded-full ${nearLimit ? 'bg-danger' : 'bg-foreground'}`}
-              />
-            ))}
-          </span>
-          <span aria-hidden="true" className="h-3xs w-full overflow-hidden rounded-full bg-muted">
-            <span
-              ref={bindProgress}
-              data-voice-progress
-              className={`block h-full origin-left rounded-full ${nearLimit ? 'bg-danger' : 'bg-foreground'}`}
-              style={{ transform: 'scaleX(0)' }}
-            />
-          </span>
-        </div>
-      )}
-      <span
-        role="timer"
-        data-near-limit={nearLimit ? 'true' : undefined}
-        className={`text-figure whitespace-nowrap ${hasLevel ? '' : 'flex-1 text-center'} ${
-          nearLimit ? 'text-danger' : 'text-foreground'
-        }`}
-      >
-        <span ref={bindClock}>0:00</span>{' '}
-        <span className={nearLimit ? 'text-danger/80' : 'text-muted-foreground'}>
-          {m.phone_voice_limit({ limit: MAX_VOICE_TIME_LABEL })}
-        </span>
-      </span>
+      <VoiceMeter
+        barCount={PHONE_LEVEL_BAR_COUNT}
+        hasLevel={hasLevel}
+        nearLimit={nearLimit}
+        bindLevels={bindLevels}
+        bindProgress={bindProgress}
+        bindClock={bindClock}
+      />
       <IconButton
         ref={bindStop}
         variant="primary"

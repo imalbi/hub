@@ -10,11 +10,6 @@ async function addNote(pc: APIRequestContext, text: string, forDay: string) {
   await pc.post('/trpc/notes.add', { data: { text, forDay }, headers: json });
 }
 
-async function clearNotes(pc: APIRequestContext) {
-  const open: Array<{ id: string }> = (await (await pc.get('/trpc/notes.open')).json()).result.data;
-  for (const { id } of open) await pc.post('/trpc/notes.remove', { data: { id }, headers: json });
-}
-
 async function drag(page: Page, startX: number, startY: number, waypoints: Array<{ x: number; y: number }>, steps = 8) {
   await page.mouse.move(startX, startY);
   await page.mouse.down();
@@ -43,10 +38,6 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize(PHONE);
   // Evening local hour so both today and tomorrow cards render on phone Home.
   await page.clock.setFixedTime(new Date(2026, 10, 14, 20, 0));
-});
-
-test.afterEach(async ({ pc }) => {
-  await clearNotes(pc);
 });
 
 test('phone Post-it rows have no visible action button at rest and keep the baseline row height', async ({

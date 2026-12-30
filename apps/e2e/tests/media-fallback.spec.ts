@@ -1,8 +1,5 @@
 import { expect, test } from './fixtures.ts';
-import { restoreDesktop } from './desktop.ts';
 import { dockOf } from './dock.ts';
-
-test.afterEach(async ({ pc }) => restoreDesktop(pc));
 
 for (const viewport of [
   { name: 'desk-1080', width: 1920, height: 1080 },

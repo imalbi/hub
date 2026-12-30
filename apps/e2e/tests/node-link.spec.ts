@@ -116,16 +116,6 @@ test.describe('node-link UI degradation', () => {
     await setNode(pc, { online: true, skewMs: 0 });
   });
 
-  test.afterEach(async ({ pc }) => {
-    await setWakeTargets(pc, {});
-    await pc.post(`${SERVER_URL}/__fake/node`, { data: { fallback: null, fallbackNotice: null } });
-    await setNode(pc, { online: true, skewMs: 0 });
-  });
-
-  test.afterAll(async ({ pc }) => {
-    await setNode(pc, { reset: true });
-  });
-
   test('C1: Deck PC tiles leave with the PC while Pomodoro stays and Accendi PC appears, and come back live', async ({
     pc,
     browser,

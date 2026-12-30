@@ -7,7 +7,7 @@ import { MAX_VOICE_CLIP_SECONDS, type VoiceClipMimeType } from './voice-clip.ts'
 
 export type VoiceConfig = NonNullable<CoreConfig['voice']>;
 export type VoiceSession = {
-  accept: (pcm: Uint8Array) => Promise<boolean>;
+  accept: (pcm: Uint8Array, onLevel?: (level: number) => void) => Promise<boolean>;
   transcribe: () => Promise<string>;
   synthesize: (text: string) => Promise<{ samples: Float32Array; sampleRate: number }>;
   close: () => Promise<void>;
@@ -28,6 +28,7 @@ type VoiceState = {
   error: 'audio' | 'speech' | 'assistant' | null;
   text: string;
   answer: AssistantAnswer | null;
+  level: number;
 };
 type Ask = (
   text: string,
@@ -38,6 +39,8 @@ type Ask = (
 
 // The voice worker takes 400 characters at most.
 const maxSpoken = 400;
+// Cap level notifications at about 10 updates per second.
+const LEVEL_INTERVAL_MS = 100;
 const moreOnScreen = ' Il resto è sullo schermo.';
 
 // Read the answer aloud, after what did not go through; never a step's raw result.
@@ -82,15 +85,20 @@ export function createVoice(
     error: null,
     text: '',
     answer: null,
+    level: 0,
   };
   let active: { controller: AbortController; capture: AbortController; task: Promise<void> } | undefined;
   let closed = false;
   let wakeAsk: Ask | undefined;
   let wake: { controller: AbortController; task: Promise<void> } | undefined;
   let transcribingClip = false;
+  let lastLevelAt = 0;
   const live = createLiveHub(async () => state, null);
   function update(value: Partial<VoiceState>) {
-    state = { ...state, ...value };
+    const nextPhase = value.phase ?? state.phase;
+    if (value.phase === 'capturing') lastLevelAt = 0;
+    const level = value.level !== undefined ? value.level : nextPhase === 'capturing' ? state.level : 0;
+    state = { ...state, ...value, level: nextPhase === 'capturing' ? level : 0 };
     void live.notify();
   }
   function resting(): Phase {
@@ -176,7 +184,16 @@ export function createVoice(
             signal.throwIfAborted();
             bytes += pcm.byteLength;
             if (bytes > 16000 * 4 * 30) break;
-            if (await session.accept(pcm)) break;
+            if (
+              await session.accept(pcm, (raw) => {
+                if (!Number.isFinite(raw) || state.phase !== 'capturing' || capture.signal.aborted) return;
+                const now = Date.now();
+                if (now - lastLevelAt < LEVEL_INTERVAL_MS) return;
+                lastLevelAt = now;
+                update({ level: Math.round(Math.max(0, Math.min(1, raw)) * 1000) / 1000 });
+              })
+            )
+              break;
           }
         } finally {
           clearTimeout(limit);
@@ -242,7 +259,13 @@ export function createVoice(
     const previousWake = wake;
     previousWake?.controller.abort();
     controller.signal.addEventListener('abort', () => capture.abort(), { once: true });
-    update({ phase: text === undefined ? 'capturing' : 'thinking', text: text ?? '', answer: null, error: null });
+    update({
+      phase: text === undefined ? 'capturing' : 'thinking',
+      text: text ?? '',
+      answer: null,
+      error: null,
+      level: 0,
+    });
     const task = turn(text, ask, controller, capture, previousWake?.task, resumeHistory, conversationId).finally(() => {
       active = undefined;
       if (wakeAsk) listen(wakeAsk);

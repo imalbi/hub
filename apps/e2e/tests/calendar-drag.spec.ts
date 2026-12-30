@@ -1,5 +1,4 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { clean } from './calendar-data.ts';
 import { expect, test } from './fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -64,7 +63,6 @@ test.use({ viewport: { width: 1920, height: 1080 } });
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: NOW });
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('a short click opens the event dialog instead of starting a drag', async ({ page, pc }) => {
   await addEvent(pc, { title: 'Visita dentista', day: '2026-11-18', start: '11:00' });

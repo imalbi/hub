@@ -20,12 +20,6 @@ test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 10, 14, 10, 0) });
 });
 
-test.afterEach(async ({ pc }) => {
-  const open: Array<{ id: string }> = (await (await pc.get('/trpc/notes.open')).json()).result.data;
-  for (const { id } of open) await pc.post('/trpc/notes.remove', { data: { id }, headers: json });
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' }, headers: json });
-});
-
 test('N key opens the card on any page, Invio saves it, and typing n in a field does nothing', async ({ page, pc }) => {
   await page.goto('/desk/media');
   await expect(page.getByRole('navigation', { name: 'Zone' })).toBeVisible();

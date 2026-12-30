@@ -28,11 +28,6 @@ test.beforeEach(async ({ page, pc }) => {
   await seed(pc);
 });
 
-test.afterEach(async ({ pc }) => {
-  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
-  await clean(pc);
-});
-
 test('B1: four core public phone pages and Desk zones have zero horizontal overflow at 390x844', async ({ page }) => {
   await page.goto('/desk');
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();

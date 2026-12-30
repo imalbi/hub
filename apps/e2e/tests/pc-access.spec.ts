@@ -61,13 +61,13 @@ test('a paired desk reaches the PC microphone only after "Può usare il PC" is s
 
     await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Panoramica' }).click();
     await page.getByRole('button', { name: 'Parla a Hub' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Parla a Hub' });
-    // The PC captured and understood the turn, and the server's assistant answered it (the answer opens the panel).
-    await expect(dialog.getByRole('button', { name: 'Ho capito: che ore sono' })).toBeVisible({ timeout: 20_000 });
-    await expect(dialog.getByRole('button', { name: "Apri l'Assistente" })).toBeVisible({ timeout: 20_000 });
+    const bar = dockOf(page).locator('[data-voice-bar]');
+    // The PC captured and understood the turn, and the server's assistant answered it.
+    await expect(bar.getByText('che ore sono', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(bar.getByRole('button', { name: "Apri l'Assistente" })).toBeVisible({ timeout: 20_000 });
 
     // Switching the permission off removes the microphone again, with no reload.
-    await dialog.getByRole('button', { name: 'Chiudi e interrompi' }).click();
+    await bar.getByRole('button', { name: 'Annulla', exact: true }).click();
     await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Dispositivi' }).click();
     await phones.getByRole('switch', { name: /Può usare il PC/ }).click();
     await expect(phones.getByRole('switch', { name: /Può usare il PC/ })).not.toBeChecked();

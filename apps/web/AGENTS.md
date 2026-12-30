@@ -162,3 +162,7 @@ In `docs/agents/web-modules-off.md`: read it before touching module availability
 ## Themes
 
 In `docs/agents/web-themes.md`: read it before touching themes or theme tokens.
+
+- **Who takes the focus.** In a `Sheet` or `Dialog` the first field is marked `data-initial-focus` (or passed as `initialFocus`): `useModal` focuses the panel after the children's effects, so a field that focuses itself on mount loses it, and only the dev server hides that (effects run twice). Anything that focuses by itself when it becomes ready checks `isTypingTarget(document.activeElement)` first (`shell/chat-view.tsx`).
+- **State pushed and read.** Where a subscription writes a query with `setQueryData`, call `cancelQueries` for it first: a read still in flight would put the older state back for good. A provisional value shown during a save is dropped with `notifyManager.schedule` after `await invalidateQueries()`: the promise resolves before the components hear of the new data, and the old value would flash back.
+- `useIsOn` answers true for every module until the list arrives: never freeze it in a `useState` initial value.

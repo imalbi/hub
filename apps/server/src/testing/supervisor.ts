@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const runDir = process.env.HUB_E2E_TMP ?? '';
 if (!runDir) throw new Error('supervisor: HUB_E2E_TMP is not set');
 const template = join(runDir, 'hub-e2e-template');
+// Every test starts a server: Node keeps the compiled code here, so only the first one compiles it.
+const compileCache = fileURLToPath(new URL('../../node_modules/.cache/e2e-compile', import.meta.url));
 const children = new Set<ChildProcess>();
 
 /** Resolves when the child says `expected`; rejects if it exits first. */
@@ -30,7 +32,7 @@ function prepare(dir: string) {
   const storage = mkdtempSync(join(dir, 'hub-e2e-state-'));
   if (existsSync(template)) cpSync(template, storage, { recursive: true });
   const child = fork(fileURLToPath(new URL('./fake.ts', import.meta.url)), {
-    env: { ...process.env, HUB_E2E_STORAGE: storage },
+    env: { ...process.env, HUB_E2E_STORAGE: storage, NODE_COMPILE_CACHE: compileCache },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   children.add(child);

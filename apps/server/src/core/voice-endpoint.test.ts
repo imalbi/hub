@@ -86,3 +86,19 @@ void test('speech as weak as the desk webcam mic (about 0.002 RMS) over a near-s
   const seconds = (end * FRAME) / 16000;
   assert.ok(seconds > 2.4 && seconds < 2.7, `ended at ${seconds} s`);
 });
+
+void test('level reports normalized RMS from 0 to 1 computed alongside endpointing', () => {
+  const endpoint = createEndpoint();
+  assert.equal(endpoint.level(), 0);
+  endpoint.push(frameOf(0));
+  assert.equal(endpoint.level(), 0);
+  endpoint.push(frameOf(0.0002));
+  const quiet = endpoint.level();
+  endpoint.push(frameOf(0.003));
+  const speech = endpoint.level();
+  endpoint.push(frameOf(0.5));
+  const loud = endpoint.level();
+  assert.ok(quiet > 0 && quiet < 0.05, `quiet level was ${quiet}`);
+  assert.ok(speech > quiet && speech < 0.5, `speech level was ${speech}`);
+  assert.equal(loud, 1);
+});

@@ -266,3 +266,60 @@ void test('cleanup failures are sanitized and do not retain the turn lock', asyn
   assert.deepEqual(voice.state().answer, answer);
   await voice.close();
 });
+
+void test('level stays 0 outside capture, clamps updates during capture, and throttles to ~10/s', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(1_000);
+  const { deps } = fixture();
+  const seen: number[] = [];
+  let releaseCapture!: () => void;
+  let markAccepted!: () => void;
+  const accepted = new Promise<void>((resolve) => {
+    markAccepted = resolve;
+  });
+  const captureEnded = new Promise<void>((resolve) => {
+    releaseCapture = resolve;
+  });
+  deps.session = async () => ({
+    accept: async (_pcm, onLevel) => {
+      onLevel?.(0.4);
+      onLevel?.(0.9);
+      await setImmediate();
+      t.mock.timers.tick(50);
+      onLevel?.(0.8);
+      t.mock.timers.tick(60);
+      onLevel?.(1.5);
+      await setImmediate();
+      markAccepted();
+      await captureEnded;
+      onLevel?.(-0.2);
+      return true;
+    },
+    transcribe: async () => 'abbassa il volume',
+    synthesize: async () => ({ samples: new Float32Array(1), sampleRate: 22050 }),
+    close: async () => {},
+  });
+  const voice = createVoice(config(), deps);
+  assert.equal(voice.state().level, 0);
+  const controller = new AbortController();
+  const stream = voice.subscribe(controller.signal);
+  const collector = (async () => {
+    for await (const next of stream) {
+      if (next.phase === 'capturing') seen.push(next.level);
+    }
+  })();
+  voice.start(async () => answer);
+  await accepted;
+  assert.equal(voice.state().level, 1);
+  assert.deepEqual(
+    seen.filter((v) => v > 0),
+    [0.4, 1],
+  );
+  t.mock.timers.tick(100);
+  releaseCapture();
+  await settled(voice);
+  assert.equal(voice.state().level, 0);
+  controller.abort();
+  await collector.catch(() => {});
+  await voice.close();
+});

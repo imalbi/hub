@@ -157,11 +157,11 @@ test('A5: desk Assistente panel shares /chat conversation across pages and conti
     await page.reload();
     await expect(dock.getByRole('button', { name: 'Parla a Hub', exact: true })).toBeVisible();
     await dock.getByRole('button', { name: 'Parla a Hub', exact: true }).click();
-    const voiceDialog = page.getByRole('dialog', { name: 'Parla a Hub' });
-    await expect(voiceDialog.getByText('Ho preparato la proposta.')).toBeVisible();
-    await voiceDialog.getByRole('button', { name: "Apri l'Assistente", exact: true }).click();
+    const voiceBar = dock.locator('[data-voice-bar]');
+    await expect(voiceBar.getByText('Ho preparato la proposta.')).toBeVisible();
+    await voiceBar.getByRole('button', { name: "Apri l'Assistente", exact: true }).click();
 
-    await expect(voiceDialog).toHaveCount(0);
+    await expect(voiceBar).toHaveCount(0);
     await expect(panel).toBeVisible();
     await addProposal(panel, 'Aggiungi post-it', 'chiama marco');
 

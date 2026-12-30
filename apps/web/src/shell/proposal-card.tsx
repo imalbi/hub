@@ -211,14 +211,17 @@ export function ProposalCard({
   async function approve(edited?: Record<string, unknown>) {
     setPending(true);
     setFailedText(undefined);
-    try {
-      await onApprove(edited);
-    } catch (error) {
-      const conflict = error instanceof TRPCClientError && error.data?.code === 'CONFLICT';
-      setFailedText(conflict ? m.proposal_conflict() : m.proposal_error());
-    } finally {
-      setPending(false);
+    async function attempt() {
+      try {
+        await onApprove(edited);
+      } catch (error) {
+        const conflict = error instanceof TRPCClientError && error.data?.code === 'CONFLICT';
+        setFailedText(conflict ? m.proposal_conflict() : m.proposal_error());
+      }
     }
+    await attempt().finally(() => {
+      setPending(false);
+    });
   }
 
   const details = Object.entries(input)

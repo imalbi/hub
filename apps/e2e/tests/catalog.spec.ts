@@ -3,10 +3,9 @@ import { CATALOG_URL, catalogControl, catalogState, cleanCatalog, hold } from '.
 import { pairDevice, revokeDevices } from './desktop.ts';
 
 test.beforeEach(async ({ pc }) => cleanCatalog(pc));
-test.afterEach(async ({ page, pc }) => {
+test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
   await page.close();
-  await cleanCatalog(pc);
 });
 
 test('catalog remains usable before the backend restarts with capability metadata', async ({ page, pc }) => {

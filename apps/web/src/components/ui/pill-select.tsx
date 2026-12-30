@@ -324,6 +324,22 @@ export function PillSelect({
 
   const w = expanded ? fit.width : pill.width;
   const h = expanded ? panelHeight : pill.height;
+  const xPos = fit.x + (expanded ? (align === 'start' ? fit.shift : -fit.shift) : 0);
+  const popupStyle: React.CSSProperties = {
+    ...fit.theme,
+    width: w,
+    height: h,
+    borderRadius: expanded ? 'var(--radius-md)' : pill.height / 2,
+    // The pill's own hairline, the whole way: it is the same surface.
+    boxShadow: 'inset 0 0 0 1px var(--border)',
+    transition: reduced
+      ? 'none'
+      : `width ${DURATION}ms ${EASE}, height ${DURATION}ms ${EASE}, left ${DURATION}ms ${EASE}, right ${DURATION}ms ${EASE}, border-radius ${DURATION}ms ${EASE}`,
+  };
+  if (fit.up) popupStyle.bottom = fit.y;
+  else popupStyle.top = fit.y;
+  if (align === 'start') popupStyle.left = xPos;
+  else popupStyle.right = xPos;
   const listId = `${id}-list`;
   const pillText = renderValue ? null : (
     <>
@@ -401,20 +417,7 @@ export function PillSelect({
               setQuiet(true);
             }}
             className="fixed z-[60] overflow-hidden bg-background text-foreground"
-            style={{
-              ...fit.theme,
-              [fit.up ? 'bottom' : 'top']: fit.y,
-              [align === 'start' ? 'left' : 'right']:
-                fit.x + (expanded ? (align === 'start' ? fit.shift : -fit.shift) : 0),
-              width: w,
-              height: h,
-              borderRadius: expanded ? 'var(--radius-md)' : pill.height / 2,
-              // The pill's own hairline, the whole way: it is the same surface.
-              boxShadow: 'inset 0 0 0 1px var(--border)',
-              transition: reduced
-                ? 'none'
-                : `width ${DURATION}ms ${EASE}, height ${DURATION}ms ${EASE}, left ${DURATION}ms ${EASE}, right ${DURATION}ms ${EASE}, border-radius ${DURATION}ms ${EASE}`,
-            }}
+            style={popupStyle}
           >
             {/* The pill's label, fading out as the surface grows and back in as it folds. */}
             <span

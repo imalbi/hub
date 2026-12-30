@@ -1,4 +1,4 @@
-import { clean, seed } from './calendar-data.ts';
+import { seed } from './calendar-data.ts';
 import { pickDay } from './day-field.ts';
 import { expect, test } from './fixtures.ts';
 import { answerQueries } from './desktop.ts';
@@ -13,7 +13,6 @@ test.beforeEach(async ({ page, pc }) => {
   await page.clock.install({ time: NOW });
   await seed(pc);
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('day line places three overlapping events on separate tracks without overlap', async ({ page, pc }) => {
   await page.clock.setSystemTime(new Date(2026, 10, 15, 9, 0));

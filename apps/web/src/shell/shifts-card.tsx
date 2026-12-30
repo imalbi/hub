@@ -226,14 +226,17 @@ export function ShiftsCard({
   async function save() {
     setPending(true);
     setFailed(false);
-    try {
-      const saved = new Set(toSave.map(({ day }) => day));
-      await onApprove({ person, days: days.filter(({ day }) => saved.has(day)), replace });
-    } catch {
-      setFailed(true);
-    } finally {
-      setPending(false);
+    async function attempt() {
+      try {
+        const saved = new Set(toSave.map(({ day }) => day));
+        await onApprove({ person, days: days.filter(({ day }) => saved.has(day)), replace });
+      } catch {
+        setFailed(true);
+      }
     }
+    await attempt().finally(() => {
+      setPending(false);
+    });
   }
 
   function closeForm() {

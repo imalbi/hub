@@ -50,10 +50,6 @@ async function waitPageReady(page: Page) {
   await page.mouse.move(0, 0);
 }
 
-test.afterAll(async ({ request }) => {
-  await resetSchedules(request);
-});
-
 test('empty state renders and matches 4K and 1440 baselines', async ({ page, request }) => {
   await resetSchedules(request);
   await stabilizeForShot(page);

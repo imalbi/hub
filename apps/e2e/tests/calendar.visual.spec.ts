@@ -1,7 +1,7 @@
 import { answerQueries } from './desktop.ts';
 import { pickDay } from './day-field.ts';
 import { expect, test } from './fixtures.ts';
-import { clean, seed } from './calendar-data.ts';
+import { seed } from './calendar-data.ts';
 
 // Sunday 15 November 2026, fixed, so the grid, today's pill and every label are the same on each run.
 const NOW = new Date(2026, 10, 15, 10, 0);
@@ -13,7 +13,6 @@ test.beforeEach(async ({ page, pc }) => {
   await answerQueries(page, { health: { ok: true, uptime: 42 } });
   await seed(pc);
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 const sizes = [
   // One look per page, at 4K (owner, 2026-12-01): 1920 adds nothing a width-dependent geometry spec does not check.

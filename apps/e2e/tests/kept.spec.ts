@@ -73,10 +73,6 @@ test.beforeEach(async ({ page, pc }) => {
   await page.clock.install({ time: TEST_NOW });
 });
 
-test.afterEach(async ({ pc }) => {
-  await clean(pc);
-});
-
 for (const [name, size] of [
   ['phone', phoneSize],
   ['desk', { width: 1920, height: 1080 }],

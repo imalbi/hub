@@ -143,16 +143,21 @@ export function SwipeActions({
     if (busy.current || disabled) return;
     busy.current = true;
     setFailed(false);
-    try {
+    async function execute() {
       if (current.removes) {
         // Optimistic: the row leaves now, and comes back only if the work fails.
         await commit();
         if (!alive.current) return;
         setGone(true);
+        let removedOk = true;
         try {
           await current.onAction();
-          if (alive.current) setSaid(latestStatus.current?.done(current.label) ?? `${label}: ${current.label}`);
         } catch {
+          removedOk = false;
+        }
+        if (removedOk) {
+          if (alive.current) setSaid(latestStatus.current?.done(current.label) ?? `${label}: ${current.label}`);
+        } else {
           if (!alive.current) return;
           setGone(false);
           await wait(360);
@@ -181,9 +186,10 @@ export function SwipeActions({
         await wait(380);
         fail(current);
       }
-    } finally {
-      busy.current = false;
     }
+    await execute().finally(() => {
+      busy.current = false;
+    });
   };
 
   const { attachSurface, attachFront, attachCell, attachFace, open, close, commit, restore, remeasure } = useSwipeRow({

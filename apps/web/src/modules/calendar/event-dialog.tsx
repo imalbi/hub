@@ -63,6 +63,20 @@ function ruleDay({ key, start, end }: RuleRow, every: number | null, date: DateR
   }
 }
 
+async function replaceEventWithSeries<T>(
+  createSeries: () => Promise<{ id: string }>,
+  removeEvent: () => Promise<T>,
+  rollbackSeries: (id: string) => Promise<unknown>,
+) {
+  const created = await createSeries();
+  try {
+    await removeEvent();
+  } catch (error) {
+    await rollbackSeries(created.id);
+    throw error;
+  }
+}
+
 /** The card for a new or an existing event: Invio saves, Esc closes, Elimina removes with Annulla (in the page). */
 export function EventDialog({
   draft,
@@ -255,6 +269,10 @@ function EventForm({
       });
     }
   }
+  function changeFromDay(next: string) {
+    form.change({ fromDay: next });
+    if (date && !dateByHand && next) form.change({ date: dateFrom(next, date.month !== null) });
+  }
   function changeRepeat(value: boolean) {
     form.change({ repeat: value });
     if (value && !rules.length)
@@ -262,10 +280,6 @@ function EventForm({
         rules: [{ key: new Date(`${day}T00:00:00Z`).getUTCDay() || 7, start: start || null, end: end || null }],
       });
     if (value) changeFromDay(day);
-  }
-  function changeFromDay(next: string) {
-    form.change({ fromDay: next });
-    if (date && !dateByHand && next) form.change({ date: dateFrom(next, date.month !== null) });
   }
   async function save() {
     if (!ready || pending || savingRef.current) return;
@@ -289,7 +303,7 @@ function EventForm({
       // Turning an event into a shift clears its place; on a series occurrence keep whatever the row already holds.
       place: shift ? null : editing?.seriesId ? (editing.place ?? null) : place.trim() || null,
     };
-    try {
+    async function runSave() {
       if (repeat) {
         const series = {
           title: input.title,
@@ -302,19 +316,19 @@ function EventForm({
         };
         if (editing?.seriesId && scope === 'series')
           await actions.updateSeries.mutateAsync({ id: editing.seriesId, ...series });
-        else {
-          const created = await actions.addSeries.mutateAsync(series);
-          if (editing) {
-            try {
-              await actions.remove.mutateAsync({ id: editing.id });
-            } catch (error) {
-              await actions.removeSeries.mutateAsync({ id: created.id });
-              throw error;
-            }
-          }
-        }
+        else if (editing)
+          await replaceEventWithSeries(
+            () => actions.addSeries.mutateAsync(series),
+            () => actions.remove.mutateAsync({ id: editing.id }),
+            (id) => actions.removeSeries.mutateAsync({ id }),
+          );
+        else await actions.addSeries.mutateAsync(series);
       } else if (editing?.seriesId && editing.seriesDay) {
-        await actions.editOccurrence.mutateAsync({ seriesId: editing.seriesId, day: editing.seriesDay, fields: input });
+        await actions.editOccurrence.mutateAsync({
+          seriesId: editing.seriesId,
+          day: editing.seriesDay,
+          fields: input,
+        });
       } else {
         let eventId = form.fields.savedId;
         if (eventId) await actions.update.mutateAsync({ ...input, id: eventId });
@@ -325,42 +339,49 @@ function EventForm({
         }
         const nextPeople = shift ? [] : withPeople;
         if (canEditWith && !sameNameList(nextPeople, savedPeople)) {
-          try {
-            await actions.setWith.mutateAsync({ id: eventId, people: nextPeople });
-            setConfirmedPeople(nextPeople);
-          } catch {
+          const savedWith = await actions.setWith.mutateAsync({ id: eventId, people: nextPeople }).then(
+            () => true,
+            () => false,
+          );
+          if (!savedWith) {
             setWithError(true);
             return;
           }
+          setConfirmedPeople(nextPeople);
         }
       }
       onSaved(day);
       onClose();
       form.clear();
-    } catch {
-      // The error line below says it; the draft stays.
-    } finally {
-      savingRef.current = false;
     }
+    await runSave()
+      .catch(() => {
+        // The error line below says it; the draft stays.
+      })
+      .finally(() => {
+        savingRef.current = false;
+      });
   }
   async function remove() {
     if (!editing || scope === null) return;
-    try {
-      if (editing.seriesId && scope === 'series') {
-        await actions.removeSeries.mutateAsync({ id: editing.seriesId });
-        onRemoved({ id: editing.seriesId, title: editing.title, kind: 'series' });
-      } else if (editing.seriesId && editing.seriesDay) {
-        await actions.editOccurrence.mutateAsync({ seriesId: editing.seriesId, day: editing.seriesDay, fields: null });
-        onRemoved({ id: editing.seriesId, day: editing.seriesDay, title: editing.title, kind: 'occurrence' });
+    const current = editing;
+    async function attempt() {
+      if (current.seriesId && scope === 'series') {
+        await actions.removeSeries.mutateAsync({ id: current.seriesId });
+        onRemoved({ id: current.seriesId, title: current.title, kind: 'series' });
+      } else if (current.seriesId && current.seriesDay) {
+        await actions.editOccurrence.mutateAsync({ seriesId: current.seriesId, day: current.seriesDay, fields: null });
+        onRemoved({ id: current.seriesId, day: current.seriesDay, title: current.title, kind: 'occurrence' });
       } else {
-        await actions.remove.mutateAsync({ id: editing.id });
-        onRemoved({ id: editing.id, title: editing.title, kind: 'event' });
+        await actions.remove.mutateAsync({ id: current.id });
+        onRemoved({ id: current.id, title: current.title, kind: 'event' });
       }
       onClose();
       form.clear();
-    } catch {
-      /* The error line keeps the draft open. */
     }
+    await attempt().catch(() => {
+      /* The error line keeps the draft open. */
+    });
   }
   const failed =
     withError ||

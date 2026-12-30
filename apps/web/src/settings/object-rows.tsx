@@ -29,8 +29,10 @@ export function ObjectRows({
     onChange(
       items.map((item, at) => {
         if (at !== index) return item;
-        const { [key]: _old, ...rest } = item;
-        return cell === undefined ? rest : { ...rest, [key]: cell };
+        const next = { ...item };
+        if (cell === undefined) delete next[key];
+        else next[key] = cell;
+        return next;
       }),
     );
 

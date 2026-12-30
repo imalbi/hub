@@ -74,6 +74,10 @@ export interface AssistantStateValue {
   askFromBar: (text: string) => void;
   /** Opens the assistant panel and appends a quoted selection to the composer without sending. */
   openWithQuote: (text: string) => void;
+  /** Opens the assistant panel with the given draft (if provided) and focuses the composer without sending. */
+  openWithDraft: (text?: string) => void;
+  /** Stores live turn extras (steps, options, clarification) from a voice turn so the Assistant renders them. */
+  recordAnswerExtras: (answer: AssistantAnswer) => void;
   barAsks: number;
   /** True once per askFromBar, for the chat view that takes the focus. */
   claimBarFocus: () => boolean;
@@ -218,6 +222,22 @@ function useAssistantController({
     };
   }
 
+  function recordAnswerExtras(result: AssistantAnswer) {
+    const historyId = result.historyId ?? null;
+    if (historyId === null) return;
+    setExtrasByTurnId((prev) => ({
+      ...prev,
+      [historyId]: {
+        steps: result.steps,
+        options: result.options,
+        clarification: result.clarification,
+        followUp: result.followUp,
+        cloud: result.cloud,
+        closedModule: result.closedModule,
+      },
+    }));
+  }
+
   function submitAsk(
     text: string,
     clarification?: { question: string; reply: string; historyId: number | null },
@@ -255,13 +275,12 @@ function useAssistantController({
     };
 
     async function settleRefresh(mayWrite: boolean, markReadyIfOffPage: boolean) {
-      try {
-        await (mayWrite
-          ? refreshAfterAction(queryClient)
-          : queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() }));
-      } finally {
+      const work = mayWrite
+        ? refreshAfterAction(queryClient)
+        : queryClient.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() });
+      await work.finally(() => {
         finish(markReadyIfOffPage);
-      }
+      });
     }
 
     const cancel = () => {
@@ -297,17 +316,7 @@ function useAssistantController({
           const historyId = result.historyId ?? null;
           setPendingAsk((prev) => (prev ? { ...prev, completedTurnId: historyId } : null));
           if (historyId !== null) {
-            setExtrasByTurnId((prev) => ({
-              ...prev,
-              [historyId]: {
-                steps: result.steps,
-                options: result.options,
-                clarification: result.clarification,
-                followUp: result.followUp,
-                cloud: result.cloud,
-                closedModule: result.closedModule,
-              },
-            }));
+            recordAnswerExtras(result);
           }
           void settleRefresh(answerMayHaveWritten(result, registryByPath), true);
         },
@@ -334,6 +343,12 @@ function useAssistantController({
 
   function openWithQuote(text: string) {
     setDraft((current) => appendQuotedDraft(current, text));
+    setBarAsks((count) => count + 1);
+    onOpenPanel?.();
+  }
+
+  function openWithDraft(text?: string) {
+    if (text !== undefined) setDraft(text);
     setBarAsks((count) => count + 1);
     onOpenPanel?.();
   }
@@ -402,14 +417,18 @@ function useAssistantController({
   async function handleApprove(item: TrackedApproval['item'], edited?: Record<string, unknown>) {
     // The live list drops the item before the answer arrives: held here, the card stays mounted and keeps its state.
     markApproval(item, 'pending');
-    try {
-      const answer = await confirmMutation.mutateAsync({
-        id: item.id,
-        confirmed: true,
-        ...(edited ? { input: edited } : {}),
-      });
+    const payload = {
+      id: item.id,
+      confirmed: true as const,
+      ...(edited ? { input: edited } : {}),
+    };
+    async function attempt() {
+      const answer = await confirmMutation.mutateAsync(payload);
       markApproval(item, 'approved', edited, answer.id);
       await refreshAfterAction(queryClient);
+    }
+    try {
+      await attempt();
     } catch (error) {
       if (isPeerOfflineError(error)) {
         releaseApproval(item.id);
@@ -485,6 +504,8 @@ function useAssistantController({
     submitAsk,
     askFromBar,
     openWithQuote,
+    openWithDraft,
+    recordAnswerExtras,
     barAsks,
     claimBarFocus,
     handleComposerSubmit,

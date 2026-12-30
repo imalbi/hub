@@ -90,15 +90,6 @@ test.describe('node-link visual baselines', () => {
     await setNode(pc, { online: true, skewMs: 0 });
   });
 
-  test.afterEach(async ({ pc }) => {
-    await setWakeTargets(pc, {});
-    await setNode(pc, { online: true, skewMs: 0 });
-  });
-
-  test.afterAll(async ({ pc }) => {
-    await setNode(pc, { reset: true });
-  });
-
   test('C7: Deck offline tiles 375x812 matches the baseline', async ({ pc, browser }) => {
     await setWakeTargets(pc, TEST_TARGETS);
     await setNode(pc, { online: false });

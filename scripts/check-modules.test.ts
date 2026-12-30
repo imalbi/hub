@@ -146,7 +146,7 @@ void test('checkModules scans multiple roots and gives earlier roots precedence 
   await addModule(localRoot, 'shared', { 'a.test.ts': passing });
   await addModule(installedRoot, 'shared', { 'a.test.ts': failing });
   await addModule(installedRoot, 'extra', { 'a.test.ts': passing });
-  assert.equal(checkModules([localRoot, installedRoot]), 0);
+  assert.equal(await checkModules([localRoot, installedRoot]), 0);
 });
 
 void test('web build with HUB_MODULES_ROOT set to an empty fixture excludes modules.installed', async (t) => {

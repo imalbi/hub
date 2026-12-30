@@ -8,9 +8,6 @@ test.beforeEach(async ({ pc }) => {
     data: { zone: 'overview', items: [{ widget: 'pomodoro', size: 'large', x: 0, y: 0 }] },
   });
 });
-test.afterEach(async ({ pc }) => {
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
-});
 
 test('settled timer digits share the same text top at the desk scale', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
@@ -138,11 +135,6 @@ async function recordTimerFrames(page: Page) {
   });
   return () => page.evaluate<TimerFrame[]>(() => Reflect.get(window, 'timerFrames'));
 }
-
-test.afterEach(async ({ pc }) => {
-  const response = await pc.get('/trpc/pomodoro.state');
-  if (!(await response.text()).includes('"phase":"idle"')) await pc.post('/trpc/pomodoro.stop', { data: {} });
-});
 
 // The digits roll when the number changes. Arriving at the page is not a change: the first real value appears still,
 // instead of rolling in from the 00:00 shown before the state has arrived.

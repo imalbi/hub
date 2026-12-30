@@ -46,6 +46,8 @@ port.on('message', (raw: unknown) => {
     if (request.op === 'accept') {
       const bytes = Buffer.concat([pending, request.pcm]);
       let offset = 0;
+      let maxLevel = 0;
+      let processed = false;
       while (offset + 2048 <= bytes.length && length + 512 <= samples.length) {
         const frame = samples.subarray(length, length + 512);
         for (let i = 0; i < 512; i++) {
@@ -54,12 +56,17 @@ port.on('message', (raw: unknown) => {
         }
         vad.acceptWaveform(frame);
         ended = endpoint.push(frame) || ended;
+        maxLevel = Math.max(maxLevel, endpoint.level());
+        processed = true;
         detected ||= vad.isDetected() || !vad.isEmpty();
         length += 512;
         offset += 2048;
       }
       pending = Buffer.from(bytes.subarray(offset, offset + 2047));
-      port.postMessage({ end: ended || !vad.isEmpty() || length + 512 > samples.length });
+      port.postMessage({
+        end: ended || !vad.isEmpty() || length + 512 > samples.length,
+        level: processed ? maxLevel : endpoint.level(),
+      });
     } else if (request.op === 'transcribe') {
       // Either detector is enough: the VAD alone refused stopped captures whose first phrase it missed.
       if (!length || !(detected || endpoint.heard())) throw new Error('No speech');

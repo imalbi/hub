@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   combineHashes,
   hashDirectory,
@@ -10,6 +10,23 @@ import {
   writePassStamp,
 } from './verify-stamp.ts';
 import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
+
+const root = resolve(import.meta.dirname, '..');
+export const distDir = (name: string) => join(root, 'apps/web/node_modules/.e2e-dist', name);
+export const buildArgs = (name: string) => [
+  '--filter',
+  '@hub/web',
+  'exec',
+  'vite',
+  'build',
+  '--outDir',
+  distDir(name),
+  '--emptyOutDir',
+];
+
+/** Every test in a random order; the same `HUB_E2E_SEED` gives the same order again. */
+export const orderArgs = (seed = process.env.HUB_E2E_SEED) =>
+  seed ? ['--fully-parallel', '--workers=1', `--shuffle=${seed}`] : [];
 
 export function findPrivateE2eFolders(roots: string | readonly string[]) {
   const list = typeof roots === 'string' ? [roots] : roots;
@@ -71,6 +88,17 @@ export function runPrivateE2e(folder: string, files: string[] = []) {
     process.stdout.write(`e2e: private-${basename(moduleDir)} skipped (cached)\n`);
     return 0;
   }
+  // Run by hand, outside the queue: the same production build, or a pass here would stand for one never seen there.
+  let dist = process.env.HUB_E2E_DIST;
+  if (!dist) {
+    const name = `by-hand-${basename(moduleDir)}`;
+    dist = distDir(name);
+    const build = spawnSync('pnpm', buildArgs(name), {
+      stdio: ['ignore', 'ignore', 'inherit'],
+      env: { ...process.env, HUB_MODULES_ROOT: join(folder, 'root'), HUB_EXAMPLE_MODULES: '0' },
+    });
+    if (build.status !== 0) return build.status ?? 1;
+  }
   const run = spawnSync(
     'pnpm',
     [
@@ -78,14 +106,15 @@ export function runPrivateE2e(folder: string, files: string[] = []) {
       '@hub/e2e',
       'e2e',
       '--project=private',
-      // The queue reads the report for its test count and flaky names; a run by hand keeps the plain list.
+      // The queue reads the report for its test count and failed names; a run by hand keeps the plain list.
       ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? ['--reporter=list,json'] : []),
       ...(update ? [`--update-snapshots=${update}`] : []),
+      ...orderArgs(),
       ...files.map((name) => `/e2e/${name}`),
     ],
     {
       stdio: 'inherit',
-      env: { ...process.env, HUB_E2E_PRIVATE: folder },
+      env: { ...process.env, HUB_E2E_PRIVATE: folder, HUB_E2E_DIST: dist },
     },
   );
   const code = run.status ?? 1;

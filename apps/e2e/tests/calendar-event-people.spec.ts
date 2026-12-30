@@ -1,4 +1,3 @@
-import { clean } from './calendar-data.ts';
 import { expect, test } from './fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -27,8 +26,6 @@ test.beforeEach(async ({ page, pc }) => {
   await pc.post('/trpc/calendar.setWith', { data: { id: firstId, people: ['Nives', 'Ottone'] }, headers: json });
   await pc.post('/trpc/calendar.remove', { data: { id: firstId }, headers: json });
 });
-
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('creates an event with two people, a new name and a place; shows in day panel, week and agenda; reopens, removes and undoes', async ({
   page,

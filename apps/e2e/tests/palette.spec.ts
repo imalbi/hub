@@ -3,7 +3,6 @@ import { emptyConfig } from '../../server/src/core/config.ts';
 import { createFakeDesktop } from '../../server/src/testing/fake-desktop.ts';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { restoreDesktop } from './desktop.ts';
 import { dockOf, settled } from './dock.ts';
 import { SERVER_URL } from './hosts.ts';
 import { contrastRatio } from './contrast.ts';
@@ -41,10 +40,6 @@ test('query tools stay out of the command palette', async ({ page, pc }) => {
   await dock.getByRole('combobox', { name: 'Chiedi o esegui' }).fill('Leggi output job');
   await expect(dock.getByRole('status')).toContainText('Nessun risultato');
   await expect(dock.getByRole('option', { name: /Leggi output job/ })).toHaveCount(0);
-});
-
-test.afterEach(async ({ pc }) => {
-  await restoreDesktop(pc);
 });
 
 test('Ctrl+K searches the registry, arrows and Enter run an action and Escape restores focus', async ({ page, pc }) => {
@@ -592,6 +587,32 @@ test('265 S1: a question from the bar closes it, opens the panel and is sent onc
   } finally {
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } });
   }
+});
+
+test('a chat that becomes ready late leaves the focus to the bar being typed in', async ({ page, pc }) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  // The chat takes the focus once the conversation is read: here that happens with the bar already open.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/trpc/*assistant.conversation*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/desk');
+  await dockOf(page).getByRole('button', { name: 'Assistente', exact: true }).click();
+  const composer = assistantPanel(page).getByPlaceholder('Chiedi a Hub');
+  await expect(composer).toBeDisabled();
+  await page.keyboard.press('Control+k');
+  const field = dockOf(page).getByRole('combobox', { name: 'Chiedi o esegui' });
+  await expect(field).toBeFocused();
+  release();
+  await expect(composer).toBeEnabled();
+  await settled(page);
+  await page.keyboard.type('audio');
+  await expect(field).toHaveValue('audio');
+  await expect(composer).toHaveValue('');
 });
 
 test('265 S2: while the chat is answering, the question waits in the composer and nothing is sent', async ({

@@ -82,10 +82,6 @@ test.beforeEach(async ({ page, pc }) => {
   });
 });
 
-test.afterEach(async ({ pc }) => {
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' }, headers: { 'content-type': 'application/json' } });
-});
-
 const sizes = [
   // One look per page, at 4K (owner, 2026-12-01): 1920 adds nothing a width-dependent geometry spec does not check.
   { name: '-4k', width: 3840, height: 2160 },

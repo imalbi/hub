@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -12,7 +13,15 @@ import {
   stampsPath,
   writePassStamp,
 } from './verify-stamp.ts';
-import { findPrivateE2eFolders, privateE2eInputHash, privateE2eStampKey, privateShards } from './test-e2e-private.ts';
+import {
+  buildArgs,
+  distDir,
+  findPrivateE2eFolders,
+  orderArgs,
+  privateE2eInputHash,
+  privateE2eStampKey,
+  privateShards,
+} from './test-e2e-private.ts';
 import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
 
 // Each e2e process owns a fake desktop, two free ports and a temp folder (`apps/e2e/tests/hosts.ts`), so running the
@@ -89,12 +98,12 @@ export function fileStats(report: Report) {
   return stats;
 }
 
-/** `<file>: <title>` of every test that ended `flaky` (it passed on its retry) or `unexpected` (it failed). */
-export function testsWithStatus(report: Report, status: 'flaky' | 'unexpected') {
+/** `<file>: <title>` of every failed test. */
+export function failedTests(report: Report) {
   const names: string[] = [];
   function walk(suite: ReportSuite, file: string) {
     for (const spec of suite.specs ?? [])
-      if (spec.tests.some((test) => test.status === status)) names.push(`${file}: ${spec.title ?? ''}`);
+      if (spec.tests.some((test) => test.status === 'unexpected')) names.push(`${file}: ${spec.title ?? ''}`);
     for (const child of suite.suites ?? []) walk(child, file);
   }
   for (const suite of report.suites ?? []) if (suite.file) walk(suite, suite.file);
@@ -166,7 +175,6 @@ export interface Variant {
 }
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const distDir = (name: string) => join(root, 'apps/web/node_modules/.e2e-dist', name);
 // `pnpm test:e2e:update` sets it: the same parallel queue rewrites baselines (each job owns different spec files) and stamps nothing.
 export const updateMode = () => process.env.HUB_E2E_UPDATE;
 const playwright = ['--filter', '@hub/e2e', 'e2e', ...(updateMode() ? [`--update-snapshots=${updateMode()}`] : [])];
@@ -197,12 +205,10 @@ const variantEnv = (v: Variant) => ({
   HUB_EXAMPLE_MODULES: v.examples ? '1' : '0',
 });
 
-const served = (v: Variant): Record<string, string> => (v.privateFolder ? {} : { HUB_E2E_DIST: distDir(v.name) });
-
 const buildJob = (v: Variant): Job => ({
   label: `build ${v.name}`,
   command: 'pnpm',
-  args: ['--filter', '@hub/web', 'exec', 'vite', 'build', '--outDir', distDir(v.name), '--emptyOutDir'],
+  args: buildArgs(v.name),
   // The dev server these tests used to run on had the flag off (`playwright.config.ts` pins it): modules.example already
   // arrives through the module-root glob, so the second glob would register every example twice.
   env: { ...variantEnv(v), HUB_EXAMPLE_MODULES: '0' },
@@ -266,7 +272,7 @@ export function planJobs(all: Variant[], reports: string, durations: Record<stri
   const jobs: Job[] = [];
   const reportOf: Record<string, string> = {};
   for (const v of all) {
-    const env = { ...variantEnv(v), ...served(v) };
+    const env = { ...variantEnv(v), HUB_E2E_DIST: distDir(v.name) };
     if (v.privateFolder) {
       // Keep private jobs first until measured job times are available.
       const shards = privateShards(v.privateFolder);
@@ -307,7 +313,7 @@ export function planJobs(all: Variant[], reports: string, durations: Record<stri
       jobs.push({
         label,
         command: 'pnpm',
-        args: [...playwright, '--reporter=list,json', ...bin.files.map((f) => `tests/${f}`)],
+        args: [...playwright, '--reporter=list,json', ...orderArgs(), ...bin.files.map((f) => `tests/${f}`)],
         env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
         first: bin.first,
       });
@@ -362,23 +368,20 @@ function recordDurations(path: string, reportOf: Record<string, string>, elapsed
   writeFileSync(path, JSON.stringify(durations));
 }
 
-/** Closes the run with how many tests really ran, which ones needed a retry and every red. */
+/** Closes the run with how many tests really ran and every red. */
 function printSummary(reportOf: Record<string, string>, redJobs: string[]) {
   let tests = 0;
-  const flaky: string[] = [];
   const failed: string[] = [];
   for (const [label, path] of Object.entries(reportOf)) {
     if (!existsSync(path)) continue;
     const report = readReport(path);
     for (const { tests: count } of fileStats(report).values()) tests += count;
-    for (const name of testsWithStatus(report, 'flaky')) flaky.push(`${label} ${name}`);
-    for (const name of testsWithStatus(report, 'unexpected')) failed.push(`${label} ${name}`);
+    for (const name of failedTests(report)) failed.push(`${label} ${name}`);
   }
   // A job can fail without a failed test (a server that did not start, no report): its name still has to show.
   for (const label of redJobs)
     if (!failed.some((name) => name.startsWith(`${label} `))) failed.push(`${label} (no failed test: read its log)`);
-  process.stdout.write(`e2e: ${tests} tests ran, ${flaky.length} flaky, ${failed.length} failed\n`);
-  for (const name of flaky) process.stdout.write(`e2e: flaky: ${name}\n`);
+  process.stdout.write(`e2e: ${tests} tests ran, ${failed.length} failed\n`);
   for (const name of failed) process.stdout.write(`e2e: failed: ${name}\n`);
 }
 
@@ -426,8 +429,9 @@ export async function runVariants(
     return false;
   });
   if (!all.length) return 0;
-  const builds = await Promise.all(all.filter((v) => !v.privateFolder).map((v) => runJob(buildJob(v), true)));
-  if (builds.some((code) => code !== 0)) return 1;
+  const workers = resolveWorkers();
+  // A build uses several cores: fewer at once than the test jobs.
+  if (await runQueue(all.map(buildJob), Math.min(3, workers), (job) => runJob(job, true))) return 1;
   const durations = readDurations(durationsPath);
   const planned = (options.jobsFor ?? planJobs)(all, reports, durations);
   const { reportOf } = planned;
@@ -455,7 +459,6 @@ export async function runVariants(
   }
   const passed = new Set<Job>();
   const elapsed: Record<string, number> = {};
-  const workers = resolveWorkers();
   process.stdout.write(`e2e: ${jobs.length} jobs, ${workers} slots: ${jobs.map((j) => j.label).join(', ')}\n`);
   const started = Date.now();
   const code = await runQueue(jobs, workers, async (job) => {
@@ -498,6 +501,8 @@ async function main() {
   const durationsPath = gitPath('hub-e2e-durations.json');
   try {
     rmSync(join(root, 'apps/e2e/test-results'), { recursive: true, force: true });
+    const seed = (process.env.HUB_E2E_SEED ||= String(randomInt(1, 1_000_000)));
+    process.stdout.write(`e2e: random order ${seed} (HUB_E2E_SEED=${seed} repeats it)\n`);
     return await runVariants(variants(), reports, durationsPath);
   } finally {
     releaseLock();

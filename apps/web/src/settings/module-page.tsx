@@ -79,8 +79,11 @@ export function ModulePage({ name }: { name: string }) {
   // A control with rows or text that is not a valid value yet holds Salva back until it is.
   const block = (path: Path, error: string | null) =>
     setBlocked((previous) => {
-      const { [key(path)]: _dropped, ...rest } = previous;
-      return error === null ? rest : { ...rest, [key(path)]: error };
+      const next = { ...previous };
+      const pathKey = key(path);
+      if (error === null) delete next[pathKey];
+      else next[pathKey] = error;
+      return next;
     });
 
   async function submit() {

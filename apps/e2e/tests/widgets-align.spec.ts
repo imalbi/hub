@@ -21,10 +21,6 @@ async function expectFits(page: Page, id: string, label: string) {
     .toBe(true);
 }
 
-test.afterEach(async ({ pc }) => {
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' }, headers: json });
-});
-
 test('C2: Pomodoro aligns Piccolo and Medio with live tag and fits at 4K and 1080p', async ({ page, pc }) => {
   try {
     await place(pc, [{ widget: 'pomodoro', size: 'small', x: 0, y: 0 }]);

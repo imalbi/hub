@@ -43,6 +43,8 @@
   /* Large circular transport button (3.5rem). */
   --spacing-ball: 3.5rem;
   --spacing-dock-chip: 10rem;
+  /* Max width of the desk dock while voice is open (1095 board px at 16 px root). */
+  --spacing-dock-voice: 68.4375rem;
   --spacing-frame-overlap: calc(var(--spacing-touch) / 2 + var(--spacing-xs));
   --spacing-frame-clear: calc(var(--spacing-frame-overlap) + var(--spacing-lg));
   /* What the resting dock (touch row, xs padding, 1px borders) covers above the frame's bottom edge. Fixed on purpose

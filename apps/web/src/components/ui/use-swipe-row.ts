@@ -122,8 +122,9 @@ export function useSwipeRow(options: Options) {
     }
   }, [width]);
 
+  const tickRef = React.useRef<(now: number) => void>(() => {});
   const tick = React.useCallback(
-    function runTick(now: number) {
+    (now: number) => {
       frame.current = 0;
       const s = sim.current;
       const dt = s.last ? Math.min(0.05, (now - s.last) / 1000) : 1 / 60;
@@ -159,11 +160,14 @@ export function useSwipeRow(options: Options) {
       if (Math.abs(s.armTarget - s.arm) < 0.002) s.arm = s.armTarget;
       else moving = true;
       paint();
-      if (moving) frame.current = requestAnimationFrame(runTick);
+      if (moving) frame.current = requestAnimationFrame(tickRef.current);
       else s.last = 0;
     },
     [paint],
   );
+  React.useLayoutEffect(() => {
+    tickRef.current = tick;
+  });
 
   const kick = React.useCallback(() => {
     if (!frame.current) frame.current = requestAnimationFrame(tick);
@@ -281,8 +285,9 @@ export function useSwipeRow(options: Options) {
       if (raw < 0 && !s.armed && travel >= T) {
         s.armed = true;
         s.armTarget = 1;
+        const canVibrate = drag && 'vibrate' in navigator;
         try {
-          if (drag && 'vibrate' in navigator) navigator.vibrate(6);
+          if (canVibrate) navigator.vibrate(6);
         } catch {
           // Vibration can be blocked before user activation.
         }

@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { clean } from './calendar-data.ts';
 
 // Oggi in four sizes (step 66, board P2). Thursday 19 November 2026, so tomorrow is "venerdì 20".
 const NOW = new Date('2026-11-19T10:00:00');
@@ -19,8 +18,6 @@ async function open(page: Page) {
   await page.goto('/desk');
   await expect(today(page)).toBeVisible();
 }
-
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('every size fits its cell without scrolling or clipping', async ({ page, pc }) => {
   for (const day of ['2026-11-19', '2026-11-20'])

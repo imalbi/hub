@@ -53,16 +53,18 @@ export const backdrops = ['plain', 'glow', 'cover'] as const;
 export type Radius = (typeof radii)[number];
 export type Backdrop = (typeof backdrops)[number];
 
+function readDeviceSetting<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    return allowed.find((option) => option === localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /** One setting kept per device in localStorage, and mirrored on <html> as `data-<name>` for index.css. */
 function useDeviceSetting<T extends string>(name: string, allowed: readonly T[], fallback: T) {
   const key = `hub.${name}`;
-  const [value, update] = useState<T>(() => {
-    try {
-      return allowed.find((option) => option === localStorage.getItem(key)) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  });
+  const [value, update] = useState<T>(() => readDeviceSetting(key, allowed, fallback));
   useLayoutEffect(() => {
     document.documentElement.dataset[name] = value;
   }, [name, value]);

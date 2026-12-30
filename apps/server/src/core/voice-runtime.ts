@@ -96,7 +96,13 @@ async function session(
   try {
     z.object({ ready: z.literal(true) }).parse(await receive());
     return {
-      accept: async (pcm) => z.object({ end: z.boolean() }).parse(await request({ op: 'accept', pcm })).end,
+      accept: async (pcm, onLevel) => {
+        const reply = z
+          .object({ end: z.boolean(), level: z.number().min(0).max(1).optional() })
+          .parse(await request({ op: 'accept', pcm }));
+        if (reply.level !== undefined) onLevel?.(reply.level);
+        return reply.end;
+      },
       transcribe: async () => z.object({ text: z.string() }).parse(await request({ op: 'transcribe' })).text,
       synthesize: async (text) =>
         z

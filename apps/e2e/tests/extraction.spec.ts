@@ -25,6 +25,8 @@ async function preview(pc: APIRequestContext) {
   ).toBeTruthy();
 }
 async function openProposals(page: Page, route: string) {
+  // The page reads the proposals every 15 seconds: its clock moves there instead of waiting.
+  await page.clock.fastForward(15_000);
   if (route === 'desk') {
     const dock = dockOf(page);
     const chip = dock.getByRole('button', { name: /^Proposte:/ });
@@ -68,6 +70,7 @@ for (const [route, width, height] of [
     await fixture(pc, { version: route });
     // The responsive owner consumer is reachable at /deck on loopback; a LAN deck remains forbidden below.
     await page.addInitScript(() => localStorage.setItem('hub.token', 'fixture-owner'));
+    await page.clock.install();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {

@@ -22,7 +22,6 @@ test.beforeEach(async ({ page, pc }) => {
     await pc.post('/trpc/calendar.add', { data: { title, day }, headers: json });
   await pc.post('/trpc/notes.add', { data: { text: 'Chiamare il dentista', forDay: '2026-11-20' }, headers: json });
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 const sizes = [
   // One look per page, at 4K (owner, 2026-12-01): 1920 adds nothing a width-dependent geometry spec does not check.

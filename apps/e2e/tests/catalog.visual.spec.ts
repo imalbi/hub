@@ -24,10 +24,9 @@ test.beforeEach(async ({ page, pc }) => {
     return route.fulfill({ response, json: body });
   });
 });
-test.afterEach(async ({ page, pc }) => {
+test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
   await page.close();
-  await cleanCatalog(pc);
 });
 
 for (const size of [

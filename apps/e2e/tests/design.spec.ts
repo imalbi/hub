@@ -1,13 +1,11 @@
 import type { Locator } from '@playwright/test';
 import { openPlayerBar } from './dock.ts';
 import { expect, test } from './fixtures.ts';
-import { answerQueries, restoreDesktop } from './desktop.ts';
+import { answerQueries } from './desktop.ts';
 import { controlSockets } from './sockets.ts';
 import { contrastRatio } from './contrast.ts';
 import { freezePomodoro, pausedPomodoro } from './pomodoro-visual.ts';
 import { chooseTheme } from './themes.ts';
-
-test.afterEach(async ({ pc }) => restoreDesktop(pc));
 
 for (const initial of [null, { key: 'other-track', dataUrl: 'data:image/png;base64,AA==' }]) {
   test(`artwork recovers after an initial ${initial === null ? 'missing' : 'mismatched'} response`, async ({

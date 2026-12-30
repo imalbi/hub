@@ -8,11 +8,15 @@ function Separator() {
   return <span aria-hidden className="h-px w-xl bg-border" />;
 }
 
+function activeZoneIndex(zones: ReturnType<typeof useZones>, current: ReturnType<typeof zoneAt>) {
+  return current ? Math.max(0, zones.indexOf(current)) : 0;
+}
+
 export function DeskRail({ pathname }: { pathname: string }) {
   const reduced = useInteractionReducedMotion();
   const zones = useZones();
   const current = zoneAt(pathname, zones);
-  const index = Math.max(0, current ? zones.indexOf(current) : 0);
+  const index = activeZoneIndex(zones, current);
   const lost = useConnectionLost();
   return (
     <nav

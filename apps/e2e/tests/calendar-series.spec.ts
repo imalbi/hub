@@ -1,5 +1,4 @@
 import type { Locator, Page } from '@playwright/test';
-import { clean } from './calendar-data.ts';
 import { pickDay } from './day-field.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -16,7 +15,6 @@ async function shot(card: Locator, name: string) {
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: NOW });
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 async function openNewShift(page: Page) {
   await page.goto('/desk/calendar');

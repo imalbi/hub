@@ -488,6 +488,7 @@ export function buildServer({
       invokeAction,
       desktopNotify: desktopNotify.notify,
       showPill: pill.show,
+      ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}),
       ...(config.server.role === 'primary' ? { onCapability: nodeHub.onCapability } : {}),
       ...(config.server.role === 'secondary'
         ? { reportToPrimary: (action: string, input?: unknown) => nodeLink?.report(action, input) ?? false }
@@ -498,7 +499,6 @@ export function buildServer({
       db,
       inbox: noopInbox,
       ...(localEngineGuard ? { localEngineMemory: localEngineGuard } : {}),
-      ...(deps.sendUdp ? { sendUdp: deps.sendUdp } : {}),
       ...(config.server.role === 'primary'
         ? {
             remoteCaelestia: { get: nodeHub.caelestia, subscribe: nodeHub.subscribeCaelestia },

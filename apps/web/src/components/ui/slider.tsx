@@ -43,6 +43,8 @@ export interface SliderProps {
 const toArray = (v: number | number[] | undefined, fallback: number[]) =>
   v === undefined ? fallback : Array.isArray(v) ? v : [v];
 
+const defaultFormat = (v: number) => String(v);
+
 export function Slider({
   value,
   defaultValue,
@@ -51,7 +53,7 @@ export function Slider({
   min = 0,
   max = 100,
   step = 1,
-  format = (v) => String(v),
+  format = defaultFormat,
   label,
   disabled,
   className = '',

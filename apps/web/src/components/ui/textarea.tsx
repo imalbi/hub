@@ -156,8 +156,7 @@ export function Textarea({
   const count = current.length;
   const near = maxLength ? count >= maxLength * 0.9 : false;
   const full = maxLength ? count >= maxLength : false;
-  const describedBy =
-    [hint && !error ? ids.hint : null, error ? ids.error : null].filter(Boolean).join(' ') || undefined;
+  const describedBy = error ? ids.error : hint ? ids.hint : undefined;
   const canSend = !!onSubmit && focused && current.trim().length > 0;
 
   return (

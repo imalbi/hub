@@ -13,6 +13,21 @@ import { m } from '../paraglide/messages.js';
 import { CatalogSource } from './catalog-source.tsx';
 import { beginRestart } from './restart.ts';
 
+async function runCatalogChange(
+  action: () => Promise<unknown>,
+  onError: () => void,
+  invalidate: () => Promise<unknown>,
+) {
+  try {
+    return await action();
+  } catch (cause) {
+    onError();
+    throw cause;
+  } finally {
+    await invalidate();
+  }
+}
+
 export function CatalogPage() {
   const trpc = useTRPC();
   const queries = useQueryClient();
@@ -46,11 +61,14 @@ export function CatalogPage() {
     remove.isPending ||
     apply.isPending;
 
-  const manual =
-    requested?.jobId === build?.id &&
-    requested?.restarting === false &&
-    build?.status === 'completed' &&
-    build.exitCode === 0;
+  const manual = Boolean(
+    requested &&
+    build &&
+    requested.jobId === build.id &&
+    !requested.restarting &&
+    build.status === 'completed' &&
+    build.exitCode === 0,
+  );
 
   useEffect(() => {
     if (!requested || build?.id !== requested.jobId || building || handledBuild.current === build.id) return;
@@ -63,14 +81,11 @@ export function CatalogPage() {
   async function change(action: () => Promise<unknown>) {
     setError(false);
     setRequested(null);
-    try {
-      await action();
-    } catch (cause) {
-      setError(true);
-      throw cause;
-    } finally {
-      await queries.invalidateQueries({ queryKey: trpc.catalog.state.queryKey() });
-    }
+    return runCatalogChange(
+      action,
+      () => setError(true),
+      () => queries.invalidateQueries({ queryKey: trpc.catalog.state.queryKey() }),
+    );
   }
 
   async function addRepository() {

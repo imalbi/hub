@@ -1,7 +1,5 @@
 import { expect, test } from './fixtures.ts';
-import { restoreDesktop } from './desktop.ts';
 import { openPlayerBar } from './dock.ts';
-test.afterEach(async ({ pc }) => restoreDesktop(pc));
 
 test('player exposes position and seeks with the keyboard', async ({ page }) => {
   await page.goto('/desk/media');

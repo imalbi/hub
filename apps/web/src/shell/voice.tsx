@@ -1,39 +1,103 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { MicrophoneIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { useEffect, useEffectEvent, useRef, type Ref } from 'react';
+import { CircleNotchIcon, MicrophoneIcon, MicrophoneSlashIcon, SquareIcon, XIcon } from '@phosphor-icons/react';
 import { useHotkey } from '@tanstack/react-hotkeys';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { StatusDot } from '../components/status-dot.tsx';
-import { Dialog } from '../components/ui/dialog.tsx';
-import { Bone } from '../components/ui/loading-skeleton.tsx';
+import { Button, IconButton } from '../components/ui/button.tsx';
+import { useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
+import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { useConnectionLost, useTRPC } from '../lib/trpc.ts';
 import { isDialogOpen, isTypingTarget } from '../lib/typing-target.ts';
-import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { m } from '../paraglide/messages.js';
-import { AssistantText } from './assistant-markdown.ts';
+import { useOptionalAssistantState } from './assistant-state.tsx';
 import { stepStatusLabel } from './assistant-step.ts';
-import { Input } from '../components/ui/input.tsx';
-import { Button, IconButton } from '../components/ui/button.tsx';
-import { TogglePills } from '../components/ui/toggle-pills.tsx';
+import type { AssistantAnswer } from './chat-parts.tsx';
+import {
+  DESK_LEVEL_BAR_COUNT,
+  formatVoiceTime,
+  MAX_VOICE_CLIP_MS,
+  VOICE_MAX_BAR_PX,
+  VOICE_MIN_BAR_PX,
+  VoiceMeter,
+} from './voice-meter.tsx';
 
-// Matches the approved Board B waveform heights as percentages of h-xl.
-const levelBars = [19, 31, 56, 81, 44, 94, 69, 38, 25, 63, 88, 50, 31, 75, 100, 56, 28, 44, 69, 38, 22, 31, 19, 16];
+const DONE_FOLD_MS = 8_000;
+const LEVEL_SAMPLE_MS = 100;
+const LEVEL_REDUCED_SAMPLE_MS = 250;
 
 function shortQuestion(clarification: string) {
   const cut = clarification.indexOf('?');
   return cut >= 0 ? clarification.slice(0, cut + 1) : clarification;
 }
 
-export function DeskVoice({
+function answerSummary(answer: AssistantAnswer) {
+  const text = answer.text?.trim().replace(/\s+/g, ' ');
+  if (text) return text;
+  const first = answer.steps[0];
+  if (first) return `${first.label} · ${stepStatusLabel(first)}`;
+  return answer.clarification?.trim().replace(/\s+/g, ' ') || m.voice_idle();
+}
+
+function resetMeterBars(container: HTMLSpanElement | null) {
+  if (!container) return;
+  for (const child of container.children) {
+    if (child instanceof HTMLElement) {
+      child.style.height = `${VOICE_MIN_BAR_PX}px`;
+    }
+  }
+}
+
+export interface DeskVoiceController {
+  enabled: boolean;
+  busy: boolean;
+  capturing: boolean;
+  transcribing: boolean;
+  thinking: boolean;
+  speaking: boolean;
+  muted: boolean;
+  lost: boolean;
+  canListen: boolean;
+  hasChoices: boolean;
+  hasError: boolean;
+  errorMessage: string;
+  source: string;
+  statusLabel: string;
+  summary: string;
+  choiceQuestion: string;
+  answer: AssistantAnswer | null;
+  level: number;
+  reducedMotion: boolean;
+  stopPending: boolean;
+  cancelPending: boolean;
+  mutePending: boolean;
+  start: () => void;
+  stop: () => void;
+  cancelTurn: () => void;
+  dismiss: () => void;
+  mute: () => void;
+  unmute: () => void;
+  correct: () => void;
+  write: () => void;
+  openAssistant: () => void;
+}
+
+export function useDeskVoice({
+  open,
+  onOpen,
+  onClose,
   onOpenAssistant,
-  renderTrigger,
 }: {
+  open: boolean;
+  onOpen: () => void;
+  onClose: (restoreFocus: boolean) => void;
   onOpenAssistant?: () => void;
-  renderTrigger?: (api: { onClick: () => void; disabled: boolean }) => React.ReactNode;
-} = {}) {
+}): DeskVoiceController {
   const trpc = useTRPC();
   const cache = useQueryClient();
+  const assistantState = useOptionalAssistantState();
+  const reducedMotion = useInteractionReducedMotion();
   const assistant = useQuery(trpc.assistant.state.queryOptions());
   const conversation = useQuery(
     trpc.assistant.conversation.queryOptions(undefined, { enabled: Boolean(assistant.data?.enabled) }),
@@ -43,47 +107,60 @@ export function DeskVoice({
   // No retry on mount: where the procedure is missing (a secondary's own Desk) a failed session would otherwise restart the gate's pending state.
   const session = useQuery(trpc.pairing.session.queryOptions(undefined, { retryOnMount: false }));
   const hasMicrophone = session.data?.kind === 'loopback' || (session.data?.kind === 'device' && session.data.pcAccess);
-  const registryQuery = useQuery(
-    trpc.registry.list.queryOptions(undefined, { enabled: Boolean(assistant.data?.enabled && hasMicrophone) }),
-  );
+  const enabled = Boolean(assistant.data?.enabled && hasMicrophone);
+  const registryQuery = useQuery(trpc.registry.list.queryOptions(undefined, { enabled }));
   const live = useSubscription(trpc.voice.onState.subscriptionOptions(undefined, { enabled: hasMicrophone }));
   const state = live.data;
   const lost = useConnectionLost();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState({ source: '', text: '' });
-  const [editing, setEditing] = useState(false);
-  const [replyDraft, setReplyDraft] = useState({ question: '', text: '' });
-  const editField = useRef<HTMLInputElement>(null);
-  const source = state?.text ?? '';
-  const text = draft.source === source ? draft.text : source;
-  const start = useMutation(trpc.voice.start.mutationOptions({ meta: { inlineError: true } }));
-  const submit = useMutation(trpc.voice.text.mutationOptions({ meta: { inlineError: true } }));
-  const stop = useMutation(trpc.voice.stop.mutationOptions({ meta: { inlineError: true } }));
-  const cancel = useMutation(trpc.voice.cancel.mutationOptions({ meta: { inlineError: true } }));
-  const mute = useMutation(trpc.voice.mute.mutationOptions({ meta: { inlineError: true } }));
+
+  const startMutation = useMutation(trpc.voice.start.mutationOptions({ meta: { inlineError: true } }));
+  const stopMutation = useMutation(trpc.voice.stop.mutationOptions({ meta: { inlineError: true } }));
+  const cancelMutation = useMutation(trpc.voice.cancel.mutationOptions({ meta: { inlineError: true } }));
+  const muteMutation = useMutation(trpc.voice.mute.mutationOptions({ meta: { inlineError: true } }));
+
   const phase = state?.phase;
   const capturing = phase === 'capturing';
-  const working = phase === 'transcribing' || phase === 'thinking' || phase === 'speaking';
+  const transcribing = phase === 'transcribing';
+  const thinking = phase === 'thinking';
+  const speaking = phase === 'speaking';
+  const working = transcribing || thinking || speaking;
   const busy = capturing || working;
   const muted = Boolean(state?.muted);
-  const answer = !busy && !muted ? (state?.answer ?? null) : null;
+  const source = state?.text ?? '';
+  const answer = !muted && !capturing && !transcribing && !thinking ? (state?.answer ?? null) : null;
   const options = answer?.options;
-  const hasChoices = Boolean(answer?.clarification && options && options.length > 0);
-  const hasFreeClarification = Boolean(answer?.clarification && (!options || options.length === 0));
+  const hasChoices = Boolean(!speaking && answer?.clarification && options && options.length > 0);
   const hasError =
-    !busy && Boolean(state?.error || start.isError || submit.isError || stop.isError || cancel.isError || mute.isError);
-  const blocked = lost || !state || muted || busy || start.isPending || submit.isPending;
+    !busy &&
+    Boolean(
+      state?.error || startMutation.isError || stopMutation.isError || cancelMutation.isError || muteMutation.isError,
+    );
+  const blocked = lost || !state || muted || busy || startMutation.isPending;
   const canListen = !blocked && state.enabled;
-  const isEditing = editing && !busy;
-  const clarificationText = answer?.clarification ?? '';
-  const replyText = replyDraft.question === clarificationText ? replyDraft.text : '';
+  const isDone = open && !busy && !muted && !hasError && Boolean(answer) && !hasChoices;
+
+  const prevPhaseRef = useRef<string | undefined>(undefined);
+  const seenAnswerRef = useRef<AssistantAnswer | null | undefined>(undefined);
+  const sawTurnRef = useRef(false);
+
+  const openFromWake = useEffectEvent(() => {
+    sawTurnRef.current = true;
+    onOpen();
+  });
 
   useEffect(() => {
-    if (isEditing) editField.current?.focus();
-  }, [isEditing]);
+    const previous = prevPhaseRef.current;
+    prevPhaseRef.current = phase;
+    if (phase === 'capturing' && previous !== 'capturing') {
+      openFromWake();
+    }
+  }, [phase]);
 
-  const onVoiceAnswer = useEffectEvent((voiceAnswer: NonNullable<typeof state>['answer']) => {
-    if (!voiceAnswer) return;
+  const onVoiceAnswer = useEffectEvent((voiceAnswer: AssistantAnswer | null) => {
+    if (!voiceAnswer || seenAnswerRef.current === voiceAnswer) return;
+    const isLive = open || sawTurnRef.current;
+    seenAnswerRef.current = voiceAnswer;
+    assistantState?.recordAnswerExtras(voiceAnswer);
     const registryByPath = new Map<string, { kind: string }>();
     for (const action of registryQuery.data ?? []) {
       registryByPath.set(action.path, action);
@@ -93,28 +170,106 @@ export function DeskVoice({
     } else {
       void cache.invalidateQueries({ queryKey: trpc.assistant.conversation.queryKey() });
     }
+    if (isLive && voiceAnswer.clarification && voiceAnswer.options && voiceAnswer.options.length > 0) {
+      onOpenAssistant?.();
+    }
   });
 
   useEffect(() => {
     if (state?.answer) onVoiceAnswer(state.answer);
   }, [state?.answer]);
 
+  const autoFold = useEffectEvent(() => {
+    onClose(false);
+  });
+
+  useEffect(() => {
+    if (!isDone) return undefined;
+    const timer = setTimeout(autoFold, DONE_FOLD_MS);
+    return () => clearTimeout(timer);
+  }, [isDone]);
+
+  function clearErrors() {
+    startMutation.reset();
+    stopMutation.reset();
+    cancelMutation.reset();
+    muteMutation.reset();
+  }
+
+  function start() {
+    onOpen();
+    if (!canListen) return;
+    sawTurnRef.current = true;
+    clearErrors();
+    startMutation.mutate(conversationId ? { conversationId } : {});
+  }
+
+  function stop() {
+    if (!capturing || lost || stopMutation.isPending) return;
+    stopMutation.mutate();
+  }
+
+  function cancelTurn() {
+    clearErrors();
+    cancelMutation.mutate();
+  }
+
+  function dismiss() {
+    clearErrors();
+    if (busy) cancelMutation.mutate();
+    onClose(true);
+  }
+
+  function mute() {
+    if (lost || !state || muteMutation.isPending) return;
+    clearErrors();
+    muteMutation.mutate({ muted: true });
+    onClose(false);
+  }
+
+  function unmute() {
+    if (lost || muteMutation.isPending) return;
+    clearErrors();
+    muteMutation.mutate({ muted: false });
+  }
+
+  function openAssistantView() {
+    onClose(false);
+    onOpenAssistant?.();
+  }
+
+  function correct() {
+    clearErrors();
+    cancelMutation.mutate();
+    onClose(false);
+    if (assistantState) assistantState.openWithDraft(source);
+    else onOpenAssistant?.();
+  }
+
+  function write() {
+    clearErrors();
+    onClose(false);
+    if (assistantState) assistantState.openWithDraft(source || undefined);
+    else onOpenAssistant?.();
+  }
+
   useHotkey(
     'Control+Shift+Space',
     (event) => {
       if (event.repeat || isDialogOpen() || isTypingTarget(event.target)) return;
       event.preventDefault();
-      setOpen(true);
-      setEditing(false);
-      if (canListen) start.mutate(conversationId ? { conversationId } : {});
+      if (capturing) {
+        onOpen();
+        stop();
+        return;
+      }
+      start();
     },
     {
-      enabled: Boolean(assistant.data?.enabled && hasMicrophone),
+      enabled,
       meta: { name: m.voice_shortcut_name(), group: shortcutGroups.everywhere() },
     },
   );
-
-  if (!assistant.data?.enabled || !hasMicrophone) return null;
 
   const labels = {
     disabled: m.voice_disabled(),
@@ -131,386 +286,296 @@ export function DeskVoice({
     ? m.connection_lost()
     : !state
       ? m.action_pending()
-      : hasChoices || hasFreeClarification
+      : hasChoices
         ? m.voice_awaiting_choice()
         : labels[state.phase];
 
-  const showLiveDot = !lost && Boolean(state) && (capturing || hasChoices || hasFreeClarification);
+  const errorMessage =
+    state?.error === 'speech'
+      ? m.voice_speech_error()
+      : state?.error === 'audio'
+        ? m.voice_audio_error()
+        : m.voice_assistant_error();
 
-  const placeholder = muted
-    ? m.voice_placeholder_muted()
-    : !state?.enabled
-      ? m.voice_placeholder_disabled()
-      : state.error === 'speech'
-        ? m.voice_placeholder_speech_error()
-        : state.error === 'audio'
-          ? m.voice_placeholder_audio_error()
-          : m.voice_placeholder_ready();
+  const summary = answer ? answerSummary(answer) : statusLabel;
+  const choiceQuestion = answer?.clarification ? shortQuestion(answer.clarification) : '';
 
-  function clearErrors() {
-    start.reset();
-    submit.reset();
-    stop.reset();
-    cancel.reset();
-    mute.reset();
-  }
+  return {
+    enabled,
+    busy,
+    capturing,
+    transcribing,
+    thinking,
+    speaking,
+    muted,
+    lost,
+    canListen,
+    hasChoices,
+    hasError,
+    errorMessage,
+    source,
+    statusLabel,
+    summary,
+    choiceQuestion,
+    answer,
+    level: state?.level ?? 0,
+    reducedMotion,
+    stopPending: stopMutation.isPending,
+    cancelPending: cancelMutation.isPending,
+    mutePending: muteMutation.isPending,
+    start,
+    stop,
+    cancelTurn,
+    dismiss,
+    mute,
+    unmute,
+    correct,
+    write,
+    openAssistant: openAssistantView,
+  };
+}
 
-  function startVoice() {
-    if (!canListen) return;
-    clearErrors();
-    setEditing(false);
-    start.mutate(conversationId ? { conversationId } : {});
-  }
+export function DeskVoiceTrigger({
+  voice,
+  open,
+  triggerRef,
+}: {
+  voice: DeskVoiceController;
+  open: boolean;
+  triggerRef?: Ref<HTMLButtonElement>;
+}) {
+  if (!voice.enabled) return null;
+  const title = voice.muted ? m.voice_muted() : m.voice_shortcut();
+  // An open microphone is never hidden: the button stays lit when another dock item covers the bar.
+  const active = open || voice.capturing;
+  return (
+    <IconButton
+      ref={triggerRef}
+      variant={active ? 'primary' : 'ghost'}
+      label={m.voice_title()}
+      title={title}
+      aria-pressed={active}
+      className={open ? 'w-ball!' : undefined}
+      onClick={voice.start}
+    >
+      {voice.muted ? (
+        <MicrophoneSlashIcon className="size-icon-lg" aria-hidden />
+      ) : (
+        <MicrophoneIcon className="size-icon-lg" aria-hidden />
+      )}
+    </IconButton>
+  );
+}
 
-  function submitText() {
-    const value = text.trim();
-    if (blocked || !value) return;
-    clearErrors();
-    setEditing(false);
-    submit.mutate({ text: value, ...(conversationId ? { conversationId } : {}) });
-  }
+export function DeskVoiceBar({ voice }: { voice: DeskVoiceController }) {
+  const levelsRef = useRef<HTMLSpanElement | null>(null);
+  const progressRef = useRef<HTMLSpanElement | null>(null);
+  const clockRef = useRef<HTMLSpanElement | null>(null);
+  const levelRef = useRef(0);
+  const reducedMotionRef = useRef(voice.reducedMotion);
 
-  function chooseOption(reply: string) {
-    if (blocked || !answer?.clarification) return;
-    const requestText = (source || text).trim();
-    if (!requestText) return;
-    clearErrors();
-    setEditing(false);
-    submit.mutate({
-      text: requestText,
-      ...(conversationId ? { conversationId } : {}),
-      clarification: {
-        question: answer.clarification,
-        reply,
-        historyId: answer.historyId,
-      },
-    });
-  }
+  useEffect(() => {
+    levelRef.current = voice.level;
+  }, [voice.level]);
 
-  function submitClarification() {
-    const reply = replyText.trim();
-    const requestText = (source || text).trim();
-    if (blocked || !answer?.clarification || !reply || !requestText) return;
-    clearErrors();
-    setEditing(false);
-    submit.mutate({
-      text: requestText,
-      ...(conversationId ? { conversationId } : {}),
-      clarification: {
-        question: answer.clarification,
-        reply,
-        historyId: answer.historyId,
-      },
-    });
-  }
+  useEffect(() => {
+    reducedMotionRef.current = voice.reducedMotion;
+  }, [voice.reducedMotion]);
 
-  function redoRequest() {
-    setDraft({ source, text: '' });
-    if (canListen) {
-      clearErrors();
-      setEditing(false);
-      start.mutate(conversationId ? { conversationId } : {});
-    } else {
-      setEditing(true);
+  useEffect(() => {
+    if (!voice.capturing) return undefined;
+    const startedAt = performance.now();
+    let lastSecond = -1;
+    let lastSampleAt = -Infinity;
+    let frame = 0;
+
+    resetMeterBars(levelsRef.current);
+    if (progressRef.current) progressRef.current.style.transform = 'scaleX(0)';
+    if (clockRef.current) clockRef.current.textContent = '0:00';
+
+    function drawFrame() {
+      const now = performance.now();
+      const elapsed = Math.max(0, now - startedAt);
+      const second = Math.floor(elapsed / 1000);
+      if (clockRef.current && second !== lastSecond) {
+        lastSecond = second;
+        clockRef.current.textContent = formatVoiceTime(elapsed);
+      }
+      if (progressRef.current) {
+        progressRef.current.style.transform = `scaleX(${Math.min(1, elapsed / MAX_VOICE_CLIP_MS)})`;
+      }
+      const sampleGap = reducedMotionRef.current ? LEVEL_REDUCED_SAMPLE_MS : LEVEL_SAMPLE_MS;
+      const container = levelsRef.current;
+      if (container && now - lastSampleAt >= sampleGap) {
+        lastSampleAt = now;
+        const height = Math.max(
+          VOICE_MIN_BAR_PX,
+          Math.round(Math.min(1, Math.max(0, levelRef.current)) * VOICE_MAX_BAR_PX),
+        );
+        if (reducedMotionRef.current) {
+          const last = container.lastElementChild;
+          if (last instanceof HTMLElement) {
+            last.style.height = `${height}px`;
+          }
+        } else {
+          const first = container.firstElementChild;
+          if (first instanceof HTMLElement) {
+            first.style.height = `${height}px`;
+            container.append(first);
+          }
+        }
+      }
+      frame = requestAnimationFrame(drawFrame);
     }
-  }
 
-  function changeOpen(value: boolean) {
-    setOpen(value);
-    if (!value) {
-      setEditing(false);
-      cancel.mutate();
-    }
-  }
+    frame = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(frame);
+  }, [voice.capturing]);
 
-  const showSteps =
-    Boolean(answer && !hasChoices && !hasFreeClarification) &&
-    Boolean(answer?.steps.length && (!answer.text || answer.steps.some((step) => step.status !== 'done')));
-
-  function openVoice() {
-    setOpen(true);
-    setEditing(false);
-    if (canListen) start.mutate(conversationId ? { conversationId } : {});
-  }
+  const spinnerClass = voice.reducedMotion
+    ? 'size-icon shrink-0 text-muted-foreground'
+    : 'size-icon shrink-0 animate-spin text-muted-foreground';
 
   return (
-    <>
-      {renderTrigger ? (
-        renderTrigger({ onClick: openVoice, disabled: !canListen && blocked })
-      ) : (
-        <IconButton label={m.voice_title()} title={m.voice_shortcut()} onClick={openVoice}>
-          <MicrophoneIcon className="size-icon-lg" aria-hidden />
-        </IconButton>
-      )}
-      <Dialog
-        open={open}
-        onOpenChange={changeOpen}
-        title={m.voice_title()}
-        description={m.voice_hint()}
-        closeLabel={m.voice_close()}
-        size="md"
+    <div data-voice-bar className="flex min-w-0 flex-1 items-center gap-sm">
+      <IconButton
+        label={m.voice_dismiss()}
+        title={m.voice_dismiss()}
+        className="text-muted-foreground hover:text-foreground"
+        onClick={voice.dismiss}
       >
-        <div className="flex flex-col gap-md">
-          <div className="flex items-center justify-between gap-sm">
-            <output className="flex items-center gap-xs text-body text-foreground">
-              {showLiveDot && <StatusDot tone="success" size="md" />}
-              {statusLabel}
-            </output>
-            <TogglePills
-              label={m.voice_mute()}
-              options={[{ id: 'muted', label: m.voice_mute() }]}
-              value={muted ? ['muted'] : []}
-              disabled={lost || !state || mute.isPending}
-              onValueChange={(next) => {
-                clearErrors();
-                mute.mutate({ muted: next.length > 0 });
-              }}
-            />
+        <XIcon aria-hidden className="size-icon" />
+      </IconButton>
+
+      {voice.capturing ? (
+        <>
+          <StatusDot tone="success" size="sm" />
+          <output className="shrink-0 text-label text-foreground">{m.voice_capturing()}</output>
+          <VoiceMeter
+            barCount={DESK_LEVEL_BAR_COUNT}
+            bindLevels={(node) => {
+              levelsRef.current = node;
+            }}
+            bindProgress={(node) => {
+              progressRef.current = node;
+            }}
+            bindClock={(node) => {
+              clockRef.current = node;
+            }}
+          />
+          <IconButton
+            label={m.voice_mute()}
+            title={m.voice_mute()}
+            disabled={voice.lost || voice.mutePending}
+            className="text-muted-foreground hover:text-foreground"
+            onClick={voice.mute}
+          >
+            <MicrophoneSlashIcon aria-hidden className="size-icon" />
+          </IconButton>
+          <IconButton
+            variant="primary"
+            label={m.voice_stop()}
+            title={m.voice_stop()}
+            disabled={voice.lost || voice.stopPending}
+            onClick={voice.stop}
+          >
+            <SquareIcon aria-hidden weight="fill" className="size-icon-sm" />
+          </IconButton>
+        </>
+      ) : voice.transcribing ? (
+        <>
+          <CircleNotchIcon aria-hidden className={spinnerClass} />
+          <output className="min-w-0 flex-1 truncate text-label text-muted-foreground">{m.voice_transcribing()}</output>
+        </>
+      ) : voice.thinking ? (
+        <>
+          <CircleNotchIcon aria-hidden className={spinnerClass} />
+          <div className="min-w-0 flex-1">
+            <p className="line-clamp-2 text-label text-foreground">{voice.source}</p>
+            <output className="block truncate text-caption text-muted-foreground">{m.voice_thinking()}</output>
           </div>
-
-          {capturing && (
-            <>
-              <div className="flex h-xl items-center gap-2xs" aria-hidden="true" data-voice-levels="">
-                {levelBars.map((height, index) => (
-                  <span key={index} className="w-2xs rounded-full bg-primary" style={{ height: `${height}%` }} />
-                ))}
-              </div>
-              <div className="flex items-center justify-between gap-sm">
-                <Button variant="outline" disabled={lost || cancel.isPending} onClick={() => cancel.mutate()}>
-                  {m.voice_cancel()}
-                </Button>
-                <Button disabled={lost || stop.isPending} onClick={() => stop.mutate()}>
-                  {m.voice_stop()}
-                </Button>
-              </div>
-            </>
+          <Button variant="outline" onClick={voice.correct}>
+            {m.voice_correct()}
+          </Button>
+        </>
+      ) : voice.speaking ? (
+        <>
+          <StatusDot tone="success" size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-label text-foreground">{voice.summary}</p>
+            <output className="block truncate text-caption text-muted-foreground">{m.voice_speaking()}</output>
+          </div>
+          <Button variant="outline" disabled={voice.lost || voice.cancelPending} onClick={voice.cancelTurn}>
+            {m.voice_cancel()}
+          </Button>
+          <Button variant="outline" onClick={voice.openAssistant}>
+            {m.assistant_open()}
+          </Button>
+        </>
+      ) : voice.muted ? (
+        <>
+          <div className="min-w-0 flex-1">
+            <output className="block truncate text-label text-foreground">{m.voice_muted()}</output>
+            <p className="truncate text-caption text-muted-foreground">{m.voice_muted_hint()}</p>
+          </div>
+          <Button variant="primary" disabled={voice.lost || voice.mutePending} onClick={voice.unmute}>
+            {m.voice_unmute()}
+          </Button>
+        </>
+      ) : voice.hasError ? (
+        <>
+          <div className="min-w-0 flex-1">
+            <p role="alert" className="truncate text-label text-foreground">
+              {voice.errorMessage}
+            </p>
+            <p className="truncate text-caption text-muted-foreground">{m.voice_error()}</p>
+          </div>
+          <Button variant="outline" onClick={voice.write}>
+            {m.voice_write()}
+          </Button>
+          <Button variant="primary" disabled={!voice.canListen} onClick={voice.start}>
+            {m.voice_retry_voice()}
+          </Button>
+        </>
+      ) : voice.hasChoices ? (
+        <>
+          <StatusDot tone="success" size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-label text-foreground">{voice.choiceQuestion}</p>
+            <output className="block truncate text-caption text-muted-foreground">{m.voice_awaiting_choice()}</output>
+          </div>
+          <Button variant="outline" disabled={!voice.canListen} onClick={voice.start}>
+            {m.voice_speak_again()}
+          </Button>
+          <Button variant="primary" onClick={voice.openAssistant}>
+            {m.assistant_open()}
+          </Button>
+        </>
+      ) : voice.answer ? (
+        <>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-label text-foreground">{voice.summary}</p>
+            <p className="truncate text-caption text-muted-foreground">{voice.source}</p>
+          </div>
+          <Button variant="outline" disabled={!voice.canListen} onClick={voice.start}>
+            {m.voice_speak_again()}
+          </Button>
+          <Button variant="outline" onClick={voice.openAssistant}>
+            {m.assistant_open()}
+          </Button>
+        </>
+      ) : (
+        <>
+          <div className="min-w-0 flex-1">
+            <output className="block truncate text-label text-foreground">{voice.statusLabel}</output>
+          </div>
+          {voice.canListen && (
+            <Button variant="primary" onClick={voice.start}>
+              {m.voice_speak_again()}
+            </Button>
           )}
-
-          {working && (
-            <>
-              <div className="flex flex-col gap-xs" aria-hidden="true" data-voice-skeleton="">
-                <Bone className="block h-md w-2/3 rounded-md" />
-                <Bone className="block h-md w-5/12 rounded-md" />
-              </div>
-              <div className="flex justify-start">
-                <Button variant="outline" disabled={lost || cancel.isPending} onClick={() => cancel.mutate()}>
-                  {m.voice_cancel()}
-                </Button>
-              </div>
-            </>
-          )}
-
-          {!busy && (
-            <>
-              <div className="flex flex-col gap-2xs">
-                {isEditing ? (
-                  <label htmlFor="voice-understood" className="text-caption text-muted-foreground">
-                    {m.voice_understood()}
-                  </label>
-                ) : (
-                  <span className="text-caption text-muted-foreground">{m.voice_understood()}</span>
-                )}
-                <div className="flex items-center gap-xs rounded-md border border-border bg-surface p-xs pl-md">
-                  {isEditing ? (
-                    // raw-field: borderless, inside the box it shares with the edit buttons
-                    <input
-                      ref={editField}
-                      id="voice-understood"
-                      type="text"
-                      value={text}
-                      maxLength={300}
-                      placeholder={placeholder}
-                      onChange={(event) => setDraft({ source, text: event.target.value })}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          submitText();
-                        } else if (event.key === 'Escape') {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setEditing(false);
-                        }
-                      }}
-                      className="min-h-touch min-w-0 flex-1 bg-transparent text-body text-foreground placeholder:text-muted-foreground focus:outline-none"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={`${m.voice_understood()}: ${text || placeholder}`}
-                      onClick={() => setEditing(true)}
-                      className={`min-w-0 flex-1 text-left text-body break-words ${
-                        text ? 'text-foreground' : 'text-muted-foreground'
-                      }`}
-                    >
-                      {text || placeholder}
-                    </button>
-                  )}
-                  <IconButton
-                    label={m.voice_edit()}
-                    aria-pressed={isEditing}
-                    variant="outline"
-                    className="text-muted-foreground! hover:text-foreground!"
-                    onClick={() => setEditing((current) => !current)}
-                  >
-                    <PencilSimpleIcon className="size-icon" aria-hidden />
-                  </IconButton>
-                  <IconButton
-                    label={m.voice_speak_again()}
-                    disabled={!canListen}
-                    variant="outline"
-                    className="text-muted-foreground! hover:text-foreground!"
-                    onClick={startVoice}
-                  >
-                    <MicrophoneIcon className="size-icon" aria-hidden />
-                  </IconButton>
-                </div>
-              </div>
-
-              {hasChoices && answer?.clarification && options && (
-                <div className="flex flex-col gap-xs">
-                  <span className="text-caption text-muted-foreground">{shortQuestion(answer.clarification)}</span>
-                  {options.map((option, index) => (
-                    <button
-                      key={`${option.reply}-${index}`}
-                      type="button"
-                      disabled={blocked}
-                      onClick={() => chooseOption(option.reply)}
-                      className="flex min-h-touch w-full items-center justify-between gap-md rounded-md border border-border px-md py-xs text-left transition-colors hover:bg-muted disabled:opacity-50"
-                    >
-                      <span className="min-w-0 truncate text-body text-foreground">{option.label}</span>
-                      {option.detail && (
-                        <>
-                          {' '}
-                          <span className="shrink-0 text-label text-muted-foreground">{option.detail}</span>
-                        </>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {hasFreeClarification && answer?.clarification && (
-                <form
-                  className="flex flex-col gap-xs"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    submitClarification();
-                  }}
-                >
-                  <label htmlFor="voice-clarification-reply" className="text-caption text-muted-foreground">
-                    {answer.clarification}
-                  </label>
-                  <div className="flex items-center gap-xs">
-                    <Input
-                      id="voice-clarification-reply"
-                      type="text"
-                      value={replyText}
-                      maxLength={300}
-                      onChange={(event) => setReplyDraft({ question: clarificationText, text: event.target.value })}
-                      className="min-w-0 flex-1"
-                    />
-                    <Button type="submit" disabled={blocked || !replyText.trim()}>
-                      {m.assistant_continue()}
-                    </Button>
-                  </div>
-                </form>
-              )}
-
-              {answer && !hasChoices && !hasFreeClarification && (showSteps || answer.text) && (
-                <div className="flex flex-col gap-xs">
-                  {showSteps &&
-                    answer.steps.map((step, index) => (
-                      <p key={`${step.path}-${index}`} className="text-body text-foreground">
-                        {step.label} · {stepStatusLabel(step)}
-                      </p>
-                    ))}
-                  {answer.text && <AssistantText text={answer.text} className="text-body text-foreground" />}
-                </div>
-              )}
-
-              {answer && !hasChoices && onOpenAssistant && (
-                <div className="flex justify-start">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      changeOpen(false);
-                      onOpenAssistant();
-                    }}
-                  >
-                    {m.assistant_open()}
-                  </Button>
-                </div>
-              )}
-
-              {hasError && (
-                <p role="alert" className="text-label text-muted-foreground">
-                  {state?.error === 'speech'
-                    ? m.voice_speech_error()
-                    : state?.error === 'assistant'
-                      ? m.voice_assistant_error()
-                      : m.voice_audio_error()}
-                </p>
-              )}
-
-              <div className="flex items-center justify-between gap-sm">
-                {muted ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      disabled={lost || mute.isPending}
-                      onClick={() => {
-                        clearErrors();
-                        mute.mutate({ muted: false });
-                      }}
-                    >
-                      {m.voice_unmute()}
-                    </Button>
-                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
-                      {m.voice_send()}
-                    </Button>
-                  </>
-                ) : hasChoices ? (
-                  <>
-                    <Button variant="outline" disabled={blocked} onClick={redoRequest}>
-                      {m.voice_not_what_i_said()}
-                    </Button>
-                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
-                      {m.voice_resend()}
-                    </Button>
-                  </>
-                ) : hasError ? (
-                  <>
-                    <Button variant="outline" disabled={!canListen} onClick={startVoice}>
-                      {m.voice_retry_voice()}
-                    </Button>
-                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
-                      {m.voice_send()}
-                    </Button>
-                  </>
-                ) : answer ? (
-                  <>
-                    <Button variant="outline" disabled={!canListen} onClick={startVoice}>
-                      {m.voice_retry_voice()}
-                    </Button>
-                    <Button disabled={blocked || !text.trim()} onClick={submitText}>
-                      {m.voice_resend()}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button disabled={!canListen} onClick={startVoice}>
-                      {m.voice_start()}
-                    </Button>
-                    <Button variant="outline" disabled={blocked || !text.trim()} onClick={submitText}>
-                      {m.voice_send()}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </Dialog>
-    </>
+        </>
+      )}
+    </div>
   );
 }

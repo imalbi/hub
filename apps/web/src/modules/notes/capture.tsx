@@ -103,14 +103,15 @@ function CaptureForm() {
 
   async function save() {
     if (!ready || saving) return;
+    const nextAbout = about ? { ...about, title: about.title.slice(0, 200) } : undefined;
+    const editAbout = about ? nextAbout : null;
     try {
-      const nextAbout = about ? { ...about, title: about.title.slice(0, 200) } : undefined;
       if (editing) {
         await edit.mutateAsync({
           id: editing.id,
           text,
           forDay: day,
-          about: about ? nextAbout : null,
+          about: editAbout,
         });
       } else {
         await add.mutateAsync({

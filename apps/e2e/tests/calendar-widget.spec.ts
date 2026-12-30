@@ -13,8 +13,6 @@ async function placeCalendar(pc: APIRequestContext, size: 'small' | 'medium' | '
   });
 }
 
-test.afterEach(async ({ pc }) => clean(pc));
-
 test('B1 & W2: Piccolo shows next timed event excluding shifts, falls back to untimed day, and handles empty', async ({
   page,
   pc,

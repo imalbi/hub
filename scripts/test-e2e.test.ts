@@ -13,7 +13,7 @@ import {
   resolveWorkers,
   runQueue,
   runVariants,
-  testsWithStatus,
+  failedTests,
   variantStampKey,
   type Variant,
   type Job,
@@ -21,6 +21,7 @@ import {
   variants,
 } from './test-e2e.ts';
 
+import { orderArgs } from './test-e2e-private.ts';
 import { readPassStamps, writePassStamp } from './verify-stamp.ts';
 
 const job = (label: string): Job => ({ label, command: 'x', args: [], env: {} });
@@ -307,23 +308,22 @@ void test('a red job keeps the stamps of the variants whose jobs all passed', as
   });
 });
 
-void test('testsWithStatus names the flaky tests and the failed ones, nested describes included', () => {
+void test('failedTests names the failed tests, nested describes included', () => {
   const entry = (title: string, status: string) => ({ title, tests: [{ status, results: [] }] });
   const report = {
     suites: [
       {
         file: 'a.spec.ts',
-        specs: [entry('steady', 'expected'), entry('wobbly', 'flaky')],
-        suites: [{ specs: [entry('inner', 'flaky'), entry('red', 'unexpected')] }],
+        specs: [entry('steady', 'expected'), entry('broken', 'unexpected')],
+        suites: [{ specs: [entry('inner', 'expected'), entry('red', 'unexpected')] }],
       },
     ],
   };
-  assert.deepEqual(testsWithStatus(report, 'flaky'), ['a.spec.ts: wobbly', 'a.spec.ts: inner']);
-  assert.deepEqual(testsWithStatus(report, 'unexpected'), ['a.spec.ts: red']);
+  assert.deepEqual(failedTests(report), ['a.spec.ts: broken', 'a.spec.ts: red']);
 });
 
-void test('the run ends by counting its tests and naming the flaky ones and every red', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-flaky-'));
+void test('the run ends by counting its tests and naming every red', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hub-e2e-summary-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const report = join(dir, 'public-1.json');
   const spec = (title: string, status: string) => ({ title, tests: [{ status, results: [{ duration: 5 }] }] });
@@ -333,7 +333,7 @@ void test('the run ends by counting its tests and naming the flaky ones and ever
       suites: [
         {
           file: 'a.spec.ts',
-          specs: [spec('steady', 'expected'), spec('wobbly', 'flaky'), spec('broken', 'unexpected')],
+          specs: [spec('steady', 'expected'), spec('broken', 'unexpected')],
         },
       ],
     }),
@@ -347,10 +347,9 @@ void test('the run ends by counting its tests and naming the flaky ones and ever
   });
   const printed = write.mock.calls.map((call) => String(call.arguments[0])).join('');
   write.mock.restore();
-  assert.match(printed, /e2e: 3 tests ran, 1 flaky, 2 failed\n/);
+  assert.match(printed, /e2e: 2 tests ran, 2 failed\n/);
   assert.match(printed, /e2e: failed: public 1\/1 a\.spec\.ts: broken\n/);
   assert.match(printed, /e2e: failed: public dev \(no failed test: read its log\)\n/);
-  assert.match(printed, /e2e: flaky: public 1\/1 a\.spec\.ts: wobbly\n/);
 });
 
 void test('private jobs write a report too, one file per job', (t) => {
@@ -363,6 +362,8 @@ void test('private jobs write a report too, one file per job', (t) => {
   assert.deepEqual(Object.keys(reportOf).toSorted(), ['private-x 1/2', 'private-x 2/2']);
   assert.equal(new Set(Object.values(reportOf)).size, 2);
   for (const j of jobs) assert.equal(j.env.PLAYWRIGHT_JSON_OUTPUT_FILE, reportOf[j.label]);
+  // On the production build like the public ones: the dev server mounts effects twice, which hid a real focus bug.
+  for (const j of jobs) assert.match(j.env.HUB_E2E_DIST ?? '', /private-x$/);
 });
 
 void test('screenshot specs get their own jobs, ahead of the others, and no file is lost', () => {
@@ -426,4 +427,9 @@ void test('screenshots and edited modules start before longer jobs; an unchanged
   assert.equal(await go(), 0);
   assert.deepEqual(seen.slice(0, 2).toSorted(), ['private-edited', 'public pictures']);
   assert.deepEqual(seen.slice(2), ['public rest', 'private-calm']);
+});
+
+void test('a seed gives every job the same random order; without one a run by hand keeps the file order', () => {
+  assert.deepEqual(orderArgs('77'), ['--fully-parallel', '--workers=1', '--shuffle=77']);
+  assert.deepEqual(orderArgs(''), []);
 });

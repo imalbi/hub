@@ -1,4 +1,4 @@
-import { clean, seed, seedShifts } from './calendar-data.ts';
+import { seed, seedShifts } from './calendar-data.ts';
 import { settled } from './dock.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -10,7 +10,6 @@ test.beforeEach(async ({ page, pc }) => {
   await page.clock.install({ time: NOW });
   await seed(pc);
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 const view = (page: import('@playwright/test').Page, name: string) =>
   page.getByRole('toolbar', { name: 'Vista' }).getByRole('button', { name });

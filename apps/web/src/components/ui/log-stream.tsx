@@ -437,7 +437,7 @@ export function LogStream({
       const first = linesRef.current[0];
       if (!first) return;
       setLoading(true);
-      try {
+      async function fetchAndAppend() {
         const older = await fetchEarlier(first);
         if (!older.length) setNoMore(true);
         else {
@@ -445,9 +445,10 @@ export function LogStream({
           setFresh(new Set());
           setLines((prev) => older.concat(prev));
         }
-      } finally {
-        setLoading(false);
       }
+      await fetchAndAppend().finally(() => {
+        setLoading(false);
+      });
     }
     const observer = new IntersectionObserver(
       ([entry]) => {

@@ -694,6 +694,23 @@ function CloudProfilesPanel({
   );
 }
 
+async function saveIaConfig(
+  save: () => Promise<{ ok: true } | { ok: false; issues: { message: string }[] }>,
+  invalidate: () => Promise<unknown>,
+  failedMessage: string,
+): Promise<string | null> {
+  try {
+    const result = await save();
+    if (!result.ok) {
+      return result.issues[0]?.message ?? failedMessage;
+    }
+    await invalidate();
+    return null;
+  } catch {
+    return failedMessage;
+  }
+}
+
 /** Impostazioni > IA: cloud profile manager, live status of lanes, and local engine parameters. */
 export function IaSettingsPanel() {
   const trpc = useTRPC();
@@ -703,20 +720,16 @@ export function IaSettingsPanel() {
   const save = useMutation(trpc.settings.save.mutationOptions({ meta: { inlineError: true } }));
 
   async function saveIaValue(value: Record<string, unknown>): Promise<string | null> {
-    try {
-      const result = await save.mutateAsync({ module: 'ia', value });
-      if (!result.ok) {
-        return result.issues[0]?.message ?? m.settings_save_failed();
-      }
-      await Promise.all([
-        queryClient.invalidateQueries(trpc.settings.config.queryFilter({ module: 'ia' })),
-        queryClient.invalidateQueries(trpc.ia.status.queryFilter()),
-        queryClient.invalidateQueries(trpc.assistant.state.queryFilter()),
-      ]);
-      return null;
-    } catch {
-      return m.settings_save_failed();
-    }
+    return saveIaConfig(
+      () => save.mutateAsync({ module: 'ia', value }),
+      () =>
+        Promise.all([
+          queryClient.invalidateQueries(trpc.settings.config.queryFilter({ module: 'ia' })),
+          queryClient.invalidateQueries(trpc.ia.status.queryFilter()),
+          queryClient.invalidateQueries(trpc.assistant.state.queryFilter()),
+        ]),
+      m.settings_save_failed(),
+    );
   }
 
   if (configQuery.isPending) {

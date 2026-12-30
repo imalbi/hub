@@ -1,4 +1,3 @@
-import { clean } from './calendar-data.ts';
 import { revokeDevices } from './desktop.ts';
 import { dockOf } from './dock.ts';
 import { expect, test, type APIRequestContext } from './fixtures.ts';
@@ -14,11 +13,6 @@ async function enableAssistant(pc: APIRequestContext, enabled: boolean) {
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled } });
   if (enabled) await pc.post('/trpc/assistant.newConversation', { headers: json });
 }
-
-test.afterEach(async ({ pc }) => {
-  await clean(pc);
-  await enableAssistant(pc, false).catch(() => {});
-});
 
 test('desk assistant: Vedi opens the saved day, highlights once, never replays on reload or back', async ({
   page,
