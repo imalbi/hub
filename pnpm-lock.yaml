@@ -27,8 +27,8 @@ importers:
   apps/e2e:
     devDependencies:
       '@playwright/test':
-        specifier: ^1.64.1
-        version: 1.64.1
+        specifier: ^1.66.1
+        version: 1.66.1
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
@@ -60,8 +60,8 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.2.0)(zod@4.6.7)
       '@trpc/server':
-        specifier: ^11.36.15
-        version: 11.36.15(fastify@5.12.8)(typescript@7.0.2)
+        specifier: ^11.37.2
+        version: 11.37.2(fastify@5.12.8)(typescript@7.0.2)
       drizzle-orm:
         specifier: 1.0.0-rc.5
         version: 1.0.0-rc.5(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
@@ -125,22 +125,22 @@ importers:
         version: 1.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.6
-        version: 5.108.7(@types/react@19.3.0)(react@19.3.1)
+        version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-query-persist-client':
         specifier: 5.108.7
-        version: 5.108.7(@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)
+        version: 5.108.7(@tanstack/react-query@5.108.7(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@trpc/client':
-        specifier: ^11.36.15
-        version: 11.36.15(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2)
+        specifier: ^11.37.2
+        version: 11.37.2(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2)
       '@trpc/server':
-        specifier: ^11.36.15
-        version: 11.36.15(fastify@5.12.8)(typescript@7.0.2)
+        specifier: ^11.37.2
+        version: 11.37.2(fastify@5.12.8)(typescript@7.0.2)
       '@trpc/tanstack-react-query':
-        specifier: ^11.36.15
-        version: 11.36.15(@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.36.15(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
+        specifier: ^11.37.2
+        version: 11.37.2(@tanstack/react-query@5.108.7(@types/react@19.3.4)(react@19.3.1))(@trpc/client@11.37.2(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
       motion:
         specifier: 15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -152,7 +152,7 @@ importers:
         version: 19.3.1(react@19.3.1)
       react-grid-layout:
         specifier: 3.1.0
-        version: 3.1.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 3.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       rough-notation:
         specifier: 0.5.1
         version: 0.5.1
@@ -188,14 +188,14 @@ importers:
         specifier: ^7.20.5
         version: 7.20.5
       '@types/react':
-        specifier: ^19.3.0
-        version: 19.3.0
+        specifier: ^19.3.4
+        version: 19.3.4
       '@types/react-dom':
         specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.0)
+        version: 19.3.0(@types/react@19.3.4)
       '@vitejs/plugin-react':
-        specifier: ^6.2.1
-        version: 6.2.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))
+        specifier: ^6.4.0
+        version: 6.4.0(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))
       babel-plugin-react-compiler:
         specifier: ^1.0.0
         version: 1.0.0
@@ -219,17 +219,17 @@ importers:
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.6
-        version: 5.108.7(@types/react@19.3.0)(react@19.3.1)
+        version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@trpc/tanstack-react-query':
-        specifier: ^11.36.15
-        version: 11.36.15(@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.36.15(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
+        specifier: ^11.37.2
+        version: 11.37.2(@tanstack/react-query@5.108.7(@types/react@19.3.4)(react@19.3.1))(@trpc/client@11.37.2(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
       react:
         specifier: ^19.3.1
         version: 19.3.1
     devDependencies:
       '@types/react':
-        specifier: ^19.3.0
-        version: 19.3.0
+        specifier: ^19.3.4
+        version: 19.3.4
 
 packages:
 
@@ -845,8 +845,8 @@ packages:
   '@pinojs/redact@0.4.0':
     resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
 
-  '@playwright/test@1.64.1':
-    resolution: {integrity: sha512-IaYGml/nSOiZWROfPtuIL7neuu9qDOZ3TNvNljUIrhDMxiGTgPjzj/g9p9RxpS2tSepPDRY+UwAaEeiKtUvIAg==}
+  '@playwright/test@1.66.1':
+    resolution: {integrity: sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -970,6 +970,9 @@ packages:
 
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
+
+  '@rolldown/pluginutils@1.1.2':
+    resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
   '@sinclair/typebox@0.31.30':
     resolution: {integrity: sha512-MGsM7bVmHg3sUKCphlu3SGQ+T+5JTbygZWYArfKQCW5anJeACHeqLhcnf+R7XlCWZ+QR3C8JTBx3kCKJTN69ow==}
@@ -1183,14 +1186,14 @@ packages:
     resolution: {integrity: sha512-uhOeFyxLcU41HzvrxsGpiWdcMbScY1EDgbZ5K7DVRMYInbLYWAC0EA/kx9wXAoSM8q82bUG2hRl8+EAjE6XAbA==}
     engines: {node: '>=20.19'}
 
-  '@trpc/client@11.36.15':
-    resolution: {integrity: sha512-2vtexava9PsC7GM/G7QXjDeSFnOxTD+tzJ6oSPw96TKyoyatO6mkvRsvNkVWCvQwuTZt03CZUY1eDaokTga33A==}
+  '@trpc/client@11.37.2':
+    resolution: {integrity: sha512-OjypqhC9UFWAKAkZ0uLHNlnNti7bsClL0rJJb6YAz6igwLY1hWFhCxA81Cf/YIpLjy7L1MlpuwtW164UDxhrnA==}
     peerDependencies:
-      '@trpc/server': 11.36.15
+      '@trpc/server': 11.37.2
       typescript: '>=5.7.2'
 
-  '@trpc/server@11.36.15':
-    resolution: {integrity: sha512-DVkajQXJurSAmRZvMHje2FdHR31y90S9agENaDf3LTJDvQR5l9c2wVn/66mL/VTUnmWzw8yVVi93cyPr87q9rA==}
+  '@trpc/server@11.37.2':
+    resolution: {integrity: sha512-JiDQhI5lFWBf2x0uBEVFrKCLaaBGMSCBgM92SCOWH11SHcfw57Uh8GUpV9veYQ7r7y17lrIxOachtxE3kPZt5A==}
     peerDependencies:
       '@types/aws-lambda': '*'
       '@types/express': '*'
@@ -1210,12 +1213,12 @@ packages:
       next:
         optional: true
 
-  '@trpc/tanstack-react-query@11.36.15':
-    resolution: {integrity: sha512-3kpXPKXdNlNy0GJYkHafkU1hdT4ddb9FqbDe4+uBOhp75z+EqzX6k2LjJKGmF6D3eTsGx1GelJNXISYFNb0JPg==}
+  '@trpc/tanstack-react-query@11.37.2':
+    resolution: {integrity: sha512-s6gHbiGfq9Sj/l1OVeRw1WT0YASRC90oHW5Gx/TS+2R3Xv8OI0syMjfR35oyCsZm7V04ur64r+7ArAaKuI0d2A==}
     peerDependencies:
       '@tanstack/react-query': ^5.106.0
-      '@trpc/client': 11.36.15
-      '@trpc/server': 11.36.15
+      '@trpc/client': 11.37.2
+      '@trpc/server': 11.37.2
       react: '>=18.2.0'
       typescript: '>=5.7.2'
 
@@ -1245,8 +1248,8 @@ packages:
     peerDependencies:
       '@types/react': ^19.3.0
 
-  '@types/react@19.3.0':
-    resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
+  '@types/react@19.3.4':
+    resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
 
   '@types/semver@7.8.0':
     resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
@@ -1374,13 +1377,13 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@vitejs/plugin-react@6.2.1':
-    resolution: {integrity: sha512-9KyWCij3r0+qLG3Q62vBmv0VyevmYibAtxaCIVK9o0k6CXgaajZRIe8tpfchQcdZArJ5b/7OrIz4W3b2uxVRDA==}
+  '@vitejs/plugin-react@6.4.0':
+    resolution: {integrity: sha512-U2On1kEbvl6L9okr8m5FMTwYmw/FWRStnoiDDJ0LrQFX7MlwliwaauD8xlBwCRGc+GcqqNdymcKd0fdDpAnbfw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0 || ^0.3.0
       babel-plugin-react-compiler: ^1.0.0
-      oxc-transform-react: '>=0.152.0 <0.157.0'
+      oxc-transform-react: '>=0.152.0 <0.165.0'
       vite: ^8.0.0
     peerDependenciesMeta:
       '@rolldown/plugin-babel':
@@ -2332,13 +2335,13 @@ packages:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
 
-  playwright-core@1.64.1:
-    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
     engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.64.1:
-    resolution: {integrity: sha512-HCrVhHr5QQuwYoswEUGTb7gGp522yflbv/ST8nF4sFWGuLjQCt17Q/EubpGGSNKYn1tsTCPZxqHhHCfVURu7UA==}
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -3411,9 +3414,9 @@ snapshots:
 
   '@pinojs/redact@0.4.0': {}
 
-  '@playwright/test@1.64.1':
+  '@playwright/test@1.66.1':
     dependencies:
-      playwright: 1.64.1
+      playwright: 1.66.1
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
@@ -3477,6 +3480,8 @@ snapshots:
       vite: 8.3.7(@types/node@24.19.4)(jiti@2.7.0)
 
   '@rolldown/pluginutils@1.0.1': {}
+
+  '@rolldown/pluginutils@1.1.2': {}
 
   '@sinclair/typebox@0.31.30': {}
 
@@ -3571,20 +3576,20 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@tanstack/react-query-persist-client@5.108.7(@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1))(@types/react@19.3.0)(react@19.3.1)':
+  '@tanstack/react-query-persist-client@5.108.7(@tanstack/react-query@5.108.7(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(react@19.3.1)':
     dependencies:
       '@tanstack/query-persist-client-core': 5.108.7
-      '@tanstack/react-query': 5.108.7(@types/react@19.3.0)(react@19.3.1)
+      '@tanstack/react-query': 5.108.7(@types/react@19.3.4)(react@19.3.1)
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.4
 
-  '@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1)':
+  '@tanstack/react-query@5.108.7(@types/react@19.3.4)(react@19.3.1)':
     dependencies:
       '@tanstack/query-core': 5.108.7
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.4
 
   '@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -3704,22 +3709,22 @@ snapshots:
 
   '@tanstack/virtual-file-routes@1.162.0': {}
 
-  '@trpc/client@11.36.15(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2)':
+  '@trpc/client@11.37.2(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2)':
     dependencies:
-      '@trpc/server': 11.36.15(fastify@5.12.8)(typescript@7.0.2)
+      '@trpc/server': 11.37.2(fastify@5.12.8)(typescript@7.0.2)
       typescript: 7.0.2
 
-  '@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2)':
+  '@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2)':
     dependencies:
       typescript: 7.0.2
     optionalDependencies:
       fastify: 5.12.8
 
-  '@trpc/tanstack-react-query@11.36.15(@tanstack/react-query@5.108.7(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.36.15(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)':
+  '@trpc/tanstack-react-query@11.37.2(@tanstack/react-query@5.108.7(@types/react@19.3.4)(react@19.3.1))(@trpc/client@11.37.2(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)':
     dependencies:
-      '@tanstack/react-query': 5.108.7(@types/react@19.3.0)(react@19.3.1)
-      '@trpc/client': 11.36.15(@trpc/server@11.36.15(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2)
-      '@trpc/server': 11.36.15(fastify@5.12.8)(typescript@7.0.2)
+      '@tanstack/react-query': 5.108.7(@types/react@19.3.4)(react@19.3.1)
+      '@trpc/client': 11.37.2(@trpc/server@11.37.2(fastify@5.12.8)(typescript@7.0.2))(typescript@7.0.2)
+      '@trpc/server': 11.37.2(fastify@5.12.8)(typescript@7.0.2)
       react: 19.3.1
       typescript: 7.0.2
 
@@ -3755,11 +3760,11 @@ snapshots:
     dependencies:
       undici-types: 7.24.6
 
-  '@types/react-dom@19.3.0(@types/react@19.3.0)':
+  '@types/react-dom@19.3.0(@types/react@19.3.4)':
     dependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.4
 
-  '@types/react@19.3.0':
+  '@types/react@19.3.4':
     dependencies:
       csstype: 3.2.3
 
@@ -3829,9 +3834,9 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitejs/plugin-react@6.2.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))':
+  '@vitejs/plugin-react@6.4.0(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))':
     dependencies:
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.2
       vite: 8.3.7(@types/node@24.19.4)(jiti@2.7.0)
     optionalDependencies:
       '@rolldown/plugin-babel': 0.3.2(@babel/core@7.29.7)(rolldown@1.2.19)(vite@8.3.7(@types/node@24.19.4)(jiti@2.7.0))
@@ -4583,11 +4588,11 @@ snapshots:
 
   pkce-challenge@5.0.1: {}
 
-  playwright-core@1.64.1: {}
+  playwright-core@1.66.1: {}
 
-  playwright@1.64.1:
+  playwright@1.66.1:
     dependencies:
-      playwright-core: 1.64.1
+      playwright-core: 1.66.1
 
   postcss@8.5.32:
     dependencies:
@@ -4633,27 +4638,27 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-draggable@5.0.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-draggable@5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.4
 
-  react-grid-layout@3.1.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-grid-layout@3.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      react-draggable: 5.0.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react-resizable: 5.0.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react-draggable: 5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react-resizable: 5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - '@types/react'
 
-  react-resizable@5.0.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-resizable@5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      react-draggable: 5.0.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react-draggable: 5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - '@types/react'
 
