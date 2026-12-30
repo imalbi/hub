@@ -87,7 +87,7 @@ const sizes = [
   { name: '-4k', width: 3840, height: 2160 },
 ];
 for (const size of sizes) {
-  test(`Oggi with post-its at ${size.width}`, async ({ page }) => {
+  test(`Oggi with post-its at ${size.width}`, { tag: '@example' }, async ({ page }) => {
     await page.setViewportSize(size);
     await page.mouse.move(0, 0);
     await expect(page.getByRole('region', { name: 'Oggi', exact: true })).toHaveScreenshot(
@@ -110,7 +110,7 @@ for (const size of sizes) {
     await card.getByRole('textbox', { name: 'Testo del post-it' }).fill('Domani ripartire dalla review della 38');
     await expect(card.getByRole('button', { name: 'Oggi' })).toHaveAttribute('aria-pressed', 'true');
     await page.mouse.move(0, 0);
-    await expect(card.locator('[data-modal-panel]')).toHaveScreenshot(`notes-capture${size.name}${exampleSuffix}.png`, {
+    await expect(card.locator('[data-modal-panel]')).toHaveScreenshot(`notes-capture${size.name}.png`, {
       animations: 'disabled',
     });
   });

@@ -42,6 +42,10 @@ const deskUse = {
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
 };
 
+// The example pass repeats only the tests the example module changes, tagged `@example`; the public pass has run the
+// others. `scripts/test-e2e-example.test.ts` lists both passes without this filter, so no test is left out of both.
+const exampleOnly = examples && process.env.HUB_E2E_EXAMPLE_ALL !== '1' ? /modules\.spec\.ts|@example/ : undefined;
+
 export default defineConfig({
   testDir: './tests',
   // Set per job by `scripts/test-e2e.ts`: Playwright empties this folder at its start.
@@ -79,6 +83,7 @@ export default defineConfig({
               'audio-error.spec.ts',
               'wake.spec.ts',
             ],
+      grep: exampleOnly,
       use: { baseURL: PHONE_URL, storageState: DECK_STATE, ...deckViewport },
     },
     {
@@ -87,7 +92,7 @@ export default defineConfig({
       testMatch: privateFolder
         ? []
         : examples
-          ? // Only specs whose result changes with a module installed; the rest would repeat the public pass.
+          ? // Files with tests whose result changes with a module installed: `exampleOnly` picks those tests.
             [
               'modules.spec.ts',
               'settings.spec.ts',
@@ -180,6 +185,7 @@ export default defineConfig({
               'kept.spec.ts',
               'settings.visual.spec.ts',
             ],
+      grep: exampleOnly,
       use: deskUse,
     },
     ...(examples

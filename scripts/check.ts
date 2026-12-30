@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { resolve } from 'node:path';
 import { defaultModuleRoots } from '../apps/server/src/core/discovery.ts';
 import { findModules } from './check-modules.ts';
 import {
@@ -41,14 +42,16 @@ export async function runCheck() {
     process.stdout.write('check: skipped (cached)\n');
     return 0;
   }
-  // Two at a time: the modules take about as long as everything else together, and a failure stops both.
+  // The two long ones beside the quick ones in a row; a failure stops the others.
+  // Every test file is a process of its own: Node keeps the compiled code here between them.
+  const env = { NODE_COMPILE_CACHE: resolve('node_modules/.cache/node-compile'), ...process.env };
   const running = new Set<ChildProcess>();
   let failed = 0;
   async function lane(steps: string[]) {
     for (const step of steps) {
       if (failed) return;
       const started = Date.now();
-      const child = spawn('pnpm', [step], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      const child = spawn('pnpm', [step], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env });
       running.add(child);
       // Whole blocks, so two steps never mix their lines.
       const output: Buffer[] = [];
@@ -72,7 +75,7 @@ export async function runCheck() {
     process.exit(signal === 'SIGINT' ? 130 : 143);
   };
   process.on('SIGINT', interrupted).on('SIGTERM', interrupted);
-  await Promise.all([lane(['check:modules']), lane(['guard', 'typecheck', 'lint', 'format:check', 'test'])]);
+  await Promise.all([lane(['guard', 'typecheck', 'lint', 'format:check']), lane(['check:modules']), lane(['test'])]);
   process.off('SIGINT', interrupted).off('SIGTERM', interrupted);
   if (failed) return failed;
   if (stamps && startHash) {

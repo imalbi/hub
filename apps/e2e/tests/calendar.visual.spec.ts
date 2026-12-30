@@ -19,7 +19,7 @@ const sizes = [
   { name: '-4k', width: 3840, height: 2160 },
 ];
 for (const size of sizes) {
-  test(`the month at ${size.width}`, async ({ page }) => {
+  test(`the month at ${size.width}`, { tag: '@example' }, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto('/desk/calendar');
     await page.getByRole('button', { name: 'giovedì 19 novembre' }).click({ position: { x: 20, y: 6 } });

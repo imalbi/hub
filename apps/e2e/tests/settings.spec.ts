@@ -411,86 +411,95 @@ async function clearExample(pc: APIRequestContext) {
 }
 
 if (example) {
-  test('a field shows its Italian title as name and its help as description, with the fallback when unset', async ({
-    page,
-  }) => {
-    await page.goto('/desk/settings/hello');
-    await expect(
-      page.getByText('Se lo spegni perdi: un saluto di esempio, utile per scrivere un modulo nuovo.', { exact: true }),
-    ).toBeVisible();
-    const greeting = page.getByRole('textbox', { name: 'Saluto', exact: true });
-    await expect(greeting).toHaveAccessibleDescription(/La frase che il modulo mostra\./);
-    const interval = page.getByRole('group', { name: 'Intervallo', exact: true });
-    await expect(interval).toHaveAccessibleDescription(/Ogni quanto ripete il saluto\./);
-    // Unset with a default: the fallback is named, through the option label for a choice.
-    await expect(interval).toHaveAccessibleDescription(/Predefinito: 15 minuti/);
-    await expect(page.getByRole('button', { name: /^Luogo:/ })).toHaveAccessibleDescription(/Predefinito: In sede/);
-    // Optional with no default.
-    await expect(page.getByRole('textbox', { name: 'Soprannome', exact: true })).toHaveAccessibleDescription(
-      /Non impostato/,
-    );
-  });
+  test(
+    'a field shows its Italian title as name and its help as description, with the fallback when unset',
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.goto('/desk/settings/hello');
+      await expect(
+        page.getByText('Se lo spegni perdi: un saluto di esempio, utile per scrivere un modulo nuovo.', {
+          exact: true,
+        }),
+      ).toBeVisible();
+      const greeting = page.getByRole('textbox', { name: 'Saluto', exact: true });
+      await expect(greeting).toHaveAccessibleDescription(/La frase che il modulo mostra\./);
+      const interval = page.getByRole('group', { name: 'Intervallo', exact: true });
+      await expect(interval).toHaveAccessibleDescription(/Ogni quanto ripete il saluto\./);
+      // Unset with a default: the fallback is named, through the option label for a choice.
+      await expect(interval).toHaveAccessibleDescription(/Predefinito: 15 minuti/);
+      await expect(page.getByRole('button', { name: /^Luogo:/ })).toHaveAccessibleDescription(/Predefinito: In sede/);
+      // Optional with no default.
+      await expect(page.getByRole('textbox', { name: 'Soprannome', exact: true })).toHaveAccessibleDescription(
+        /Non impostato/,
+      );
+    },
+  );
 
-  test('the first step on an unset number starts from the default on screen', async ({ page }) => {
+  test('the first step on an unset number starts from the default on screen', { tag: '@example' }, async ({ page }) => {
     await page.goto('/desk/settings/hello');
     const interval = page.getByRole('group', { name: 'Intervallo', exact: true });
     await interval.getByRole('button', { name: 'Aumenta Intervallo' }).click();
     await expect(interval.getByRole('status')).toHaveText(/^16 /);
   });
 
-  test('picking a labelled number saves the number and nothing unset is written', async ({ page, pc }) => {
-    try {
-      await page.goto('/desk/settings/hello');
-      await page.getByRole('button', { name: /^Luogo:/ }).click();
-      await page.getByRole('option', { name: 'Ibrido' }).click();
-      await saveDraft(page);
-      // Only what the owner set: no `repeatMinutes`, no `nickname`, no other default.
-      expect(await savedValue(pc, 'hello')).toEqual({ place: 3 });
-    } finally {
-      await clearExample(pc);
-    }
-  });
+  test(
+    'picking a labelled number saves the number and nothing unset is written',
+    { tag: '@example' },
+    async ({ page, pc }) => {
+      try {
+        await page.goto('/desk/settings/hello');
+        await page.getByRole('button', { name: /^Luogo:/ }).click();
+        await page.getByRole('option', { name: 'Ibrido' }).click();
+        await saveDraft(page);
+        // Only what the owner set: no `repeatMinutes`, no `nickname`, no other default.
+        expect(await savedValue(pc, 'hello')).toEqual({ place: 3 });
+      } finally {
+        await clearExample(pc);
+      }
+    },
+  );
 
-  test('a map of numbers is rows: add, change and remove save exactly that map; a bad key holds Salva', async ({
-    page,
-    pc,
-  }) => {
-    // Two saves, each restarting Hub.
-    test.setTimeout(90_000);
-    try {
-      await page.goto('/desk/settings/hello');
-      const save = page.getByRole('button', { name: 'Salva e riavvia' });
-      const add = page.getByRole('button', { name: 'Aggiungi: Pesi' });
-      await add.click();
-      // A new row has no key yet: refused before anything is saved.
-      await expect(page.getByRole('alert').filter({ hasText: 'La chiave non può essere vuota.' })).toBeVisible();
-      await page.getByRole('textbox', { name: 'Pesi: chiave, riga 1' }).fill('alfa');
-      await page.getByRole('button', { name: 'Aumenta alfa' }).click();
-      await page.getByRole('button', { name: 'Aumenta alfa' }).click();
-      await add.click();
-      await page.getByRole('textbox', { name: 'Pesi: chiave, riga 2' }).fill('alfa');
-      await expect(page.getByRole('alert').filter({ hasText: "c'è già" })).toBeVisible();
-      await expect(save).toBeDisabled();
-      await page.getByRole('textbox', { name: 'Pesi: chiave, riga 2' }).fill('beta');
-      await expect(save).toBeEnabled();
-      await saveDraft(page);
-      expect(await savedValue(pc, 'hello')).toEqual({ weights: { alfa: 0.2, beta: 0 } });
+  test(
+    'a map of numbers is rows: add, change and remove save exactly that map; a bad key holds Salva',
+    { tag: '@example' },
+    async ({ page, pc }) => {
+      // Two saves, each restarting Hub.
+      test.setTimeout(90_000);
+      try {
+        await page.goto('/desk/settings/hello');
+        const save = page.getByRole('button', { name: 'Salva e riavvia' });
+        const add = page.getByRole('button', { name: 'Aggiungi: Pesi' });
+        await add.click();
+        // A new row has no key yet: refused before anything is saved.
+        await expect(page.getByRole('alert').filter({ hasText: 'La chiave non può essere vuota.' })).toBeVisible();
+        await page.getByRole('textbox', { name: 'Pesi: chiave, riga 1' }).fill('alfa');
+        await page.getByRole('button', { name: 'Aumenta alfa' }).click();
+        await page.getByRole('button', { name: 'Aumenta alfa' }).click();
+        await add.click();
+        await page.getByRole('textbox', { name: 'Pesi: chiave, riga 2' }).fill('alfa');
+        await expect(page.getByRole('alert').filter({ hasText: "c'è già" })).toBeVisible();
+        await expect(save).toBeDisabled();
+        await page.getByRole('textbox', { name: 'Pesi: chiave, riga 2' }).fill('beta');
+        await expect(save).toBeEnabled();
+        await saveDraft(page);
+        expect(await savedValue(pc, 'hello')).toEqual({ weights: { alfa: 0.2, beta: 0 } });
 
-      await page.reload();
-      await page.getByRole('button', { name: 'Aumenta alfa' }).click();
-      await page.getByRole('button', { name: 'Rimuovi beta' }).click();
-      await saveDraft(page);
-      expect(await savedValue(pc, 'hello')).toEqual({ weights: { alfa: 0.3 } });
-    } finally {
-      await clearExample(pc);
-    }
-  });
+        await page.reload();
+        await page.getByRole('button', { name: 'Aumenta alfa' }).click();
+        await page.getByRole('button', { name: 'Rimuovi beta' }).click();
+        await saveDraft(page);
+        expect(await savedValue(pc, 'hello')).toEqual({ weights: { alfa: 0.3 } });
+      } finally {
+        await clearExample(pc);
+      }
+    },
+  );
 
   for (const size of [
     { width: 1920, height: 1080 },
     { width: 3840, height: 2160 },
   ]) {
-    test(`Avanzate fits its panel at ${size.width}x${size.height}`, async ({ page }) => {
+    test(`Avanzate fits its panel at ${size.width}x${size.height}`, { tag: '@example' }, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto('/desk/settings/hello');
       const panel = page.getByRole('region', { name: 'Avanzate' });
@@ -508,7 +517,7 @@ if (example) {
     });
   }
 
-  test('a long module page scrolls only inside the desk, never the document', async ({ page }) => {
+  test('a long module page scrolls only inside the desk, never the document', { tag: '@example' }, async ({ page }) => {
     // Screen-reader-only live regions are absolutely positioned: without a containing block inside the
     // scroller they were placed against the body and stretched the document, so the page had two scrollbars.
     await page.setViewportSize({ width: 1280, height: 500 });
@@ -521,7 +530,7 @@ if (example) {
     expect(sizes.document).toBeLessThanOrEqual(sizes.viewport);
   });
 
-  test('broken JSON in an advanced block holds Salva until it parses again', async ({ page }) => {
+  test('broken JSON in an advanced block holds Salva until it parses again', { tag: '@example' }, async ({ page }) => {
     await page.goto('/desk/settings/hello');
     const save = page.getByRole('button', { name: 'Salva e riavvia' });
     // The switch makes the draft dirty on its own, so only the broken JSON can be what holds Salva back.
@@ -540,61 +549,69 @@ if (example) {
   });
 
   for (const width of [1440, 1920, 3840]) {
-    test(`word-map chips share control typography and row height at ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1920 ? 1080 : 900 });
-      await page.goto('/desk/settings/hello');
-      await page.getByRole('button', { name: 'Aggiungi: Categorie' }).click();
-      const key = page.getByRole('textbox', { name: 'Categorie: chiave, riga 1' });
-      await key.fill('alfa');
-      const tags = page.getByRole('combobox', { name: 'Categorie: valore, riga 1' });
-      const keyHeight = await key.locator('xpath=..').evaluate((el) => el.getBoundingClientRect().height);
-      const emptyHeight = await tags.evaluate((el) => el.closest('.cursor-text')?.getBoundingClientRect().height);
-      expect.soft(emptyHeight).toBeCloseTo(keyHeight, 0);
-      await tags.fill('primo');
-      await tags.press('Enter');
-      const chip = page.getByRole('listitem', { name: 'primo', exact: true });
-      await expect(chip).toBeVisible();
-      const font = await page
-        .getByRole('textbox', { name: 'Saluto', exact: true })
-        .evaluate((el) => getComputedStyle(el).fontSize);
-      await expect.soft(chip).toHaveCSS('font-size', font);
-      await expect.soft(tags).toHaveCSS('font-size', font);
-      const heights = await tags.evaluate((el) => {
-        const box = el.closest('.cursor-text');
-        if (!box) throw new Error('Missing tag box');
-        return box.getBoundingClientRect().height;
-      });
-      expect.soft(heights).toBeGreaterThanOrEqual(keyHeight);
-      if (width === 3840) expect(heights).toBeCloseTo(keyHeight, 0);
-      expect(await contrastRatio(chip)).toBeGreaterThanOrEqual(4.5);
-      await tags.press('Tab');
-      await page.keyboard.press('Shift+Tab');
-      await expect(tags).toBeFocused();
-      await expect(page.getByText('1 aggiunto', { exact: true })).toBeVisible();
-      await tags.press('Backspace');
-      await page.keyboard.press('Delete');
-      await expect(chip).toHaveCount(0);
-    });
+    test(
+      `word-map chips share control typography and row height at ${width}`,
+      { tag: '@example' },
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1920 ? 1080 : 900 });
+        await page.goto('/desk/settings/hello');
+        await page.getByRole('button', { name: 'Aggiungi: Categorie' }).click();
+        const key = page.getByRole('textbox', { name: 'Categorie: chiave, riga 1' });
+        await key.fill('alfa');
+        const tags = page.getByRole('combobox', { name: 'Categorie: valore, riga 1' });
+        const keyHeight = await key.locator('xpath=..').evaluate((el) => el.getBoundingClientRect().height);
+        const emptyHeight = await tags.evaluate((el) => el.closest('.cursor-text')?.getBoundingClientRect().height);
+        expect.soft(emptyHeight).toBeCloseTo(keyHeight, 0);
+        await tags.fill('primo');
+        await tags.press('Enter');
+        const chip = page.getByRole('listitem', { name: 'primo', exact: true });
+        await expect(chip).toBeVisible();
+        const font = await page
+          .getByRole('textbox', { name: 'Saluto', exact: true })
+          .evaluate((el) => getComputedStyle(el).fontSize);
+        await expect.soft(chip).toHaveCSS('font-size', font);
+        await expect.soft(tags).toHaveCSS('font-size', font);
+        const heights = await tags.evaluate((el) => {
+          const box = el.closest('.cursor-text');
+          if (!box) throw new Error('Missing tag box');
+          return box.getBoundingClientRect().height;
+        });
+        expect.soft(heights).toBeGreaterThanOrEqual(keyHeight);
+        if (width === 3840) expect(heights).toBeCloseTo(keyHeight, 0);
+        expect(await contrastRatio(chip)).toBeGreaterThanOrEqual(4.5);
+        await tags.press('Tab');
+        await page.keyboard.press('Shift+Tab');
+        await expect(tags).toBeFocused();
+        await expect(page.getByText('1 aggiunto', { exact: true })).toBeVisible();
+        await tags.press('Backspace');
+        await page.keyboard.press('Delete');
+        await expect(chip).toHaveCount(0);
+      },
+    );
   }
 
-  test('a stepper, a select, a multi-select and a text input share height and text size', async ({ page }) => {
-    await page.goto('/desk/settings/hello');
-    const controls = [
-      page.getByRole('group', { name: 'Intervallo', exact: true }),
-      page.getByRole('button', { name: /^Luogo:/ }),
-      page.getByRole('button', { name: /^Luoghi accettati:/ }),
-      page.getByRole('textbox', { name: 'Saluto', exact: true }).locator('xpath=..'),
-    ];
-    const measured = [];
-    for (const control of controls) {
-      await expect(control).toBeVisible();
-      const box = await control.boundingBox();
-      const size = await control.evaluate((el) => getComputedStyle(el).fontSize);
-      measured.push({ height: Math.round(box?.height ?? 0), size });
-    }
-    expect(new Set(measured.map((entry) => entry.height)).size, JSON.stringify(measured)).toBe(1);
-    expect(new Set(measured.map((entry) => entry.size)).size, JSON.stringify(measured)).toBe(1);
-  });
+  test(
+    'a stepper, a select, a multi-select and a text input share height and text size',
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.goto('/desk/settings/hello');
+      const controls = [
+        page.getByRole('group', { name: 'Intervallo', exact: true }),
+        page.getByRole('button', { name: /^Luogo:/ }),
+        page.getByRole('button', { name: /^Luoghi accettati:/ }),
+        page.getByRole('textbox', { name: 'Saluto', exact: true }).locator('xpath=..'),
+      ];
+      const measured = [];
+      for (const control of controls) {
+        await expect(control).toBeVisible();
+        const box = await control.boundingBox();
+        const size = await control.evaluate((el) => getComputedStyle(el).fontSize);
+        measured.push({ height: Math.round(box?.height ?? 0), size });
+      }
+      expect(new Set(measured.map((entry) => entry.height)).size, JSON.stringify(measured)).toBe(1);
+      expect(new Set(measured.map((entry) => entry.size)).size, JSON.stringify(measured)).toBe(1);
+    },
+  );
 }
 
 if (example) {
@@ -602,133 +619,135 @@ if (example) {
     ['with nothing kept', false],
     ['that still keeps the old list of modules', true],
   ] as const)
-    test(`post-it keeps its snapshot without a link when its module is off, on a device ${device}`, async ({
-      page,
-      pc,
-    }) => {
-      test.setTimeout(90_000);
-      const added = await pc.post('/trpc/notes.add', {
-        data: {
-          text: 'Saluto conservato',
-          about: { source: 'hello-greetings', id: '1', title: 'Ciao dal modulo di esempio' },
-        },
-      });
-      const note = (await added.json()).result.data;
-      const addedSecond = await pc.post('/trpc/notes.add', {
-        data: { text: 'Secondo saluto', about: { source: 'hello-greetings', id: '2', title: 'Ciao a tutti' } },
-      });
-      const secondNote = (await addedSecond.json()).result.data;
-      let releaseEnabled = () => {};
-      const enabledGate = new Promise<void>((resolve) => {
-        releaseEnabled = resolve;
-      });
-      try {
-        await pc.post('/trpc/layout.save', {
-          data: { zone: 'overview', items: [{ widget: 'notes', size: 'wide', x: 0, y: 0 }] },
+    test(
+      `post-it keeps its snapshot without a link when its module is off, on a device ${device}`,
+      { tag: '@example' },
+      async ({ page, pc }) => {
+        test.setTimeout(90_000);
+        const added = await pc.post('/trpc/notes.add', {
+          data: {
+            text: 'Saluto conservato',
+            about: { source: 'hello-greetings', id: '1', title: 'Ciao dal modulo di esempio' },
+          },
         });
-        await saveSwitch(page, 'hello');
-        await page.goto('/icon.svg');
-        await page.evaluate(() => void indexedDB.deleteDatabase('hub-kept'));
-        if (oldList) {
-          // The list as it was before the switch, from a visit the server answered with it.
-          const old = [...(await (await pc.get('/trpc/modules.enabled')).json()).result.data, 'hello'];
-          await page.route('**/trpc/modules.enabled*', (route) => route.fulfill({ json: { result: { data: old } } }));
-          await page.goto('/desk');
-          await expect(page.getByRole('link', { name: 'Esempio' }).first()).toBeVisible();
-          await page.waitForTimeout(1500);
+        const note = (await added.json()).result.data;
+        const addedSecond = await pc.post('/trpc/notes.add', {
+          data: { text: 'Secondo saluto', about: { source: 'hello-greetings', id: '2', title: 'Ciao a tutti' } },
+        });
+        const secondNote = (await addedSecond.json()).result.data;
+        let releaseEnabled = () => {};
+        const enabledGate = new Promise<void>((resolve) => {
+          releaseEnabled = resolve;
+        });
+        try {
+          await pc.post('/trpc/layout.save', {
+            data: { zone: 'overview', items: [{ widget: 'notes', size: 'wide', x: 0, y: 0 }] },
+          });
+          await saveSwitch(page, 'hello');
           await page.goto('/icon.svg');
-          await page.unroute('**/trpc/modules.enabled*');
+          await page.evaluate(() => void indexedDB.deleteDatabase('hub-kept'));
+          if (oldList) {
+            // The list as it was before the switch, from a visit the server answered with it.
+            const old = [...(await (await pc.get('/trpc/modules.enabled')).json()).result.data, 'hello'];
+            await page.route('**/trpc/modules.enabled*', (route) => route.fulfill({ json: { result: { data: old } } }));
+            await page.goto('/desk');
+            await expect(page.getByRole('link', { name: 'Esempio' }).first()).toBeVisible();
+            await page.waitForTimeout(1500);
+            await page.goto('/icon.svg');
+            await page.unroute('**/trpc/modules.enabled*');
+          }
+          const failed = 'Alcuni dati non si sono caricati';
+          await page.addInitScript((text) => {
+            new MutationObserver(() => {
+              if (document.body?.innerText.includes(text)) Object.assign(window, { sawFailure: true });
+            }).observe(document, { childList: true, subtree: true });
+          }, failed);
+          await page.route('**/trpc/*modules.enabled*', async (route) => {
+            await enabledGate;
+            await route.continue();
+          });
+          const errors: string[] = [];
+          const failedResponses: string[] = [];
+          const lookups: string[] = [];
+          page.on('request', (request) => {
+            if (request.url().includes('hello.getRecord')) lookups.push(request.url());
+          });
+          page.on('response', (response) => {
+            if (response.status() === 404) failedResponses.push(response.url());
+          });
+          page.on('pageerror', (error) => errors.push(error.message));
+          page.on('console', (message) => {
+            if (message.type() === 'error') errors.push(message.text());
+          });
+          await page.goto('/desk', { waitUntil: 'domcontentloaded' });
+          const card = page
+            .getByRole('region', { name: 'Post-it', exact: true })
+            .locator('li')
+            .filter({ hasText: 'Saluto conservato' });
+          await expect(card.getByText('Ciao dal modulo di esempio')).toBeVisible();
+          if (!oldList) await expect(card.getByRole('link')).toHaveCount(0);
+          const enabledResponse = page.waitForResponse((response) => response.url().includes('modules.enabled'));
+          releaseEnabled();
+          await enabledResponse;
+          if (oldList) {
+            // The old list asks a module that is gone; what the owner sees is the snapshot, and no failure.
+            expect(lookups.length).toBeGreaterThan(0);
+            await expect.poll(() => failedResponses.length).toBeGreaterThan(0);
+            await page.waitForTimeout(1000);
+          } else {
+            expect(lookups).toEqual([]);
+            expect(errors, `404 responses: ${failedResponses.join(', ')}`).toEqual([]);
+          }
+          await expect(card.getByText('Ciao dal modulo di esempio')).toBeVisible();
+          await expect(card.getByRole('link')).toHaveCount(0);
+          expect(await page.evaluate(() => 'sawFailure' in window)).toBe(false);
+        } finally {
+          releaseEnabled();
+          await ensureOn(pc, 'hello');
+          await pc.post('/trpc/notes.remove', { data: { id: note.id } });
+          await pc.post('/trpc/notes.remove', { data: { id: secondNote.id } });
+          await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
         }
-        const failed = 'Alcuni dati non si sono caricati';
-        await page.addInitScript((text) => {
-          new MutationObserver(() => {
-            if (document.body?.innerText.includes(text)) Object.assign(window, { sawFailure: true });
-          }).observe(document, { childList: true, subtree: true });
-        }, failed);
-        await page.route('**/trpc/*modules.enabled*', async (route) => {
-          await enabledGate;
-          await route.continue();
-        });
-        const errors: string[] = [];
-        const failedResponses: string[] = [];
-        const lookups: string[] = [];
-        page.on('request', (request) => {
-          if (request.url().includes('hello.getRecord')) lookups.push(request.url());
-        });
-        page.on('response', (response) => {
-          if (response.status() === 404) failedResponses.push(response.url());
-        });
-        page.on('pageerror', (error) => errors.push(error.message));
-        page.on('console', (message) => {
-          if (message.type() === 'error') errors.push(message.text());
-        });
-        await page.goto('/desk', { waitUntil: 'domcontentloaded' });
-        const card = page
-          .getByRole('region', { name: 'Post-it', exact: true })
-          .locator('li')
-          .filter({ hasText: 'Saluto conservato' });
-        await expect(card.getByText('Ciao dal modulo di esempio')).toBeVisible();
-        if (!oldList) await expect(card.getByRole('link')).toHaveCount(0);
-        const enabledResponse = page.waitForResponse((response) => response.url().includes('modules.enabled'));
-        releaseEnabled();
-        await enabledResponse;
-        if (oldList) {
-          // The old list asks a module that is gone; what the owner sees is the snapshot, and no failure.
-          expect(lookups.length).toBeGreaterThan(0);
-          await expect.poll(() => failedResponses.length).toBeGreaterThan(0);
-          await page.waitForTimeout(1000);
-        } else {
-          expect(lookups).toEqual([]);
-          expect(errors, `404 responses: ${failedResponses.join(', ')}`).toEqual([]);
-        }
-        await expect(card.getByText('Ciao dal modulo di esempio')).toBeVisible();
-        await expect(card.getByRole('link')).toHaveCount(0);
-        expect(await page.evaluate(() => 'sawFailure' in window)).toBe(false);
+      },
+    );
+  test(
+    'switching the example module off hides it everywhere after the restart, and on brings it and its data back',
+    { tag: '@example' },
+    async ({ page, pc }) => {
+      const rail = page.getByRole('navigation', { name: 'Zone' });
+      const count = async () => {
+        const state = data(await (await pc.get('/trpc/hello.state')).json());
+        if (!isRecord(state) || typeof state.count !== 'number') throw new Error('no count');
+        return state.count;
+      };
+      await pc.post('/trpc/hello.greet', { data: {} });
+      const before = await count();
+      expect(before).toBeGreaterThan(0);
+      try {
+        await page.goto('/desk');
+        await expect(rail.getByRole('link', { name: 'Esempio', exact: true })).toBeVisible();
+        await expect(rail.getByRole('link', { name: 'Lavoro', exact: true })).toBeVisible();
+
+        await saveSwitch(page, 'hello');
+        await expect(rail.getByRole('link', { name: 'Esempio', exact: true })).toHaveCount(0, RESTARTED);
+        // Its section was the only one on Lavoro, so the zone goes with it.
+        await expect(rail.getByRole('link', { name: 'Lavoro', exact: true })).toHaveCount(0);
+        await page.goto('/desk');
+        await page.getByRole('button', { name: 'Modifica', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Aggiungi Esempio', exact: true })).toHaveCount(0);
+        await page.goto('/desk/hello');
+        await expect(page.getByText('Pagina non trovata')).toBeVisible();
+
+        await saveSwitch(page, 'hello');
+        await expect(rail.getByRole('link', { name: 'Esempio', exact: true })).toBeVisible(RESTARTED);
+        await expect(rail.getByRole('link', { name: 'Lavoro', exact: true })).toBeVisible();
+        // Its database file was not touched while it was off.
+        expect(await count()).toBe(before);
       } finally {
-        releaseEnabled();
         await ensureOn(pc, 'hello');
-        await pc.post('/trpc/notes.remove', { data: { id: note.id } });
-        await pc.post('/trpc/notes.remove', { data: { id: secondNote.id } });
-        await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
       }
-    });
-  test('switching the example module off hides it everywhere after the restart, and on brings it and its data back', async ({
-    page,
-    pc,
-  }) => {
-    const rail = page.getByRole('navigation', { name: 'Zone' });
-    const count = async () => {
-      const state = data(await (await pc.get('/trpc/hello.state')).json());
-      if (!isRecord(state) || typeof state.count !== 'number') throw new Error('no count');
-      return state.count;
-    };
-    await pc.post('/trpc/hello.greet', { data: {} });
-    const before = await count();
-    expect(before).toBeGreaterThan(0);
-    try {
-      await page.goto('/desk');
-      await expect(rail.getByRole('link', { name: 'Esempio', exact: true })).toBeVisible();
-      await expect(rail.getByRole('link', { name: 'Lavoro', exact: true })).toBeVisible();
-
-      await saveSwitch(page, 'hello');
-      await expect(rail.getByRole('link', { name: 'Esempio', exact: true })).toHaveCount(0, RESTARTED);
-      // Its section was the only one on Lavoro, so the zone goes with it.
-      await expect(rail.getByRole('link', { name: 'Lavoro', exact: true })).toHaveCount(0);
-      await page.goto('/desk');
-      await page.getByRole('button', { name: 'Modifica', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Aggiungi Esempio', exact: true })).toHaveCount(0);
-      await page.goto('/desk/hello');
-      await expect(page.getByText('Pagina non trovata')).toBeVisible();
-
-      await saveSwitch(page, 'hello');
-      await expect(rail.getByRole('link', { name: 'Esempio', exact: true })).toBeVisible(RESTARTED);
-      await expect(rail.getByRole('link', { name: 'Lavoro', exact: true })).toBeVisible();
-      // Its database file was not touched while it was off.
-      expect(await count()).toBe(before);
-    } finally {
-      await ensureOn(pc, 'hello');
-    }
-  });
+    },
+  );
 }
 
 test('settings details keep the section rail without a redundant back link', async ({ page }) => {
@@ -744,56 +763,60 @@ for (const viewport of [
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`settings sections fit horizontally at ${viewport.width}x${viewport.height}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.goto('/desk/settings/appearance');
-    const navigation = page.getByRole('navigation', { name: 'Sezioni' });
-    await expect(navigation.getByRole('link', { name: 'Temi Attivo', exact: true })).toBeVisible();
-    const routes = await navigation
-      .getByRole('link')
-      .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-    const section = page.locator('main section.overflow-y-auto');
-    for (const route of routes) {
-      if (!route) throw new Error('Settings link has no route');
-      await page.goto(route);
-      if (route.endsWith('/appearance')) {
-        await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeChecked();
-      } else if (route.endsWith('/core')) {
-        await expect(page.getByText('Job simultanei', { exact: true })).toBeVisible();
-      } else if (route.endsWith('/privacy')) {
-        await expect(page.getByRole('switch', { name: 'Calendario: chat di Hub' })).toBeVisible();
-      } else if (route.endsWith('/catalog')) {
-        await expect(page.getByRole('textbox')).toBeVisible();
-      } else {
-        await expect(page.getByRole('switch', { name: 'Modulo attivo' })).toBeVisible();
-      }
-      await page.evaluate(() => document.fonts.ready);
-      const geometry = await section.evaluate((element) => ({
-        client: element.clientWidth,
-        scroll: element.scrollWidth,
-        gutter: getComputedStyle(element).scrollbarGutter,
-      }));
-      expect.soft(geometry.scroll, `${route}: ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(geometry.client);
-      expect(geometry.gutter).toBe('stable');
-      if (route.endsWith('/appearance')) {
-        const activeRow = page.locator('label', { has: page.getByRole('radio', { name: 'Scuro', exact: true }) });
-        await expect(activeRow).toBeVisible();
-        for (const text of ['Scuro', 'neutro']) {
-          expect(await contrastRatio(activeRow.getByText(text, { exact: true }))).toBeGreaterThanOrEqual(4.5);
+  test(
+    `settings sections fit horizontally at ${viewport.width}x${viewport.height}`,
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/desk/settings/appearance');
+      const navigation = page.getByRole('navigation', { name: 'Sezioni' });
+      await expect(navigation.getByRole('link', { name: 'Temi Attivo', exact: true })).toBeVisible();
+      const routes = await navigation
+        .getByRole('link')
+        .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+      const section = page.locator('main section.overflow-y-auto');
+      for (const route of routes) {
+        if (!route) throw new Error('Settings link has no route');
+        await page.goto(route);
+        if (route.endsWith('/appearance')) {
+          await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeChecked();
+        } else if (route.endsWith('/core')) {
+          await expect(page.getByText('Job simultanei', { exact: true })).toBeVisible();
+        } else if (route.endsWith('/privacy')) {
+          await expect(page.getByRole('switch', { name: 'Calendario: chat di Hub' })).toBeVisible();
+        } else if (route.endsWith('/catalog')) {
+          await expect(page.getByRole('textbox')).toBeVisible();
+        } else {
+          await expect(page.getByRole('switch', { name: 'Modulo attivo' })).toBeVisible();
         }
-        const swatches = activeRow.locator('[data-theme]');
-        await expect(swatches.locator('span')).toHaveCount(5);
-        const bounds = await section.boundingBox();
-        if (!bounds) throw new Error('Settings section has no bounds');
-        for (const element of [activeRow, swatches]) {
-          const box = await element.boundingBox();
-          if (!box) throw new Error('Theme row has no bounds');
-          expect.soft(box.x).toBeGreaterThanOrEqual(bounds.x);
-          expect.soft(box.x + box.width).toBeLessThanOrEqual(bounds.x + geometry.client);
+        await page.evaluate(() => document.fonts.ready);
+        const geometry = await section.evaluate((element) => ({
+          client: element.clientWidth,
+          scroll: element.scrollWidth,
+          gutter: getComputedStyle(element).scrollbarGutter,
+        }));
+        expect.soft(geometry.scroll, `${route}: ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(geometry.client);
+        expect(geometry.gutter).toBe('stable');
+        if (route.endsWith('/appearance')) {
+          const activeRow = page.locator('label', { has: page.getByRole('radio', { name: 'Scuro', exact: true }) });
+          await expect(activeRow).toBeVisible();
+          for (const text of ['Scuro', 'neutro']) {
+            expect(await contrastRatio(activeRow.getByText(text, { exact: true }))).toBeGreaterThanOrEqual(4.5);
+          }
+          const swatches = activeRow.locator('[data-theme]');
+          await expect(swatches.locator('span')).toHaveCount(5);
+          const bounds = await section.boundingBox();
+          if (!bounds) throw new Error('Settings section has no bounds');
+          for (const element of [activeRow, swatches]) {
+            const box = await element.boundingBox();
+            if (!box) throw new Error('Theme row has no bounds');
+            expect.soft(box.x).toBeGreaterThanOrEqual(bounds.x);
+            expect.soft(box.x + box.width).toBeLessThanOrEqual(bounds.x + geometry.client);
+          }
         }
       }
-    }
-  });
+    },
+  );
 }
 
 for (const viewport of [

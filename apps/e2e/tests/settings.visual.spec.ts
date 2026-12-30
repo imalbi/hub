@@ -124,7 +124,7 @@ const people = [
 
 // The example module only adds a sidebar entry: one page shows it, the others would repeat the public pass.
 for (const { path, ready, file } of suffix ? pages.filter((p) => p.path === '/desk/settings/core') : pages) {
-  test(`${path} at 4K matches the baseline`, async ({ page }) => {
+  test(`${path} at 4K matches the baseline`, { tag: '@example' }, async ({ page }) => {
     if (path === '/desk/settings/calendar') await answerQueries(page, { 'calendar.people': people });
     await page.goto(path);
     await expect(page.getByText(ready).first()).toBeVisible();

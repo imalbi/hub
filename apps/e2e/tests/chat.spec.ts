@@ -1089,6 +1089,57 @@ test('a question left open for days is dated on the page and does not take the n
   }
 });
 
+test('the chat follows a prompt that grows before the scroll to the last message is reported', async ({
+  browser,
+  pc,
+}) => {
+  const deviceName = `iPhone Segue ${Date.now()}`;
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  await pc.post('/trpc/assistant.newConversation', { headers: { 'content-type': 'application/json' } });
+  const { context, page } = await pairPhoneAssistant(browser, pc, deviceName);
+  try {
+    await page.setViewportSize({ width: 390, height: 460 });
+    const answers = page.getByText('Hub controlla il PC dalla scrivania o dal telefono.');
+    for (const count of [1, 2, 3, 4]) {
+      await page.getByPlaceholder('Chiedi a Hub').fill('come funziona Hub?');
+      await page.getByRole('button', { name: 'Invia', exact: true }).click();
+      await expect(answers).toHaveCount(count);
+    }
+    // The streamed answer gives way to the saved one, which can be copied: measure once that is done.
+    await expect(page.getByRole('button', { name: 'Copia la risposta', exact: true })).toHaveCount(4);
+    const chat = page.locator('.overflow-y-auto').filter({ has: answers });
+    // How far from the end the chat rests once the prompt has grown, after a scroll of `delta` from the end.
+    const restAfter = (delta: number, sameFrame: boolean) =>
+      chat.evaluate(
+        async (scroller, { delta, sameFrame }) => {
+          const frames = async () => {
+            for (let i = 0; i < 3; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+            // Out of the frame: from here the scroll event comes before the resize, as it does while typing.
+            await new Promise((resolve) => setTimeout(resolve));
+          };
+          const extra = (value: string) => document.documentElement.style.setProperty('--phone-pill-extra', value);
+          extra('0px');
+          scroller.scrollTop = scroller.scrollHeight;
+          await frames();
+          scroller.scrollTop -= delta;
+          await frames();
+          if (sameFrame) scroller.scrollTop = scroller.scrollHeight;
+          extra('90px');
+          await frames();
+          return Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight);
+        },
+        { delta, sameFrame },
+      );
+    expect(await restAfter(10, true)).toBeLessThanOrEqual(1);
+    // Scrolled up by the owner: the chat stays where they are reading.
+    expect(await restAfter(120, false)).toBeGreaterThan(120);
+  } finally {
+    await revokeDevices(pc, deviceName);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+    await context.close();
+  }
+});
+
 test('the last message stays above the phone prompt while it grows', async ({ browser, pc }) => {
   const deviceName = `iPhone Fondo ${Date.now()}`;
   await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });

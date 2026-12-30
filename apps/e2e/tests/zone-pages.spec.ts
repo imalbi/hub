@@ -86,22 +86,24 @@ for (const { path, landmark } of surfacePages) {
   });
 }
 
-test('every desk page puts its frame top in the same place, with the island at the top inset when shown', async ({
-  page,
-}) => {
-  for (const { path, landmark } of pages) {
-    await page.goto(path);
-    await expect(page.getByRole(landmark.role, { name: landmark.name }).first()).toBeVisible();
-    await settled(page);
-    const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
-    const rem = deskRem(page.viewportSize()!.width);
-    const frame = (await page.locator('[data-page-surface]').boundingBox())!;
-    expect(Math.abs(frame.y - (mainTop + 1.875 * rem)), path).toBeLessThanOrEqual(1);
-    const island = page.locator('[data-page-island]');
-    if (await island.isVisible())
-      expect(Math.abs((await island.boundingBox())!.y - mainTop), path).toBeLessThanOrEqual(1);
-  }
-});
+test(
+  'every desk page puts its frame top in the same place, with the island at the top inset when shown',
+  { tag: '@example' },
+  async ({ page }) => {
+    for (const { path, landmark } of pages) {
+      await page.goto(path);
+      await expect(page.getByRole(landmark.role, { name: landmark.name }).first()).toBeVisible();
+      await settled(page);
+      const mainTop = await page.locator('main').evaluate((main) => parseFloat(getComputedStyle(main).paddingTop));
+      const rem = deskRem(page.viewportSize()!.width);
+      const frame = (await page.locator('[data-page-surface]').boundingBox())!;
+      expect(Math.abs(frame.y - (mainTop + 1.875 * rem)), path).toBeLessThanOrEqual(1);
+      const island = page.locator('[data-page-island]');
+      if (await island.isVisible())
+        expect(Math.abs((await island.boundingBox())!.y - mainTop), path).toBeLessThanOrEqual(1);
+    }
+  },
+);
 
 for (const { path, landmark } of pages) {
   test(`${path} is a page: no Modifica, no widget grid`, async ({ page }) => {
@@ -178,85 +180,93 @@ test('the content scrolls to the last row while the title stays fixed', async ({
 });
 
 if (examples) {
-  test('Dispositivi has two tabs: click and arrows switch them, the URL follows and a reload keeps the tab', async ({
-    page,
-  }) => {
-    await page.goto('/desk/devices');
-    const tabs = page.getByRole('tablist', { name: 'Sezioni' });
-    const devices = tabs.getByRole('tab', { name: 'Dispositivi' });
-    const hello = tabs.getByRole('tab', { name: 'Esempio' });
-    const indicator = tabs.locator('svg path').first();
-    async function indicatorDistance(tab: typeof devices) {
-      const tabBox = await tab.boundingBox();
-      if (!tabBox) throw new Error('tab has no box');
-      const indicatorX = await indicator.evaluate((element) => {
-        if (!(element instanceof SVGPathElement)) return Number.NaN;
-        const svg = element.ownerSVGElement;
-        return element.getBBox().x + (svg?.getBoundingClientRect().x ?? 0);
+  test(
+    'Dispositivi has two tabs: click and arrows switch them, the URL follows and a reload keeps the tab',
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.goto('/desk/devices');
+      const tabs = page.getByRole('tablist', { name: 'Sezioni' });
+      const devices = tabs.getByRole('tab', { name: 'Dispositivi' });
+      const hello = tabs.getByRole('tab', { name: 'Esempio' });
+      const indicator = tabs.locator('svg path').first();
+      async function indicatorDistance(tab: typeof devices) {
+        const tabBox = await tab.boundingBox();
+        if (!tabBox) throw new Error('tab has no box');
+        const indicatorX = await indicator.evaluate((element) => {
+          if (!(element instanceof SVGPathElement)) return Number.NaN;
+          const svg = element.ownerSVGElement;
+          return element.getBBox().x + (svg?.getBoundingClientRect().x ?? 0);
+        });
+        return Math.abs(indicatorX - tabBox.x);
+      }
+      await expect(tabs.getByRole('tab')).toHaveText(['Dispositivi', 'Esempio']);
+      await expect(devices).toHaveAttribute('aria-selected', 'true');
+      await expect.poll(() => indicatorDistance(devices)).toBeLessThan(4);
+      await expect(page.getByRole('tabpanel')).toContainText('Genera codice');
+      await expect(page).toHaveURL(/\/desk\/devices$/);
+      const entries = await page.evaluate(() => history.length);
+
+      await hello.click();
+      await expect(hello).toHaveAttribute('aria-selected', 'true');
+      await expect(page).toHaveURL(/\/desk\/devices\?tab=hello$/);
+      await expect.poll(() => indicatorDistance(hello)).toBeLessThan(4);
+      await expect(page.getByRole('tabpanel').getByRole('region', { name: 'Esempio', exact: true })).toBeVisible();
+      await expect(hello).toBeFocused();
+      await page.keyboard.press('ArrowLeft');
+      await expect(devices).toHaveAttribute('aria-selected', 'true');
+      await expect(devices).toBeFocused();
+      await expect(page).toHaveURL(/\/desk\/devices$/);
+      await page.keyboard.press('End');
+      await expect(hello).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Home');
+      await expect(devices).toHaveAttribute('aria-selected', 'true');
+      // A click replaces the history entry: no trail of tabs behind the back button.
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+
+      await hello.click();
+      await page.reload();
+      await expect(page.getByRole('tab', { name: 'Esempio' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page).toHaveURL(/\/desk\/devices\?tab=hello$/);
+    },
+  );
+
+  test(
+    'a deep link opens its tab and an unknown tab falls back to the first',
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.goto('/desk/devices?tab=hello');
+      await expect(page.getByRole('tab', { name: 'Esempio' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tabpanel').getByRole('region', { name: 'Esempio', exact: true })).toBeVisible();
+      await page.goto('/desk/devices?tab=nope');
+      await expect(page.getByRole('tab', { name: 'Dispositivi' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tabpanel')).toContainText('Genera codice');
+    },
+  );
+
+  test(
+    'a section turns a one-tab page into a page with a bar, and the tab bar matches the baseline',
+    { tag: '@example' },
+    async ({ page }) => {
+      await freezePomodoro(page);
+      await answerQueries(page, {
+        health: { ok: true, uptime: 42 },
+        'devices.list': [],
+        'agents.localCalls': [],
+        'agents.localCallsToday': 0,
       });
-      return Math.abs(indicatorX - tabBox.x);
-    }
-    await expect(tabs.getByRole('tab')).toHaveText(['Dispositivi', 'Esempio']);
-    await expect(devices).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => indicatorDistance(devices)).toBeLessThan(4);
-    await expect(page.getByRole('tabpanel')).toContainText('Genera codice');
-    await expect(page).toHaveURL(/\/desk\/devices$/);
-    const entries = await page.evaluate(() => history.length);
-
-    await hello.click();
-    await expect(hello).toHaveAttribute('aria-selected', 'true');
-    await expect(page).toHaveURL(/\/desk\/devices\?tab=hello$/);
-    await expect.poll(() => indicatorDistance(hello)).toBeLessThan(4);
-    await expect(page.getByRole('tabpanel').getByRole('region', { name: 'Esempio', exact: true })).toBeVisible();
-    await expect(hello).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
-    await expect(devices).toHaveAttribute('aria-selected', 'true');
-    await expect(devices).toBeFocused();
-    await expect(page).toHaveURL(/\/desk\/devices$/);
-    await page.keyboard.press('End');
-    await expect(hello).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('Home');
-    await expect(devices).toHaveAttribute('aria-selected', 'true');
-    // A click replaces the history entry: no trail of tabs behind the back button.
-    expect(await page.evaluate(() => history.length)).toBe(entries);
-
-    await hello.click();
-    await page.reload();
-    await expect(page.getByRole('tab', { name: 'Esempio' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page).toHaveURL(/\/desk\/devices\?tab=hello$/);
-  });
-
-  test('a deep link opens its tab and an unknown tab falls back to the first', async ({ page }) => {
-    await page.goto('/desk/devices?tab=hello');
-    await expect(page.getByRole('tab', { name: 'Esempio' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel').getByRole('region', { name: 'Esempio', exact: true })).toBeVisible();
-    await page.goto('/desk/devices?tab=nope');
-    await expect(page.getByRole('tab', { name: 'Dispositivi' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel')).toContainText('Genera codice');
-  });
-
-  test('a section turns a one-tab page into a page with a bar, and the tab bar matches the baseline', async ({
-    page,
-  }) => {
-    await freezePomodoro(page);
-    await answerQueries(page, {
-      health: { ok: true, uptime: 42 },
-      'devices.list': [],
-      'agents.localCalls': [],
-      'agents.localCallsToday': 0,
-    });
-    await page.goto('/desk/devices');
-    await expect(page.getByRole('tablist', { name: 'Sezioni' })).toBeVisible();
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-    });
-    await page.mouse.move(0, 0);
-    // The example row shows a greeting count that other example specs raise.
-    await expect(page).toHaveScreenshot('desk-devices-tabs.png', {
-      animations: 'disabled',
-      mask: [page.getByRole('group', { name: 'Esempio', exact: true })],
-    });
-  });
+      await page.goto('/desk/devices');
+      await expect(page.getByRole('tablist', { name: 'Sezioni' })).toBeVisible();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      await page.mouse.move(0, 0);
+      // The example row shows a greeting count that other example specs raise.
+      await expect(page).toHaveScreenshot('desk-devices-tabs.png', {
+        animations: 'disabled',
+        mask: [page.getByRole('group', { name: 'Esempio', exact: true })],
+      });
+    },
+  );
 } else {
   test('without a section Dispositivi shows no tab bar and ?tab= changes nothing', async ({ page }) => {
     await page.goto('/desk/devices?tab=hello');
@@ -426,49 +436,53 @@ test('shared scrolling has one horizontal padding owner and a stationary island'
   await page.screenshot({ path: testInfo.outputPath('system-scrolled.png'), animations: 'disabled' });
 });
 
-test('shared scrolling reserves gutters only on large settings and devices panes', async ({ page }) => {
-  for (const path of ['/desk/settings/core', '/desk/devices']) {
-    await page.goto(path);
-    const surface = page.locator('[data-page-surface]');
-    await expect(surface).toBeVisible();
-    const panes = surface.locator('.overflow-y-auto');
-    // The services column exists only when a module contributes device rows.
-    await expect(panes).toHaveCount(path === '/desk/devices' && !examples ? 1 : 2);
-    for (const pane of await panes.all()) {
-      await expect(pane).toHaveCSS('scrollbar-gutter', 'stable');
-      // Synthetic content exercises both scrollbar states without personal fixture data.
-      const widths = await pane.evaluate((element) => {
-        const probe = document.createElement('div');
-        probe.style.cssText = 'height:1px;flex-shrink:0;width:100%';
-        element.replaceChildren(probe);
-        const before = probe.getBoundingClientRect().width;
-        probe.style.height = '5000px';
-        const after = probe.getBoundingClientRect().width;
-        return { before, after, overflows: element.scrollHeight > element.clientHeight };
-      });
-      expect(widths.overflows).toBe(true);
-      expect(widths.after).toBe(widths.before);
+test(
+  'shared scrolling reserves gutters only on large settings and devices panes',
+  { tag: '@example' },
+  async ({ page }) => {
+    for (const path of ['/desk/settings/core', '/desk/devices']) {
+      await page.goto(path);
+      const surface = page.locator('[data-page-surface]');
+      await expect(surface).toBeVisible();
+      const panes = surface.locator('.overflow-y-auto');
+      // The services column exists only when a module contributes device rows.
+      await expect(panes).toHaveCount(path === '/desk/devices' && !examples ? 1 : 2);
+      for (const pane of await panes.all()) {
+        await expect(pane).toHaveCSS('scrollbar-gutter', 'stable');
+        // Synthetic content exercises both scrollbar states without personal fixture data.
+        const widths = await pane.evaluate((element) => {
+          const probe = document.createElement('div');
+          probe.style.cssText = 'height:1px;flex-shrink:0;width:100%';
+          element.replaceChildren(probe);
+          const before = probe.getBoundingClientRect().width;
+          probe.style.height = '5000px';
+          const after = probe.getBoundingClientRect().width;
+          return { before, after, overflows: element.scrollHeight > element.clientHeight };
+        });
+        expect(widths.overflows).toBe(true);
+        expect(widths.after).toBe(widths.before);
+      }
     }
-  }
-  await page.goto('/desk');
-  await expect(page.getByRole('region', { name: 'Widget', exact: true })).toBeVisible();
-  const smallGutters = await page
-    .locator('[data-widget]')
-    .evaluateAll((widgets) =>
-      widgets.flatMap((widget) =>
-        [...widget.querySelectorAll('*')]
-          .filter((element) => getComputedStyle(element).overflowY === 'auto')
-          .map((element) => getComputedStyle(element).scrollbarGutter),
-      ),
-    );
-  expect(smallGutters).toEqual([]);
+    await page.goto('/desk');
+    await expect(page.getByRole('region', { name: 'Widget', exact: true })).toBeVisible();
+    const smallGutters = await page
+      .locator('[data-widget]')
+      .evaluateAll((widgets) =>
+        widgets.flatMap((widget) =>
+          [...widget.querySelectorAll('*')]
+            .filter((element) => getComputedStyle(element).overflowY === 'auto')
+            .map((element) => getComputedStyle(element).scrollbarGutter),
+        ),
+      );
+    expect(smallGutters).toEqual([]);
 
-  await page.goto('/desk/settings/appearance');
-  await page.getByRole('button', { name: 'Crea un tema' }).click();
-  const form = page.getByRole('form', { name: 'Il tuo tema' });
-  await expect(form.locator('.overflow-y-auto')).toHaveCSS('scrollbar-gutter', 'auto');
-  await page.keyboard.press('Escape');
-});
+    await page.goto('/desk/settings/appearance');
+    await page.getByRole('button', { name: 'Crea un tema' }).click();
+    const form = page.getByRole('form', { name: 'Il tuo tema' });
+    await expect(form.locator('.overflow-y-auto')).toHaveCSS('scrollbar-gutter', 'auto');
+    await page.keyboard.press('Escape');
+  },
+);
 
 for (const viewport of [
   { width: 1440, height: 900 },
@@ -538,83 +552,90 @@ for (const viewport of [
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`core fill panes clip corners and separate content from tracks at ${viewport.width}x${viewport.height}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(viewport);
-    for (const path of ['/desk/settings/appearance', '/desk/devices', '/desk/calendar']) {
-      await page.goto(path);
-      const surface = page.locator('[data-page-surface]');
-      await expect(surface).toBeVisible();
-      if (path === '/desk/settings/appearance')
-        await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
-      if (path === '/desk/devices') await expect(page.getByRole('region', { name: 'Chi ha accesso' })).toBeVisible();
-      if (path === '/desk/calendar')
-        await page.getByRole('toolbar', { name: 'Vista' }).getByRole('button', { name: 'Agenda', exact: true }).click();
-      const panes = surface.locator('.overflow-y-auto');
-      await expect(panes).toHaveCount(
-        path === '/desk/settings/appearance' || (path === '/desk/devices' && examples) ? 2 : 1,
-      );
-      for (const pane of await panes.all()) {
-        const geometry = await pane.evaluate((element) => {
-          const settingsSection = element.tagName === 'SECTION' && location.pathname.startsWith('/desk/settings/');
-          const frame = settingsSection ? element.closest('[data-page-surface]') : element;
-          if (!frame) throw new Error('Missing pane clipping frame');
-          const style = getComputedStyle(element);
-          const clipStyle = getComputedStyle(frame);
-          return {
-            settingsSection,
-            clipRadius: parseFloat(clipStyle.borderTopRightRadius),
-            frameClip: clipStyle.clipPath,
-            radius: parseFloat(style.borderTopRightRadius),
-            clip: style.clipPath,
-            left: parseFloat(style.paddingLeft),
-            right: parseFloat(style.paddingRight),
-            gutter: style.scrollbarGutter,
-            width: element.clientWidth,
-            scrollWidth: element.scrollWidth,
-          };
-        });
+  test(
+    `core fill panes clip corners and separate content from tracks at ${viewport.width}x${viewport.height}`,
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.setViewportSize(viewport);
+      for (const path of ['/desk/settings/appearance', '/desk/devices', '/desk/calendar']) {
+        await page.goto(path);
+        const surface = page.locator('[data-page-surface]');
+        await expect(surface).toBeVisible();
+        if (path === '/desk/settings/appearance')
+          await expect(page.getByRole('radio', { name: 'Scuro', exact: true })).toBeVisible();
+        if (path === '/desk/devices') await expect(page.getByRole('region', { name: 'Chi ha accesso' })).toBeVisible();
+        if (path === '/desk/calendar')
+          await page
+            .getByRole('toolbar', { name: 'Vista' })
+            .getByRole('button', { name: 'Agenda', exact: true })
+            .click();
+        const panes = surface.locator('.overflow-y-auto');
+        await expect(panes).toHaveCount(
+          path === '/desk/settings/appearance' || (path === '/desk/devices' && examples) ? 2 : 1,
+        );
+        for (const pane of await panes.all()) {
+          const geometry = await pane.evaluate((element) => {
+            const settingsSection = element.tagName === 'SECTION' && location.pathname.startsWith('/desk/settings/');
+            const frame = settingsSection ? element.closest('[data-page-surface]') : element;
+            if (!frame) throw new Error('Missing pane clipping frame');
+            const style = getComputedStyle(element);
+            const clipStyle = getComputedStyle(frame);
+            return {
+              settingsSection,
+              clipRadius: parseFloat(clipStyle.borderTopRightRadius),
+              frameClip: clipStyle.clipPath,
+              radius: parseFloat(style.borderTopRightRadius),
+              clip: style.clipPath,
+              left: parseFloat(style.paddingLeft),
+              right: parseFloat(style.paddingRight),
+              gutter: style.scrollbarGutter,
+              width: element.clientWidth,
+              scrollWidth: element.scrollWidth,
+            };
+          });
 
-        expect.soft(geometry.gutter).toBe('stable');
-        expect.soft(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
-        const rem = deskRem(viewport.width);
-        expect.soft(geometry.radius).toBe(path === '/desk/calendar' || geometry.settingsSection ? 0 : 1.25 * rem);
-        expect
-          .soft(geometry.clip)
-          .toBe(path === '/desk/calendar' || geometry.settingsSection ? 'none' : `inset(0px round ${1.25 * rem}px)`);
-        if (geometry.settingsSection) {
-          expect(geometry.clipRadius).toBe(2 * rem);
-          expect(geometry.frameClip).toBe('none');
+          expect.soft(geometry.gutter).toBe('stable');
+          expect.soft(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
+          const rem = deskRem(viewport.width);
+          expect.soft(geometry.radius).toBe(path === '/desk/calendar' || geometry.settingsSection ? 0 : 1.25 * rem);
+          expect
+            .soft(geometry.clip)
+            .toBe(path === '/desk/calendar' || geometry.settingsSection ? 'none' : `inset(0px round ${1.25 * rem}px)`);
+          if (geometry.settingsSection) {
+            expect(geometry.clipRadius).toBe(2 * rem);
+            expect(geometry.frameClip).toBe('none');
+          }
+          expect
+            .soft(geometry.right)
+            .toBe(path === '/desk/devices' || geometry.settingsSection ? 1.5 * rem : 0.5 * rem);
+          const widths = await pane.evaluate((element) => {
+            const probe = document.createElement('div');
+            probe.style.cssText = 'height:1px;flex-shrink:0';
+            element.replaceChildren(probe);
+            const short = element.clientWidth;
+            probe.style.height = '5000px';
+            const tall = element.clientWidth;
+            element.scrollTop = element.scrollHeight;
+            const rect = element.getBoundingClientRect();
+            return {
+              short,
+              tall,
+              gutter: Math.round(element.getBoundingClientRect().width) - element.clientWidth,
+              overflows: element.scrollHeight > element.clientHeight,
+              topCornerOutside: !element.contains(document.elementFromPoint(rect.right - 1, rect.top + 1)),
+              bottomCornerOutside: !element.contains(document.elementFromPoint(rect.right - 1, rect.bottom - 1)),
+            };
+          });
+          expect(widths.short).toBe(widths.tall);
+          expect(widths.gutter).toBe(0.625 * deskRem(viewport.width));
+          expect(widths.overflows).toBe(true);
+          expect(widths.topCornerOutside).toBe(path !== '/desk/calendar');
+          // Settings reserve space above the dock, so this pane ends inside the frame's rounded corner.
+          expect(widths.bottomCornerOutside).toBe(path !== '/desk/calendar' && !geometry.settingsSection);
         }
-        expect.soft(geometry.right).toBe(path === '/desk/devices' || geometry.settingsSection ? 1.5 * rem : 0.5 * rem);
-        const widths = await pane.evaluate((element) => {
-          const probe = document.createElement('div');
-          probe.style.cssText = 'height:1px;flex-shrink:0';
-          element.replaceChildren(probe);
-          const short = element.clientWidth;
-          probe.style.height = '5000px';
-          const tall = element.clientWidth;
-          element.scrollTop = element.scrollHeight;
-          const rect = element.getBoundingClientRect();
-          return {
-            short,
-            tall,
-            gutter: Math.round(element.getBoundingClientRect().width) - element.clientWidth,
-            overflows: element.scrollHeight > element.clientHeight,
-            topCornerOutside: !element.contains(document.elementFromPoint(rect.right - 1, rect.top + 1)),
-            bottomCornerOutside: !element.contains(document.elementFromPoint(rect.right - 1, rect.bottom - 1)),
-          };
-        });
-        expect(widths.short).toBe(widths.tall);
-        expect(widths.gutter).toBe(0.625 * deskRem(viewport.width));
-        expect(widths.overflows).toBe(true);
-        expect(widths.topCornerOutside).toBe(path !== '/desk/calendar');
-        // Settings reserve space above the dock, so this pane ends inside the frame's rounded corner.
-        expect(widths.bottomCornerOutside).toBe(path !== '/desk/calendar' && !geometry.settingsSection);
       }
-    }
-  });
+    },
+  );
 }
 
 test('top island appears on multi-tab pages, hides on single-tab pages without actions, and keeps tab keyboard navigation', async ({

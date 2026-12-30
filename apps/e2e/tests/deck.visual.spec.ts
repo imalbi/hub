@@ -1,8 +1,8 @@
 import { expect, test, type Page } from './fixtures.ts';
 import { freezePomodoro, pausedPomodoro } from './pomodoro-visual.ts';
 
-const examples = process.env.HUB_EXAMPLE_MODULES === '1';
-const baseline = (name: string) => (examples ? name.replace('.png', '-example.png') : name);
+// The example module adds a tile to Sistema.
+const suffix = process.env.HUB_EXAMPLE_MODULES === '1' ? '-example' : '';
 
 async function waitForDeckCover(page: Page) {
   const player = page.getByRole('region', { name: 'In riproduzione' });
@@ -21,7 +21,7 @@ test.describe('the deck', () => {
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
-    await expect(page).toHaveScreenshot(baseline('deck.png'), { animations: 'disabled' });
+    await expect(page).toHaveScreenshot('deck.png', { animations: 'disabled' });
   });
 
   test('the audio dialog fits on the phone screen', async ({ page }) => {
@@ -35,7 +35,7 @@ test.describe('the deck', () => {
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
-    await expect(page).toHaveScreenshot(baseline('deck-audio.png'), { animations: 'disabled' });
+    await expect(page).toHaveScreenshot('deck-audio.png', { animations: 'disabled' });
   });
 
   test('a paused Pomodoro remains readable on the deck', async ({ page }) => {
@@ -59,11 +59,11 @@ test.describe('the deck', () => {
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
-    await expect(page).toHaveScreenshot(baseline('deck-pomodoro-paused.png'), { animations: 'disabled' });
+    await expect(page).toHaveScreenshot('deck-pomodoro-paused.png', { animations: 'disabled' });
   });
 
-  for (const deckPage of [{ name: 'Sistema', file: 'deck-system.png' }]) {
-    test(`the ${deckPage.name} page matches the baseline`, async ({ page }) => {
+  for (const deckPage of [{ name: 'Sistema', file: `deck-system${suffix}.png` }]) {
+    test(`the ${deckPage.name} page matches the baseline`, { tag: '@example' }, async ({ page }) => {
       await freezePomodoro(page);
       await page.route('**/trpc/health*', (route) =>
         route.fulfill({ json: [{ result: { data: { ok: true, uptime: 42 } } }] }),
@@ -80,7 +80,7 @@ test.describe('the deck', () => {
         await document.fonts.ready;
         localStorage.removeItem('hub.deck.page');
       });
-      await expect(page).toHaveScreenshot(baseline(deckPage.file), { animations: 'disabled' });
+      await expect(page).toHaveScreenshot(deckPage.file, { animations: 'disabled' });
     });
   }
 
@@ -95,7 +95,7 @@ test.describe('the deck', () => {
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
-      await expect(page).toHaveScreenshot(baseline(name === 'Aspetto' ? 'deck-appearance.png' : 'deck-order.png'), {
+      await expect(page).toHaveScreenshot(name === 'Aspetto' ? 'deck-appearance.png' : 'deck-order.png', {
         animations: 'disabled',
       });
     });

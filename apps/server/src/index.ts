@@ -70,3 +70,7 @@ await app.listen({
   host: config.server.host,
   port: Number(process.env.HUB_PORT ?? 4180),
 });
+
+// Loaded now, with the server already answering, so the first question does not wait for it.
+if (config.assistant.enabled)
+  import('./core/llm-langchain.ts').catch((error: unknown) => app.log.error(error, 'LangChain did not load'));

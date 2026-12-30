@@ -71,7 +71,7 @@ test('a failed search adds nothing to the palette', async ({ page }) => {
   await expect(dock.getByRole('group', { name: /In Hub/ })).toHaveCount(0);
 });
 
-test('a row a module record already shows is not repeated under In Hub', async ({ page }) => {
+test('a row a module record already shows is not repeated under In Hub', { tag: '@example' }, async ({ page }) => {
   test.skip(!examples, 'the records are the example module');
   await answerQueries(
     page,

@@ -2,19 +2,10 @@ import { installedRoot, privateRoot } from '../server/src/core/discovery.ts';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
-import babel from '@rolldown/plugin-babel';
-import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-
-// HUB_COMPILER_LOG=1 lists the components the compiler skips and why (run once after a big change).
-const compilerLogger = {
-  logEvent(filename: string | null, event: { kind: string; detail?: unknown; reason?: string }) {
-    if (event.kind !== 'CompileSuccess')
-      console.warn('[react-compiler]', event.kind, filename, JSON.stringify(event.detail ?? event.reason));
-  },
-};
 
 const licensesFile = 'third-party-licenses.md';
 
@@ -106,9 +97,9 @@ export default defineConfig({
     reactDevtoolsMcp(),
     // Must run before react() or route generation and code splitting fail silently.
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
-    react(),
-    // React Compiler: components are memoized for us, so no hand-written useMemo/useCallback/memo.
-    babel({ presets: [reactCompilerPreset(process.env.HUB_COMPILER_LOG ? { logger: compilerLogger } : undefined)] }),
+    // React Compiler: components are memoized for us, so no hand-written useMemo/useCallback/memo. The Rust port, marked
+    // experimental by plugin-react: a build takes 2 s instead of 13. HUB_COMPILER_LOG=1 lists what it skips and why.
+    react({ compiler: { logDiagnostics: process.env.HUB_COMPILER_LOG === '1' } }),
     tailwindcss(),
     extraLicenses(),
     // The other options are in `project.inlang/paraglide.config.js`, shared with `pnpm i18n`.

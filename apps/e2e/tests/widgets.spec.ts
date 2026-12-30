@@ -56,43 +56,51 @@ test('widget labels and measured figures use the self-hosted mono voice', async 
   }
 });
 
-test('Oggi leads the default board; the Italian date is said once, in the day line', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-11-04T12:00:00Z'));
-  await page.reload();
-  await expect(page.locator('[data-widget]').first()).toHaveAttribute('data-widget', 'today');
-  const today = cell(page, 'today');
-  await expect(page.getByText('mercoledì 4 novembre', { exact: true })).toHaveCount(1);
-  await expect(today.getByText('mercoledì 4 novembre')).toHaveCount(0);
-  await expect(today.locator('[data-readout]').first()).toHaveCSS('font-family', /JetBrains Mono/);
-  await expect(today.getByText('Località esempio')).toHaveCount(0);
-  await expect(today.locator('[data-today-header]')).toHaveCount(process.env.HUB_EXAMPLE_MODULES === '1' ? 1 : 0);
-});
+test(
+  'Oggi leads the default board; the Italian date is said once, in the day line',
+  { tag: '@example' },
+  async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-04T12:00:00Z'));
+    await page.reload();
+    await expect(page.locator('[data-widget]').first()).toHaveAttribute('data-widget', 'today');
+    const today = cell(page, 'today');
+    await expect(page.getByText('mercoledì 4 novembre', { exact: true })).toHaveCount(1);
+    await expect(today.getByText('mercoledì 4 novembre')).toHaveCount(0);
+    await expect(today.locator('[data-readout]').first()).toHaveCSS('font-family', /JetBrains Mono/);
+    await expect(today.getByText('Località esempio')).toHaveCount(0);
+    await expect(today.locator('[data-today-header]')).toHaveCount(process.env.HUB_EXAMPLE_MODULES === '1' ? 1 : 0);
+  },
+);
 
-test('C3: the default board of a fresh layout is P1 public widgets in P1 order', async ({ page, pc }) => {
-  await pc.post('/trpc/layout.reset', {
-    data: { zone: 'overview' },
-    headers: { 'content-type': 'application/json' },
-  });
-  await page.reload();
-  const items = page.locator('[data-widget]');
-  await expect(items).toHaveCount(6);
-  expect(await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-widget')))).toEqual([
-    'today',
-    'pomodoro',
-    'audio',
-    'media',
-    'calendar',
-    'devices',
-  ]);
-  expect(await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-size')))).toEqual([
-    'wide',
-    'small',
-    'small',
-    'medium',
-    'large',
-    'large',
-  ]);
-});
+test(
+  'C3: the default board of a fresh layout is P1 public widgets in P1 order',
+  { tag: '@example' },
+  async ({ page, pc }) => {
+    await pc.post('/trpc/layout.reset', {
+      data: { zone: 'overview' },
+      headers: { 'content-type': 'application/json' },
+    });
+    await page.reload();
+    const items = page.locator('[data-widget]');
+    await expect(items).toHaveCount(6);
+    expect(await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-widget')))).toEqual([
+      'today',
+      'pomodoro',
+      'audio',
+      'media',
+      'calendar',
+      'devices',
+    ]);
+    expect(await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-size')))).toEqual([
+      'wide',
+      'small',
+      'small',
+      'medium',
+      'large',
+      'large',
+    ]);
+  },
+);
 
 test('widgets on the same row have the same height, two small ones fill a medium width', async ({ page, pc }) => {
   await pc.post('/trpc/layout.save', {
@@ -253,14 +261,18 @@ test('outside edit mode nothing drags and the widgets work as usual', async ({ p
   await expect(cell(page, 'pomodoro').getByRole('button', { name: 'Avvia' })).toBeEnabled();
 });
 
-test('Panoramica offers every widget, the ones that also have a page included', async ({ page }) => {
-  await page.getByRole('button', { name: 'Modifica' }).click();
-  const missing = ['Brief del mattino', 'Server', 'Comandi', 'Consumo', 'Aspetto', 'Post-it'];
-  if (process.env.HUB_EXAMPLE_MODULES === '1') missing.push('Esempio');
-  await expect(page.getByRole('button', { name: /^Aggiungi (?!widget$)/ })).toHaveText(missing);
-  await andSaved(page, () => page.getByRole('button', { name: 'Aggiungi Aspetto' }).click());
-  await expect(cell(page, 'theme')).toBeVisible();
-});
+test(
+  'Panoramica offers every widget, the ones that also have a page included',
+  { tag: '@example' },
+  async ({ page }) => {
+    await page.getByRole('button', { name: 'Modifica' }).click();
+    const missing = ['Brief del mattino', 'Server', 'Comandi', 'Consumo', 'Aspetto', 'Post-it'];
+    if (process.env.HUB_EXAMPLE_MODULES === '1') missing.push('Esempio');
+    await expect(page.getByRole('button', { name: /^Aggiungi (?!widget$)/ })).toHaveText(missing);
+    await andSaved(page, () => page.getByRole('button', { name: 'Aggiungi Aspetto' }).click());
+    await expect(cell(page, 'theme')).toBeVisible();
+  },
+);
 
 test('edit mode dims and disables content, and focuses the missing list', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Aggiungi widget', exact: true })).toHaveCount(0);
@@ -300,7 +312,7 @@ test('edit actions share one split pill', async ({ page }, testInfo) => {
   await expect(page.getByRole('button', { name: 'Aggiungi Brief del mattino' })).toBeFocused();
 });
 
-test('all widgets fit within the surface scroller', async ({ page, pc }) => {
+test('all widgets fit within the surface scroller', { tag: '@example' }, async ({ page, pc }) => {
   const ids = [
     'brief',
     'today',

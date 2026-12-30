@@ -1,13 +1,5 @@
 import { callTRPCProcedure, TRPCError, type AnyRouter } from '@trpc/server';
-import {
-  AIMessage,
-  HumanMessage,
-  RemoveMessage,
-  ToolMessage,
-  isAIMessage,
-  type BaseMessage,
-} from '@langchain/core/messages';
-import { createAgent, createMiddleware, modelCallLimitMiddleware, tool, toolCallLimitMiddleware } from 'langchain';
+import type { BaseMessage, ToolMessage as LangChainToolMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import type { FastifyBaseLogger } from 'fastify';
 import { callAgentAction } from './agent-action.ts';
@@ -48,13 +40,6 @@ import { createFollowUpStreamFilter, extractFollowUp } from './assistant-followu
 import { MAX_CONTEXT_TURNS, MAX_TURN_ACTIONS, type createAssistantHistory } from './assistant-history.ts';
 import type { createConfirmations } from './confirmations.ts';
 import { LlmUnavailableError, type LlmCapability, type LlmChatInput, type LlmOptions } from './capabilities.ts';
-import {
-  HubChatModel,
-  disableLangSmithTracing,
-  fromLangChainMessages,
-  toLangChainMessages,
-  toolTalkAsText,
-} from './llm-langchain.ts';
 import { classifyCloudFailure, CloudLimiterError } from './cloud-limiter.ts';
 import { listAgentActions, type ActionRefused } from './agent-action.ts';
 import { validateActionInput } from './registry.ts';
@@ -1063,6 +1048,23 @@ export function createAssistantRouter(
           }) => Promise<{ text: string; calls: Decision['calls']; promptEvalCount?: number }>)
         | undefined;
 
+      const {
+        AIMessage,
+        HubChatModel,
+        HumanMessage,
+        RemoveMessage,
+        ToolMessage,
+        createAgent,
+        createMiddleware,
+        disableLangSmithTracing,
+        fromLangChainMessages,
+        isAIMessage,
+        modelCallLimitMiddleware,
+        tool,
+        toLangChainMessages,
+        toolCallLimitMiddleware,
+        toolTalkAsText,
+      } = await import('./llm-langchain.ts');
       const chatModel = new HubChatModel(async (req) => {
         if (!pendingModelCall) return { text: '', calls: [] };
         return pendingModelCall(req);
@@ -1344,7 +1346,7 @@ export function createAssistantRouter(
           },
         },
         wrapToolCall: (req) => {
-          const run = async (): Promise<ToolMessage> => {
+          const run = async (): Promise<LangChainToolMessage> => {
             const { id, name } = req.toolCall;
             const callId = id ?? name;
             const prep = id ? preparedById.get(id) : undefined;

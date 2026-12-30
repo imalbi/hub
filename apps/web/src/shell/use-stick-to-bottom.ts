@@ -13,8 +13,13 @@ export function useStickToBottom(scrollRef: RefObject<HTMLDivElement | null>) {
       scrollRef.current = node;
       if (!node) return;
       let atBottom = true;
+      let last = node.scrollTop;
       const onScroll = () => {
-        atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 24;
+        // Only a scroll up leaves the end. The event comes a frame late: the room may have shrunk since a scroll to the
+        // last message, which would look like the owner had moved away.
+        if (node.scrollHeight - node.scrollTop - node.clientHeight < 24) atBottom = true;
+        else if (node.scrollTop < last) atBottom = false;
+        last = node.scrollTop;
       };
       // Padding counts too: the content box is what is observed.
       const observer = new ResizeObserver(() => {

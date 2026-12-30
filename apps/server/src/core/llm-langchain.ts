@@ -39,6 +39,11 @@ export function disableLangSmithTracing(): void {
 
 disableLangSmithTracing();
 
+// What the assistant's turn uses of LangChain, behind this one file: it is most of the server's start (650 files), so
+// `assistant.ts` imports it with its first question.
+export { AIMessage, HumanMessage, RemoveMessage, ToolMessage, isAIMessage } from '@langchain/core/messages';
+export { createAgent, createMiddleware, modelCallLimitMiddleware, tool, toolCallLimitMiddleware } from 'langchain';
+
 export type HubModelResponse = {
   text: string;
   calls: LlmToolCall[];

@@ -27,9 +27,7 @@ test('the deck banner confirms an agent request', async ({ page, pc }) => {
   const banner = page.getByRole('complementary', { name: 'Richiesta di conferma' });
   await expect(banner).toBeVisible();
   await page.screenshot({ path: '/tmp/hub-step32-deck.png', fullPage: true });
-  await expect(banner).toHaveScreenshot(
-    examples ? 'agent-confirmation-banner-example.png' : 'agent-confirmation-banner.png',
-  );
+  await expect(banner).toHaveScreenshot('agent-confirmation-banner.png');
   const button = banner.getByRole('button', { name: 'Tieni premuto per confermare' });
   await button.hover();
   await page.mouse.down();
@@ -42,7 +40,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/deck');
 });
 
-test('the deck has two pages and no duplicate music tiles', async ({ page }) => {
+test('the deck has two pages and no duplicate music tiles', { tag: '@example' }, async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Pagine' }).getByRole('button')).toHaveCount(2);
   const desk = page.getByRole('region', { name: 'Scrivania', exact: true });
   await expect(desk.getByRole('button', { name: /^Media:/ })).toHaveCount(0);
@@ -360,7 +358,7 @@ test('the running Pomodoro header opens Scrivania', async ({ page, pc }) => {
   }
 });
 
-test('both pages and the player fit on the phone screen', async ({ page }) => {
+test('both pages and the player fit on the phone screen', { tag: '@example' }, async ({ page }) => {
   await expect(player(page).getByText('Title', { exact: true })).toBeVisible();
   for (const name of ['Scrivania', 'Sistema']) {
     await page.getByRole('button', { name: `Vai a ${name}` }).click();
@@ -377,7 +375,7 @@ test('both pages and the player fit on the phone screen', async ({ page }) => {
   }
 });
 
-test('two monitors precede the module tiles and the holds start a new row', async ({ page }) => {
+test('two monitors precede the module tiles and the holds start a new row', { tag: '@example' }, async ({ page }) => {
   await page.routeWebSocket(/\/trpc/, (socket) => {
     const server = socket.connectToServer();
     const monitorIds = new Set<unknown>();
@@ -512,7 +510,7 @@ test('the corner setting of the device reaches the deck tiles, and pills stay pi
 });
 
 if (process.env.HUB_EXAMPLE_MODULES === '1') {
-  test('a broken deck tile preserves power controls and page navigation', async ({ page }) => {
+  test('a broken deck tile preserves power controls and page navigation', { tag: '@example' }, async ({ page }) => {
     const restore = await breakHello(page);
     await page.goto('/deck');
     await page.getByRole('button', { name: 'Vai a Sistema' }).click();

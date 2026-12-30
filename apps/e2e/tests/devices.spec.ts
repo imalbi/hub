@@ -6,23 +6,25 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/desk/devices');
 });
 
-test('the page has the two steps to connect a phone, and who has access with the device paired in setup', async ({
-  page,
-}) => {
-  await expect(page.getByRole('heading', { level: 1, name: 'Dispositivi' })).toBeVisible();
-  const connect = page.getByRole('region', { name: 'Collega un telefono' });
-  await expect(connect.getByRole('listitem')).toHaveCount(2);
-  await expect(connect.getByText("Scrivi il codice nell'app")).toBeVisible();
-  await expect(connect.getByRole('button', { name: 'Genera codice' })).toBeVisible();
-  // No LAN origin in the fixture config: step 1 says what is missing instead of offering a QR.
-  await expect(connect.getByText(/serve la rete locale/)).toBeVisible();
-  const access = page.getByRole('region', { name: 'Chi ha accesso' });
-  await expect(
-    access.getByRole('region', { name: 'Telefoni e tablet' }).getByText('iPhone', { exact: true }),
-  ).toBeVisible();
-  await expect(access.getByText(/^Ultimo accesso: /).first()).toBeVisible();
-  await expect(access.getByRole('region', { name: 'Agent', exact: true })).toBeVisible();
-});
+test(
+  'the page has the two steps to connect a phone, and who has access with the device paired in setup',
+  { tag: '@example' },
+  async ({ page }) => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Dispositivi' })).toBeVisible();
+    const connect = page.getByRole('region', { name: 'Collega un telefono' });
+    await expect(connect.getByRole('listitem')).toHaveCount(2);
+    await expect(connect.getByText("Scrivi il codice nell'app")).toBeVisible();
+    await expect(connect.getByRole('button', { name: 'Genera codice' })).toBeVisible();
+    // No LAN origin in the fixture config: step 1 says what is missing instead of offering a QR.
+    await expect(connect.getByText(/serve la rete locale/)).toBeVisible();
+    const access = page.getByRole('region', { name: 'Chi ha accesso' });
+    await expect(
+      access.getByRole('region', { name: 'Telefoni e tablet' }).getByText('iPhone', { exact: true }),
+    ).toBeVisible();
+    await expect(access.getByText(/^Ultimo accesso: /).first()).toBeVisible();
+    await expect(access.getByRole('region', { name: 'Agent', exact: true })).toBeVisible();
+  },
+);
 
 test('a device list that cannot be read says so instead of showing nothing', async ({ page }) => {
   await answerQueries(page, {}, ['devices.list']);
@@ -98,21 +100,23 @@ for (const viewport of [
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`a generated code sits in step 2 beside the empty list, nothing clipped (${viewport.width}px)`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(viewport);
-    await answerQueries(page, { 'devices.list': [] });
-    await page.goto('/desk/devices');
-    await expect(page.getByRole('heading', { name: 'Nessun dispositivo abbinato' })).toBeVisible();
-    await page.getByRole('button', { name: 'Genera codice' }).click();
-    const code = page.getByRole('status', { name: 'Codice di abbinamento' });
-    await expect(code).toHaveText(/^\d{6}$/);
-    await expect(page.getByRole('heading', { name: 'Nessun dispositivo abbinato' })).toBeVisible();
-    // The left panel never overflows; the right one is as tall as the surface and scrolls (step 47b), so it may.
-    const connect = page.getByRole('region', { name: 'Collega un telefono', exact: true });
-    expect(await connect.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-  });
+  test(
+    `a generated code sits in step 2 beside the empty list, nothing clipped (${viewport.width}px)`,
+    { tag: '@example' },
+    async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await answerQueries(page, { 'devices.list': [] });
+      await page.goto('/desk/devices');
+      await expect(page.getByRole('heading', { name: 'Nessun dispositivo abbinato' })).toBeVisible();
+      await page.getByRole('button', { name: 'Genera codice' }).click();
+      const code = page.getByRole('status', { name: 'Codice di abbinamento' });
+      await expect(code).toHaveText(/^\d{6}$/);
+      await expect(page.getByRole('heading', { name: 'Nessun dispositivo abbinato' })).toBeVisible();
+      // The left panel never overflows; the right one is as tall as the surface and scrolls (step 47b), so it may.
+      const connect = page.getByRole('region', { name: 'Collega un telefono', exact: true });
+      expect(await connect.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    },
+  );
 }
 
 test('Copia comando puts the local MCP command on the clipboard', async ({ page, context }) => {
@@ -138,59 +142,62 @@ test('Su questo PC lists the calls a local agent made over loopback', async ({ p
   await expect(agent.getByText('media.playPause', { exact: true })).toBeVisible();
 });
 
-test('the token form is in a closed disclosure; a token is shown once, its calls are listed and it can be revoked', async ({
-  page,
-  pc,
-}) => {
-  // A failed first attempt leaves its agent behind; the retry starts clean.
-  const listed: { result: { data: { id: number; name: string }[] } } = await (await pc.get('/trpc/agents.list')).json();
-  for (const agent of listed.result.data)
-    if (agent.name === 'Agente di prova')
-      await pc.post('/trpc/agents.revoke', { data: { id: agent.id, confirmed: true } });
-  // The local row is covered by its own test; the shot must not depend on the calls other specs made.
-  await answerQueries(page, { 'agents.localCalls': [], 'agents.localCallsToday': 0 });
-  await page.goto('/desk/devices');
-  const name = page.getByLabel('Nome agente');
-  await expect(name).toBeHidden();
-  await page.getByText('Agent da un altro PC', { exact: true }).click();
-  await name.fill('Agente di prova');
-  await page.getByRole('button', { name: 'Crea token' }).click();
-  await expect(page.getByRole('status', { name: 'Token agente' })).not.toBeEmpty();
-  const token = await page.getByRole('status', { name: 'Token agente' }).innerText();
-  await expect(page.getByText('Agente di prova', { exact: true })).toBeVisible();
-  await expect(page.getByText('Token, nessuna chiamata')).toBeVisible();
-  // The click left the pointer on Crea token: the picture must not hold its hover colour.
-  await page.mouse.move(0, 0);
-  await expect(page.getByRole('region', { name: 'Agent', exact: true })).toHaveScreenshot(
-    process.env.HUB_EXAMPLE_MODULES === '1' ? 'agent-section-example.png' : 'agent-section.png',
-    { mask: [page.getByRole('status', { name: 'Token agente' })] },
-  );
-  // A token agent starts without the PC; the switch is the owner's and survives a reload.
-  const pcSwitch = page.getByRole('switch', { name: /Può usare il PC/ });
-  await expect(pcSwitch).toHaveAttribute('aria-checked', 'false');
-  // Wait for the save itself: under load a reload can cut the request the click started.
-  await Promise.all([
-    page.waitForResponse((response) => response.url().includes('agents.setPcAccess') && response.ok()),
-    pcSwitch.click(),
-  ]);
-  await expect(pcSwitch).toHaveAttribute('aria-checked', 'true');
-  const call = await pc.post(`http://localhost:${SERVER_PORT}/mcp`, {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
-    data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'media.playPause', arguments: {} } },
-  });
-  expect(call.ok()).toBe(true);
-  await page.reload();
-  await expect(page.getByRole('status', { name: 'Token agente' })).toHaveCount(0);
-  await expect(page.getByRole('switch', { name: /Può usare il PC/ })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('button', { name: 'Chiamate di Agente di prova' }).click();
-  await expect(page.getByText('media.playPause', { exact: true }).first()).toBeVisible();
-  const revoke = page.getByRole('button', { name: 'Tieni premuto per revocare Agente di prova' });
-  await revoke.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(900);
-  await page.mouse.up();
-  await expect(page.getByText('Agente di prova', { exact: true })).toHaveCount(0);
-});
+test(
+  'the token form is in a closed disclosure; a token is shown once, its calls are listed and it can be revoked',
+  { tag: '@example' },
+  async ({ page, pc }) => {
+    // A failed first attempt leaves its agent behind; the retry starts clean.
+    const listed: { result: { data: { id: number; name: string }[] } } = await (
+      await pc.get('/trpc/agents.list')
+    ).json();
+    for (const agent of listed.result.data)
+      if (agent.name === 'Agente di prova')
+        await pc.post('/trpc/agents.revoke', { data: { id: agent.id, confirmed: true } });
+    // The local row is covered by its own test; the shot must not depend on the calls other specs made.
+    await answerQueries(page, { 'agents.localCalls': [], 'agents.localCallsToday': 0 });
+    await page.goto('/desk/devices');
+    const name = page.getByLabel('Nome agente');
+    await expect(name).toBeHidden();
+    await page.getByText('Agent da un altro PC', { exact: true }).click();
+    await name.fill('Agente di prova');
+    await page.getByRole('button', { name: 'Crea token' }).click();
+    await expect(page.getByRole('status', { name: 'Token agente' })).not.toBeEmpty();
+    const token = await page.getByRole('status', { name: 'Token agente' }).innerText();
+    await expect(page.getByText('Agente di prova', { exact: true })).toBeVisible();
+    await expect(page.getByText('Token, nessuna chiamata')).toBeVisible();
+    // The click left the pointer on Crea token: the picture must not hold its hover colour.
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('region', { name: 'Agent', exact: true })).toHaveScreenshot(
+      process.env.HUB_EXAMPLE_MODULES === '1' ? 'agent-section-example.png' : 'agent-section.png',
+      { mask: [page.getByRole('status', { name: 'Token agente' })] },
+    );
+    // A token agent starts without the PC; the switch is the owner's and survives a reload.
+    const pcSwitch = page.getByRole('switch', { name: /Può usare il PC/ });
+    await expect(pcSwitch).toHaveAttribute('aria-checked', 'false');
+    // Wait for the save itself: under load a reload can cut the request the click started.
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('agents.setPcAccess') && response.ok()),
+      pcSwitch.click(),
+    ]);
+    await expect(pcSwitch).toHaveAttribute('aria-checked', 'true');
+    const call = await pc.post(`http://localhost:${SERVER_PORT}/mcp`, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
+      data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'media.playPause', arguments: {} } },
+    });
+    expect(call.ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('status', { name: 'Token agente' })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: /Può usare il PC/ })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: 'Chiamate di Agente di prova' }).click();
+    await expect(page.getByText('media.playPause', { exact: true }).first()).toBeVisible();
+    const revoke = page.getByRole('button', { name: 'Tieni premuto per revocare Agente di prova' });
+    await revoke.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(900);
+    await page.mouse.up();
+    await expect(page.getByText('Agente di prova', { exact: true })).toHaveCount(0);
+  },
+);
 
 test('no QR action is offered while the config has no LAN origin', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Dispositivi' })).toBeVisible();
@@ -220,36 +227,38 @@ test('with a LAN origin Mostra QR opens a dialog with the QR and the address, Es
   await expect(dialog).toHaveCount(0);
 });
 
-test('the page is a 5/7 split at the surface height with a dashed step separator, the count and the day count; the right panel scrolls', async ({
-  page,
-}) => {
-  const now = Date.now();
-  const devices = Array.from({ length: 10 }, (_, i) => ({
-    id: i + 1,
-    name: `Telefono ${i + 1}`,
-    createdAt: now,
-    lastSeenAt: now - 60_000,
-  }));
-  await answerQueries(page, {
-    'devices.list': devices,
-    'agents.list': [{ id: 1, name: 'Portatile', createdAt: now }],
-    'agents.localCalls': [{ id: 1, action: 'study.setStep', createdAt: new Date(now - 120_000).toISOString() }],
-    'agents.localCallsToday': 18,
-  });
-  await page.reload();
-  const access = page.getByRole('region', { name: 'Chi ha accesso' });
-  await expect(access.getByText('10 dispositivi, 1 agent remoto')).toBeVisible();
-  await expect(access.getByText('18 chiamate oggi, ultima study.setStep 2 min fa')).toBeVisible();
-  const connect = await page.getByRole('region', { name: 'Collega un telefono' }).boundingBox();
-  const right = await access.boundingBox();
-  const surface = await page.locator('[data-page-surface]').boundingBox();
-  expect(connect && right && surface).toBeTruthy();
-  if (!connect || !right || !surface) return;
-  // 5 and 7 of 12 columns: the right panel is 7/5 as wide as the left column (the gap is shared).
-  expect(Math.abs(right.width / connect.width - 7 / 5)).toBeLessThan(0.05);
-  // Both columns reach the bottom of the surface padding.
-  expect(Math.abs(right.y + right.height - (surface.y + surface.height - 36))).toBeLessThan(40);
-  expect(await access.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  const second = page.getByRole('region', { name: 'Collega un telefono' }).getByRole('listitem').nth(1);
-  await expect(second).toHaveCSS('border-top-style', 'dashed');
-});
+test(
+  'the page is a 5/7 split at the surface height with a dashed step separator, the count and the day count; the right panel scrolls',
+  { tag: '@example' },
+  async ({ page }) => {
+    const now = Date.now();
+    const devices = Array.from({ length: 10 }, (_, i) => ({
+      id: i + 1,
+      name: `Telefono ${i + 1}`,
+      createdAt: now,
+      lastSeenAt: now - 60_000,
+    }));
+    await answerQueries(page, {
+      'devices.list': devices,
+      'agents.list': [{ id: 1, name: 'Portatile', createdAt: now }],
+      'agents.localCalls': [{ id: 1, action: 'study.setStep', createdAt: new Date(now - 120_000).toISOString() }],
+      'agents.localCallsToday': 18,
+    });
+    await page.reload();
+    const access = page.getByRole('region', { name: 'Chi ha accesso' });
+    await expect(access.getByText('10 dispositivi, 1 agent remoto')).toBeVisible();
+    await expect(access.getByText('18 chiamate oggi, ultima study.setStep 2 min fa')).toBeVisible();
+    const connect = await page.getByRole('region', { name: 'Collega un telefono' }).boundingBox();
+    const right = await access.boundingBox();
+    const surface = await page.locator('[data-page-surface]').boundingBox();
+    expect(connect && right && surface).toBeTruthy();
+    if (!connect || !right || !surface) return;
+    // 5 and 7 of 12 columns: the right panel is 7/5 as wide as the left column (the gap is shared).
+    expect(Math.abs(right.width / connect.width - 7 / 5)).toBeLessThan(0.05);
+    // Both columns reach the bottom of the surface padding.
+    expect(Math.abs(right.y + right.height - (surface.y + surface.height - 36))).toBeLessThan(40);
+    expect(await access.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    const second = page.getByRole('region', { name: 'Collega un telefono' }).getByRole('listitem').nth(1);
+    await expect(second).toHaveCSS('border-top-style', 'dashed');
+  },
+);

@@ -404,7 +404,7 @@ test('Backspace on an empty search leaves an action form for the list', async ({
   await expect(palette.getByRole('option', { name: /Seleziona uscita audio/ })).toBeVisible();
 });
 
-test('Vai a lists the rail zones above the actions and navigates', async ({ page }) => {
+test('Vai a lists the rail zones above the actions and navigates', { tag: '@example' }, async ({ page }) => {
   await page.goto('/desk');
   await expect(pill(page)).toBeVisible();
   // A full page load would drop this marker.
@@ -483,33 +483,35 @@ test('integer range and boolean forms run through registry discovery', async ({ 
 });
 
 // Step 64, P1 and the server cut: the example module's greetings, found by two characters.
-test('two characters find the example greetings under Saluti, one character finds none, and 5 matches show 3 rows', async ({
-  page,
-}) => {
-  test.skip(!examples, 'the greetings are the example module');
-  await page.goto('/desk');
-  await expect(pill(page)).toBeVisible();
-  await page.keyboard.press('Control+k');
-  const palette = dockOf(page);
-  const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
-  const saluti = palette.getByRole('group', { name: /Saluti/ });
-  await expect(field).toBeFocused();
-  await field.fill('b');
-  // Past the 150 ms delay: no request is made for one character, so no group can appear.
-  await page.waitForTimeout(400);
-  await expect(saluti).toHaveCount(0);
-  await field.fill('bu');
-  await expect(saluti.getByRole('option')).toHaveCount(2);
-  await expect(saluti).toContainText('2');
-  await expect(saluti.getByRole('option').first()).toContainText('Buongiorno dal modulo');
-  await field.fill('b');
-  await expect(saluti).toHaveCount(0);
-  // Five greetings start with "Ciao": three rows, the count says 5.
-  await field.fill('ci');
-  await expect(saluti.getByRole('option')).toHaveCount(3);
-  await expect(saluti).toContainText('5');
-  await expect(saluti.getByRole('button')).toHaveCount(0);
-});
+test(
+  'two characters find the example greetings under Saluti, one character finds none, and 5 matches show 3 rows',
+  { tag: '@example' },
+  async ({ page }) => {
+    test.skip(!examples, 'the greetings are the example module');
+    await page.goto('/desk');
+    await expect(pill(page)).toBeVisible();
+    await page.keyboard.press('Control+k');
+    const palette = dockOf(page);
+    const field = palette.getByRole('combobox', { name: 'Chiedi o esegui' });
+    const saluti = palette.getByRole('group', { name: /Saluti/ });
+    await expect(field).toBeFocused();
+    await field.fill('b');
+    // Past the 150 ms delay: no request is made for one character, so no group can appear.
+    await page.waitForTimeout(400);
+    await expect(saluti).toHaveCount(0);
+    await field.fill('bu');
+    await expect(saluti.getByRole('option')).toHaveCount(2);
+    await expect(saluti).toContainText('2');
+    await expect(saluti.getByRole('option').first()).toContainText('Buongiorno dal modulo');
+    await field.fill('b');
+    await expect(saluti).toHaveCount(0);
+    // Five greetings start with "Ciao": three rows, the count says 5.
+    await field.fill('ci');
+    await expect(saluti.getByRole('option')).toHaveCount(3);
+    await expect(saluti).toContainText('5');
+    await expect(saluti.getByRole('button')).toHaveCount(0);
+  },
+);
 
 /** Types a question in the bar and picks "Chiedi a Hub". */
 async function askFromBar(page: Page, text: string) {
