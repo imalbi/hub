@@ -70,7 +70,11 @@ export function BackupRow() {
         label={m.system_backup_action()}
         name={m.system_backup_action_name()}
         action={async () => {
-          const next = await run.mutateAsync();
+          const next = await run.mutateAsync().catch(async (error: unknown) => {
+            // The row says how the last copy went.
+            await queryClient.invalidateQueries({ queryKey: trpc.backup.state.queryKey() });
+            throw error;
+          });
           queryClient.setQueryData(trpc.backup.state.queryKey(), next);
         }}
       />

@@ -2,7 +2,7 @@ import { notifyDataChange } from './data-changes.ts';
 import type { Files } from './files.ts';
 import { initTRPC, TRPCError } from '@trpc/server';
 import { hasAgentPcAccess, isOwner, type Client, type DeviceSockets, type NodeSockets } from './auth.ts';
-import { errorReason } from './errors.ts';
+import { errorIssues, errorReason, hiddenFailure } from './errors.ts';
 import type { CoreConfig } from './config-schema.ts';
 import type { Db } from '../db/index.ts';
 import type { Run } from './exec.ts';
@@ -88,7 +88,7 @@ const t = initTRPC
   .create({
     isDev: false,
     errorFormatter({ shape, error }) {
-      const data = { ...shape.data, reason: errorReason(error) };
+      const data = { ...shape.data, reason: errorReason(error), issues: errorIssues(error) };
       // Mask unexpected uncaught causes while keeping explicit domain TRPCError messages (no cause) intact.
       if (error.code === 'INTERNAL_SERVER_ERROR' && error.cause !== undefined) {
         return { ...shape, message: 'Internal server error', data };
@@ -116,6 +116,14 @@ const confirmDanger = t.middleware(async ({ ctx, meta, getRawInput, next }) => {
 // Modules that cache derived data (the Calendario's prepared Brief) filter these by path themselves.
 const announceChange = t.middleware(async ({ ctx, path, type, next }) => {
   const result = await next();
+  const hidden = result.ok ? hiddenFailure(result.data, type) : null;
+  if (hidden) {
+    const message = `${path} failed without throwing`;
+    // A likely one may be a write that worked: an error would invite the owner to repeat it, so only tests refuse it.
+    if (hidden === 'certain' || process.env.NODE_ENV === 'test')
+      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message });
+    console.warn(message);
+  }
   if (result.ok && type === 'mutation') notifyDataChange(ctx.db, path, ctx.page);
   return result;
 });

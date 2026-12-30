@@ -9,7 +9,9 @@ import { isPeerOfflineError } from '../lib/peer-error.ts';
 import { answerMayHaveWritten, refreshAfterAction } from '../lib/refresh-after-action.ts';
 import { useTRPC, useTRPCClient } from '../lib/trpc.ts';
 import { appendQuotedDraft } from '../components/selection-bar-layout.ts';
+import { m } from '../paraglide/messages.js';
 import { openQuestion } from './chat-days.ts';
+import { classifyApprovalError, confirmationFailureDetail } from './confirmation-utils.ts';
 import {
   type AssistantAnswer,
   type ConversationData,
@@ -398,6 +400,7 @@ function useAssistantController({
     status: ApprovalStatus,
     edited?: Record<string, unknown>,
     createdId?: string,
+    failure?: string,
   ) {
     setResolvedApprovals((prev) => ({
       ...prev,
@@ -405,6 +408,7 @@ function useAssistantController({
         item: edited ? { ...item, input: edited } : item,
         status,
         ...(createdId ? { createdId } : {}),
+        ...(failure ? { failure } : {}),
       },
     }));
   }
@@ -430,16 +434,23 @@ function useAssistantController({
     try {
       await attempt();
     } catch (error) {
-      if (isPeerOfflineError(error)) {
+      const outcome = classifyApprovalError(error, Boolean(item.proposal));
+      if (outcome === 'release') {
         releaseApproval(item.id);
         throw error;
       }
-      // A proposal the server refused (BAD_REQUEST, CONFLICT) stays pending so its card can say why; anything else is gone.
-      const code: unknown = error instanceof TRPCClientError ? error.data?.code : undefined;
-      // No code: the request never got there, and the proposal is still waiting.
-      if (item.proposal && (code === undefined || code === 'BAD_REQUEST' || code === 'CONFLICT')) {
-        releaseApproval(item.id);
-        throw error;
+      if (outcome === 'failed') {
+        markApproval(
+          item,
+          'pending',
+          undefined,
+          undefined,
+          confirmationFailureDetail(error, {
+            offline: m.confirmation_failed_offline(),
+            generic: m.confirmation_failed_generic(),
+          }),
+        );
+        return;
       }
       markApproval(item, 'expired');
     }

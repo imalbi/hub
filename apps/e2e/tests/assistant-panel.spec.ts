@@ -1,3 +1,4 @@
+import { askDanger, requestOf } from './confirmation.ts';
 import { dockOf, paletteField, settled, songSettled } from './dock.ts';
 import { expect, test, type APIRequestContext } from './fixtures.ts';
 import { revokeDevices, restoreDesktop } from './desktop.ts';
@@ -959,6 +960,30 @@ test('Plan 268 A2: question-only and query-only answers refresh conversation onl
     expect(seen).not.toContain('registry.list');
   } finally {
     await restoreDesktop(pc);
+    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
+  }
+});
+
+test('on the Inbox tab of the desk panel the request sits in the dock, on the Chat tab in the chat', async ({
+  page,
+  pc,
+}) => {
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  try {
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: /^Assistente/ }).click();
+    const panel = page.locator('[data-assistant-panel]');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('tab', { name: 'Inbox' }).click();
+    await askDanger(pc);
+    await expect(dock.getByRole('group', { name: 'Richiesta di conferma' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Tieni premuto per confermare' })).toHaveCount(0);
+    await panel.getByRole('tab', { name: 'Chat' }).click();
+    await expect(requestOf(page)).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Tieni premuto per confermare' })).toBeVisible();
+    await panel.getByRole('button', { name: 'Annulla', exact: true }).click();
+  } finally {
     await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false } }).catch(() => {});
   }
 });

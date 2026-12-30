@@ -92,7 +92,18 @@ test('a refused tag list or table says so to its own control', async ({ page }) 
     { module: 'calendar', path: ['rules'], message: 'Serve una regola' },
   ];
   await page.route('**/trpc/settings.savePrivacy*', (route) =>
-    route.fulfill({ json: [{ result: { data: { ok: false, issues } } }] }),
+    route.fulfill({
+      status: 422,
+      json: [
+        {
+          error: {
+            message: 'Invalid',
+            code: -32022,
+            data: { code: 'UNPROCESSABLE_CONTENT', httpStatus: 422, reason: null, issues },
+          },
+        },
+      ],
+    }),
   );
   await page.goto('/desk/settings/privacy');
   await page.getByRole('button', { name: /^Calendario/ }).click();

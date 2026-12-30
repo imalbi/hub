@@ -8,8 +8,12 @@ import { InboxStage } from './inbox-stage.tsx';
 import { InboxThread } from './inbox-thread.tsx';
 import { InboxView, type InboxItem, type InboxSpecialistInfo } from './inbox-view.tsx';
 
+export type DeskAssistantPanelView = { tab: 'chat' | 'inbox'; writer: string | null };
+
 export type DeskAssistantPanelProps = {
   onClose: () => void;
+  view?: DeskAssistantPanelView;
+  onViewChange?: (view: DeskAssistantPanelView) => void;
   bottomOffset?: number;
   panelRef?: Ref<HTMLElement>;
   openSettled: boolean;
@@ -30,6 +34,8 @@ const FALLBACK_WIDTH_REM = 23.333333;
 /** Right-side desk drawer combining the assistant conversation and the inbox inside LiquidTabs. */
 export function DeskAssistantPanel({
   onClose,
+  view,
+  onViewChange,
   bottomOffset,
   panelRef,
   openSettled,
@@ -48,19 +54,21 @@ export function DeskAssistantPanel({
     defaultRem: FALLBACK_WIDTH_REM,
     defaultCssVar: '--spacing-assistant-panel',
   });
-  const [tab, setTab] = useState<'chat' | 'inbox'>('chat');
+  const [localTab, setLocalTab] = useState<'chat' | 'inbox'>('chat');
   const [tabDirection, setTabDirection] = useState<1 | -1>(1);
-  const [selectedWriter, setSelectedWriter] = useState<string | null>(null);
+  const [localWriter, setLocalWriter] = useState<string | null>(null);
   const [sliding, setSliding] = useState(false);
   const barAsks = useOptionalAssistantState()?.barAsks ?? 0;
   const [seenBarAsks, setSeenBarAsks] = useState(barAsks);
   if (barAsks !== seenBarAsks) {
     setSeenBarAsks(barAsks);
     setTabDirection(-1);
-    setTab('chat');
-    setSelectedWriter(null);
+    setLocalTab('chat');
+    setLocalWriter(null);
     setSliding(false);
   }
+  const tab = view?.tab ?? localTab;
+  const selectedWriter = view?.writer ?? localWriter;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -75,7 +83,8 @@ export function DeskAssistantPanel({
 
   function selectWriter(writer: string | null) {
     setSliding(true);
-    setSelectedWriter(writer);
+    setLocalWriter(writer);
+    onViewChange?.({ tab, writer });
   }
 
   return (
@@ -117,10 +126,13 @@ export function DeskAssistantPanel({
                   onValueChange={(next) => {
                     const target = next === 'inbox' ? 'inbox' : 'chat';
                     if (target !== tab) setTabDirection(target === 'inbox' ? 1 : -1);
-                    setTab(target);
+                    setLocalTab(target);
                     if (target !== 'inbox') {
-                      setSelectedWriter(null);
+                      setLocalWriter(null);
                       setSliding(false);
+                      onViewChange?.({ tab: target, writer: null });
+                    } else {
+                      onViewChange?.({ tab: target, writer: selectedWriter });
                     }
                   }}
                   tabs={[

@@ -5,9 +5,6 @@ import { interactionIcon, useInteractionReducedMotion } from '../components/ui/u
 import { m } from '../paraglide/messages.js';
 import { PhoneVoiceBar, PhoneVoiceButton, usePhoneVoice } from './phone-voice.tsx';
 
-/** How much taller than one row the pill is: the pages under it leave the same room (`--spacing-phone-clear`). */
-const EXTRA = '--phone-pill-extra';
-
 /**
  * The prompt inside the phone pill (board ChatBoxA, 2026-12-27). Empty: page chip and microphone beside the field.
  * While writing only Send stays, and a text longer than one line takes the full width above it.
@@ -85,7 +82,6 @@ export function PhoneComposer({
       field.style.height = value === '' ? '' : `${field.scrollHeight}px`;
       const height = tall ? field.offsetHeight + row : row;
       box.style.height = `${height}px`;
-      document.documentElement.style.setProperty(EXTRA, `${height - row}px`);
 
       const left = tall ? 0 : beside;
       const from = textLeft.current;
@@ -101,8 +97,6 @@ export function PhoneComposer({
     observer.observe(box.parentElement ?? box);
     return () => observer.disconnect();
   }, [value, showsChip, reduced]);
-
-  useEffect(() => () => void document.documentElement.style.removeProperty(EXTRA), []);
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

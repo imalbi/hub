@@ -1086,6 +1086,25 @@ html {
 .phone-pill {
   border-radius: calc((var(--spacing-touch) + 2 * var(--spacing-xs)) / 2 + 1px);
 }
+/* Confirmation request enters with the pill/dock rise, or fades only under reduced motion. */
+[data-confirmation-card] {
+  transition:
+    opacity var(--motion-standard) var(--ease-out),
+    translate var(--motion-standard) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--spacing-sm);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-confirmation-card] {
+    transition: opacity var(--motion-standard) var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      translate: 0 0;
+    }
+  }
+}
 .phone-composer {
   transition: height var(--motion-pill) var(--ease-out);
 }

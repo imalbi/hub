@@ -1,6 +1,7 @@
 import { CheckIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { fieldIssues } from '../../lib/peer-error.ts';
 import { Panel } from '../../components/panel.tsx';
 import { ActionButton } from '../../components/ui/action-button.tsx';
 import { Badge } from '../../components/ui/badge.tsx';
@@ -695,19 +696,16 @@ function CloudProfilesPanel({
 }
 
 async function saveIaConfig(
-  save: () => Promise<{ ok: true } | { ok: false; issues: { message: string }[] }>,
+  save: () => Promise<unknown>,
   invalidate: () => Promise<unknown>,
   failedMessage: string,
 ): Promise<string | null> {
   try {
-    const result = await save();
-    if (!result.ok) {
-      return result.issues[0]?.message ?? failedMessage;
-    }
+    await save();
     await invalidate();
     return null;
-  } catch {
-    return failedMessage;
+  } catch (error) {
+    return fieldIssues(error)[0]?.message ?? failedMessage;
   }
 }
 

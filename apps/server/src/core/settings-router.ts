@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 import PQueue from 'p-queue';
 import { z } from 'zod';
 import { configSchema, type Config } from './config.ts';
+import { invalidFields } from './errors.ts';
 import { coreAssistantFormSchema, coreConfigSchema } from './config-schema.ts';
 import type { ModuleInfo, ModuleStates } from './module-states.ts';
 import {
@@ -230,8 +231,7 @@ export function createSettingsRouter({
           const unknown =
             unknownModules(closedToAgents, before.mcp.closedModules) ??
             unknownModules(closedToAssistant, before.privacy.closedToAssistant);
-          if (unknown)
-            return { ok: false as const, issues: [{ module: '', path: new Array<string>(), message: unknown }] };
+          if (unknown) throw invalidFields([{ module: '', path: [], message: unknown }]);
           let next = setAt(file, ['mcp', 'closedModules'], closedToAgents);
           if (closedToAssistant.join() !== before.privacy.closedToAssistant.toSorted().join())
             next = setAt(next, ['privacy'], { closedToAssistant, changedAt: Date.now() });
@@ -259,7 +259,7 @@ export function createSettingsRouter({
                 message: issue.message,
               })),
             );
-          if (issues.length > 0 || !parsed.success) return { ok: false as const, issues };
+          if (issues.length > 0 || !parsed.success) throw invalidFields(issues);
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           if (serverPrivacyPath)
             await writeServerPrivacy(serverPrivacyPath, {
@@ -302,14 +302,11 @@ export function createSettingsRouter({
             throw new TRPCError({ code: 'FORBIDDEN', message: 'These settings require a manual change' });
           const parsed = configSchema.safeParse(next);
           if (!parsed.success)
-            return {
-              ok: false as const,
-              issues: parsed.error.issues.map(({ path, message }) => ({ path: path.map(String), message })),
-            };
+            throw invalidFields(parsed.error.issues.map(({ path, message }) => ({ path: path.map(String), message })));
           // A mistyped name would leave the module open while the page says closed. One closed earlier may be gone since.
           const before = editableCoreSchema.parse(file).mcp.closedModules;
           const unknown = unknownModules(parsed.data.mcp.closedModules, before);
-          if (unknown) return { ok: false as const, issues: [{ path: ['mcp', 'closedModules'], message: unknown }] };
+          if (unknown) throw invalidFields([{ path: ['mcp', 'closedModules'], message: unknown }]);
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           await coreSaved(parsed.data);
           return { ok: true as const, restarting: ctx.restart() };
@@ -450,7 +447,7 @@ export function createSettingsRouter({
           if (info.kind === 'private' && info.schema)
             errors.push(info.schema.safeParse(getAt(next, info.configPath)).error);
           const issues = errors.flatMap((error) => (error ? issueList(error, info) : []));
-          if (issues.length > 0) return { ok: false as const, issues };
+          if (issues.length > 0) throw invalidFields(issues);
 
           await writeConfigSafely(path, `${JSON.stringify(next, null, 2)}\n`);
           if (info.name === 'ia' && fullParsed.success) await coreSaved(fullParsed.data);

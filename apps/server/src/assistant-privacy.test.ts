@@ -87,7 +87,7 @@ async function setup(t: TestContext, stored: Record<string, unknown> = {}) {
   });
   const post = async (path: string, payload: object = {}) => {
     const res = await app.inject({ method: 'POST', url: `/trpc/${path}`, payload });
-    return { status: res.statusCode, data: res.json().result?.data };
+    return { status: res.statusCode, data: res.json().result?.data, error: res.json().error };
   };
   const get = async (path: string) => (await app.inject(`/trpc/${path}`)).json().result.data;
   const close = (closedToAssistant: string[]) => {
@@ -206,10 +206,11 @@ void test('the page saves switches and module fields in one write and one restar
   const before = await readFile(configPath, 'utf8');
   const save = (fields: object[], closed: string[] = ['extra']) =>
     post('settings.savePrivacy', { closedToAgents: closed, closedToAssistant: ['notes'], fields });
-  const refused = (await save([{ module: 'extra', path: ['days'], value: 0 }])).data;
-  assert.equal(refused.ok, false);
-  assert.deepEqual([refused.issues[0].module, refused.issues[0].path], ['extra', ['days']]);
-  assert.equal((await save([], ['sconosciuto'])).data.ok, false);
+  const refused = await save([{ module: 'extra', path: ['days'], value: 0 }]);
+  assert.equal(refused.status, 422);
+  const [issue] = refused.error.data.issues;
+  assert.deepEqual([issue.module, issue.path], ['extra', ['days']]);
+  assert.equal((await save([], ['sconosciuto'])).status, 422);
   assert.equal((await save([{ module: 'extra', path: ['key'], value: 'x' }])).status, 400);
   assert.equal((await save([{ module: 'extra', path: ['other'], value: 'x' }])).status, 400);
   assert.equal(await readFile(configPath, 'utf8'), before);

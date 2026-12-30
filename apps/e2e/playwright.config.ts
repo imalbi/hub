@@ -127,6 +127,7 @@ export default defineConfig({
               'devices.spec.ts',
               'layout-stability.spec.ts',
               'mcp.spec.ts',
+              'confirmation.spec.ts',
               'desk.visual.spec.ts',
               'pomodoro.spec.ts',
               'zones.spec.ts',
@@ -215,7 +216,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'node ../server/src/testing/supervisor.ts',
-      env: serverEnv,
+      env: { ...serverEnv, NODE_ENV: 'test' },
       // The fake answers 401 here (not the PC), which counts as up.
       url: `${SERVER_URL}/trpc/health`,
       reuseExistingServer: false,

@@ -1,3 +1,4 @@
+import { fieldIssues } from '../lib/peer-error.ts';
 import { SettingsLoading } from './settings-loading.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useState } from 'react';
@@ -86,12 +87,15 @@ export function ModulePage({ name }: { name: string }) {
       return next;
     });
 
+  function refused(error: unknown): never {
+    setIssues(fieldIssues(error));
+    throw error;
+  }
+
   async function submit() {
-    const result = await save.mutateAsync({ module: name, enabled, value: schema && !ownForm ? value : undefined });
-    if (!result.ok) {
-      setIssues(result.issues);
-      throw new Error('invalid');
-    }
+    const result = await save
+      .mutateAsync({ module: name, enabled, value: schema && !ownForm ? value : undefined })
+      .catch(refused);
     if (result.restarting) return beginRestart(queryClient, reset);
     // Nothing restarts from a terminal: the file is written and the page shows what it holds now.
     reset();

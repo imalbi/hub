@@ -142,9 +142,9 @@ void test('A3: an agent cannot open or close a module, the owner can and it coun
   assert.equal(await readFile(configPath, 'utf8'), before);
   assert.match((await call('notes_add', { text: 'x' })).text, closed);
 
-  const typo = (await desk('settings.saveCore', { mcp: { closedModules: ['calendario'] } })).json().result.data;
-  assert.equal(typo.ok, false);
-  assert.match(typo.issues[0].message, /Modulo sconosciuto: calendario\. Nomi validi: .*calendar/);
+  const typo = await desk('settings.saveCore', { mcp: { closedModules: ['calendario'] } });
+  assert.equal(typo.statusCode, 422);
+  assert.match(typo.json().error.data.issues[0].message, /Modulo sconosciuto: calendario\. Nomi validi: .*calendar/);
   assert.equal(await readFile(configPath, 'utf8'), before);
 
   assert.equal((await desk('settings.saveCore', { mcp: { closedModules: ['Calendar'] } })).json().result.data.ok, true);

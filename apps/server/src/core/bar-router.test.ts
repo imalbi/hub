@@ -291,7 +291,7 @@ const barAsks = (frames: ReadonlyArray<{ frame: unknown }>) =>
   frames.filter(({ frame }) => Reflect.get(Object(frame), 't') === 'bar-ask');
 
 void test(
-  'A2: secondary bar.run asks the primary and gets its answer, and offline is an answer',
+  'A2: secondary bar.run asks the primary and gets its answer, and offline is an error',
   { timeout: 15_000 },
   async (t) => {
     const demo = makeBarDemo();
@@ -327,7 +327,9 @@ void test(
     assert.equal(barAsks(fx.capturedFrames).length, sent);
 
     await fx.stopPrimary();
-    assert.deepEqual(await ask({ path: 'pomodoro.state' }), { ok: true, status: 200, data: { online: false } });
+    const offline = await ask({ path: 'pomodoro.state' });
+    assert.ok(!offline.ok);
+    assert.equal(offline.code, 'SERVICE_UNAVAILABLE');
     assert.equal(demo.calls.bump, 0);
   },
 );

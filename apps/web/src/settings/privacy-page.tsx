@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@hub/server';
 import { useId, useState, type ReactNode } from 'react';
+import { fieldIssues } from '../lib/peer-error.ts';
 import { Panel } from '../components/panel.tsx';
 import { ActionButton } from '../components/ui/action-button.tsx';
 import { Badge } from '../components/ui/badge.tsx';
@@ -101,13 +102,11 @@ export function PrivacySettings() {
     setNote(false);
     setIssues([]);
     const result = await save.mutateAsync({ closedToAgents, closedToAssistant, fields }).catch((error: unknown) => {
-      setFailed(true);
+      const refused = fieldIssues(error).map((issue) => ({ ...issue, module: issue.module ?? '' }));
+      setIssues(refused);
+      setFailed(refused.length === 0);
       throw error;
     });
-    if (!result.ok) {
-      setIssues(result.issues);
-      throw new Error('invalid');
-    }
     if (result.restarting) return beginRestart(queryClient, reset);
     reset();
     setNote(true);

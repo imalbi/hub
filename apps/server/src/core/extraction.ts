@@ -301,14 +301,15 @@ export function createExtraction(
   }
   function saved(ctx: Pick<Context, 'db'>, id: string) {
     const row = ctx.db.select().from(extractionReviews).where(eq(extractionReviews.id, id)).get();
-    if (!row) throw new Error('Unknown review');
+    if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Unknown review' });
     return { ...row, review: reviewSchema.parse(JSON.parse(row.reviewJson)) };
   }
   async function unchanged(review: Review) {
     const source = await sourceFor(review.source);
-    if (hash(source) !== review.sourceHash) throw new Error('Source changed; re-review required');
+    if (hash(source) !== review.sourceHash)
+      throw new TRPCError({ code: 'CONFLICT', message: 'Source changed; re-review required' });
     if (review.target && (await adapter.revision(review.target)) !== review.targetRevision)
-      throw new Error('Target changed or missing; re-review required');
+      throw new TRPCError({ code: 'CONFLICT', message: 'Target changed or missing; re-review required' });
     return source;
   }
   return {
@@ -362,7 +363,7 @@ export function createExtraction(
           .where(and(eq(extractionReviews.id, id), eq(extractionReviews.state, 'ready')))
           .returning()
           .all();
-        if (claimed.length !== 1) throw new Error('Review is no longer editable');
+        if (claimed.length !== 1) throw new TRPCError({ code: 'CONFLICT', message: 'Review is no longer editable' });
         tx.insert(extractionReviews)
           .values({ id: review.id, reviewJson: JSON.stringify(review), state: 'ready' })
           .run();
@@ -377,7 +378,7 @@ export function createExtraction(
         .where(and(eq(extractionReviews.id, id), eq(extractionReviews.state, 'ready')))
         .returning()
         .all();
-      if (claimed.length !== 1) throw new Error('Review is no longer rejectable');
+      if (claimed.length !== 1) throw new TRPCError({ code: 'CONFLICT', message: 'Review is no longer rejectable' });
       return { state: 'rejected' };
     },
     async preview(
@@ -495,7 +496,7 @@ export function createExtraction(
     async request(ctx: Context, id: string) {
       owner(ctx);
       const row = saved(ctx, z.string().length(64).parse(id));
-      if (row.review.blocked) throw new Error(row.review.blocked);
+      if (row.review.blocked) throw new TRPCError({ code: 'CONFLICT', message: row.review.blocked });
       if (row.state !== 'ready')
         return { state: row.state, outcome: row.outcomeJson === null ? null : JSON.parse(row.outcomeJson) };
       const review = row.review;
@@ -520,7 +521,7 @@ export function createExtraction(
                 .returning()
                 .all();
               // The SQL claim prevents overlapping confirmations from both executing.
-              if (claim.length !== 1) throw new Error('Execution already claimed');
+              if (claim.length !== 1) throw new TRPCError({ code: 'CONFLICT', message: 'Execution already claimed' });
               try {
                 const result = await invoke();
                 ctx.db

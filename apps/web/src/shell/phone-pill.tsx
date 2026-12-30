@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   CalendarBlankIcon,
   CaretUpIcon,
@@ -14,6 +14,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Sheet } from '../components/ui/sheet.tsx';
 import { useInteractionReducedMotion } from '../components/ui/ui-interaction-motion.ts';
 import { m } from '../paraglide/messages.js';
+import { AgentConfirmationStacked, useAgentConfirmation } from './agent-confirmation.tsx';
 import { useAssistantState } from './assistant-state.tsx';
 import { writerDisplayName, type InboxSpecialistInfo } from './inbox-view.tsx';
 import { PhoneComposer } from './phone-composer.tsx';
@@ -32,26 +33,58 @@ interface PrimaryNavItem {
   active: boolean;
 }
 
-const PILL_CLASS =
-  'fixed right-md bottom-phone-pill-bottom left-md z-40 phone-pill desk-glass flex min-h-ball items-end gap-xs border border-glass-border p-xs shadow-lg';
+/** How much taller than its resting single row the pill is: pages under it leave the same room (`--spacing-phone-clear`). */
+const EXTRA = '--phone-pill-extra';
 
-/** Bottom glass pill on phone (<48rem): page sheet trigger + Assistente status chip or live prompt input (decisions 6, 10, 11, 12). */
+const PILL_CLASS =
+  'fixed right-md bottom-phone-pill-bottom left-md z-40 phone-pill desk-glass flex flex-col border border-glass-border shadow-lg';
+
+/** Bottom glass pill on phone (<48rem): optional agent confirmation above the page sheet trigger + Assistente status chip or live prompt input. */
 export function PhonePill({
   inboxUnreadCount,
   inboxSpecialists = [],
+  onClearance,
 }: {
   inboxUnreadCount: number;
   inboxSpecialists?: readonly InboxSpecialistInfo[];
+  onClearance?: (px: number) => void;
 }) {
   const location = useRouterState({ select: (state) => state.location });
   const navigate = useNavigate();
   const zones = useZones();
   const assistant = useAssistantState();
+  const confirmation = useAgentConfirmation();
   const specialistThread = useSpecialistThread();
   const reduced = useInteractionReducedMotion();
+  const pillRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLElement>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [specialistDraft, setSpecialistDraft] = useState('');
+
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    if (!pill) return undefined;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const resting = Math.round(rem * 3.5 + 2);
+      const height = Math.max(pill.offsetHeight, Math.ceil(pill.getBoundingClientRect().height));
+      const extra = Math.max(0, height - resting);
+      document.documentElement.style.setProperty(EXTRA, `${extra}px`);
+      const bottom = parseFloat(getComputedStyle(pill).bottom) || 0;
+      onClearance?.(Math.ceil(bottom + height + rem * 0.75));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pill);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [onClearance]);
+
+  useLayoutEffect(() => () => void document.documentElement.style.removeProperty(EXTRA), []);
 
   const pathname = location.pathname.replace(/\/$/, '') || '/desk';
   const onAssistantPage = pathname === '/desk/assistant';
@@ -177,73 +210,80 @@ export function PhonePill({
       ? { to: '/desk/assistant' as const, search: { tab: 'inbox' as const } }
       : { to: '/desk/assistant' as const };
 
+  const hasConfirmation = confirmation.active !== null;
+
   return (
     <>
-      <nav aria-label={m.desk_zones()} className={PILL_CLASS}>
-        {showComposer ? (
-          <PhoneComposer
-            value={activeDraft}
-            placeholder={activePlaceholder}
-            disabled={activeDisabled}
-            busy={activeBusy}
-            pcOffline={assistant.pcOffline}
-            pagesLabel={m.phone_nav_open({ page: currentLabel })}
-            onOpenPages={openPageSheet}
-            onChange={handleDraftChange}
-            onSubmit={submitFromPill}
-            onStop={activeSpecialist ? () => specialistThread.stop(activeSpecialist) : assistant.handleStop}
-          />
-        ) : (
-          <>
-            <button
-              // raw-button: a tab chip inside the phone pill, shaped like the dock chips
-              type="button"
-              onClick={openPageSheet}
-              aria-label={m.phone_nav_open({ page: currentLabel })}
-              className="flex h-touch min-w-0 cursor-pointer items-center gap-xs rounded-full bg-muted pr-sm pl-sm text-body font-semibold text-foreground transition-colors hover:bg-muted/80 focus-visible:outline focus-visible:outline-accent"
-            >
-              <CurrentIcon aria-hidden="true" className="size-icon shrink-0" />
-              <span className="truncate">{currentLabel}</span>
-              <CaretUpIcon aria-hidden="true" className="size-icon-sm shrink-0 text-muted-foreground" />
-            </button>
-            <span aria-hidden="true" className="flex-1" />
-            <Link
-              to={assistantTarget.to}
-              search={assistantTarget.search}
-              className={`flex h-touch shrink-0 items-center gap-xs rounded-full px-md text-label transition-colors focus-visible:outline focus-visible:outline-accent ${
-                assistant.backgroundStatus === 'idle'
-                  ? 'text-foreground hover:bg-muted'
-                  : 'bg-muted text-foreground hover:bg-muted/80'
-              }`}
-            >
-              {assistant.backgroundStatus === 'streaming' ? (
-                <>
-                  <CircleNotchIcon
-                    aria-hidden="true"
-                    className={`size-icon shrink-0 ${reduced ? '' : 'animate-spin motion-reduce:animate-none'}`}
-                  />
-                  <span>{m.phone_assistant_running()}</span>
-                </>
-              ) : assistant.backgroundStatus === 'ready' ? (
-                <>
-                  <SparkleIcon aria-hidden="true" className="size-icon shrink-0 text-primary" />
-                  <span>{m.phone_assistant_ready()}</span>
-                </>
-              ) : (
-                <>
-                  <SparkleIcon aria-hidden="true" className="size-icon shrink-0" />
-                  <span>{m.chat_title()}</span>
-                  {inboxUnreadCount > 0 && (
-                    <span className="inline-flex min-w-md items-center justify-center rounded-full bg-primary px-2xs text-caption font-semibold text-primary-foreground tabular-nums">
-                      {inboxUnreadCount}
-                    </span>
-                  )}
-                </>
-              )}
-            </Link>
-          </>
+      <div ref={pillRef} className={PILL_CLASS}>
+        {hasConfirmation && (
+          <AgentConfirmationStacked surface={confirmation} className="border-b border-dashed border-border" />
         )}
-      </nav>
+        <nav ref={rowRef} aria-label={m.desk_zones()} className="flex min-h-ball items-end gap-xs p-xs">
+          {showComposer ? (
+            <PhoneComposer
+              value={activeDraft}
+              placeholder={activePlaceholder}
+              disabled={activeDisabled}
+              busy={activeBusy}
+              pcOffline={assistant.pcOffline}
+              pagesLabel={m.phone_nav_open({ page: currentLabel })}
+              onOpenPages={openPageSheet}
+              onChange={handleDraftChange}
+              onSubmit={submitFromPill}
+              onStop={activeSpecialist ? () => specialistThread.stop(activeSpecialist) : assistant.handleStop}
+            />
+          ) : (
+            <>
+              <button
+                // raw-button: a tab chip inside the phone pill, shaped like the dock chips
+                type="button"
+                onClick={openPageSheet}
+                aria-label={m.phone_nav_open({ page: currentLabel })}
+                className="flex h-touch min-w-0 cursor-pointer items-center gap-xs rounded-full bg-muted pr-sm pl-sm text-body font-semibold text-foreground transition-colors hover:bg-muted/80 focus-visible:outline focus-visible:outline-accent"
+              >
+                <CurrentIcon aria-hidden="true" className="size-icon shrink-0" />
+                <span className="truncate">{currentLabel}</span>
+                <CaretUpIcon aria-hidden="true" className="size-icon-sm shrink-0 text-muted-foreground" />
+              </button>
+              <span aria-hidden="true" className="flex-1" />
+              <Link
+                to={assistantTarget.to}
+                search={assistantTarget.search}
+                className={`flex h-touch shrink-0 items-center gap-xs rounded-full px-md text-label transition-colors focus-visible:outline focus-visible:outline-accent ${
+                  assistant.backgroundStatus === 'idle'
+                    ? 'text-foreground hover:bg-muted'
+                    : 'bg-muted text-foreground hover:bg-muted/80'
+                }`}
+              >
+                {assistant.backgroundStatus === 'streaming' ? (
+                  <>
+                    <CircleNotchIcon
+                      aria-hidden="true"
+                      className={`size-icon shrink-0 ${reduced ? '' : 'animate-spin motion-reduce:animate-none'}`}
+                    />
+                    <span>{m.phone_assistant_running()}</span>
+                  </>
+                ) : assistant.backgroundStatus === 'ready' ? (
+                  <>
+                    <SparkleIcon aria-hidden="true" className="size-icon shrink-0 text-primary" />
+                    <span>{m.phone_assistant_ready()}</span>
+                  </>
+                ) : (
+                  <>
+                    <SparkleIcon aria-hidden="true" className="size-icon shrink-0" />
+                    <span>{m.chat_title()}</span>
+                    {inboxUnreadCount > 0 && (
+                      <span className="inline-flex min-w-md items-center justify-center rounded-full bg-primary px-2xs text-caption font-semibold text-primary-foreground tabular-nums">
+                        {inboxUnreadCount}
+                      </span>
+                    )}
+                  </>
+                )}
+              </Link>
+            </>
+          )}
+        </nav>
+      </div>
 
       <Sheet open={navOpen} onOpenChange={setNavOpen} side="bottom" ariaLabel={m.phone_nav_title()}>
         <div className="flex flex-col gap-2xs">

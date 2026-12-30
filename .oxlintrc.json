@@ -38,12 +38,6 @@
   },
   "overrides": [
     {
-      "files": ["**/lavoro/ui-page.tsx"],
-      "rules": {
-        "react/todo": "off"
-      }
-    },
-    {
       "files": ["apps/web/src/components/ui/**"],
       "rules": {
         "react/capitalized-calls": "off",

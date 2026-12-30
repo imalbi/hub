@@ -16,9 +16,51 @@ import { useJobs } from '../modules/jobs/jobs.tsx';
 import { useKeptNote } from '../lib/persist.ts';
 import { useConnectionLost } from '../lib/trpc.ts';
 import { DeckFrame } from './deck-frame.tsx';
-import { AgentConfirmation } from './agent-confirmation.tsx';
+import { AgentConfirmationProvider, AgentConfirmationStacked, useAgentConfirmation } from './agent-confirmation.tsx';
 import { DeckPlayer } from '../modules/media/deck-player.tsx';
 import { Toaster } from '../components/ui/toast-stack.tsx';
+
+function DeckBottomBar({ onClearance }: { onClearance: (px: number | undefined) => void }) {
+  const confirmation = useAgentConfirmation();
+  const barRef = useRef<HTMLDivElement>(null);
+  const hasConfirmation = confirmation.active !== null;
+
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const height = Math.max(el.offsetHeight, Math.ceil(el.getBoundingClientRect().height));
+      if (height === 0) {
+        onClearance(undefined);
+        return;
+      }
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const framePad = el.parentElement ? parseFloat(getComputedStyle(el.parentElement).paddingBottom) || 0 : 0;
+      onClearance(Math.ceil(framePad + height + rem * 0.75));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [onClearance]);
+
+  return (
+    <div ref={barRef} className="shrink-0">
+      {hasConfirmation ? (
+        <div className="phone-pill desk-glass flex flex-col border border-glass-border shadow-lg">
+          <AgentConfirmationStacked surface={confirmation} />
+          <DeckPlayer embedded />
+        </div>
+      ) : (
+        <DeckPlayer />
+      )}
+    </div>
+  );
+}
 
 const storageKey = 'hub.deck.page';
 
@@ -70,6 +112,7 @@ export function DeckPages() {
     }
   }
   const [activeId, setActiveId] = useState(() => pages[storedPage(pages)]?.id);
+  const [bottomOffset, setBottomOffset] = useState<number | undefined>(undefined);
   const active = Math.max(
     0,
     pages.findIndex((page) => page.id === activeId),
@@ -130,57 +173,63 @@ export function DeckPages() {
     >
       <DeskBackdrop media={false} />
       <Extraction />
-      <AgentConfirmation deck />
-      <Toaster position="bottom-center" label={m.toast_region()} dismissLabel={m.toast_dismiss()} />
-      <div className="flex min-h-0 flex-1 flex-col gap-md">
-        <nav aria-label={m.deck_pages()} className="flex justify-center gap-3xs">
-          {pages.map((page, index) => (
-            <button
-              key={page.id}
-              type="button"
-              aria-label={m.deck_page_go({ page: page.label() })}
-              aria-current={index === active ? 'page' : undefined}
-              onClick={() => goTo(index)}
-              className="flex size-touch items-center justify-center"
-            >
-              <span className="deck-dot size-2xs rounded-full" />
-            </button>
-          ))}
-        </nav>
-        <div ref={scroller} onScroll={onScroll} className="deck-pages flex min-h-0 flex-1">
-          {pages.map((page, index) => (
-            <section
-              key={page.id}
-              aria-label={page.label()}
-              inert={index !== active}
-              // Spelled out too: Playwright's role queries (and some screen readers) do not treat inert as hidden.
-              aria-hidden={index !== active || undefined}
-              // Contain absolutely placed sr-only labels within each offscreen page.
-              className="relative flex w-full shrink-0 flex-col gap-xl"
-            >
-              <div className="deck-tile-grid grid grid-cols-3 gap-xs">
-                {page.tiles.map(({ Tile, id }) => (
-                  <ContentBoundary key={id}>
-                    <Tile />
-                  </ContentBoundary>
-                ))}
-              </div>
-              {page.id === 'system' && (
-                <div className="flex flex-wrap gap-sm">
-                  <DeckAppearance />
-                  <DeckOrderControls pages={pages} saved={savedOrder} onChange={saveOrder} />
+      <AgentConfirmationProvider>
+        <Toaster
+          position="bottom-center"
+          label={m.toast_region()}
+          dismissLabel={m.toast_dismiss()}
+          bottomOffset={bottomOffset}
+        />
+        <div className="flex min-h-0 flex-1 flex-col gap-md">
+          <nav aria-label={m.deck_pages()} className="flex justify-center gap-3xs">
+            {pages.map((page, index) => (
+              <button
+                key={page.id}
+                type="button"
+                aria-label={m.deck_page_go({ page: page.label() })}
+                aria-current={index === active ? 'page' : undefined}
+                onClick={() => goTo(index)}
+                className="flex size-touch items-center justify-center"
+              >
+                <span className="deck-dot size-2xs rounded-full" />
+              </button>
+            ))}
+          </nav>
+          <div ref={scroller} onScroll={onScroll} className="deck-pages flex min-h-0 flex-1">
+            {pages.map((page, index) => (
+              <section
+                key={page.id}
+                aria-label={page.label()}
+                inert={index !== active}
+                // Spelled out too: Playwright's role queries (and some screen readers) do not treat inert as hidden.
+                aria-hidden={index !== active || undefined}
+                // Contain absolutely placed sr-only labels within each offscreen page.
+                className="relative flex w-full shrink-0 flex-col gap-xl"
+              >
+                <div className="deck-tile-grid grid grid-cols-3 gap-xs">
+                  {page.tiles.map(({ Tile, id }) => (
+                    <ContentBoundary key={id}>
+                      <Tile />
+                    </ContentBoundary>
+                  ))}
                 </div>
-              )}
-              {page.extra && (
-                <ContentBoundary>
-                  <page.extra />
-                </ContentBoundary>
-              )}
-            </section>
-          ))}
+                {page.id === 'system' && (
+                  <div className="flex flex-wrap gap-sm">
+                    <DeckAppearance />
+                    <DeckOrderControls pages={pages} saved={savedOrder} onChange={saveOrder} />
+                  </div>
+                )}
+                {page.extra && (
+                  <ContentBoundary>
+                    <page.extra />
+                  </ContentBoundary>
+                )}
+              </section>
+            ))}
+          </div>
         </div>
-      </div>
-      <DeckPlayer />
+        <DeckBottomBar onClearance={setBottomOffset} />
+      </AgentConfirmationProvider>
     </DeckFrame>
   );
 }

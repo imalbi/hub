@@ -409,9 +409,10 @@ export function createCatalogService({
       if (!stored) throw new TRPCError({ code: 'NOT_FOUND', message: 'Catalog repository not found' });
       const source = await restoreClone(stored);
 
-      async function refuse(error: string) {
-        await db.update(moduleSources).set({ syncError: error }).where(eq(moduleSources.id, id));
-        return { ok: false as const, error, commitSha: source.commitSha };
+      /** Keeps the reason for the page, then fails the call. The default is a local clone that cannot be moved safely. */
+      async function refuse(message: string, code: TRPCError['code'] = 'CONFLICT'): Promise<never> {
+        await db.update(moduleSources).set({ syncError: message }).where(eq(moduleSources.id, id));
+        throw new TRPCError({ code, message });
       }
 
       const repo = source.localPath;
@@ -445,7 +446,7 @@ export function createCatalogService({
       }
 
       const fetched = await git(['-C', repo, 'fetch', 'origin']);
-      if (fetched.code !== 0) return refuse('Git fetch failed');
+      if (fetched.code !== 0) return refuse('Git fetch failed', 'BAD_GATEWAY');
 
       try {
         commitSha = await readHeadSha(repo, 'FETCH_HEAD');
@@ -457,7 +458,7 @@ export function createCatalogService({
           }
           if (shallow.stdout.trim() === 'true') {
             const history = await git(['-C', repo, 'fetch', '--unshallow', 'origin']);
-            if (history.code !== 0) return refuse('Impossibile completare la cronologia Git.');
+            if (history.code !== 0) return refuse('Impossibile completare la cronologia Git.', 'BAD_GATEWAY');
             ancestry = await git(['-C', repo, 'merge-base', '--is-ancestor', startingHead, commitSha]);
           }
         }
@@ -494,9 +495,12 @@ export function createCatalogService({
           if (restored.code !== 0) throw new Error('Rollback failed');
           await assertClean(startingHead);
         } catch {
-          return refuse('Ripristino Git non riuscito. Verifica il repository prima di sincronizzare di nuovo.');
+          return refuse(
+            'Ripristino Git non riuscito. Verifica il repository prima di sincronizzare di nuovo.',
+            'INTERNAL_SERVER_ERROR',
+          );
         }
-        return refuse('Manifest del catalogo non valido. Versione precedente ripristinata.');
+        return refuse('Manifest del catalogo non valido. Versione precedente ripristinata.', 'UNPROCESSABLE_CONTENT');
       }
 
       await db

@@ -83,12 +83,11 @@ async function setup(t: TestContext, file: unknown = initialFile) {
   return { call, configPath, original, restarts, read: () => readFile(configPath, 'utf8') };
 }
 
-type Res = { json: { result?: { data: unknown } } };
+type Res = { json: { result?: { data: unknown }; error?: { data: { issues?: unknown } } } };
 const dataOf = (res: Res) => res.json.result?.data;
-const saveResult = z.union([
-  z.object({ ok: z.literal(true), restarting: z.boolean() }),
-  z.object({ ok: z.literal(false), issues: z.array(z.object({ path: z.array(z.string()), message: z.string() })) }),
-]);
+const issuesOf = (res: Res) =>
+  z.array(z.object({ path: z.array(z.string()), message: z.string() })).parse(res.json.error?.data.issues);
+const saveResult = z.object({ ok: z.literal(true), restarting: z.boolean() });
 const configResult = z.object({
   schema: z.object({
     properties: z.object({ access: z.object({ properties: z.object({ apiKey: z.object({ secret: z.boolean() }) }) }) }),
@@ -133,10 +132,8 @@ void test('an invalid save changes nothing: it answers the zod path, keeps the f
   const res = await call('settings.save', {
     input: { module: 'vault', enabled: true, value: { label: 5, access: { apiKey: { set: true } } } },
   });
-  assert.deepEqual(dataOf(res), {
-    ok: false,
-    issues: [{ path: ['label'], message: 'Invalid input: expected string, received number' }],
-  });
+  assert.equal(res.status, 422);
+  assert.deepEqual(issuesOf(res), [{ path: ['label'], message: 'Invalid input: expected string, received number' }]);
   assert.equal(await read(), original);
   await assert.rejects(stat(`${configPath}.bak`));
   await sleep(50);
@@ -145,9 +142,8 @@ void test('an invalid save changes nothing: it answers the zod path, keeps the f
   const pomodoro = await call('settings.save', {
     input: { module: 'pomodoro', enabled: true, value: { focusMinutes: -1 } },
   });
-  const refused = saveResult.parse(dataOf(pomodoro));
-  assert.ok(!refused.ok);
-  assert.deepEqual(refused.issues[0]?.path, ['focusMinutes']);
+  assert.equal(pomodoro.status, 422);
+  assert.deepEqual(issuesOf(pomodoro)[0]?.path, ['focusMinutes']);
   assert.equal(await read(), original);
 });
 
@@ -222,11 +218,9 @@ void test('a module that parses its own slice names settingsSchema for the form 
     { name: 'loose', hasConfig: true },
     { name: 'vault', hasConfig: true },
   ]);
-  const refused = saveResult.parse(
-    dataOf(await call('settings.save', { input: { module: 'loose', enabled: true, value: { n: 'x' } } })),
-  );
-  assert.ok(!refused.ok);
-  assert.deepEqual(refused.issues[0]?.path, ['n']);
+  const refused = await call('settings.save', { input: { module: 'loose', enabled: true, value: { n: 'x' } } });
+  assert.equal(refused.status, 422);
+  assert.deepEqual(issuesOf(refused)[0]?.path, ['n']);
   assert.equal(await read(), original);
   const saved = saveResult.parse(
     dataOf(await call('settings.save', { input: { module: 'loose', enabled: true, value: { n: 3 } } })),

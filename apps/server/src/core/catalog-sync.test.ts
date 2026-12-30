@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -128,8 +129,7 @@ for (const kind of ['tracked', 'staged', 'untracked', 'ignored']) {
       await f.commit(f.remote, 'incoming ignored path');
     }
     const before = await f.snapshot();
-    const result = await f.catalog.syncSource({ id: f.source.id });
-    assert.equal(result.ok, false);
+    await assert.rejects(f.catalog.syncSource({ id: f.source.id }), { code: 'CONFLICT' });
     assert.deepEqual(await f.snapshot(), before);
     assert.equal(await readFile(join(f.repo, file), 'utf8'), 'local work\n');
     assert.equal(
@@ -147,7 +147,7 @@ for (const diverged of [false, true]) {
     await f.commit(f.repo, 'local commit');
     if (diverged) await f.advance();
     const before = await f.snapshot();
-    assert.equal((await f.catalog.syncSource({ id: f.source.id })).ok, false);
+    await assert.rejects(f.catalog.syncSource({ id: f.source.id }), { code: 'CONFLICT' });
     assert.deepEqual(await f.snapshot(), before);
     assert.equal(await readFile(join(f.repo, 'local.txt'), 'utf8'), 'committed work\n');
   });
@@ -178,8 +178,8 @@ for (const failHistory of [false, true]) {
       stdout: '',
       stderr: '',
     }));
-    const result = await f.catalog.syncSource({ id: f.source.id });
-    assert.equal(result.ok, !failHistory);
+    if (failHistory) await assert.rejects(f.catalog.syncSource({ id: f.source.id }), { code: 'BAD_GATEWAY' });
+    else await f.catalog.syncSource({ id: f.source.id });
     assert.equal(
       f.calls.some((args) => args.includes('--unshallow')),
       true,
@@ -196,8 +196,7 @@ void test('catalog sync rolls invalid manifest back to actual HEAD instead of st
   await f.git(f.repo, 'merge', '--ff-only', 'FETCH_HEAD');
   const before = await f.snapshot();
   await f.advance(true);
-  const result = await f.catalog.syncSource({ id: f.source.id });
-  assert.equal(result.ok, false);
+  await assert.rejects(f.catalog.syncSource({ id: f.source.id }), { code: 'UNPROCESSABLE_CONTENT' });
   assert.deepEqual(await f.snapshot(), before);
   assert.equal(
     f.calls.some((args) => args.includes('--hard')),
@@ -215,12 +214,11 @@ for (const failure of ['status', 'rev-parse', 'fetch', 'merge-base', 'merge', 'r
       stdout: '',
       stderr: 'private diagnostic must stay hidden',
     }));
-    const result = await f.catalog.syncSource({ id: f.source.id });
-    assert.equal(result.ok, false);
-    assert.ok('error' in result);
-    assert.doesNotMatch(result.error, /private diagnostic|example.com|\/tmp\//);
+    const refused = await f.catalog.syncSource({ id: f.source.id }).catch((error: unknown) => error);
+    assert.ok(refused instanceof TRPCError);
+    assert.doesNotMatch(refused.message, /private diagnostic|example.com|\/tmp\//);
     if (failure === 'reset') {
-      assert.match(result.error, /ripristin/i);
+      assert.match(refused.message, /ripristin/i);
       const after = await f.snapshot();
       assert.deepEqual(
         after.state.sources.map((s) => s.commitSha),
@@ -246,7 +244,7 @@ void test('catalog sync refuses work created after fetch before applying the upd
     return { code: 0, stdout: '', stderr: '' };
   });
   const before = await f.snapshot();
-  assert.equal((await f.catalog.syncSource({ id: f.source.id })).ok, false);
+  await assert.rejects(f.catalog.syncSource({ id: f.source.id }), { code: 'CONFLICT' });
   assert.equal(await readFile(join(f.repo, 'late.txt'), 'utf8'), 'late work\n');
   const after = await f.snapshot();
   assert.equal(after.head, before.head);
@@ -280,7 +278,7 @@ for (const race of ['tracked', 'ignored', 'head']) {
       }
       return { code: 0, stdout: '', stderr: '' };
     });
-    assert.equal((await f.catalog.syncSource({ id: f.source.id })).ok, false);
+    await assert.rejects(f.catalog.syncSource({ id: f.source.id }), { code: 'CONFLICT' });
     assert.equal(await f.git(f.repo, 'rev-parse', 'HEAD'), raceHead);
     assert.equal(
       await readFile(
@@ -309,10 +307,9 @@ void test('catalog sync keeps concurrent work when invalid-manifest rollback can
     }
     return { code: 0, stdout: '', stderr: '' };
   });
-  const result = await f.catalog.syncSource({ id: f.source.id });
-  assert.equal(result.ok, false);
-  assert.ok('error' in result);
-  assert.match(result.error, /ripristin/i);
+  const refused = await f.catalog.syncSource({ id: f.source.id }).catch((error: unknown) => error);
+  assert.ok(refused instanceof TRPCError);
+  assert.match(refused.message, /ripristin/i);
   assert.equal(await readFile(join(f.repo, 'concurrent.txt'), 'utf8'), 'keep during recovery\n');
   assert.equal(
     f.calls.some((args) => args.includes('reset')),

@@ -54,6 +54,9 @@ export function createConfirmationsRouter(confirmations: ReturnType<typeof creat
       )
       .mutation(async ({ ctx, input }) => {
         const result = await confirmations.confirm(input.id, ctx.client, input.input);
+        // Whoever confirmed must read that it did not work: the page once said "Confermato" here.
+        const failure = confirmations.failure(input.id);
+        if (failure) throw failure;
         const id =
           typeof result === 'object' && result !== null && 'id' in result && typeof result.id === 'string'
             ? result.id

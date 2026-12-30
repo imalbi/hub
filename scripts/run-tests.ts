@@ -38,6 +38,8 @@ export async function runTestGlobs(patterns: readonly string[], cwd = process.cw
   let captured = '';
   const child = spawn(process.execPath, ['--test', '--test-reporter=spec', ...files], {
     cwd,
+    // The server refuses any answer that hides a failure only under this value (`hiddenFailure`).
+    env: { ...process.env, NODE_ENV: 'test' },
     stdio: ['inherit', 'pipe', 'pipe'],
   });
 

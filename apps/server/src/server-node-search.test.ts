@@ -50,7 +50,7 @@ function makeFixtureModule() {
   });
 }
 
-void test('A2: secondary search.bar asks primary, drops foreign href, includes closed modules, and returns offline when link is down', async (t) => {
+void test('A2: secondary search.bar asks primary, drops foreign href, includes closed modules, and fails when the link is down', async (t) => {
   const fx = await startNodePairFixture(t, {
     testModules: [makeFixtureModule()],
     primaryAssistant: {
@@ -74,11 +74,11 @@ void test('A2: secondary search.bar asks primary, drops foreign href, includes c
   assert.equal(bad.ok, false);
   assert.equal(bad.code, 'BAD_REQUEST');
 
-  // Stop primary: secondary reports offline as a 200 answer, never an error.
+  // Stop primary: the search did not run, so it is an error and never a 200.
   await fx.stopPrimary();
   const offline = await fx.secondaryCall('GET', 'search.bar', { query: 'entalpia' });
-  assert.equal(offline.ok, true);
-  assert.deepEqual(searchBarResultSchema.parse(offline.data), { online: false, rows: [] });
+  assert.ok(!offline.ok);
+  assert.equal(offline.code, 'SERVICE_UNAVAILABLE');
 });
 
 void test('A3: search.bar allows loopback owner, refuses paired devices, agents, MCP, and stays out of registry', async (t) => {

@@ -1,3 +1,4 @@
+import { fieldIssues } from '../lib/peer-error.ts';
 import { SettingsLoading } from './settings-loading.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -33,12 +34,12 @@ export function CoreSettings() {
       .filter((issue) => startsWith(issue.path, path))
       .map((issue) => issue.message)
       .join(' ') || undefined;
+  function refused(error: unknown): never {
+    setIssues(fieldIssues(error));
+    throw error;
+  }
   async function submit() {
-    const result = await save.mutateAsync(editable(value));
-    if (!result.ok) {
-      setIssues(result.issues);
-      throw new Error('invalid');
-    }
+    const result = await save.mutateAsync(editable(value)).catch(refused);
     if (result.restarting) return beginRestart(queryClient, draft.clear);
     draft.clear();
     setNote(true);

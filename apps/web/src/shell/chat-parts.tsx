@@ -61,6 +61,7 @@ export interface TrackedApproval {
   };
   status: ApprovalStatus;
   createdId?: string;
+  failure?: string;
 }
 
 export function getThinkingTraceLabels(): ThinkingTraceLabels {
@@ -216,13 +217,19 @@ export function ChatApprovalItem({
         { label: m.chat_approval_where_label(), value: m.chat_approval_where_pc() },
       ]}
       status={approval.status}
-      destructive={Boolean(actionMeta?.danger)}
+      destructive={Boolean(actionMeta?.danger) || Boolean(approval.failure)}
+      error={approval.failure}
+      errorFinal={Boolean(approval.failure)}
       expiresAt={approval.item.expiresAt}
       approveLabel={m.chat_approval_hold()}
       holdLabel={m.confirmation_confirm_hold()}
       doneLabel={m.confirmation_confirmed()}
       denyLabel={m.chat_approval_deny()}
-      labels={getApprovalLabels()}
+      labels={
+        approval.failure
+          ? { ...getApprovalLabels(), pending: m.confirmation_failed({ label: title }) }
+          : getApprovalLabels()
+      }
       onApprove={() => onApprove(approval.item)}
       onDeny={() => onDeny(approval.item)}
       onExpire={expire}

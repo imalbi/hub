@@ -2,13 +2,14 @@ import { callTRPCProcedure, TRPCError, type AnyProcedure, type AnyRouter } from 
 import { z } from 'zod';
 import { fitsBarJsonBytes } from './node-protocol.ts';
 import { hostLocalProcedure, router, type Context } from './trpc.ts';
+import { primaryOffline } from './errors.ts';
 
 export type RemoteBar = {
   isConnected: () => boolean;
   call: (path: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 };
 
-export type BarCallResult = { online: true; data?: unknown } | { online: false };
+export type BarCallResult = { online: true; data?: unknown };
 
 export const barCallInputSchema = z.strictObject({
   path: z.string().min(1),
@@ -97,8 +98,8 @@ export function createBarRouter(getRouter: () => AnyRouter | undefined, remoteBa
       .input(barCallInputSchema)
       .mutation(async ({ ctx, input, signal }): Promise<BarCallResult> => {
         if (remoteBar) {
-          // Only a disconnected link before send answers offline; failures after send stay errors.
-          if (!remoteBar.isConnected()) return { online: false };
+          // Only here nothing was sent: a link lost later keeps its own error, since the action may have run.
+          if (!remoteBar.isConnected()) throw primaryOffline();
           if (input.input !== undefined && !fitsBarJsonBytes(input.input)) {
             throw new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Input too large' });
           }

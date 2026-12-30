@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { Outlet, useLocation, useNavigate, type ParsedLocation } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { MotionConfig } from 'motion/react';
@@ -10,20 +10,22 @@ import { zoneLetters } from './zone-sections.ts';
 import { ShortcutsSheet } from './shortcuts-sheet.tsx';
 import { shortcutGroups } from '../lib/shortcut-groups.ts';
 import { m } from '../paraglide/messages.js';
-import { DeskAssistantPanel } from './assistant-panel.tsx';
+import { DeskAssistantPanel, type DeskAssistantPanelView } from './assistant-panel.tsx';
 import { useAssistantDrop } from './use-assistant-drop.tsx';
-import { AssistantStateProvider } from './assistant-state.tsx';
+import { AssistantStateProvider, useAssistantState } from './assistant-state.tsx';
 import { SpecialistThreadProvider } from './specialist-thread-state.tsx';
-import { DeskRail } from './rail.tsx';
-import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { DeskBackdrop } from './backdrop.tsx';
 import { DeskDock } from './dock.tsx';
+import { DeskRail } from './rail.tsx';
+import { MediaProvider } from '../modules/media/media-provider.tsx';
 import { IslandContext } from './island-context.ts';
 import { MediaDockSlot } from './media-dock-slot.tsx';
 import { PhonePill } from './phone-pill.tsx';
 import { RestartScreen } from '../settings/restart-screen.tsx';
-import { AgentConfirmation } from './agent-confirmation.tsx';
+import { AgentConfirmationProvider } from './agent-confirmation.tsx';
+import type { ConfirmationView } from './confirmation-utils.ts';
 import { FallbackBanner } from './fallback-banner.tsx';
+import type { InboxItem, InboxSpecialistInfo } from './inbox-view.tsx';
 import { useIsOn, useLiveModuleUIs } from '../lib/enabled-modules.ts';
 import { RecordSourcesContext, useBriefRecordSource } from '../lib/record-sources.ts';
 import { useTRPC } from '../lib/trpc.ts';
@@ -41,6 +43,7 @@ export function DeskShell() {
   const [hasIsland, setHasIsland] = useState(false);
   const [mediaSlot, setMediaSlot] = useState<HTMLElement | null>(null);
   const [dockClearance, setDockClearance] = useState<number | undefined>(undefined);
+  const [phoneClearance, setPhoneClearance] = useState<number | undefined>(undefined);
   const narrow = useNarrow();
   const drop = useAssistantDrop(narrow);
   const zones = useZones();
@@ -92,87 +95,188 @@ export function DeskShell() {
       <ThemeProvider remote>
         <MediaProvider>
           <AssistantStateProvider assistantOpen={drop.open} onOpenPanel={drop.openAssistant}>
-            <SpecialistThreadProvider>
-              <MediaDockSlot value={mediaSlot}>
-                <RestartScreen />
-                {!drop.open && !onAssistantPage && <AgentConfirmation />}
-                {notesOn && <NoteCapture />}
-                {!narrow && <ShortcutsSheet />}
-                <Toaster
-                  position="bottom-center"
-                  label={m.toast_region()}
-                  dismissLabel={m.toast_dismiss()}
-                  bottomOffset={narrow ? 98 : dockClearance}
-                  className={narrow ? 'inset-x-md justify-center' : 'right-xl left-desk-inset justify-center'}
-                />
-                <DeskBackdrop media={location.pathname === '/desk/media'} />
-                {!narrow && <DeskRail pathname={location.pathname} />}
-                {!narrow && (
-                  <>
-                    {drop.layer}
-                    <DeskDock
-                      mediaSlot={mediaSlot}
-                      onMediaSlot={setMediaSlot}
-                      onClearance={setDockClearance}
-                      assistantOpen={drop.open}
-                      assistantUnreadCount={inboxUnreadCount}
-                      onToggleAssistant={drop.toggleAssistant}
-                      onOpenAssistant={drop.openAssistant}
-                      assistantChipRef={drop.chipRef}
-                    />
-                  </>
-                )}
-                <MotionConfig reducedMotion="user">
-                  {!narrow && drop.phase !== 'closed' && (
-                    <DeskAssistantPanel
-                      key="desk-assistant-panel"
-                      panelRef={drop.panelRef}
-                      bottomOffset={dockClearance}
-                      openSettled={drop.settled}
-                      contentReady={drop.contentReady}
-                      onClose={drop.closeAssistant}
-                      inboxItems={inboxItems}
-                      inboxUnreadCount={inboxUnreadCount}
-                      inboxUnreadByWriter={inboxState.data?.unreadByWriter}
-                      inboxLoading={inboxState.data === undefined}
-                      inboxSpecialists={inboxSpecialists}
-                    />
-                  )}
-                </MotionConfig>
-                {narrow && <PhonePill inboxUnreadCount={inboxUnreadCount} inboxSpecialists={inboxSpecialists} />}
-                <main
-                  className={
-                    narrow
-                      ? 'desk-main flex h-dvh flex-col overflow-hidden'
-                      : 'desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset'
-                  }
-                >
-                  {!narrow && <h1 className="sr-only">{active?.label() ?? m.desk_title()}</h1>}
-                  <FallbackBanner />
-                  {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
-                  <div className={`relative min-h-0 flex-1 overflow-hidden ${narrow ? '' : 'pr-xl'}`}>
-                    <div className="desk-main-grid relative grid h-full grid-cols-12 items-start gap-lg">
-                      <div
-                        hidden={!hasIsland || narrow}
-                        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center"
-                      >
-                        <div
-                          ref={setIsland}
-                          data-page-island
-                          className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
-                        />
-                      </div>
-                      <IslandContext value={{ island, setHasIsland, title: active?.label() }}>
-                        <Outlet />
-                      </IslandContext>
-                    </div>
-                  </div>
-                </main>
-              </MediaDockSlot>
-            </SpecialistThreadProvider>
+            <DeskShellInner
+              activeLabel={active?.label() ?? m.desk_title()}
+              location={location}
+              narrow={narrow}
+              drop={drop}
+              notesOn={notesOn}
+              dockClearance={dockClearance}
+              setDockClearance={setDockClearance}
+              phoneClearance={phoneClearance}
+              setPhoneClearance={setPhoneClearance}
+              mediaSlot={mediaSlot}
+              setMediaSlot={setMediaSlot}
+              island={island}
+              setIsland={setIsland}
+              hasIsland={hasIsland}
+              setHasIsland={setHasIsland}
+              inboxItems={inboxItems}
+              inboxUnreadCount={inboxUnreadCount}
+              inboxUnreadByWriter={inboxState.data?.unreadByWriter}
+              inboxLoading={inboxState.data === undefined}
+              inboxSpecialists={inboxSpecialists}
+              onAssistantPage={onAssistantPage}
+            />
           </AssistantStateProvider>
         </MediaProvider>
       </ThemeProvider>
     </RecordSourcesContext.Provider>
+  );
+}
+
+function DeskShellInner({
+  activeLabel,
+  location,
+  narrow,
+  drop,
+  notesOn,
+  dockClearance,
+  setDockClearance,
+  phoneClearance,
+  setPhoneClearance,
+  mediaSlot,
+  setMediaSlot,
+  island,
+  setIsland,
+  hasIsland,
+  setHasIsland,
+  inboxItems,
+  inboxUnreadCount,
+  inboxUnreadByWriter,
+  inboxLoading,
+  inboxSpecialists,
+  onAssistantPage,
+}: {
+  activeLabel: string;
+  location: ParsedLocation;
+  narrow: boolean;
+  drop: ReturnType<typeof useAssistantDrop>;
+  notesOn: boolean;
+  dockClearance: number | undefined;
+  setDockClearance: (value: number | undefined) => void;
+  phoneClearance: number | undefined;
+  setPhoneClearance: (value: number | undefined) => void;
+  mediaSlot: HTMLElement | null;
+  setMediaSlot: (value: HTMLElement | null) => void;
+  island: HTMLDivElement | null;
+  setIsland: (value: HTMLDivElement | null) => void;
+  hasIsland: boolean;
+  setHasIsland: (value: boolean) => void;
+  inboxItems: readonly InboxItem[];
+  inboxUnreadCount: number;
+  inboxUnreadByWriter: Readonly<Record<string, number>> | undefined;
+  inboxLoading: boolean;
+  inboxSpecialists: readonly InboxSpecialistInfo[];
+  onAssistantPage: boolean;
+}) {
+  const { barAsks } = useAssistantState();
+  const [panelView, setPanelView] = useState<DeskAssistantPanelView>({ tab: 'chat', writer: null });
+  const [seenBarAsks, setSeenBarAsks] = useState(barAsks);
+  if (barAsks !== seenBarAsks) {
+    setSeenBarAsks(barAsks);
+    setPanelView({ tab: 'chat', writer: null });
+  }
+  const pageParams = new URLSearchParams(location.searchStr);
+  const pageTab = pageParams.get('tab') === 'inbox' ? 'inbox' : 'chat';
+  const rawPageWriter = pageTab === 'inbox' ? pageParams.get('writer') : null;
+  const pageWriter = rawPageWriter && rawPageWriter.trim().length > 0 ? rawPageWriter.trim() : null;
+  const confirmationView: ConfirmationView = onAssistantPage
+    ? { chatVisible: pageTab === 'chat', writer: pageWriter }
+    : !narrow && drop.open
+      ? { chatVisible: panelView.tab === 'chat', writer: panelView.tab === 'inbox' ? panelView.writer : null }
+      : { chatVisible: false, writer: null };
+
+  return (
+    <SpecialistThreadProvider>
+      <AgentConfirmationProvider view={confirmationView}>
+        <MediaDockSlot value={mediaSlot}>
+          <RestartScreen />
+          {notesOn && <NoteCapture />}
+          {!narrow && <ShortcutsSheet />}
+          <Toaster
+            position="bottom-center"
+            label={m.toast_region()}
+            dismissLabel={m.toast_dismiss()}
+            bottomOffset={narrow ? (phoneClearance ?? 98) : dockClearance}
+            className={narrow ? 'inset-x-md justify-center' : 'right-xl left-desk-inset justify-center'}
+          />
+          <DeskBackdrop media={location.pathname === '/desk/media'} />
+          {!narrow && <DeskRail pathname={location.pathname} />}
+          {!narrow && (
+            <>
+              {drop.layer}
+              <DeskDock
+                mediaSlot={mediaSlot}
+                onMediaSlot={setMediaSlot}
+                onClearance={setDockClearance}
+                assistantOpen={drop.open}
+                assistantUnreadCount={inboxUnreadCount}
+                onToggleAssistant={drop.toggleAssistant}
+                onOpenAssistant={drop.openAssistant}
+                assistantChipRef={drop.chipRef}
+              />
+            </>
+          )}
+          <MotionConfig reducedMotion="user">
+            {!narrow && drop.phase !== 'closed' && (
+              <DeskAssistantPanel
+                key="desk-assistant-panel"
+                panelRef={drop.panelRef}
+                bottomOffset={dockClearance}
+                openSettled={drop.settled}
+                contentReady={drop.contentReady}
+                view={panelView}
+                onClose={() => {
+                  setPanelView({ tab: 'chat', writer: null });
+                  drop.closeAssistant();
+                }}
+                onViewChange={setPanelView}
+                inboxItems={inboxItems}
+                inboxUnreadCount={inboxUnreadCount}
+                inboxUnreadByWriter={inboxUnreadByWriter}
+                inboxLoading={inboxLoading}
+                inboxSpecialists={inboxSpecialists}
+              />
+            )}
+          </MotionConfig>
+          {narrow && (
+            <PhonePill
+              inboxUnreadCount={inboxUnreadCount}
+              inboxSpecialists={inboxSpecialists}
+              onClearance={setPhoneClearance}
+            />
+          )}
+          <main
+            className={
+              narrow
+                ? 'desk-main flex h-dvh flex-col overflow-hidden'
+                : 'desk-main flex h-dvh flex-col overflow-hidden pt-xl pl-desk-inset'
+            }
+          >
+            {!narrow && <h1 className="sr-only">{activeLabel}</h1>}
+            <FallbackBanner />
+            {/* `relative`: the containing block of absolutely placed sr-only nodes, or they stretch the document past the scroller. */}
+            <div className={`relative min-h-0 flex-1 overflow-hidden ${narrow ? '' : 'pr-xl'}`}>
+              <div className="desk-main-grid relative grid h-full grid-cols-12 items-start gap-lg">
+                <div
+                  hidden={!hasIsland || narrow}
+                  className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center"
+                >
+                  <div
+                    ref={setIsland}
+                    data-page-island
+                    className="desk-glass desk-island pointer-events-auto flex items-center gap-md rounded-full border p-xs"
+                  />
+                </div>
+                <IslandContext value={{ island, setHasIsland, title: activeLabel }}>
+                  <Outlet />
+                </IslandContext>
+              </div>
+            </div>
+          </main>
+        </MediaDockSlot>
+      </AgentConfirmationProvider>
+    </SpecialistThreadProvider>
   );
 }

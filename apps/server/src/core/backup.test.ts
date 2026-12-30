@@ -276,6 +276,16 @@ void test('only the PC or an agent reaches backup; a paired device and an anonym
   }
 });
 
+void test('a copy that did not work answers an error, never 200, and the row still says so', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hub-backup-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const blocked = join(root, 'blocked');
+  await writeFile(blocked, 'x');
+  const { call } = await setup(t, { dir: blocked });
+  assert.equal((await call('POST', 'backup.run')).code, 'INTERNAL_SERVER_ERROR');
+  assert.equal(stateSchema.parse((await call('GET', 'backup.state')).data).status, 'failed');
+});
+
 void test('an agent token passes backup through the router', async (t) => {
   const db = openDb(':memory:');
   const files = createFiles();
@@ -297,14 +307,14 @@ void test('an agent token passes backup through the router', async (t) => {
     restart: () => false,
   });
   assert.deepEqual(await caller.state(), { status: 'off' });
-  assert.deepEqual(await caller.run(), { status: 'off' });
+  await assert.rejects(caller.run(), { code: 'PRECONDITION_FAILED' });
 });
 
 void test('with an in-memory database nothing is written and the state says it is off', async (t) => {
   const app = buildServer({ dbPath: ':memory:', deps: { run: createFakeDesktop() } });
   t.after(() => app.close());
   const run = await app.inject({ method: 'POST', url: '/trpc/backup.run', payload: {} });
-  assert.equal(run.json().result.data.status, 'off');
+  assert.equal(run.statusCode, 412);
   const state = await app.inject({ method: 'GET', url: '/trpc/backup.state' });
   assert.deepEqual(state.json().result.data, { status: 'off' });
 });

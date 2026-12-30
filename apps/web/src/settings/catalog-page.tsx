@@ -208,12 +208,7 @@ export function CatalogPage() {
           busy={busy}
           readOnly={readOnly}
           installed={catalog.data.installed}
-          sync={() =>
-            change(async () => {
-              const result = await sync.mutateAsync({ id: source.id });
-              if (!result.ok) throw new Error('Catalog sync failed');
-            })
-          }
+          sync={() => change(() => sync.mutateAsync({ id: source.id }))}
           removeSource={() => change(() => dropSource.mutateAsync({ id: source.id, confirmed: true }))}
           install={(name) => change(() => install.mutateAsync({ sourceId: source.id, name, confirmed: true }))}
           update={(name) => change(() => update.mutateAsync({ name, confirmed: true }))}

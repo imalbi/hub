@@ -1,6 +1,7 @@
 import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
+import { TRPCError } from '@trpc/server';
 import PQueue from 'p-queue';
 import { z } from 'zod';
 import { moduleDbPath } from '../db/index.ts';
@@ -412,6 +413,9 @@ export function createBackupRouter(
       .mutation(async () => {
         const base = await service.run();
         await replica?.pull();
+        // `state` may say how the last copy went; a run that made none did not work.
+        if (base.status === 'off') throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Backup is off' });
+        if (base.status === 'failed') throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: base.error });
         return full(base);
       }),
   });

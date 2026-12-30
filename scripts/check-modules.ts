@@ -52,9 +52,9 @@ function count(output: string, label: string) {
 /** Modules checked at the same time: the test runner, tsc and oxlint of each already use several cores. */
 const LANES = 3;
 
-function run(command: string, args: string[]) {
+function run(command: string, args: string[], env = process.env) {
   return new Promise<{ status: number; stdout: string; stderr: string }>((done) => {
-    const child = spawn(command, args, { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
@@ -74,7 +74,10 @@ async function checkModule(folder: string, name: string, scratch: string) {
   const files = testFiles(folder);
   let tests = 0;
   if (files.length) {
-    const result = await run(process.execPath, ['--test', '--test-reporter=tap', ...files]);
+    const result = await run(process.execPath, ['--test', '--test-reporter=tap', ...files], {
+      ...process.env,
+      NODE_ENV: 'test',
+    });
     if (result.status !== 0) return `${result.stdout}${result.stderr}`;
     tests = count(result.stdout, 'tests');
   }

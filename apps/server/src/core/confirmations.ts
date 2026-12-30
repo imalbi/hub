@@ -23,7 +23,7 @@ type Status =
   | { state: 'pending' | 'running' | 'denied' | 'expired' }
   | { state: 'confirmed'; result: unknown }
   | { state: 'failed'; error: string };
-type Entry = Request & { id: string; expiresAt: number; finishedAt?: number; status: Status };
+type Entry = Request & { id: string; expiresAt: number; finishedAt?: number; status: Status; failure?: unknown };
 
 export type ProposalHydrator = (row: {
   id: string;
@@ -241,6 +241,7 @@ export function createConfirmations(
           throw new TRPCError({ code, message });
         }
         entry.status = { state: 'failed', error: message };
+        entry.failure = error;
       }
       entry.finishedAt = now();
       emit();
@@ -253,6 +254,14 @@ export function createConfirmations(
       entry.status = { state: 'denied' };
       entry.finishedAt = now();
       emit();
+    },
+    /** Why a confirmed action did not work, as it was thrown; undefined when it worked. */
+    failure(id: string): TRPCError | undefined {
+      const entry = entries.get(id);
+      if (entry?.status.state !== 'failed') return undefined;
+      return entry.failure instanceof TRPCError
+        ? entry.failure
+        : new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: entry.status.error });
     },
     status(id: string, agentId: number) {
       updateExpiry();

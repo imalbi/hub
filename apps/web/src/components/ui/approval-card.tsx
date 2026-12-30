@@ -50,6 +50,8 @@ export interface ApprovalCardProps extends Omit<React.FieldsetHTMLAttributes<HTM
   tapApprove?: boolean;
   /** Hub addition: why the last approval was refused, above the buttons. */
   error?: string;
+  /** Hub addition: true when the error ends the request, so no retry or deny button is offered. */
+  errorFinal?: boolean;
   /** Hub addition: optional action shown in the decided header row (e.g. "Vedi" after adding a calendar event). */
   decidedAction?: React.ReactNode;
   expiresAt?: number;
@@ -106,6 +108,7 @@ export function ApprovalCard({
   editor,
   tapApprove = false,
   error,
+  errorFinal = false,
   decidedAction,
   expiresAt,
   onExpire,
@@ -127,7 +130,7 @@ export function ApprovalCard({
   }, [error]);
 
   React.useEffect(() => {
-    if (current !== 'pending' || expiresAt === undefined) return undefined;
+    if (current !== 'pending' || errorFinal || expiresAt === undefined) return undefined;
     const tick = () => {
       const t = Date.now();
       setNow(t);
@@ -139,7 +142,7 @@ export function ApprovalCard({
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [current, expiresAt, status, onExpire]);
+  }, [current, errorFinal, expiresAt, status, onExpire]);
 
   const statusLabels: Record<ApprovalStatus, string> = {
     pending: labels?.pending ?? DEFAULT_STATUS_LABELS.pending,
@@ -249,7 +252,7 @@ export function ApprovalCard({
           <span className="min-w-0 truncate font-normal text-muted-foreground">{title}</span>
         </span>
         {decided && decidedAction}
-        {expiresAt !== undefined && (
+        {!errorFinal && expiresAt !== undefined && (
           <span
             aria-hidden={decided || undefined}
             className="ml-auto grid shrink-0"
@@ -300,26 +303,28 @@ export function ApprovalCard({
                   </p>
                 )}
 
-                <div ref={actionsRef} className="mt-md flex flex-wrap items-center justify-end gap-xs">
-                  <Button variant="outline" onClick={deny}>
-                    {denyLabel}
-                  </Button>
-                  {onEdit && (
-                    <Button variant="outline" onClick={onEdit}>
-                      {editLabel}
+                {!errorFinal && (
+                  <div ref={actionsRef} className="mt-md flex flex-wrap items-center justify-end gap-xs">
+                    <Button variant="outline" onClick={deny}>
+                      {denyLabel}
                     </Button>
-                  )}
-                  {tapApprove ? (
-                    <Button onClick={() => void approve()}>{approveLabel}</Button>
-                  ) : (
-                    <HoldButton
-                      label={holdLabel ?? approveLabel}
-                      idle={approveLabel}
-                      done={doneLabel}
-                      onConfirm={approve}
-                    />
-                  )}
-                </div>
+                    {onEdit && (
+                      <Button variant="outline" onClick={onEdit}>
+                        {editLabel}
+                      </Button>
+                    )}
+                    {tapApprove ? (
+                      <Button onClick={() => void approve()}>{approveLabel}</Button>
+                    ) : (
+                      <HoldButton
+                        label={holdLabel ?? approveLabel}
+                        idle={approveLabel}
+                        done={doneLabel}
+                        onConfirm={approve}
+                      />
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>

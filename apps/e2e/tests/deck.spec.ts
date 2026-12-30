@@ -1,44 +1,48 @@
 import { breakHello } from './broken-module.ts';
 import type { Page, WebSocket as PageSocket } from '@playwright/test';
+import { askDanger, requestOf, systemCalls, timeLeft } from './confirmation.ts';
 import { playPause } from './desktop.ts';
 import { expect, test } from './fixtures.ts';
 import { controlSockets } from './sockets.ts';
-import { SERVER_PORT, SERVER_URL } from './hosts.ts';
+import { SERVER_URL } from './hosts.ts';
 
 const audioTile = (page: Page) => page.getByRole('button', { name: /^Audio:/ });
 const player = (page: Page) => page.getByRole('region', { name: 'In riproduzione' });
 const examples = process.env.HUB_EXAMPLE_MODULES === '1';
 
-test('the deck banner confirms an agent request', async ({ page, pc }) => {
-  await expect
-    .poll(async () => {
-      const response = await pc.post(`http://localhost:${SERVER_PORT}/mcp`, {
-        headers: { accept: 'application/json, text/event-stream' },
-        data: {
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: { name: 'system.suspend', arguments: { confirmed: true } },
-        },
-      });
-      return JSON.stringify(await response.json());
-    })
-    .toContain('awaiting confirmation');
-  const banner = page.getByRole('complementary', { name: 'Richiesta di conferma' });
-  await expect(banner).toBeVisible();
-  await page.screenshot({ path: '/tmp/hub-step32-deck.png', fullPage: true });
-  await expect(banner).toHaveScreenshot('agent-confirmation-banner.png');
-  const button = banner.getByRole('button', { name: 'Tieni premuto per confermare' });
-  await button.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(900);
-  await page.mouse.up();
-  await expect(banner).toHaveCount(0);
-});
-
 test.beforeEach(async ({ page }) => {
   await page.goto('/deck');
 });
+
+for (const music of [true, false])
+  test(`P5: the deck confirms an agent request ${music ? 'above the player, which still works' : 'without a player'}`, async ({
+    page,
+    pc,
+  }) => {
+    if (!music) await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: true } });
+    await askDanger(pc);
+    const request = requestOf(page);
+    await expect(request.getByText('Sospendi PC', { exact: true })).toBeVisible();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    if (music) {
+      await expect(request).toHaveScreenshot('agent-confirmation-deck.png', timeLeft(page));
+      const pause = player(page).getByRole('button', { name: 'Metti in pausa la musica' });
+      await expect(pause).toBeInViewport({ ratio: 1 });
+      await pause.click();
+      await expect(pause).toHaveCount(0);
+      await expect(player(page)).toBeVisible();
+      await expect(request).toBeVisible();
+    } else await expect(player(page)).toHaveCount(0);
+    // The other page is still one tap away.
+    await page.getByRole('navigation', { name: 'Pagine' }).getByRole('button').last().click();
+    await expect(request).toBeVisible();
+    await request.getByRole('button', { name: 'Tieni premuto per confermare' }).hover();
+    await page.mouse.down();
+    await expect(request.getByText('Confermato', { exact: true })).toBeVisible();
+    await page.mouse.up();
+    await expect(request).toHaveCount(0);
+    expect(await systemCalls(pc)).toContain('systemctl suspend');
+  });
 
 test('the deck has two pages and no duplicate music tiles', { tag: '@example' }, async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Pagine' }).getByRole('button')).toHaveCount(2);

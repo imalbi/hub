@@ -195,8 +195,7 @@ void test('catalog service enforces hardened git args, manages sources, and pres
 
   // Failed sync keeps working copy and existing commit intact.
   failFetch = true;
-  const failedSync = await catalog.syncSource({ id: added.id });
-  assert.equal(failedSync.ok, false);
+  await assert.rejects(catalog.syncSource({ id: added.id }), { code: 'BAD_GATEWAY' });
   assert.equal((await catalog.state()).sources[0]?.syncError, 'Git fetch failed');
 
   // A missing clone (database moved to another machine) is cloned again, even if the fetch after it fails.
@@ -204,14 +203,13 @@ void test('catalog service enforces hardened git args, manages sources, and pres
   assert.ok((await catalog.state()).sources[0]?.manifestError);
   const restarted = createCatalogService({ db, run, jobs, reposDir, installedDir, localDir });
   t.after(() => restarted.close());
-  await restarted.syncSource({ id: added.id });
+  await assert.rejects(restarted.syncSource({ id: added.id }), { code: 'BAD_GATEWAY' });
   assert.equal((await restarted.state()).sources[0]?.manifestError, null);
   failFetch = false;
 
   // Invalid upstream manifest rolls back to previous commit.
   corruptManifestOnFetch = true;
-  const badManifestSync = await catalog.syncSource({ id: added.id });
-  assert.equal(badManifestSync.ok, false);
+  await assert.rejects(catalog.syncSource({ id: added.id }), { code: 'UNPROCESSABLE_CONTENT' });
   assert.equal((await catalog.state()).sources[0]?.commitSha, '1111111111111111111111111111111111111111');
   corruptManifestOnFetch = false;
 

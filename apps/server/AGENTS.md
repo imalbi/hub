@@ -35,6 +35,7 @@ The server runs `.ts` files directly with Node 24, so only erasable TypeScript i
 - External commands (`wpctl`, `playerctl`, `hyprctl`, `caelestia`) go through `ctx.run`, never `execFile` directly in a module. Their output is parsed defensively: missing devices and absent players are normal states, not crashes.
 - Log with `app.log` / `req.log`, not `console.log`.
 - Work that must run one at a time goes through `new PQueue({ concurrency: 1 })` (`p-queue`; `backup.ts`, `catalog.ts`, `settings-router.ts`), never a hand-chained promise. Counting cloud starts stays in `core/cloud-limiter.ts`: the library cannot restart from saved times, change its cap while running or keep places for the assistant. Modules import it as `PQueue` from `core/module.ts`.
+- **A 200 means it worked** (owner, 2026-12-30). What failed throws a `TRPCError` with its real code; never `ok: false`, `error` or `status: 'failed'` inside a successful answer. Fields a form must mark travel in the error (`invalidFields` in `core/errors.ts`, 422). `hiddenFailure`, run on every procedure in `core/trpc.ts`, turns `ok: false` into a 500; a mutation answering `error` or a failed state is refused under `NODE_ENV=test` and only logged on the real Hub, where the write may have worked. A query may report a state that is not its own failure (the last copy, a voice error). A list or partial read that lost one source says so in its own field: that is data.
 
 ## Action registry
 

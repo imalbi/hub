@@ -6,6 +6,11 @@ export function errorReason(error: unknown) {
   return isTRPCClientError<AppRouter>(error) ? (error.data?.reason ?? null) : null;
 }
 
+/** The fields a save refused, or none when it failed for another reason. */
+export function fieldIssues(error: unknown) {
+  return isTRPCClientError<AppRouter>(error) ? (error.data?.issues ?? []) : [];
+}
+
 /** True when a tRPC client error carries the `peer_offline` reason. */
 export function isPeerOfflineError(error: unknown): boolean {
   return errorReason(error) === 'peer_offline';

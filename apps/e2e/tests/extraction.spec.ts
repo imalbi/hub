@@ -146,7 +146,8 @@ for (const [route, width, height] of [
       await expect(live).toContainText('Colloquio fixture · 2026-12-02 · 10:00 · 11:00');
       await live.getByRole('button', { name: 'Chiudi estrazione' }).click();
       expect(scripts).toBe(0);
-      expect(errors).toEqual([]);
+      // The refused confirmation above is a real error on the wire, and the only one.
+      expect(errors).toEqual(['Failed to load resource: the server responded with a status of 409 (Conflict)']);
     } finally {
       await page.close();
       for (const item of await notes(pc)) await pc.post('/trpc/notes.remove', { data: { id: item.id } });

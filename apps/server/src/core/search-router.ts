@@ -4,6 +4,7 @@ import { isClosedToCaller } from './agent-privacy.ts';
 import { BAR_SEARCH_MAX_ROWS, filterSearchBarRows, type SearchBarRow } from './node-protocol.ts';
 import type { SearchIndex } from './search.ts';
 import { agentOrOwnerProcedure, hostLocalProcedure, ownerProcedure, router } from './trpc.ts';
+import { primaryOffline } from './errors.ts';
 
 export type RemoteSearch = {
   isConnected: () => boolean;
@@ -59,13 +60,13 @@ export function createSearchRouter(index: SearchIndex, remoteSearch?: RemoteSear
       .input(searchBarInputSchema)
       .query(async ({ input, signal }): Promise<SearchBarResult> => {
         if (remoteSearch) {
-          if (!remoteSearch.isConnected()) return { online: false, rows: [] };
+          if (!remoteSearch.isConnected()) throw primaryOffline();
           try {
             const rows = await remoteSearch.search(input.query, signal);
             return { online: true, rows: filterSearchBarRows(rows) };
           } catch (error) {
             if (error instanceof Error && error.name === 'AbortError') return { online: true, rows: [] };
-            return { online: false, rows: [] };
+            throw error;
           }
         }
         const result = await index.search({ query: input.query, limit: BAR_SEARCH_MAX_ROWS, newest: false });
